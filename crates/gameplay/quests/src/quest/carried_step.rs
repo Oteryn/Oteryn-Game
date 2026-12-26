@@ -4,15 +4,15 @@ use super::world_callbacks::{Callback, NativeSelector, Position, Selector, Trigg
 use crate::r4_entries::present;
 use serde::Deserialize;
 
-/// The bare B3 forcefield object and its place in the tile stack.
-const FORCEFIELD: u16 = 1949;
-const FORCEFIELD_ORDINAL: u8 = 1;
-
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recipe {
     #[serde(deserialize_with = "leaked")]
     pub key: Key,
+    #[serde(deserialize_with = "leaked")]
+    quest: Key,
+    appearance: u16,
+    ordinal: u8,
     pub unique: u16,
     #[serde(deserialize_with = "leaked")]
     pub item: Key,
@@ -58,11 +58,11 @@ pub(super) fn callbacks() -> impl Iterator<Item = Callback> {
 world_change: None,
         actor_kind: Default::default(), opening_only: false, requires_world_admission: false,
         state_ops: Vec::new(), world_requirements: Vec::new(),
-        key: recipe.key.into(), quest: "oteryn:quest.the_ancient_tombs_quest".into(),
+        key: recipe.key.into(), quest: recipe.quest.into(),
         trigger: Trigger::StepIn,
         selector: Selector { target_definition: None, position_aliases: Vec::new(),
  ordinal: None,
- native: Some(NativeSelector { position: recipe.forcefield, ordinal: FORCEFIELD_ORDINAL, appearance: FORCEFIELD }), position: None, unique: Some(recipe.unique), action: None, appearance: None },
+ native: Some(NativeSelector { position: recipe.forcefield, ordinal: recipe.ordinal, appearance: recipe.appearance }), position: None, unique: Some(recipe.unique), action: None, appearance: None },
         lever: None, reversible: false, passages: Vec::new(),
         teleport: Some(recipe.missing), facing: None, effects: Default::default(),
         storage: Vec::new(), minimum_level: None, character_requirements: None, experience: None, monk_reward: None,
@@ -89,11 +89,12 @@ pub struct NativeBinding {
 }
 
 pub fn native_binding(key: &str) -> Option<NativeBinding> {
-    let exit = recipe(key)?.native_exit?;
+    let recipe = recipe(key)?;
+    let exit = recipe.native_exit?;
     Some(NativeBinding {
         position: exit.position,
-        ordinal: FORCEFIELD_ORDINAL,
-        appearance: FORCEFIELD,
+        ordinal: recipe.ordinal,
+        appearance: recipe.appearance,
         raw_destination: exit.raw_destination,
     })
 }

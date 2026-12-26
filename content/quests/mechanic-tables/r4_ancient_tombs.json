@@ -3,6 +3,9 @@
   "rows": [
     {
       "kind": "carried_step",
+      "quest": "oteryn:quest.the_ancient_tombs_quest",
+      "appearance": 1949,
+      "ordinal": 1,
       "key": "oteryn:quest-callback/ancient-tombs-key-3950",
       "unique": 3950,
       "item": "oteryn:item.tibia.i3237",
@@ -26,6 +29,9 @@
     },
     {
       "kind": "carried_step",
+      "quest": "oteryn:quest.the_ancient_tombs_quest",
+      "appearance": 1949,
+      "ordinal": 1,
       "key": "oteryn:quest-callback/ancient-tombs-key-3951",
       "unique": 3951,
       "item": "oteryn:item.tibia.i3238",
@@ -49,6 +55,9 @@
     },
     {
       "kind": "carried_step",
+      "quest": "oteryn:quest.the_ancient_tombs_quest",
+      "appearance": 1949,
+      "ordinal": 1,
       "key": "oteryn:quest-callback/ancient-tombs-key-3952",
       "unique": 3952,
       "item": "oteryn:item.tibia.i3240",
@@ -72,6 +81,9 @@
     },
     {
       "kind": "carried_step",
+      "quest": "oteryn:quest.the_ancient_tombs_quest",
+      "appearance": 1949,
+      "ordinal": 1,
       "key": "oteryn:quest-callback/ancient-tombs-key-3953",
       "unique": 3953,
       "item": "oteryn:item.tibia.i3239",
@@ -107,6 +119,9 @@
     },
     {
       "kind": "carried_step",
+      "quest": "oteryn:quest.the_ancient_tombs_quest",
+      "appearance": 1949,
+      "ordinal": 1,
       "key": "oteryn:quest-callback/ancient-tombs-key-3954",
       "unique": 3954,
       "item": "oteryn:item.tibia.i3235",
@@ -130,6 +145,9 @@
     },
     {
       "kind": "carried_step",
+      "quest": "oteryn:quest.the_ancient_tombs_quest",
+      "appearance": 1949,
+      "ordinal": 1,
       "key": "oteryn:quest-callback/ancient-tombs-key-3955",
       "unique": 3955,
       "item": "oteryn:item.tibia.i3241",
@@ -153,6 +171,9 @@
     },
     {
       "kind": "carried_step",
+      "quest": "oteryn:quest.the_ancient_tombs_quest",
+      "appearance": 1949,
+      "ordinal": 1,
       "key": "oteryn:quest-callback/ancient-tombs-key-3956",
       "unique": 3956,
       "item": "oteryn:item.tibia.i3236",
