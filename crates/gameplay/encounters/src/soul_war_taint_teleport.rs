@@ -1,13 +1,23 @@
 //! Crystal `Monster:tryTeleportToPlayer` (lib/quests/soul_war.lua:1286-1351) for six Soul War monsters.
 
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../content/encounters/soul-war-teleport.json",
+    teleport_chance_percent: u32,
+    search_range_tiles: u32,
+    teleport_delay_ms: u64,
+    cooldown_ms: u64,
+    hunting: [ ((i32,i32,i16),(i32,i32,i16)); 5],
+    safe: [ ((i32,i32,i16),(i32,i32,i16)); 5],
+}
+
 use crate::bosses::rotten_blood::RoomPosition;
 use oteryn_gameplay_quests::quest::soul_war::SoulWarState;
 use std::collections::BTreeMap;
 
-pub const TELEPORT_CHANCE_PERCENT: u32 = 10;
-pub const SEARCH_RANGE_TILES: u32 = 30;
-pub const TELEPORT_DELAY_MS: u64 = 2_000;
-pub const COOLDOWN_MS: u64 = 10_000;
+pub const TELEPORT_CHANCE_PERCENT: u32 = FACTS.teleport_chance_percent;
+pub const SEARCH_RANGE_TILES: u32 = FACTS.search_range_tiles;
+pub const TELEPORT_DELAY_MS: u64 = FACTS.teleport_delay_ms;
+pub const COOLDOWN_MS: u64 = FACTS.cooldown_ms;
 
 /// (creature key, line), sorted by key.
 pub const TAINT_TELEPORT_MONSTERS: [(&str, &str); 7] = [
@@ -54,22 +64,12 @@ const fn in_box(position: RoomPosition, from: RoomPosition, to: RoomPosition) ->
 
 #[must_use]
 pub fn in_soul_war_hunting_zone(position: RoomPosition) -> bool {
-    let hunting_zone = in_box(position, pos(33_982, 30_981, 9), pos(34_051, 31_110, 11))
-        || in_box(position, pos(33_873, 30_994, 8), pos(33_968, 31_150, 9))
-        || in_box(position, pos(33_814, 31_819, 3), pos(33_907, 31_920, 7))
-        // Crystal's reversed x bounds produce only one column, despite world spawns to its west.
-        // Normalize them so the intended rotten-wasteland box contains those admitted spawns.
-        || in_box(position, pos(33_901, 30_986, 11), pos(33_980, 31_105, 12))
-        || in_box(position, pos(33_877, 31_164, 9), pos(33_991, 31_241, 13));
-    let safe_area = in_box(position, pos(34_002, 31_008, 9), pos(34_019, 31_019, 9))
-        || in_box(position, pos(33_887, 31_015, 8), pos(33_920, 31_024, 8))
-        || in_box(position, pos(33_854, 31_828, 3), pos(33_869, 31_834, 3))
-        || in_box(position, pos(33_967, 31_037, 11), pos(33_977, 31_051, 11))
-        || in_box(position, pos(33_884, 31_181, 10), pos(33_892, 31_198, 10));
-    hunting_zone && !safe_area
+    // The rotten-wasteland bounds retain the normalized range used by admitted spawns.
+    let inside = |(from, to)| in_box(position, pos(from), pos(to));
+    FACTS.hunting.into_iter().any(inside) && !FACTS.safe.into_iter().any(inside)
 }
 
-const fn pos(x: i32, y: i32, floor: i16) -> RoomPosition {
+const fn pos((x, y, floor): (i32, i32, i16)) -> RoomPosition {
     RoomPosition { x, y, floor }
 }
 

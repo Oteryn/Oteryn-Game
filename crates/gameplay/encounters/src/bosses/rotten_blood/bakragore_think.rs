@@ -1,34 +1,61 @@
 //! Crystal bakragore.lua:312-611: Bakragore's summons, room tracking and the one-shot echo spawn.
 //! Agony stacks and the centre teleport cycle are the shared Chagorz owners (chagorz_think.rs).
 
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/rotten-blood-bakragore/mechanics.json",
+    bakragore_key: Key,
+    mushroom_key: Key,
+    pillar_key: Key,
+    elder_bloodjaw_key: Key,
+    bakragore_room_centre: (i32,i32,i16),
+    agony_room_centre: (i32,i32,i16),
+    agony_room_range_tiles: u16,
+    agony_room_default_y_tiles: u16,
+    agony_check_interval_ms: u64,
+    summon_count_range_tiles: u16,
+    summon_offset_tiles: u8,
+    summon_floor: u8,
+    final_taint_level: u8,
+    echo_check_range_tiles: u16,
+    teleport_census_range_tiles: u16,
+    storage: [Key; 4],
+    echo_key: [Key; 4],
+    echo_at: [(i32,i32,i16); 4],
+    flame_at: [(i32,i32,i16); 4],
+    flame_item: [u16; 4],
+    flame_reset_item: [u16; 4],
+    pillar_at: [(i32,i32,i16); 4],
+    pillar_item: [u16; 4],
+    pillar_reset_item: [u16; 4],
+}
+
 use super::{
     RoomPosition,
     chagorz_think::{CentreTeleport, TeleportCycle},
 };
 
-pub const BAKRAGORE_KEY: &str = "oteryn:creature.bakragore";
-pub const MUSHROOM_KEY: &str = "oteryn:creature.mushroom";
-pub const PILLAR_KEY: &str = "oteryn:creature.pillar_of_dark_energy";
-pub const ELDER_BLOODJAW_KEY: &str = "oteryn:creature.elder_bloodjaw";
-pub const BAKRAGORE_ROOM_CENTRE: RoomPosition = RoomPosition {
-    x: 33_043,
-    y: 32_397,
-    floor: 15,
+pub const BAKRAGORE_KEY: &str = FACTS.bakragore_key;
+pub const MUSHROOM_KEY: &str = FACTS.mushroom_key;
+pub const PILLAR_KEY: &str = FACTS.pillar_key;
+pub const ELDER_BLOODJAW_KEY: &str = FACTS.elder_bloodjaw_key;
+pub const BAKRAGORE_ROOM_CENTRE: RoomPosition = {
+    let (x, y, floor) = FACTS.bakragore_room_centre;
+    RoomPosition { x, y, floor }
 };
-pub const AGONY_ROOM_CENTRE: RoomPosition = RoomPosition {
-    x: 33_044,
-    y: 32_398,
-    floor: 15,
+pub const AGONY_ROOM_CENTRE: RoomPosition = {
+    let (x, y, floor) = FACTS.agony_room_centre;
+    RoomPosition { x, y, floor }
 };
-pub const AGONY_ROOM_RANGE_TILES: u16 = 20;
-pub const AGONY_ROOM_DEFAULT_Y_TILES: u16 = 11;
-pub const AGONY_CHECK_INTERVAL_MS: u64 = 1_000;
-pub const SUMMON_COUNT_RANGE_TILES: u16 = 20;
-pub const SUMMON_OFFSET_TILES: u8 = 1;
-pub const SUMMON_FLOOR: u8 = 4;
-pub const FINAL_TAINT_LEVEL: u8 = 5;
-pub const ECHO_CHECK_RANGE_TILES: u16 = 15;
-pub const TELEPORT_CENSUS_RANGE_TILES: u16 = 15;
+pub const AGONY_ROOM_RANGE_TILES: u16 = FACTS.agony_room_range_tiles;
+pub const AGONY_ROOM_DEFAULT_Y_TILES: u16 = FACTS.agony_room_default_y_tiles;
+pub const AGONY_CHECK_INTERVAL_MS: u64 = FACTS.agony_check_interval_ms;
+pub const SUMMON_COUNT_RANGE_TILES: u16 = FACTS.summon_count_range_tiles;
+pub const SUMMON_OFFSET_TILES: u8 = FACTS.summon_offset_tiles;
+pub const SUMMON_FLOOR: u8 = FACTS.summon_floor;
+pub const FINAL_TAINT_LEVEL: u8 = FACTS.final_taint_level;
+pub const ECHO_CHECK_RANGE_TILES: u16 = FACTS.echo_check_range_tiles;
+pub const TELEPORT_CENSUS_RANGE_TILES: u16 = FACTS.teleport_census_range_tiles;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Essence {
@@ -44,100 +71,24 @@ pub struct Essence {
 }
 
 /// bakragore.lua:369-414, in donor index order.
-pub const ESSENCES: [Essence; 4] = [
+pub const ESSENCES: [Essence; 4] = [essence(0), essence(1), essence(2), essence(3)];
+
+const fn essence(i: usize) -> Essence {
+    const fn at((x, y, floor): (i32, i32, i16)) -> RoomPosition {
+        RoomPosition { x, y, floor }
+    }
     Essence {
-        storage: "essenceOfMurcion",
-        echo_key: "oteryn:creature.echo_of_murcion",
-        echo_at: RoomPosition {
-            x: 33_047,
-            y: 32_398,
-            floor: 15,
-        },
-        flame_at: RoomPosition {
-            x: 33_085,
-            y: 32_398,
-            floor: 15,
-        },
-        flame_item: 43_984,
-        flame_reset_item: 43_983,
-        pillar_at: RoomPosition {
-            x: 33_081,
-            y: 32_398,
-            floor: 15,
-        },
-        pillar_item: 43_508,
-        pillar_reset_item: 43_507,
-    },
-    Essence {
-        storage: "essenceOfIchgahal",
-        echo_key: "oteryn:creature.echo_of_ichgahal",
-        echo_at: RoomPosition {
-            x: 33_044,
-            y: 32_393,
-            floor: 15,
-        },
-        flame_at: RoomPosition {
-            x: 33_076,
-            y: 32_389,
-            floor: 15,
-        },
-        flame_item: 43_498,
-        flame_reset_item: 43_497,
-        pillar_at: RoomPosition {
-            x: 33_076,
-            y: 32_395,
-            floor: 15,
-        },
-        pillar_item: 43_508,
-        pillar_reset_item: 43_507,
-    },
-    Essence {
-        storage: "essenceOfChagorz",
-        echo_key: "oteryn:creature.echo_of_chagorz",
-        echo_at: RoomPosition {
-            x: 33_044,
-            y: 32_399,
-            floor: 15,
-        },
-        flame_at: RoomPosition {
-            x: 33_067,
-            y: 32_398,
-            floor: 15,
-        },
-        flame_item: 43_988,
-        flame_reset_item: 43_987,
-        pillar_at: RoomPosition {
-            x: 33_071,
-            y: 32_398,
-            floor: 15,
-        },
-        pillar_item: 43_508,
-        pillar_reset_item: 43_507,
-    },
-    Essence {
-        storage: "essenceOfVemiath",
-        echo_key: "oteryn:creature.echo_of_vemiath",
-        echo_at: RoomPosition {
-            x: 33_039,
-            y: 32_396,
-            floor: 15,
-        },
-        flame_at: RoomPosition {
-            x: 33_076,
-            y: 32_407,
-            floor: 15,
-        },
-        flame_item: 43_986,
-        flame_reset_item: 43_985,
-        pillar_at: RoomPosition {
-            x: 33_076,
-            y: 32_401,
-            floor: 15,
-        },
-        pillar_item: 43_508,
-        pillar_reset_item: 43_507,
-    },
-];
+        storage: FACTS.storage[i],
+        echo_key: FACTS.echo_key[i],
+        echo_at: at(FACTS.echo_at[i]),
+        flame_at: at(FACTS.flame_at[i]),
+        flame_item: FACTS.flame_item[i],
+        flame_reset_item: FACTS.flame_reset_item[i],
+        pillar_at: at(FACTS.pillar_at[i]),
+        pillar_item: FACTS.pillar_item[i],
+        pillar_reset_item: FACTS.pillar_reset_item[i],
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BakragoreEffect {

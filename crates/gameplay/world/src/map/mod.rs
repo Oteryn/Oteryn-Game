@@ -13,6 +13,9 @@ use oteryn_world_bundle::bundle::{
 use oteryn_world_bundle::sector::{Budget, SECTOR_SIZE};
 use std::fmt;
 
+#[doc(hidden)]
+pub use oteryn_gameplay_world_change::content_constants;
+
 pub mod boot;
 pub mod daily;
 pub mod door;
