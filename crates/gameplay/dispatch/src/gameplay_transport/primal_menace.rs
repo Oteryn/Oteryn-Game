@@ -4,42 +4,17 @@ use super::ComposedFreshAdmission;
 use super::hazard::HazardDrop;
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::foundation::{
-    ChannelRuntimeV1, ExactActorRef, MovementLocalPosition, RuntimeScopeRefV1,
-};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
 use oteryn_gameplay_encounters::bosses::hazard_primal::primal_menace_think::{
-    self as rules, PrimalMenaceEffect, PrimalMenaceThinkFacts, PrimalMenaceThinkOwner, WaveKind,
+    self as rules, PrimalMenaceEffect, PrimalMenaceThinkFacts, WaveKind,
 };
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
-use std::sync::{
-    Mutex,
-    atomic::{AtomicU64, Ordering},
-};
+use std::sync::atomic::Ordering;
 
-#[derive(Default)]
-pub(super) struct PrimalMenace {
-    // A leaf lock, taken only under this exact runtime owner. Exact actor refs
-    // include scope/generation: another Instance or a reused slot inherits nothing.
-    live: Mutex<Vec<(ExactActorRef, Fight)>>,
-    next_tick_ms: AtomicU64,
-    qualification: Mutex<Option<Qualification>>,
-}
-struct Qualification {
-    scope: RuntimeScopeRefV1,
-    generation: u64,
-    digest: [u8; 32],
-    ready: bool,
-}
-#[derive(Default)]
-struct Fight {
-    think: PrimalMenaceThinkOwner,
-    draw: u64,
-    next_beast: u64,
-    beasts: Vec<(u64, ExactActorRef)>,
-    pending: Vec<PrimalMenaceEffect>,
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::primal_menace::{Fight, Qualification};
+
 /// Ordinary qualified creatures, not an arena substitute or an alternate
 /// encounter entry. Failed policy installation rolls the native admission back.
 pub(super) fn spawn_creature(

@@ -5,30 +5,11 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
 
-/// Frame I/O errors survive the serve paths that translate them into a generic disconnect.
-/// The listener polls each connection under its own scope.
-#[derive(Clone, Copy)]
-pub(super) struct FrameFailure {
-    pub(super) stage: &'static str,
-    pub(super) kind: io::ErrorKind,
-}
-
-fn record_failure(stage: &'static str, error: &io::Error) {
-    super::listener::record_transport_failure(FrameFailure {
-        stage,
-        kind: error.kind(),
-    });
-}
-
-pub(super) fn record_protocol_failure(error: &crate::foundation::FoundationProtocolError) {
-    use crate::foundation::FoundationProtocolError::{MalformedEnvelope, MalformedFrame};
-    let stage = match error {
-        MalformedEnvelope => "envelope",
-        MalformedFrame => "frame_length",
-        _ => "protocol",
-    };
-    record_failure(stage, &io::ErrorKind::InvalidData.into());
-}
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::tcp_tls::FrameFailure;
+use oteryn_gameplay_dispatch_core::gameplay_transport::tcp_tls::record_failure;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::tcp_tls::record_protocol_failure;
 
 pub(super) fn record_transport_timeout(stage: &'static str) -> io::Error {
     let error = io::Error::from(io::ErrorKind::TimedOut);

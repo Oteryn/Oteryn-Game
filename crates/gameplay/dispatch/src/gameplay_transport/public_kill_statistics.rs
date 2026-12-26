@@ -8,6 +8,10 @@ use crate::durability::public_projections::daily_kills::{KILL_BATCH_MAX, KILL_PE
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::public_kill_statistics::CaptureQueue;
 
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::public_kill_statistics::ActivityKillSourceOwner;
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// One finite source pass, also used by the autonomous owner so idle Worlds
     /// can supply proven zero-day coverage. Errors retain the original batch.
@@ -97,63 +101,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-/// One-way, per-Instance stop/join handshake. Idle -> joined also prevents a
-/// newly discovered source owner from starting during terminal retirement.
-#[derive(Debug, Default)]
-pub(super) struct ActivityKillSourceOwner {
-    state: std::sync::atomic::AtomicU8, // 0 idle, 1 running, 2 joined
-    stop: oteryn_foundation::CancellationToken,
-    changed: tokio::sync::Notify,
-}
-impl ActivityKillSourceOwner {
-    pub(super) fn start(&self) -> bool {
-        self.state
-            .compare_exchange(
-                0,
-                1,
-                std::sync::atomic::Ordering::AcqRel,
-                std::sync::atomic::Ordering::Acquire,
-            )
-            .is_ok()
-    }
-    pub(super) async fn cancelled(&self) {
-        self.stop.cancelled().await;
-    }
-    pub(super) fn stop_requested(&self) -> bool {
-        self.stop.is_cancelled()
-    }
-    pub(super) fn joined(&self) -> bool {
-        self.state.load(std::sync::atomic::Ordering::Acquire) == 2
-    }
-    pub(super) fn complete(&self) {
-        self.state.store(2, std::sync::atomic::Ordering::Release);
-        self.changed.notify_waiters();
-    }
-    pub(super) async fn stop_and_join(&self) {
-        self.stop.cancel();
-        if self
-            .state
-            .compare_exchange(
-                0,
-                2,
-                std::sync::atomic::Ordering::AcqRel,
-                std::sync::atomic::Ordering::Acquire,
-            )
-            .is_ok()
-        {
-            return;
-        }
-        loop {
-            let notified = self.changed.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            if self.joined() {
-                return;
-            }
-            notified.await;
-        }
-    }
-}
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod instance_source_tests {
     use super::ActivityKillSourceOwner;

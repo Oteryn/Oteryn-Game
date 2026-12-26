@@ -2,34 +2,15 @@
 //! Literal text is content; a source reply never acts as evidence that its mutation committed.
 use super::host::{NpcHost, NpcOwner, UseCommand};
 use super::*;
-use crate::domain::CharacterId;
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_gameplay_quests::quest::threatened_dreams as quest;
 
-type Context = (u64, u64, String);
-
-#[cfg(any(test, feature = "test-support"))]
-static INTERRUPT_AFTER_COMMIT: std::sync::Mutex<Option<(GameSessionId, u64)>> =
-    std::sync::Mutex::new(None);
-
-#[cfg(any(test, feature = "test-support"))]
-impl NpcConversations {
-    /// Drop only the acknowledgement of this test's exact completed command.
-    /// Production retains the same Pending on an actual unavailable result.
-    pub fn fixture_interrupt_threatened_commit(
-        &self,
-        session: GameSessionId,
-        command: u64,
-    ) -> Result<(), String> {
-        let mut expected = INTERRUPT_AFTER_COMMIT.lock().map_err(|_| "fault lock")?;
-        if command == 0 || expected.is_some() {
-            return Err("fault already armed or invalid command".into());
-        }
-        *expected = Some((session, command));
-        Ok(())
-    }
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::threatened_dreams::Context;
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::threatened_dreams::INTERRUPT_AFTER_COMMIT;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::threatened_dreams::{Conversation, Pending};
 
 #[cfg(any(test, feature = "test-support"))]
 fn interrupted_after_commit(session: GameSessionId, command: u64) -> bool {
@@ -41,26 +22,6 @@ fn interrupted_after_commit(session: GameSessionId, command: u64) -> bool {
     }
     *expected = None;
     true
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub(super) struct Conversation {
-    context: Context,
-    actor: ExactActorRef,
-    npc: EntityRef,
-    topic: quest::Topic,
-}
-
-#[derive(Clone)]
-pub(super) enum Pending {
-    Topic(Conversation),
-    Commit {
-        character: CharacterId,
-        request: QuestTransitionRequest,
-        intent: NpcTalkIntent,
-        reply: Vec<String>,
-        next: Option<Conversation>,
-    },
 }
 
 pub(super) struct CommitStep {

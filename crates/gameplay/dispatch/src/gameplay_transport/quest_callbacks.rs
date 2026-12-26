@@ -134,49 +134,13 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callback
     matches, native, tile,
 };
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::Pending;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::PendingCallbacks;
+
 type CallbackGuards<'a> = (
     tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
     tokio::sync::MutexGuard<'a, ChannelSpellStates>,
 );
-type FencedSceneReservation =
-    std::sync::Arc<std::sync::Mutex<Option<crate::map::facts::PreparedSceneClose>>>;
-
-impl PendingCallbacks {
-    pub(super) fn timira_shared_charge_active(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        now: u64,
-    ) -> Option<bool> {
-        timira_bonus::shared_charge_active(&self.timira_bonus, runtime, (actor, session), now)
-    }
-}
-
-#[derive(Clone)]
-struct Pending {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    expected: MovementPositionSnapshot,
-    callback: String,
-    key: u64,
-    revision: u64,
-    cause: QuestCause,
-    origin: Option<MovementPositionSnapshot>,
-    context: Option<QuestWorldContext>,
-    paid_arrivals: Vec<PaidArrival>,
-    flame: Option<crate::durability::quest_state::rotten_flame::RottenFlameUse>,
-    gate_admitted: bool,
-    ingress_settled: bool,
-    nest_spawn: Option<&'static str>,
-    participants: Vec<GameSessionId>,
-    projection_target: Option<u64>,
-    ground_actors: Option<definition_target::PendingGroundActors>,
-    flame_effect_sent: bool,
-    /// The exact carried tool bound into the durable World context, if any.
-    selected_tool: Option<([u8; 16], Vec<u8>)>,
-    fenced_scene: Option<FencedSceneReservation>,
-}
 
 struct ReadOnlyGate {
     actor: ExactActorRef,
@@ -195,83 +159,6 @@ struct ObservedWorldCallback {
     revision: u64,
     callback: String,
     context: QuestWorldContext,
-}
-
-#[derive(Default)]
-pub(super) struct PendingCallbacks {
-    source_boss: std::sync::Mutex<Option<court_warlock::PendingSourceBoss>>,
-    boreth_deaths: std::sync::Mutex<
-        oteryn_gameplay_encounters::bosses::boreth::native_death::BorethDeathLedger,
-    >,
-    pub(super) elemental: std::sync::Mutex<std::collections::HashMap<[u8; 16], ExactActorRef>>,
-    personal: personal_encounter::Cohorts,
-    temporary: std::sync::Mutex<Vec<creature_effects::TemporaryActor>>,
-    mummy: std::sync::Mutex<std::collections::HashMap<GameSessionId, mummy::Pending>>,
-    scene_item_receipts: scene_items::SceneItemReceipts,
-    #[cfg(test)]
-    pub(super) nest_draw: std::sync::atomic::AtomicU8,
-    #[cfg(test)]
-    pub(super) mound_draw: std::sync::atomic::AtomicU8,
-    #[cfg(test)]
-    pub(super) delay_scene_commit_ack: std::sync::atomic::AtomicBool,
-    #[cfg(test)]
-    pub(super) fixture_outcome_roll: std::sync::atomic::AtomicU8,
-    #[cfg(test)]
-    pub(super) lose_coffin_delivery_ack: std::sync::atomic::AtomicBool,
-    #[cfg(test)]
-    pub(super) lose_source_boss_commit_ack: std::sync::atomic::AtomicBool,
-    #[cfg(test)]
-    pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
-    endurance: std::sync::Mutex<endurance::Trials>,
-    target_lanes: std::sync::Mutex<target_range::Lanes>,
-    fuses: std::sync::Mutex<fuses::Fuses>,
-    scripts: std::sync::Mutex<scripts::Scripts>,
-    harm_wards_due_us: std::sync::atomic::AtomicU64,
-    fireworks: std::sync::Mutex<fireworks::Fireworks>,
-    shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
-    gong: std::sync::Mutex<make_believe::GongPulses>,
-    source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,
-    timed: std::sync::Mutex<scheduler::QuestScheduler<timed_encounter::TimedEncounter>>,
-    encounters: std::sync::Mutex<encounter::EncounterVisits>,
-    phosphorus_selections: std::sync::Mutex<
-        std::collections::HashMap<
-            CommandRef,
-            crate::durability::quest_world_callback::phosphorus_world::PhosphorusSelection,
-        >,
-    >,
-    timira_bonus: std::sync::Mutex<Option<timira_bonus::Attempt>>,
-    pub(super) cancelled_creature_uses: std::sync::Mutex<Vec<ExactActorRef>>,
-    ground_use_cleanup: std::sync::Mutex<Vec<definition_target::GroundUseTurn>>,
-    ground_uses: std::sync::Mutex<
-        std::collections::HashMap<GameSessionId, definition_target::PendingGroundUse>,
-    >,
-    #[cfg(any(test, feature = "test-support"))]
-    pub(super) interrupt_ground_use_after_commit: std::sync::atomic::AtomicBool,
-    records: std::sync::Mutex<std::collections::HashMap<GameSessionId, Pending>>,
-    closing: std::sync::Mutex<std::collections::HashSet<GameSessionId>>,
-    carrot_refusal:
-        std::sync::Mutex<Option<(ExactActorRef, GameSessionId, MovementPositionSnapshot)>>,
-    soul_rewards:
-        std::sync::Mutex<std::collections::HashMap<GameSessionId, soul_war_reward::Pending>>,
-    #[cfg(test)]
-    pub(super) fixture: OnceLock<Vec<Callback>>,
-    #[cfg(test)]
-    pub(super) reward_claims_fixture: OnceLock<Vec<String>>,
-    #[cfg(test)]
-    pub(super) interrupt_after_commit: std::sync::atomic::AtomicBool,
-    #[cfg(test)]
-    pub(super) phase_read_unavailable: std::sync::atomic::AtomicBool,
-    #[cfg(test)]
-    pub(super) step_fence_read_unavailable: std::sync::atomic::AtomicBool,
-    #[cfg(test)]
-    pub(super) before_commit:
-        std::sync::Mutex<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>,
-    #[cfg(test)]
-    pub(super) observed_corpse_expiry: std::sync::Mutex<Option<CorpseExpiryProbe>>,
-    #[cfg(test)]
-    pub(super) shared_switch_occurred_test: std::sync::Mutex<Option<i64>>,
-    #[cfg(test)]
-    pub(super) use_fence_read_busy: std::sync::atomic::AtomicBool,
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -298,17 +185,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
-pub(super) struct CorpseExpiryProbe {
-    pub(super) observed: tokio::sync::oneshot::Sender<tokio::time::Instant>,
-    pub(super) resume: tokio::sync::oneshot::Receiver<()>,
-}
-
-pub(super) struct PaidCallbackClose<'a> {
-    callbacks: &'a PendingCallbacks,
-    session: GameSessionId,
-}
-
 #[derive(Default)]
 pub(super) struct QuestToolUse<'a> {
     pub(super) direct: bool,
@@ -319,111 +195,6 @@ pub(super) struct QuestToolUse<'a> {
     pub(super) weapon_attack: Option<i32>,
     /// The row for a tool that no other row takes, put on the used object.
     pub(super) unmatched: Option<&'a Callback>,
-}
-
-impl Drop for PaidCallbackClose<'_> {
-    fn drop(&mut self) {
-        if let Ok(mut closing) = self.callbacks.closing.lock() {
-            closing.remove(&self.session);
-        }
-    }
-}
-
-impl PendingCallbacks {
-    pub(super) fn next_gong_due_us(&self) -> Option<u64> {
-        self.gong.lock().ok()?.next_due_us()
-    }
-
-    #[cfg(test)]
-    pub(super) fn discard_session_projection(&self, session: GameSessionId) -> bool {
-        self.records
-            .lock()
-            .is_ok_and(|mut records| records.remove(&session).is_some())
-    }
-
-    pub(super) fn begin_paid_callback_close(
-        &self,
-        session: GameSessionId,
-    ) -> Option<PaidCallbackClose<'_>> {
-        if !self.closing.lock().ok()?.insert(session) {
-            return None;
-        }
-        Some(PaidCallbackClose {
-            callbacks: self,
-            session,
-        })
-    }
-
-    fn closing(&self, session: GameSessionId) -> bool {
-        self.closing
-            .lock()
-            .map_or(true, |closing| closing.contains(&session))
-    }
-
-    pub(super) fn forget(&self, session: GameSessionId) {
-        if let Ok(mut records) = self.records.lock() {
-            records.remove(&session);
-        }
-        if let Ok(mut selections) = self.phosphorus_selections.lock() {
-            selections.retain(|command, _| command.game_session_id() != session);
-        }
-    }
-
-    pub(super) fn complete_native_quest(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        receipt: &crate::durability::quest_state::CommittedQuestTransition,
-        session: GameSessionId,
-        observed_revision: u64,
-    ) -> Result<(), UseDisposition> {
-        if !receipt.completes {
-            return Ok(());
-        }
-        if !matches!(receipt.cause, QuestCause::CreatureDeath(_))
-            || observed_revision > receipt.original_character_revision.get()
-        {
-            return Err(UseDisposition::Rejected);
-        }
-        self.personal
-            .complete(
-                runtime,
-                receipt.character_id.as_bytes(),
-                session,
-                &receipt.quest_key,
-                observed_revision,
-            )
-            .map(|_| ())
-    }
-}
-
-impl PendingCallbacks {
-    pub(super) fn next_encounter_due_us(&self) -> Option<u64> {
-        let timed = self.timed.lock().ok().and_then(|timed| timed.next_due_us());
-        let (returns, recovery) = self
-            .encounters
-            .lock()
-            .ok()
-            .map(|visits| (visits.next_due_us(), visits.next_recovery_due_us()))
-            .unwrap_or_default();
-        let trials = self
-            .shared_trials
-            .lock()
-            .ok()
-            .and_then(|trials| trials.next_due());
-        timed
-            .into_iter()
-            .chain(returns)
-            .chain(recovery)
-            .chain(trials)
-            .chain(
-                self.temporary
-                    .lock()
-                    .ok()?
-                    .iter()
-                    .map(|entry| entry.expires_at),
-            )
-            .min()
-    }
 }
 
 fn changes_carried_items(callback: &Callback) -> bool {
@@ -723,34 +494,6 @@ pub(super) fn step_command(
     CommandId::new(u64::from_be_bytes(id).max(1))
         .ok()
         .map(|id| CommandRef::new(session, id))
-}
-
-impl PendingCallbacks {
-    pub(super) fn forget_ground_use(&self, session: GameSessionId) {
-        if let Ok(mut uses) = self.ground_uses.lock() {
-            uses.remove(&session);
-        }
-    }
-
-    pub(super) fn finish_cancelled_ground_uses(&self, runtime: &mut ChannelRuntimeV1) {
-        for actor in self
-            .cancelled_creature_uses
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .drain(..)
-        {
-            if runtime.binding().runtime_scope() == actor.runtime_scope()
-                && runtime.binding().scope_generation() == actor.scope_generation()
-            {
-                runtime.retire_owner_cycle();
-            }
-        }
-        if let Ok(mut pending) = self.ground_use_cleanup.lock() {
-            for turn in pending.drain(..) {
-                turn.release(runtime);
-            }
-        }
-    }
 }
 
 #[cfg(test)]

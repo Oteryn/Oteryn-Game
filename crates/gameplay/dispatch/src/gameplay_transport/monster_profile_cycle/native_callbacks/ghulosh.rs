@@ -20,22 +20,3 @@ pub(in crate::gameplay_transport) fn spawn_initial(
     }
     Ok(())
 }
-
-impl crate::gameplay_transport::channel_states::ChannelSessionStates {
-    pub(in crate::gameplay_transport) fn register_ghulosh(
-        &mut self,
-        template: &str,
-        runtime: &ChannelRuntimeV1,
-        room: &QualifiedNativeEntryRoom,
-        active: &crate::content::ActiveGeneration,
-    ) -> Result<(), crate::gameplay_transport::activity_runtime::ActivityRuntimeRegistrationError>
-    {
-        self.spell_states
-            .get_mut()
-            .native_callbacks
-            .register_ghulosh(template, runtime, room, active)
-            .map_err(|_| {
-                crate::gameplay_transport::activity_runtime::ActivityRuntimeRegistrationError::ContentUnavailable
-            })
-    }
-}

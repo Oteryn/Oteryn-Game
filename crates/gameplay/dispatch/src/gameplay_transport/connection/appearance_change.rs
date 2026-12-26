@@ -8,6 +8,8 @@ use oteryn_protocol_oteryn::appearance as wire;
 use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;
 use std::collections::BTreeMap;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::appearance_change::result;
+
 // Leave time in the join window to assemble and transmit the snapshot, or
 // fall back to deferred appearance if checkout stays busy.
 const JOIN_APPEARANCE_WINDOW: std::time::Duration = std::time::Duration::from_secs(3);
@@ -378,15 +380,4 @@ impl RegressionAppearanceWire {
         }
         None
     }
-}
-
-pub(super) fn result(result: wire::ChangeResult) -> Option<(CommandStatus, Vec<u8>)> {
-    Some((
-        if matches!(result, wire::ChangeResult::Committed(_)) {
-            CommandStatus::Accepted
-        } else {
-            CommandStatus::Rejected
-        },
-        result.encode().ok()?,
-    ))
 }

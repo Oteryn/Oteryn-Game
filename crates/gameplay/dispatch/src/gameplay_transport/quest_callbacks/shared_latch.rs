@@ -4,11 +4,7 @@ use crate::map::view::EntryFacts;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::SharedLatch;
 
-pub(super) struct LatchRun {
-    pub(super) switches: Vec<(Callback, u64, u64)>,
-    participants: Vec<(ExactActorRef, GameSessionId)>,
-    pub(super) warning: Option<u64>,
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::shared_latch::LatchRun;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(

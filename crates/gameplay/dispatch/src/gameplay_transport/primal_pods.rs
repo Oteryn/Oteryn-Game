@@ -1,59 +1,48 @@
 //! Crystal201189f data-global/scripts/systems/hazard_primal.lua:23-81:
 //! physical, timestamped Primal pods.
 use super::ComposedFreshAdmission;
-use crate::content::native_cell_lookup::{BundleCollisionIndex, NativeMovementCollisionIndex};
+use super::source_volatile_items::SourceVolatileProjectionOwner as _;
+use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::foundation::owner_timer::SemanticTimeMicros;
-use crate::foundation::{
-    ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, RuntimeScopeRefV1,
-};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
 use crate::map::boot::BundleCollisionIndexExt;
-use crate::map::overlay::TilePos;
 use crate::map::view::{EntrySource, MapFacts};
-use std::sync::{Arc, Mutex};
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::primal_pods::{
+    Impact, POD, Pin, Pod, Projection, tile,
+};
 
 // Crystal config.lua.dist:247,255-259, exact201189f source defaults.
 const DAMAGE_TIME_MS: u64 = 2_000;
 const SPAWN_TIME_MS: u64 = 4_000;
 const DAMAGE_PERCENT: u64 = 5;
-const POD: u16 = 39176; // data/items/items.xml:71987 (00ce02a5 pinned donor).
 // Crystal src/utils/utils_definitions.hpp:56,66-67.
 const DRAW_BLOOD: u16 = 1;
 const TELEPORT: u16 = 11;
 const ENERGY_HIT: u16 = 12;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Pin {
-    scope: RuntimeScopeRefV1,
-    generation: u64,
-    content: [u8; 32],
-    frame: [u8; 32],
-    map: [u8; 32],
-}
-impl Pin {
-    fn current(runtime: &ChannelRuntimeV1) -> Option<Self> {
-        runtime.owner_fence().ok()?;
-        Some(Self {
-            scope: runtime.binding().runtime_scope(),
-            generation: runtime.binding().scope_generation().get(),
-            content: runtime.content_pin().server_artifact_digest(),
-            frame: runtime.content_pin().frame_binding_digest(),
-            map: runtime.content_pin().map_revision_digest(),
-        })
-    }
+/// The use of the Pod projection, which reaches the admission.
+trait ProjectionOwner: Sized {
+    fn current(
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        runtime: &ChannelRuntimeV1,
+    ) -> Option<Self>;
+    fn create(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        runtime: &ChannelRuntimeV1,
+        position: MovementLocalPosition,
+    ) -> Option<u64>;
+    fn effect(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        runtime: &ChannelRuntimeV1,
+        position: MovementLocalPosition,
+        effect: u16,
+    ) -> bool;
 }
 
-enum Projection {
-    Bundle(BundleCollisionIndex),
-    Source(Arc<super::source_volatile_items::SourceVolatileProjection>),
-}
-fn tile(position: MovementLocalPosition) -> Option<TilePos> {
-    Some(TilePos {
-        x: position.x.try_into().ok()?,
-        y: position.y.try_into().ok()?,
-        floor: i8::try_from(position.floor.checked_neg()?).ok()?,
-    })
-}
-impl Projection {
+impl ProjectionOwner for Projection {
     fn current(
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         runtime: &ChannelRuntimeV1,
@@ -106,13 +95,6 @@ impl Projection {
             }
         }
     }
-    fn remove(&self, position: MovementLocalPosition, key: u64) -> bool {
-        match self {
-            Self::Source(projection) => projection.remove_pod(position, key),
-            Self::Bundle(index) => tile(position)
-                .is_some_and(|position| index.map().facts.remove_movement_item(position, key, POD)),
-        }
-    }
     fn effect(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -127,36 +109,6 @@ impl Projection {
         }
     }
 }
-
-struct Impact {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    character: [u8; 16],
-    lease: u64,
-    amount: u32,
-}
-struct Pod {
-    pin: Pin,
-    projection: Projection,
-    position: MovementLocalPosition,
-    key: Option<u64>,
-    created_ms: u64,
-    impact: Option<Impact>,
-}
-impl Pod {
-    fn consume(&mut self) -> bool {
-        self.key
-            .take()
-            .is_some_and(|key| self.projection.remove(self.position, key))
-    }
-}
-impl Drop for Pod {
-    fn drop(&mut self) {
-        self.consume();
-    }
-}
-#[derive(Default)]
-pub(super) struct State(Mutex<Vec<Pod>>);
 
 fn damage(max_health: u32, hazard: u16) -> Option<u32> {
     // hazard_primal.lua:42-48: ceil each percentage separately, then add500.

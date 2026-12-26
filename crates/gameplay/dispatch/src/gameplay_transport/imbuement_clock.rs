@@ -12,7 +12,7 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::ImbuementCheckpointFailure;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::{
-    FightSource, ImbuementAvailability, ImbuementClock, ImbuementClocks, LiveImbuements,
+    FightSource, ImbuementAvailability, ImbuementClock, LiveImbuements,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::LiveWeightOwner;
 

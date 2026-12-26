@@ -4,6 +4,9 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::CommandRef;
 use oteryn_protocol_oteryn::npc_service::TRAVEL_CONFIRMATION_TIMEOUT_SECONDS;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::guild_bank::Pending;
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::guild_bank::{Context, Step};
+
 #[derive(Clone, Copy)]
 pub(super) struct Conversation<'a> {
     pub intent: &'a NpcTalkIntent,
@@ -12,28 +15,6 @@ pub(super) struct Conversation<'a> {
     pub catalogue_revision: u64,
     pub conversation_generation: u64,
     pub npc_key: &'a str,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-struct Context {
-    fence: CurrentCharacterItemFence,
-    npc: EntityRef,
-    catalogue_revision: u64,
-    conversation_generation: u64,
-}
-
-#[derive(Clone)]
-pub(super) struct Pending {
-    context: Context,
-    expires_at_ms: u64,
-    step: Step,
-}
-
-#[derive(Clone)]
-enum Step {
-    Amount,
-    Recipient(u64),
-    Confirm(u64, String),
 }
 
 pub(super) enum TalkStep {

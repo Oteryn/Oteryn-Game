@@ -20,15 +20,12 @@ use crate::gameplay_transport::item_view::{
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::SAVED_BEFORE_COMMAND;
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, wire_slot};
 use oteryn_protocol_oteryn::world_object::PotionUtterance;
-use std::sync::{Mutex, PoisonError};
 use tokio::time::Instant;
 
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::QuickLooted;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::{PLANS, SAVED_WITHIN, entry_of};
 
-/// How long the world bonuses of potions stand, and when they are too old to be used.
-const BONUS_FRESH: Duration = Duration::from_secs(30);
-const BONUS_LIMIT: Duration = Duration::from_secs(120);
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::Bonus;
 
 /// A USE of something carried, as the route resolved it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,43 +59,6 @@ pub enum StoredItems {
     Saved,
     /// The save is late. The command is refused, and nothing has happened.
     Behind,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Bonus {
-    read: Instant,
-    vintage: bool,
-    colours: bool,
-}
-
-/// The world bonuses of potions on this Channel. A leaf lock.
-#[derive(Debug, Default)]
-pub(in crate::gameplay_transport) struct PotionBonuses(Mutex<(Option<Instant>, Option<Bonus>)>);
-
-impl PotionBonuses {
-    fn known(&self, now: Instant) -> Option<Bonus> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .1
-            .filter(|bonus| now.saturating_duration_since(bonus.read) < BONUS_LIMIT)
-    }
-
-    /// True for the one caller that reads them now.
-    fn claim(&self, now: Instant) -> bool {
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let due = state
-            .0
-            .is_none_or(|asked| now.saturating_duration_since(asked) >= BONUS_FRESH);
-        if due {
-            state.0 = Some(now);
-        }
-        due
-    }
-
-    fn keep(&self, bonus: Bonus) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).1 = Some(bonus);
-    }
 }
 
 type Answer = (UseDisposition, Option<PotionUtterance>);

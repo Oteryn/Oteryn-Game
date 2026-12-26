@@ -1,31 +1,24 @@
 //! NPC departures share one travel hold and arrival owner, including free Newhaven routes.
 use super::npc_command::host::{
-    AdmissionRetryBudget, NpcHost, NpcOwner, SecureIdentifiers, UseCommand,
-    lock_runtime_and_spell_states,
+    AdmissionRetryBudget, NpcHost, NpcOwner, UseCommand, lock_runtime_and_spell_states,
 };
 use super::npc_travel::{FrozenTravel, TravelCapture, TravelHoldSlot};
 use super::{npc_command, npc_trade_command};
 use crate::content::newhaven_travel::NewhavenRoute;
-use crate::durability::character_last_position::FinalLastPosition;
 use crate::durability::npc_travel::{PendingArrival, TravelOccurrence, TravelRefusal};
 use crate::foundation::{ExactActorRef, GameSessionId};
-use oteryn_gameplay_npc::travel_prompt::{TravelConfirmation, TravelPrompt};
+use oteryn_gameplay_npc::travel_prompt::TravelConfirmation;
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
-use std::collections::HashMap;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::newhaven_travel::Prompt;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::newhaven_travel::{
+    Departure, Invocation, NewhavenTravel,
+};
 
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     pub static PAID_CONFIRMATION_FENCE: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-}
-
-type Prompt = TravelPrompt<NewhavenRoute, (EntityRef, u64, u64)>;
-
-#[derive(Clone)]
-pub enum Departure {
-    Tutorial(NewhavenRoute),
-    Quest(Box<super::npc_command::catalogue::teleport::DepartureProof>),
-    Paid(Box<crate::durability::npc_travel::PaidTravelRequest>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -34,70 +27,8 @@ pub enum TravelOutcome {
     Refused(TravelRefusal),
 }
 
-pub struct Invocation {
-    pub actor: ExactActorRef,
-    pub npc: EntityRef,
-    pub capture: TravelCapture,
-    pub frozen: FrozenTravel,
-    pub route: Departure,
-    pub slot: TravelHoldSlot,
-    pub committed: bool,
-    pub placed: Option<FinalLastPosition>,
-}
-
-#[derive(Default)]
-pub struct NewhavenTravel {
-    prompts: std::sync::Mutex<HashMap<GameSessionId, Prompt>>,
-    paid_prompts: std::sync::Mutex<HashMap<GameSessionId, paid::Prompt>>,
-    pub holds: std::sync::Mutex<HashMap<GameSessionId, Invocation>>,
-    #[cfg(any(test, feature = "test-support"))]
-    jack_fate_test_roll: std::sync::Mutex<Option<bool>>,
-}
-
 #[path = "paid_travel.rs"]
 mod paid;
-
-impl NewhavenTravel {
-    fn roll_jack_fate_storm(&self) -> Option<bool> {
-        #[cfg(any(test, feature = "test-support"))]
-        if let Some(roll) = self.jack_fate_test_roll.lock().ok()?.take() {
-            return Some(roll);
-        }
-        SecureIdentifiers::random::<1>().map(|sample| sample[0] & 7 == 0)
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn set_jack_fate_test_roll(&self, roll: bool) -> bool {
-        self.jack_fate_test_roll.lock().is_ok_and(|mut slot| {
-            *slot = Some(roll);
-            true
-        })
-    }
-
-    pub fn held(&self, session: GameSessionId) -> bool {
-        self.holds.lock().map_or(true, |holds| {
-            holds.get(&session).is_some_and(|held| held.slot.is_held())
-        })
-    }
-    pub fn forget(&self, session: GameSessionId) {
-        if let Ok(mut prompts) = self.paid_prompts.lock() {
-            prompts.remove(&session);
-        }
-        if let Ok(mut prompts) = self.prompts.lock() {
-            prompts.remove(&session);
-        }
-        if let Ok(mut holds) = self.holds.lock() {
-            holds.remove(&session);
-        }
-    }
-    pub fn death(&self, session: GameSessionId) {
-        if let Ok(mut holds) = self.holds.lock()
-            && let Some(held) = holds.get_mut(&session)
-        {
-            held.slot.cancel_for_death();
-        }
-    }
-}
 
 impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
     pub async fn newhaven_talk(

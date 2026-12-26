@@ -22,7 +22,7 @@ use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_house::gameplay_transport::house_query::host::{
-    HouseCommands, HouseHost, HouseOwner,
+    HouseHost, HouseOwner,
 };
 use oteryn_protocol_oteryn::house::{self as wire, HouseDisposition as D};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -68,46 +68,6 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             owners: self,
             host: self,
         })
-    }
-}
-
-// A method that calls one of the same name calls the inherent one.
-impl HouseCommands for SessionCommands {
-    fn pending(&self, command: CommandRef) -> bool {
-        SessionCommands::pending(self, command)
-    }
-
-    fn mark_bed_use(&self, command: CommandRef) {
-        SessionCommands::mark_bed_use(self, command);
-    }
-
-    fn pending_bed_use(&self, lost: &AdmittedSession) -> Option<CommandRef> {
-        SessionCommands::pending_bed_use(self, lost)
-    }
-
-    fn complete_item_use(&self, command: CommandRef, disposition: UseDisposition) -> Option<()> {
-        SessionCommands::complete_item_use(self, command, disposition)
-    }
-
-    fn remember_use_wire(&self, command: CommandRef, wire: &[u8]) -> Option<()> {
-        SessionCommands::remember_use_wire(self, command, wire)
-    }
-
-    fn bind_use_receipt(
-        &self,
-        command: CommandRef,
-        wire: &[u8],
-        receipt: UseReceipt,
-    ) -> Option<()> {
-        SessionCommands::bind_use_receipt(self, command, wire, receipt)
-    }
-
-    fn set_use_receipt(&self, command: CommandRef, receipt: Option<UseReceipt>) {
-        SessionCommands::set_use_receipt(self, command, receipt);
-    }
-
-    fn wait_for_use_receipt(&self, command: CommandRef) {
-        SessionCommands::wait_for_use_receipt(self, command);
     }
 }
 

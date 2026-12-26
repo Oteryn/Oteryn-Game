@@ -15,9 +15,12 @@ use crate::gameplay_transport::{
 use crate::map::{overlay::AddedItem, view::EntryFacts};
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, sync::Mutex, time::Duration};
+use std::time::Duration;
 
-type SceneKey = ([u8; 32], u64, u64);
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scene_items::{
+    SceneKey, SceneOpening, SceneReceiptIntent,
+};
+
 /// Item, source tile, destination tile and the exact ground definition a
 /// single-item ground move must still find at commit.
 type SceneItem = (
@@ -27,89 +30,6 @@ type SceneItem = (
     Option<crate::durability::item_mint::TypedDefinitionRef>,
 );
 const SCENE_RESOLUTION_BUDGET: Duration = Duration::from_secs(2);
-
-#[derive(Clone)]
-struct SceneReceiptIntent {
-    character: crate::domain::CharacterId,
-    original_use: Option<CommandRef>,
-    command: CommandRef,
-    request: LoopMoveRequest,
-    ground_arrival: Option<movement::GroundSceneArrival>,
-    opening: Option<SceneOpening>,
-}
-
-#[derive(Clone)]
-struct SceneOpening {
-    callback: String,
-    revision: u64,
-    after: EntryFacts,
-    generation: u64,
-}
-
-#[derive(Default)]
-pub(super) struct SceneItemReceipts(Mutex<HashMap<SceneKey, (SceneReceiptIntent, bool)>>);
-
-struct SceneReceiptAttempt<'a> {
-    receipts: &'a SceneItemReceipts,
-    key: SceneKey,
-    intent: SceneReceiptIntent,
-    settled: bool,
-}
-
-impl Drop for SceneReceiptAttempt<'_> {
-    fn drop(&mut self) {
-        let mut records = self
-            .receipts
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if self.settled {
-            records.remove(&self.key);
-        } else if let Some((_, busy)) = records.get_mut(&self.key) {
-            *busy = false;
-        }
-    }
-}
-
-impl SceneItemReceipts {
-    pub(super) fn has_session(&self, session: GameSessionId) -> bool {
-        self.0.lock().map_or(true, |records| {
-            records
-                .values()
-                .any(|(intent, _)| intent.command.game_session_id() == session)
-        })
-    }
-
-    /// Reserve one writer or receipt reader for this placement. Cancellation
-    /// leaves the exact batch receipt available for the next caller.
-    fn claim(
-        &self,
-        key: SceneKey,
-        new: Option<SceneReceiptIntent>,
-    ) -> Result<Option<SceneReceiptAttempt<'_>>, ()> {
-        use std::collections::hash_map::Entry;
-        let mut records = self.0.lock().map_err(|_| ())?;
-        let intent = match (records.entry(key), new) {
-            (Entry::Vacant(entry), Some(intent)) => {
-                entry.insert((intent.clone(), true));
-                intent
-            }
-            (Entry::Occupied(mut entry), None) if !entry.get().1 => {
-                let (intent, busy) = entry.get_mut();
-                *busy = true;
-                intent.clone()
-            }
-            (Entry::Vacant(_), None) => return Ok(None),
-            _ => return Err(()),
-        };
-        Ok(Some(SceneReceiptAttempt {
-            receipts: self,
-            key,
-            intent,
-            settled: false,
-        }))
-    }
-}
 
 pub(super) struct ScenePublication {
     pub(super) map: crate::map::facts::PreparedSceneClose,

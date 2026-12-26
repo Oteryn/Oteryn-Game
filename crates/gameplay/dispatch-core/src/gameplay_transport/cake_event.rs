@@ -2,6 +2,8 @@
 //! and data-global/scripts/lib/a_piece_of_cake_config.lua:127-185,508-512:
 //! normal fixed-map USE and the existing terrain projection.
 
+use crate::durability::cake_event::CakeMapSource;
+
 pub const SEASON_REGENERATION_KEY: &str = "world.season.regeneration";
 
 pub const SEASON_REGENERATION_SUB_ID: u32 = 615;
@@ -111,4 +113,42 @@ pub fn apply_world_regeneration(
     state.apply_batch_conditions(&expected, &next).ok()?;
     state.source_set_batch_revision(revision);
     Some(())
+}
+
+pub type CachedCakeMapSources = ([u8; 32], [u8; 32], Vec<CakeMapSource>);
+
+#[derive(Default)]
+pub struct SourceCache(pub std::sync::Mutex<Option<CachedCakeMapSources>>);
+
+/// Shared by the Channel and its House residents. Periodic actor ticks only read it.
+#[derive(Default)]
+pub struct BonusCache(
+    pub std::sync::Mutex<Option<BonusSample>>,
+    pub std::sync::Mutex<Option<(std::time::Instant, u32)>>,
+);
+
+pub struct BonusSample {
+    pub checked_at: std::time::Instant,
+    pub expires_at: Option<std::time::Instant>,
+}
+
+impl BonusCache {
+    pub fn publish(
+        &self,
+        checked_at: std::time::Instant,
+        bonus: Option<crate::durability::cake_event::CakeWorldBonus>,
+    ) {
+        if let Ok(mut cache) = self.0.lock()
+            && cache
+                .as_ref()
+                .is_none_or(|sample| sample.checked_at <= checked_at)
+        {
+            *cache = Some(BonusSample {
+                checked_at,
+                expires_at: bonus.and_then(|bonus| {
+                    checked_at.checked_add(std::time::Duration::from_millis(bonus.remaining_ms))
+                }),
+            });
+        }
+    }
 }

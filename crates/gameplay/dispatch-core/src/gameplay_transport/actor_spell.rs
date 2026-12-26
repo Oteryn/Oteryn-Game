@@ -25,6 +25,7 @@ pub mod spell_periodic;
 pub mod training_save;
 pub mod world_item_cast;
 
+pub use activity_transfer::PreparedActivitySpellStates;
 use super::spell_cooldowns::CooldownCommit;
 use crate::ability::creature_bite::CreatureBiteVitals;
 use crate::ability::creature_bite::CreatureHit;

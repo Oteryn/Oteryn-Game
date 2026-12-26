@@ -7,31 +7,13 @@ use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::npc_service::{NpcConversation, NpcConversationState};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::newhaven_travel::paid::Prompt;
+use oteryn_gameplay_dispatch_core::gameplay_transport::newhaven_travel::paid::contains_whole_keyword;
+
 #[path = "paid_travel/ghostship.rs"]
 mod ghostship;
 #[path = "paid_travel/quest_confirmation.rs"]
 mod quest_confirmation;
-
-#[derive(Clone)]
-pub(super) struct Prompt {
-    npc: EntityRef,
-    context: (u64, u64, String),
-    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-    opened: u64,
-    route: TravelRoute,
-    fare: u64,
-    ghostship_warning_acknowledged: bool,
-    introduce_passage: bool,
-    storm_roll: Option<bool>,
-    departure_confirmed: bool,
-}
-
-fn contains_whole_keyword(text: &str, keyword: &str) -> bool {
-    text.match_indices(keyword).any(|(start, matched)| {
-        !text[..start].ends_with(char::is_alphanumeric)
-            && !text[start + matched.len()..].starts_with(char::is_alphanumeric)
-    })
-}
 
 fn open_conversation(npc: EntityRef) -> NpcConversation {
     NpcConversation {

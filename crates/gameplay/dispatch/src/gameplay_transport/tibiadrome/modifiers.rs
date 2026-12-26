@@ -15,40 +15,10 @@ use oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::{
 pub(super) use test_context::mechanics_test_opponent;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use test_context::select as select_test_modifier;
-pub(super) struct ModifierOwner {
-    state: DromeModifierState,
-    pending: Vec<PendingEffect>,
-    ordinal: u64,
-    melee_ordinal: u64,
-    admission_size: Option<usize>,
-    hazards: Vec<wire::DromeHazard>,
-}
-struct PendingEffect {
-    effect: Effect,
-    death_source: Option<ExactActorRef>,
-}
-impl PendingEffect {
-    fn ordinary(effect: Effect) -> Self {
-        Self {
-            effect,
-            death_source: None,
-        }
-    }
-}
-impl ModifierOwner {
-    pub(super) fn begin_wave(&mut self, wave: u32, now: u64, players: usize) -> bool {
-        let admission = *self.admission_size.get_or_insert(players);
-        self.pending.clear();
-        self.hazards.clear();
-        self.state.begin_wave(wave, now, admission).is_ok()
-    }
-    pub(super) fn settled(&self) -> bool {
-        self.pending.is_empty()
-    }
-    pub(super) fn selected(&self) -> [DromeModifier; 2] {
-        self.state.selected()
-    }
-}
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::modifiers::ModifierOwner;
+use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::modifiers::PendingEffect;
+
 /// Build a run from the durable rotation and the current Channel's admitted map and pool.
 pub(super) fn qualified_context(
     owner: &ComposedFreshAdmission<'_, '_, '_>,

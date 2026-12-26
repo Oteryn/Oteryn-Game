@@ -5,6 +5,7 @@ use super::projection::{DatabaseResult, project};
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, team_finder};
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::host::{AdmittedSession, SocialHost, SocialOwner};
+use crate::gameplay_transport::team_finder_leader::TeamFinderNoticeDelivery as _;
 use oteryn_protocol_oteryn::team_finder_members::*;
 use sha2::{Digest, Sha256};
 

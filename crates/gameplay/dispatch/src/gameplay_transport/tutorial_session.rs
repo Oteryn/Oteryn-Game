@@ -11,148 +11,12 @@ use oteryn_gameplay_quests::tutorial::{
     tutorial_transition,
 };
 use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
-use std::collections::{HashMap, VecDeque};
-use std::sync::Mutex;
 
-#[derive(Default)]
-struct TutorialSession {
-    notices: VecDeque<TutorialNotice>,
-    inventory_changed: bool,
-    vocation: Option<super::vocation_choice::RetainedNpcVocation>,
-    /// The committed progress as last read, so a step does not ask for it again. A Character
-    /// without a row is kept as `Departed`: neither owes a step anything.
-    progress: Option<TutorialProgress>,
-    /// Moves on with every write of the progress; a read that started before it is not kept.
-    progress_epoch: u64,
-}
-
-#[derive(Default)]
-pub(super) struct TutorialSessions(Mutex<HashMap<GameSessionId, TutorialSession>>);
-
-impl TutorialSessions {
-    pub(super) fn vocation(
-        &self,
-        session: GameSessionId,
-    ) -> Result<Option<super::vocation_choice::RetainedNpcVocation>, ()> {
-        Ok(self
-            .0
-            .lock()
-            .map_err(|_| ())?
-            .get(&session)
-            .and_then(|state| state.vocation.clone()))
-    }
-    pub(super) fn retain_vocation(
-        &self,
-        session: GameSessionId,
-        retained: super::vocation_choice::RetainedNpcVocation,
-    ) -> bool {
-        let Ok(mut sessions) = self.0.lock() else {
-            return false;
-        };
-        let pending = &mut sessions.entry(session).or_default().vocation;
-        if pending.as_ref().is_some_and(|old| old != &retained) {
-            return false;
-        }
-        *pending = Some(retained);
-        true
-    }
-    pub(super) fn clear_vocation(
-        &self,
-        session: GameSessionId,
-        occurrence: crate::durability::character_build::BuildOccurrence,
-    ) {
-        if let Ok(mut sessions) = self.0.lock()
-            && let Some(state) = sessions.get_mut(&session)
-            && state
-                .vocation
-                .as_ref()
-                .is_some_and(|retained| retained.request.occurrence == occurrence)
-        {
-            state.vocation = None;
-        }
-    }
-
-    fn progress(&self, session: GameSessionId) -> (Option<TutorialProgress>, u64) {
-        self.0.lock().map_or((None, 0), |sessions| {
-            sessions
-                .get(&session)
-                .map_or((None, 0), |state| (state.progress, state.progress_epoch))
-        })
-    }
-
-    fn retain_progress(&self, session: GameSessionId, epoch: u64, progress: TutorialProgress) {
-        if let Ok(mut sessions) = self.0.lock() {
-            let state = sessions.entry(session).or_default();
-            if state.progress_epoch == epoch {
-                state.progress = Some(progress);
-            }
-        }
-    }
-
-    /// The stored progress was, or may have been, written: the next step reads it again.
-    pub(super) fn progress_changed(&self, session: GameSessionId) {
-        if let Ok(mut sessions) = self.0.lock() {
-            let state = sessions.entry(session).or_default();
-            state.progress = None;
-            state.progress_epoch = state.progress_epoch.wrapping_add(1);
-        }
-    }
-
-    /// Whether a step from `cell` can still owe a tutorial transition.
-    pub(super) fn step_owes_progress(
-        &self,
-        session: GameSessionId,
-        cell: MovementLocalPosition,
-    ) -> bool {
-        past_islet(cell)
-            && self
-                .progress(session)
-                .0
-                .is_none_or(|progress| owed(progress, cell) != (false, false))
-    }
-
-    pub(super) fn notice(&self, session: GameSessionId, notice: TutorialNotice) {
-        if let Ok(mut sessions) = self.0.lock() {
-            let queue = &mut sessions.entry(session).or_default().notices;
-            // A slow client cannot turn repeated hole attempts into an unbounded queue.
-            if queue.len() < 8 {
-                queue.push_back(notice);
-            }
-        }
-    }
-
-    pub(super) fn take(&self, session: GameSessionId) -> Option<TutorialNotice> {
-        self.0.lock().ok()?.get_mut(&session)?.notices.pop_front()
-    }
-
-    pub(super) fn discard_notices(&self, session: GameSessionId) {
-        if let Ok(mut sessions) = self.0.lock()
-            && let Some(state) = sessions.get_mut(&session)
-        {
-            state.notices.clear();
-        }
-    }
-
-    pub(super) fn inventory_changed(&self, session: GameSessionId) {
-        if let Ok(mut sessions) = self.0.lock() {
-            sessions.entry(session).or_default().inventory_changed = true;
-        }
-    }
-
-    pub(super) fn take_inventory_changed(&self, session: GameSessionId) -> bool {
-        self.0.lock().is_ok_and(|mut sessions| {
-            sessions
-                .get_mut(&session)
-                .is_some_and(|state| std::mem::take(&mut state.inventory_changed))
-        })
-    }
-
-    pub(super) fn forget(&self, session: GameSessionId) {
-        if let Ok(mut sessions) = self.0.lock() {
-            sessions.remove(&session);
-        }
-    }
-}
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::tutorial_session::TutorialSessions;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::tutorial_session::tutorial_cell;
+use oteryn_gameplay_dispatch_core::gameplay_transport::tutorial_session::{owed, past_islet};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn complete_tutorial_islet_admission(
@@ -437,20 +301,6 @@ const NO_PROGRESS: TutorialProgress = TutorialProgress {
     corruptor: false,
 };
 
-/// The land behind the forcefield, where a position proves that it was crossed.
-fn past_islet(cell: MovementLocalPosition) -> bool {
-    tutorial_cell(cell) && !((32532..=32539).contains(&cell.x) && (32511..=32518).contains(&cell.y))
-}
-
-/// The forcefield and hunting transitions that `progress` still owes at `cell`, which is
-/// [`past_islet`]. The forcefield arms the hunting hint.
-fn owed(progress: TutorialProgress, cell: MovementLocalPosition) -> (bool, bool) {
-    let forcefield = progress.step == TutorialStep::Islet;
-    let hunting = matches!((cell.x, cell.y, cell.floor), (32561 | 32562, 32485, 7))
-        && (forcefield || progress.hunting);
-    (forcefield, hunting)
-}
-
 fn tutorial_failure(error: CharacterProgressionError) -> LaneStepError {
     match error {
         CharacterProgressionError::Unavailable(error) => LaneStepError::classify(&error),
@@ -495,8 +345,4 @@ fn settled_or_missing_progress_owes_a_step_nothing_until_it_is_written() -> Resu
     assert!(sessions.step_owes_progress(session, land));
     assert_eq!(owed(progress, hunting), (true, true));
     Ok(())
-}
-
-pub(super) fn tutorial_cell(cell: MovementLocalPosition) -> bool {
-    crate::content::newhaven_tutorial_land::contains(cell.x, cell.y, cell.floor)
 }

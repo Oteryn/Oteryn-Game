@@ -19,13 +19,15 @@ use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::loop_training::{TrainingContext, TrainingLogout};
 use crate::foundation::{ExactActorRef, GameSessionId};
-use oteryn_gameplay_progression::loop_training::TrainingRates;
 use oteryn_protocol_oteryn::loop_training::{
     CAPABILITY_OFFLINE_TRAINING_CHOICE_V1, CAPABILITY_TRAINING_V1, OfflineTrainingSkills,
     TrainingResult,
 };
-use std::{collections::HashMap, sync::Arc};
-use tokio::sync::Mutex;
+use std::sync::Arc;
+
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::TrainingRuntime;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -37,62 +39,6 @@ tokio::task_local! {
 tokio::task_local! {
     pub(in crate::gameplay_transport) static LOGOUT_TRAINING_FENCE_BARRIER:
         Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-}
-
-pub(in crate::gameplay_transport) struct TrainingRuntime {
-    pub config: Option<Arc<TrainingRates>>,
-    sessions: Mutex<HashMap<GameSessionId, Session>>,
-}
-#[derive(Default)]
-struct Session {
-    selected: Option<(CurrentCharacterItemFence, usize)>,
-    exercise: Arc<Mutex<ExerciseSession>>,
-}
-
-#[derive(Default)]
-struct ExerciseSession {
-    start: Arc<Mutex<()>>,
-    run: Option<exercise::Run>,
-    ready_at_us: u64,
-    last_weapon: Option<crate::durability::exercise_training::TrainingWeapon>,
-}
-impl TrainingRuntime {
-    async fn exercise_session(
-        &self,
-        session: GameSessionId,
-    ) -> Option<Arc<Mutex<ExerciseSession>>> {
-        self.sessions
-            .lock()
-            .await
-            .get(&session)
-            .map(|state| Arc::clone(&state.exercise))
-    }
-
-    async fn exercise_session_for_start(
-        &self,
-        session: GameSessionId,
-    ) -> Arc<Mutex<ExerciseSession>> {
-        let mut sessions = self.sessions.lock().await;
-        Arc::clone(&sessions.entry(session).or_default().exercise)
-    }
-
-    pub(in crate::gameplay_transport) async fn forget(&self, session: GameSessionId) {
-        self.sessions.lock().await.remove(&session);
-    }
-}
-impl Default for TrainingRuntime {
-    fn default() -> Self {
-        let config = TrainingRates::from_json(include_bytes!(
-            "../../../../../../rulesets/training/crystal-201189f-v1.json"
-        ))
-        .ok()
-        .filter(|rates| rates.enabled)
-        .map(Arc::new);
-        Self {
-            config,
-            sessions: Mutex::new(HashMap::new()),
-        }
-    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {

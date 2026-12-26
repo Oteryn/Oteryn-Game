@@ -1,6 +1,7 @@
 //! Core part of `gameplay_transport::capabilities`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use oteryn_protocol_oteryn::capability_tables;
+pub use oteryn_protocol_oteryn::capability_tables::CAPABILITY_ITEM_LOOK_V1;
 use oteryn_protocol_oteryn::capability_tables::GATED;
 use oteryn_protocol_oteryn::capability_tables::SUPERSEDED;
 use oteryn_protocol_oteryn::world_weather::CAPABILITY_WORLD_WEATHER_V1;

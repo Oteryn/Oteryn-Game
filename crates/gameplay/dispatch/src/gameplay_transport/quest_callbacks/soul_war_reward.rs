@@ -9,11 +9,7 @@ use crate::durability::reward_claim_mint::{
     RewardClaimMintError, RewardClaimMintRequest, RewardClaimRefusal,
 };
 
-#[derive(Clone)]
-pub(super) struct Pending {
-    character: crate::domain::CharacterId,
-    request: RewardClaimMintRequest,
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::soul_war_reward::Pending;
 
 fn is_source_chest(position: TilePos) -> bool {
     // Crystal201189f action-reward_soul_war.lua:4-28 registers this position.

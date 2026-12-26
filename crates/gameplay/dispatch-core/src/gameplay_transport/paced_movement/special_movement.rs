@@ -1,5 +1,6 @@
 //! Core part of `gameplay_transport::paced_movement::special_movement`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod door;
 pub mod effects;
 
 use crate::content::ReferenceResistanceKind;
@@ -16,6 +17,7 @@ use crate::map::overlay::TilePos;
 use crate::map::view::EntryFacts;
 use crate::map::view::MapFacts;
 use crate::map::view::placement_key;
+pub use door::DepartedDoorway;
 use oteryn_gameplay_domain::domain::appearance::AppearanceSelection;
 use oteryn_gameplay_domain::domain::appearance::Colours;
 use oteryn_gameplay_domain::domain::condition::ConditionType;

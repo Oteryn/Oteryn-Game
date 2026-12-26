@@ -22,6 +22,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpell
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::OwnerCopies;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_admission::QuestSession;
+use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::SessionCommands;
 use oteryn_gameplay_domain::domain::premium::PremiumGate;
 use oteryn_gameplay_progression::atelier::AtelierState;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
@@ -126,6 +127,69 @@ pub trait NpcCommands: Sync {
         command: CommandRef,
         disposition: NpcIntentDisposition,
     ) -> Option<()>;
+}
+
+impl NpcCommands for SessionCommands {
+    fn first_dispatch(&self, command: CommandRef) -> bool {
+        SessionCommands::first_dispatch(self, command)
+    }
+
+    fn complete_hireling_summon(&self, command: CommandRef, active: bool) -> Option<()> {
+        SessionCommands::complete_hireling_summon(self, command, active)
+    }
+
+    fn complete_item_use(&self, command: CommandRef, disposition: UseDisposition) -> Option<()> {
+        SessionCommands::complete_item_use(self, command, disposition)
+    }
+
+    fn pending_reconciliation(&self, command: CommandRef) -> bool {
+        SessionCommands::pending_reconciliation(self, command)
+    }
+
+    fn reconcilable(&self, command: CommandRef) -> bool {
+        SessionCommands::reconcilable(self, command)
+    }
+
+    fn complete_npc(&self, command: CommandRef, disposition: NpcIntentDisposition) -> Option<()> {
+        SessionCommands::complete_npc(self, command, disposition)
+    }
+
+    fn original_terminalized(&self, command: CommandRef) -> bool {
+        SessionCommands::original_terminalized(self, command)
+    }
+
+    fn retain_quest_dialogue(
+        &self,
+        command: CommandRef,
+        local_chat: bool,
+        disposition: NpcIntentDisposition,
+    ) -> Option<()> {
+        SessionCommands::retain_quest_dialogue(self, command, local_chat, disposition)
+    }
+
+    fn set_use_receipt(&self, command: CommandRef, receipt: Option<UseReceipt>) {
+        SessionCommands::set_use_receipt(self, command, receipt);
+    }
+
+    fn record_write(&self, command: CommandRef, write: WriteState) {
+        SessionCommands::record_write(self, command, write);
+    }
+
+    fn pending_use_receipt(
+        &self,
+        session: GameSessionId,
+        original_fence: Option<CurrentCharacterItemFence>,
+    ) -> Option<Option<(CommandRef, Vec<u8>, UseReceipt)>> {
+        SessionCommands::pending_use_receipt(self, session, original_fence)
+    }
+
+    fn complete_packed_npc_trade(
+        &self,
+        command: CommandRef,
+        disposition: NpcIntentDisposition,
+    ) -> Option<()> {
+        SessionCommands::complete_packed_npc_trade(self, command, disposition)
+    }
 }
 
 /// What the NPC feature needs from owners that the core does not hold. The dispatch implements it.

@@ -4,37 +4,12 @@
 //! what the list does not take, the clock saves by itself once a minute.
 use super::ComposedFreshAdmission;
 use super::channel_journal::ChannelJournal;
+#[cfg(test)]
+#[allow(unused_imports)]
 use super::timed_item::ItemClock;
 use super::timed_item_clock::clock_ms;
 use crate::durability::channel_batch::SaveSession;
 use crate::durability::item_timed_runtime::WornTime;
-
-/// A mark each save, but not when two rounds follow each other at once. With the 5 seconds of a
-/// round this stays below the 10 seconds that a crash may cost.
-const MARK_AFTER_MS: u64 = 4_000;
-
-impl ItemClock {
-    /// The time that the list takes now. The end of an item belongs to the clock, which changes
-    /// or burns it, and a request of the clock that waits settles its own time.
-    fn unsaved_ms(&self, now: u64) -> Option<u64> {
-        let elapsed = now.saturating_sub(self.at_ms);
-        (!self.retired
-            && self.pending.is_none()
-            && elapsed >= MARK_AFTER_MS
-            && self.deadline_ms.is_some_and(|deadline| now < deadline))
-        .then_some(elapsed)
-    }
-
-    /// What an item that is taken off now was worn since the last mark, and what it has left.
-    /// `None` when that is for the clock, as in [`Self::unsaved_ms`].
-    pub(super) fn last_wear(&self, now: u64) -> Option<(u64, u64)> {
-        let left = self
-            .deadline_ms?
-            .checked_sub(now)
-            .filter(|left| *left > 0)?;
-        (!self.retired && self.pending.is_none()).then(|| (now.saturating_sub(self.at_ms), left))
-    }
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The wear of every player here, for one round of the saver.

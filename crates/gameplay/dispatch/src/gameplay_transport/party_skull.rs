@@ -4,6 +4,8 @@ use super::connection::AdmittedSession;
 use crate::durability::DurabilityError;
 use oteryn_protocol_oteryn::party_skull::{PartyIcon, PvpStatus};
 
+#[cfg(test)]
+#[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::party_skull::PartyIconUpdates;
 
 impl ComposedFreshAdmission<'_, '_, '_> {

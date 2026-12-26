@@ -14,20 +14,11 @@ use crate::durability::{
     character_stash::{StashReceipt, StashRequest},
     command_replay::CommandReceipt,
 };
-use crate::foundation::{CommandId, CommandRef, CommandStatus, ExactActorRef};
+use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use oteryn_protocol_oteryn::stash::*;
-use oteryn_protocol_oteryn::world_interaction::WorldInteractionWireError;
 
-pub(super) fn rejected_reply(page: u32) -> StashReply {
-    StashReply {
-        outcome: StashOutcome::Rejected,
-        stowed_quantity: 0,
-        transaction: None,
-        page,
-        has_more: false,
-        rows: Vec::new(),
-    }
-}
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::stash::encode_command_reply;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::stash::rejected_reply;
 
 pub(super) fn receipt_reply(page: u32, receipt: StashReceipt) -> StashReply {
     StashReply {
@@ -36,22 +27,6 @@ pub(super) fn receipt_reply(page: u32, receipt: StashReceipt) -> StashReply {
         transaction: Some(receipt.transaction),
         ..rejected_reply(page)
     }
-}
-
-/// Encode the same typed result for world and House connections.
-pub(crate) fn encode_command_reply(
-    reply: &StashReply,
-) -> Result<(CommandStatus, Vec<u8>), WorldInteractionWireError> {
-    let payload = encode_stash_reply(reply)?;
-    if decode_stash_reply(&payload)? != *reply {
-        return Err(WorldInteractionWireError::Malformed);
-    }
-    let status = if reply.outcome == StashOutcome::Rejected && reply.transaction.is_none() {
-        CommandStatus::Rejected
-    } else {
-        CommandStatus::Accepted
-    };
-    Ok((status, payload))
 }
 
 pub(super) async fn execute(

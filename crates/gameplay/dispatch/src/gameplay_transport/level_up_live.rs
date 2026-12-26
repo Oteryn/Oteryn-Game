@@ -4,8 +4,6 @@
 //! actor's own vitals cadence then reads the committed cast facts, raises the live maxima and
 //! base speed and fills health and mana (Crystal `Player::addExperience`). Without it the actor keeps
 //! the admission maxima until it is admitted again.
-use std::collections::BTreeSet;
-use std::sync::Mutex;
 
 use super::ComposedFreshAdmission;
 use super::character_progression_binding::level_up_binding_matches;
@@ -17,48 +15,7 @@ use crate::spell::Vocation;
 use crate::spell::cast::CharacterCastFacts;
 use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 
-/// The Characters with a committed level increase not yet installed live.
-#[derive(Default)]
-pub struct LevelRefresh(Mutex<BTreeSet<CharacterId>>);
-
-impl LevelRefresh {
-    /// Called while the activity owner holds both scope lanes and the
-    /// Character revision. A settled notification follows the live Character.
-    pub(super) fn transfer_activity(
-        &self,
-        destination: &Self,
-        character: CharacterId,
-    ) -> Result<(), ()> {
-        if std::ptr::eq(self, destination) {
-            return Ok(());
-        }
-        let mut source = self.0.lock().map_err(|_| ())?;
-        let mut target = destination.0.lock().map_err(|_| ())?;
-        if source.contains(&character) {
-            target.insert(character);
-            source.remove(&character);
-        }
-        Ok(())
-    }
-
-    pub(super) fn mark(&self, characters: impl IntoIterator<Item = CharacterId>) {
-        if let Ok(mut marked) = self.0.lock() {
-            marked.extend(characters);
-        }
-    }
-
-    pub(super) fn is_marked(&self, character: CharacterId) -> bool {
-        self.0
-            .lock()
-            .is_ok_and(|marked| marked.contains(&character))
-    }
-
-    pub(super) fn unmark(&self, character: CharacterId) {
-        if let Ok(mut marked) = self.0.lock() {
-            marked.remove(&character);
-        }
-    }
-}
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::level_up_live::LevelRefresh;
 
 /// The Character of an award that crossed a level boundary, replayed awards included.
 pub(super) fn leveled_character(outcome: &ExperienceCommitOutcome) -> Option<CharacterId> {

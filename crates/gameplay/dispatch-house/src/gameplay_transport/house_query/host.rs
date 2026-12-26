@@ -46,6 +46,7 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::novelty_item_use::{
     carries_lantern_key, is_watch, lantern_feedback,
 };
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_trade_command::derived;
+use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::SessionCommands;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::{
     ItemMutationReceipt, RotationReply, UseReceipt,
 };
@@ -81,6 +82,46 @@ pub trait HouseCommands: Sync {
     -> Option<()>;
     fn set_use_receipt(&self, command: CommandRef, receipt: Option<UseReceipt>);
     fn wait_for_use_receipt(&self, command: CommandRef);
+}
+
+// A method that calls one of the same name calls the inherent one.
+impl HouseCommands for SessionCommands {
+    fn pending(&self, command: CommandRef) -> bool {
+        SessionCommands::pending(self, command)
+    }
+
+    fn mark_bed_use(&self, command: CommandRef) {
+        SessionCommands::mark_bed_use(self, command);
+    }
+
+    fn pending_bed_use(&self, lost: &AdmittedSession) -> Option<CommandRef> {
+        SessionCommands::pending_bed_use(self, lost)
+    }
+
+    fn complete_item_use(&self, command: CommandRef, disposition: UseDisposition) -> Option<()> {
+        SessionCommands::complete_item_use(self, command, disposition)
+    }
+
+    fn remember_use_wire(&self, command: CommandRef, wire: &[u8]) -> Option<()> {
+        SessionCommands::remember_use_wire(self, command, wire)
+    }
+
+    fn bind_use_receipt(
+        &self,
+        command: CommandRef,
+        wire: &[u8],
+        receipt: UseReceipt,
+    ) -> Option<()> {
+        SessionCommands::bind_use_receipt(self, command, wire, receipt)
+    }
+
+    fn set_use_receipt(&self, command: CommandRef, receipt: Option<UseReceipt>) {
+        SessionCommands::set_use_receipt(self, command, receipt);
+    }
+
+    fn wait_for_use_receipt(&self, command: CommandRef) {
+        SessionCommands::wait_for_use_receipt(self, command);
+    }
 }
 
 /// What the house feature needs from owners that the core does not hold. The dispatch implements it.

@@ -15,7 +15,7 @@ pub(super) use crate::durability::CheckoutOutcome;
 pub(super) use crate::durability::fresh_admission::FreshAdmissionStore;
 pub(super) use crate::foundation::GameSessionState;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::{
-    ChannelJournal, CommitFirst, KeptFreeze, NotReady,
+    ChannelJournal, CommitFirst, NotReady,
 };
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::join_recovery::join_name;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{

@@ -10,14 +10,8 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 use oteryn_gameplay_quests::quest::carried_demand::LULLABY_NPC;
 
-type Contact = (u64, u64, String);
-
-#[derive(Clone)]
-pub(super) struct Pending {
-    contact: Contact,
-    returning: bool,
-    confirmation: Option<(u64, NpcTalkIntent)>,
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::carried_demand::Contact;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::carried_demand::Pending;
 
 pub(super) fn prepare<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,

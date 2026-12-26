@@ -2,21 +2,17 @@
 use super::{ComposedFreshAdmission, operator_event};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
-use crate::map::overlay::{AddedItem, ChannelOverlay, TilePos, VolatileItem};
-use crate::map::view::{EntryFacts, appearance_id};
+use crate::map::overlay::{ChannelOverlay, TilePos, VolatileItem};
 use crate::monster_owner_cycle::respawn_job::RespawnExit;
 use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_domain::domain::echo_warden::{
     EchoRaidPlan, PORTAL_ITEM_ID, SPAWN_STEP_MS, WARDEN_ADDS,
 };
-use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
-use std::num::NonZeroU32;
 
-const PORTAL_KEY: &str = "oteryn:item.tibia.i54133";
-const PORTAL_MARKER: &[u8] = b"oteryn:echo-portal:v1:";
+use oteryn_gameplay_dispatch_core::gameplay_transport::echo_warden::{PORTAL_KEY, PORTAL_MARKER};
 
 /// Server-owned draws use the physical death occurrence and the admitted generation.
 pub(super) fn draw(
@@ -204,30 +200,6 @@ pub(super) fn append_portals(
             operator_event(&format!("echo_warden_portal_view_failed reason={error:?}"));
         }
     }
-}
-
-pub(super) fn portal_entry(entry: &AddedItem) -> Option<EntryFacts> {
-    let AddedItem::Volatile { item, .. } = entry else {
-        return None;
-    };
-    if item.id != u32::from(PORTAL_ITEM_ID) || item.count != 1 {
-        return None;
-    }
-    let bytes = item.attributes.strip_prefix(PORTAL_MARKER)?;
-    if bytes.len() != 20 {
-        return None;
-    }
-    let reference = NonZeroU32::new(u32::from_be_bytes(bytes[..4].try_into().ok()?))?;
-    Some(EntryFacts {
-        definition: MapDefinition::Item(reference),
-        terrain_kind: None,
-        appearance_id: appearance_id(PORTAL_KEY, None),
-        blocks_projectile: false,
-        pickupable: false,
-        bound: true,
-        count: 1,
-        sub_type: 0,
-    })
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {

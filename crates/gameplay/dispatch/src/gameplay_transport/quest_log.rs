@@ -49,6 +49,8 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::connection::quest_log
 
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::quest_log::seasonal_track;
 
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::connection::quest_log::QuestLogDomain;
+
 /// How often a connection looks for a changed copy.
 pub const QUEST_LOG_REFRESH: Duration = Duration::from_secs(1);
 
@@ -100,13 +102,6 @@ pub fn with_shared_seasons(
 enum RequestedView {
     List,
     Quest(u32),
-}
-
-/// One domain 16 payload to send: a snapshot at `to`, or a delta from `to - 1` to `to`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct QuestLogDomain {
-    pub to: u64,
-    pub payload: Vec<u8>,
 }
 
 /// The domain could not be built: the revision would wrap or a projection did not encode. The

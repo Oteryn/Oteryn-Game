@@ -185,3 +185,62 @@ impl CaptureQueue {
         );
     }
 }
+
+/// One-way, per-Instance stop/join handshake. Idle -> joined also prevents a
+/// newly discovered source owner from starting during terminal retirement.
+#[derive(Debug, Default)]
+pub struct ActivityKillSourceOwner {
+    pub state: std::sync::atomic::AtomicU8, // 0 idle, 1 running, 2 joined
+    stop: oteryn_foundation::CancellationToken,
+    changed: tokio::sync::Notify,
+}
+
+impl ActivityKillSourceOwner {
+    pub fn start(&self) -> bool {
+        self.state
+            .compare_exchange(
+                0,
+                1,
+                std::sync::atomic::Ordering::AcqRel,
+                std::sync::atomic::Ordering::Acquire,
+            )
+            .is_ok()
+    }
+    pub async fn cancelled(&self) {
+        self.stop.cancelled().await;
+    }
+    pub fn stop_requested(&self) -> bool {
+        self.stop.is_cancelled()
+    }
+    pub fn joined(&self) -> bool {
+        self.state.load(std::sync::atomic::Ordering::Acquire) == 2
+    }
+    pub fn complete(&self) {
+        self.state.store(2, std::sync::atomic::Ordering::Release);
+        self.changed.notify_waiters();
+    }
+    pub async fn stop_and_join(&self) {
+        self.stop.cancel();
+        if self
+            .state
+            .compare_exchange(
+                0,
+                2,
+                std::sync::atomic::Ordering::AcqRel,
+                std::sync::atomic::Ordering::Acquire,
+            )
+            .is_ok()
+        {
+            return;
+        }
+        loop {
+            let notified = self.changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.joined() {
+                return;
+            }
+            notified.await;
+        }
+    }
+}

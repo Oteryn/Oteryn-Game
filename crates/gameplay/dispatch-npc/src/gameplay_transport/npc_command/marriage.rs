@@ -6,24 +6,9 @@ use crate::durability::npc_marriage::{
 };
 use crate::foundation::{CommandId, CommandRef};
 
-#[derive(Clone, Copy)]
-enum Prompt {
-    Marry,
-    Name,
-    Celebrate,
-    Begin,
-    Cancel,
-    Divorce,
-}
-#[derive(Clone)]
-pub(super) struct Pending {
-    prompt: Prompt,
-    context: (u64, u64, String),
-    npc: EntityRef,
-    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-    node: ([u8; 16], u64),
-    opened: u64,
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::marriage::Pending;
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::marriage::Prompt;
+
 pub(super) enum Step {
     Ordinary,
     Reply(String),

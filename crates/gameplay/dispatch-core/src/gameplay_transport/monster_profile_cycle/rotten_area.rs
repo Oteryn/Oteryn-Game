@@ -192,3 +192,5 @@ impl AreaState {
         })
     }
 }
+
+pub type CacheKey = ([u8; 16], [u8; 32], u64);

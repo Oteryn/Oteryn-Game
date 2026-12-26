@@ -1,22 +1,15 @@
 //! The pilgrimage uses the existing NPC conversation, quest writer and replay receipt.
 use super::host::{NpcHost, NpcOwner, UseCommand};
 use super::*;
-use crate::domain::CharacterId;
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_gameplay_quests::quest::monk_shrines as quest;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::monk::Pending;
+
 pub(super) struct Step {
     context: (u64, u64, String),
     transition: Option<&'static str>,
-    reply: String,
-}
-
-#[derive(Clone)]
-pub(super) struct Pending {
-    character: CharacterId,
-    pub(super) request: QuestTransitionRequest,
-    intent: NpcTalkIntent,
     reply: String,
 }
 
