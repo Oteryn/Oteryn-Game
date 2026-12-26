@@ -1,0 +1,13 @@
+{
+  "source": "Make Believe difficulty one and Crystal 201189f spells_phosphorus_curse.lua:8-13",
+  "ticks": [300, 345, 396, 456, 524, 603, 693, 798, 917, 1055, 1213, 1395, 1605, 1845, 2122, 2441, 2807, 3228, 3712, 4269, 4909],
+  "cannons": [100, 100],
+  "plates": [20, 30],
+  "rivals": [
+    "Knight",
+    "Paladin",
+    "Sorcerer",
+    "Druid",
+    "Monk"
+  ]
+}

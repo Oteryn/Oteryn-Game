@@ -23,23 +23,17 @@ pub const BOSS_SPEED: u16 = 200;
 pub const REFLECT_PERCENT_PER_ELEMENT: u8 = 10;
 pub const SOULSNATCHER_DAMAGE_MIN: u32 = 500;
 pub const SOULSNATCHER_DAMAGE_MAX: u32 = 1_000;
-pub const BOSS_HOME: RoomPosition = RoomPosition {
-    x: 33746,
-    y: 31666,
-    floor: 14,
-};
+pub static BOSS_HOME: std::sync::LazyLock<RoomPosition> = std::sync::LazyLock::new(|| DATA.home);
+
 pub const BOSS_SPHERE_SPOT: RoomPosition = RoomPosition {
     x: 33741,
     y: 31659,
     floor: 14,
 };
-pub const SPHERE_SPAWN: RoomPosition = RoomPosition {
-    x: 33752,
-    y: 31659,
-    floor: 14,
-};
+pub static SPHERE_SPAWN: std::sync::LazyLock<RoomPosition> =
+    std::sync::LazyLock::new(|| DATA.sphere_spawn);
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Deserialize)]
 pub enum GreedMinion {
     Greedbeast,
     Soulsnatcher,
@@ -70,23 +64,11 @@ impl GreedMinion {
         }
     }
 
-    pub const fn spawn_position(self) -> RoomPosition {
+    pub fn spawn_position(self) -> RoomPosition {
         match self {
-            Self::Greedbeast => RoomPosition {
-                x: 33744,
-                y: 31666,
-                floor: 14,
-            },
-            Self::Soulsnatcher => RoomPosition {
-                x: 33747,
-                y: 31668,
-                floor: 14,
-            },
-            Self::WeakSoul | Self::StrongSoul | Self::PowerfulSoul => RoomPosition {
-                x: 33750,
-                y: 31666,
-                floor: 14,
-            },
+            Self::Greedbeast => DATA.greedbeast,
+            Self::Soulsnatcher => DATA.soulsnatcher,
+            Self::WeakSoul | Self::StrongSoul | Self::PowerfulSoul => DATA.soul,
         }
     }
 }
@@ -210,11 +192,7 @@ impl GoshnarsGreedRoom {
         self.begin_fight();
         self.opening_pending = true;
         let start = self.scheduled.len();
-        for minion in [
-            GreedMinion::Greedbeast,
-            GreedMinion::Soulsnatcher,
-            GreedMinion::WeakSoul,
-        ] {
+        for minion in DATA.opening {
             // Delay data is independent of this process's monotonic epoch.
             self.schedule_greed_spawn(minion, 0);
         }
@@ -391,7 +369,7 @@ impl GoshnarsGreedRoom {
                 GreedEffect::BossSpeed { speed: 0 },
                 GreedEffect::SpawnMonster {
                     creature_key: SOUL_SPHERE,
-                    position: SPHERE_SPAWN,
+                    position: *SPHERE_SPAWN,
                     forced: true,
                 },
                 GreedEffect::FinishBossThink { interval_ms },
@@ -474,7 +452,7 @@ impl GoshnarsGreedRoom {
         effects.extend([
             GreedEffect::BossImmune { immune: false },
             GreedEffect::BossTeleport {
-                position: BOSS_HOME,
+                position: *BOSS_HOME,
             },
             GreedEffect::BossSpeed { speed: BOSS_SPEED },
         ]);
@@ -486,3 +464,36 @@ impl GoshnarsGreedRoom {
 
 #[cfg(test)]
 mod tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue {
+    #[serde(rename = "source")]
+    _source: String,
+    home: RoomPosition,
+    sphere_spawn: RoomPosition,
+    greedbeast: RoomPosition,
+    soulsnatcher: RoomPosition,
+    soul: RoomPosition,
+    opening: [GreedMinion; 3],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/soul-war-greed/spawns.json"
+    ))
+    .expect("invalid embedded spawns")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.opening.len(), 3);
+    assert!(
+        DATA.opening
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.opening[..i].iter().any(|other| other == row))
+    );
+}

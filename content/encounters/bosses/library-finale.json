@@ -1,0 +1,54 @@
+{
+  "source": "Library finale, phase_controller/library_finale.rs:7-57,198",
+  "roles": [
+    {
+      "creature": "oteryn:creature.the_spellstealer",
+      "after": 0
+    },
+    {
+      "creature": "oteryn:creature.the_scion_of_havoc",
+      "after": 1
+    },
+    {
+      "creature": "oteryn:creature.brother_chill",
+      "after": 3
+    },
+    {
+      "creature": "oteryn:creature.brother_freeze",
+      "after": 3
+    },
+    {
+      "creature": "oteryn:creature.the_devourer_of_secrets",
+      "after": 15
+    },
+    {
+      "creature": "oteryn:creature.the_scourge_of_oblivion",
+      "after": 31
+    }
+  ],
+  "positions": [
+    [32731, 32726],
+    [32731, 32735],
+    [32721, 32734],
+    [32721, 32735],
+    [32721, 32726],
+    [32726, 32727]
+  ],
+  "raid": [
+    "oteryn:creature.rift_spawn",
+    "oteryn:creature.rift_minion",
+    "oteryn:creature.imp_intruder",
+    "oteryn:creature.ravenous_beyondling",
+    "oteryn:creature.yalahari_despoiler",
+    "oteryn:creature.invading_demon"
+  ],
+  "central_wave": [
+    [32725, 32725],
+    [32726, 32725],
+    [32727, 32725],
+    [32729, 32725],
+    [32730, 32725],
+    [32731, 32725]
+  ],
+  "breach": [32726, 32728]
+}

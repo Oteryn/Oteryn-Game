@@ -17,7 +17,7 @@ pub const CANNON_CHARGE_PER_CRYSTAL: u16 = 10;
 pub const FANATIC_COUNT: usize = 8;
 
 pub fn mimar_cannons() -> Result<ChargeCycle<2>, CarrierError> {
-    ChargeCycle::new([100, 100], 0, 45_000)
+    ChargeCycle::new(DATA.cannons, 0, 45_000)
 }
 
 pub fn mimar_crystal(created_ms: u64) -> Result<Window, CarrierError> {
@@ -25,7 +25,7 @@ pub fn mimar_crystal(created_ms: u64) -> Result<Window, CarrierError> {
 }
 
 pub fn maior_plates() -> Result<ChargeCycle<2>, CarrierError> {
-    ChargeCycle::new([20, 30], 3, 20_000)
+    ChargeCycle::new(DATA.plates, 3, 20_000)
 }
 
 /// The damage owner selects the top contributor before crediting a guardian.
@@ -50,7 +50,7 @@ pub fn fanatic_formation() -> Simultaneous<FANATIC_COUNT> {
     Simultaneous::default()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 pub enum Rival {
     Knight,
     Paladin,
@@ -60,8 +60,7 @@ pub enum Rival {
 }
 
 pub fn phosphorus_rivals() -> Result<OrderedCycle<Rival, 5>, CarrierError> {
-    use Rival::{Druid, Knight, Monk, Paladin, Sorcerer};
-    OrderedCycle::new([Knight, Paladin, Sorcerer, Druid, Monk], 40_000)
+    OrderedCycle::new(DATA.rivals, 40_000)
 }
 
 pub fn phosphorus_disruptive_energy(created_ms: u64) -> Result<Window, CarrierError> {
@@ -76,10 +75,56 @@ pub fn phosphorus_rift_damage(current_hp: u64) -> u64 {
 
 /// Crystal 201189f, spells_phosphorus_curse.lua:8-13. The Lua accumulator is
 /// multiplied before flooring each emitted tick; flooring the accumulator changes the rule.
-pub const PHOSPHORUS_CURSE_TICKS: [u32; 21] = [
-    300, 345, 396, 456, 524, 603, 693, 798, 917, 1055, 1213, 1395, 1605, 1845, 2122, 2441, 2807,
-    3228, 3712, 4269, 4909,
-];
+pub const PHOSPHORUS_CURSE_TICKS: CurseTicks = CurseTicks;
+
+// Dispatch consumes the schedule by value.
+#[derive(Clone, Copy)]
+pub struct CurseTicks;
+impl std::ops::Deref for CurseTicks {
+    type Target = [u32; 21];
+    fn deref(&self) -> &Self::Target {
+        &DATA.ticks
+    }
+}
+impl IntoIterator for CurseTicks {
+    type Item = u32;
+    type IntoIter = std::array::IntoIter<u32, 21>;
+    fn into_iter(self) -> Self::IntoIter {
+        DATA.ticks.into_iter()
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue {
+    #[serde(rename = "source")]
+    _source: String,
+    ticks: [u32; 21],
+    cannons: [u16; 2],
+    plates: [u16; 2],
+    rivals: [Rival; 5],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/bosses/summer-2026.json"
+    ))
+    .expect("invalid embedded summer-2026")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.rivals.len(), 5);
+    assert!(
+        DATA.rivals
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.rivals[..i].iter().any(|other| other == row))
+    );
+    assert!(DATA.ticks.windows(2).all(|w| w[0] < w[1]));
+}
 
 /// Admit exactly the already-authored source body. Other Summer encounters retain the
 /// typed missing closure and `W16_ADMISSION_AND_PHASE_SOURCE_MISSING` provenance marker.

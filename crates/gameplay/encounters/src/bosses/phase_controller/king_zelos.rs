@@ -9,11 +9,6 @@ pub const ATTEMPT_US: u64 = 24 * 60 * 1_000_000;
 pub const EXIT: MovementLocalPosition = at(32172, 31918, 8);
 const RITUAL_MS: u64 = 6 * 60 * 1_000;
 const RESURRECTION_MS: u64 = 30_000;
-const MAGNOR: &str = "oteryn:creature.magnor_mournbringer";
-const NARGOL: &str = "oteryn:creature.nargol_the_impaler";
-const REWAR: &str = "oteryn:creature.rewar_the_bloody";
-const RED: &str = "oteryn:creature.the_red_knight";
-const KING: &str = "oteryn:creature.king_zelos";
 const SHARD: &str = "oteryn:creature.shard_of_magnor";
 const MASS: &str = "oteryn:creature.regenerating_mass";
 const BLOOD: &str = "oteryn:creature.vampiric_blood";
@@ -30,35 +25,81 @@ const fn at(x: i32, y: i32, floor: i16) -> MovementLocalPosition {
     MovementLocalPosition { x, y, floor }
 }
 
-const NARGOL_POST: MovementLocalPosition = at(33423, 31529, 13);
-const RED_POST: MovementLocalPosition = at(33423, 31562, 13);
-const REWAR_POST: MovementLocalPosition = at(33463, 31562, 13);
-const KING_POST: MovementLocalPosition = at(33443, 31545, 13);
+static NARGOL_POST: std::sync::LazyLock<MovementLocalPosition> = std::sync::LazyLock::new(|| {
+    let (x, y, floor) = DATA.nargol_post;
+    at(x, y, floor)
+});
+
+static RED_POST: std::sync::LazyLock<MovementLocalPosition> = std::sync::LazyLock::new(|| {
+    let (x, y, floor) = DATA.red_post;
+    at(x, y, floor)
+});
+
+static REWAR_POST: std::sync::LazyLock<MovementLocalPosition> = std::sync::LazyLock::new(|| {
+    let (x, y, floor) = DATA.rewar_post;
+    at(x, y, floor)
+});
+
+static KING_POST: std::sync::LazyLock<MovementLocalPosition> = std::sync::LazyLock::new(|| {
+    let (x, y, floor) = DATA.king_post;
+    at(x, y, floor)
+});
+
 pub const LEGACY_EXIT: MovementLocalPosition = at(33442, 31548, 13);
 pub const GATE: MovementLocalPosition = at(33443, 31532, 13);
 pub const ARRIVAL: MovementLocalPosition = at(33443, 31540, 13);
-const ROLES: [Role; 5] = [
-    Role {
-        creature: MAGNOR,
-        after: 0,
-    },
-    Role {
-        creature: NARGOL,
-        after: 0,
-    },
-    Role {
-        creature: REWAR,
-        after: 0,
-    },
-    Role {
-        creature: RED,
-        after: 0,
-    },
-    Role {
-        creature: KING,
-        after: 0,
-    },
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoleRow<'a> {
+    creature: &'a str,
+    after: u64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    roles: [RoleRow<'a>; 5],
+    nargol_post: (i32, i32, i16),
+    red_post: (i32, i32, i16),
+    rewar_post: (i32, i32, i16),
+    king_post: (i32, i32, i16),
+    fetters: [(i32, i32, i16); 4],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/king-zelos.json"
+    ))
+    .expect("invalid embedded king-zelos")
+});
+static ROLES: std::sync::LazyLock<[Role; 5]> = std::sync::LazyLock::new(|| {
+    DATA.roles.each_ref().map(|row| Role {
+        creature: row.creature,
+        after: row.after,
+    })
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.roles.len(), 5);
+    assert!(DATA.roles.iter().enumerate().all(|(i, row)| {
+        !DATA.roles[..i]
+            .iter()
+            .any(|other| other.creature == row.creature)
+    }));
+    assert_eq!(DATA.fetters.len(), 4);
+    assert!(
+        DATA.fetters
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.fetters[..i].iter().any(|other| other == row))
+    );
+}
 
 fn near(left: MovementLocalPosition, right: MovementLocalPosition, range: u32) -> bool {
     left.floor == right.floor
@@ -114,7 +155,7 @@ impl KingZelosEncounter {
         let mut owner = NativePhaseOwner::bind(
             runtime,
             Plan {
-                roles: &ROLES,
+                roles: &*ROLES,
                 terminal: 1 << KING_ROLE,
             },
             participants,
@@ -314,7 +355,7 @@ impl KingZelosEncounter {
         }
         match self.resurrection {
             Resurrection::Pending => {
-                let actor = spawn(runtime, MASS, NARGOL_POST, &map_admits)?;
+                let actor = spawn(runtime, MASS, *NARGOL_POST, &map_admits)?;
                 self.resurrection = Resurrection::Mass {
                     actor,
                     due_ms: now_ms.saturating_add(RESURRECTION_MS),
@@ -330,7 +371,7 @@ impl KingZelosEncounter {
                 let before = runtime.encounter_parts().0.clone();
                 let result = (|| {
                     runtime.remove_encounter_actor(actor)?;
-                    spawn(runtime, NARGOL, NARGOL_POST, &map_admits)
+                    spawn(runtime, ROLES[1].creature, *NARGOL_POST, &map_admits)
                 })();
                 match result {
                     Ok(actor) => {
@@ -398,7 +439,7 @@ impl KingZelosEncounter {
                         .commit_damage(
                             red,
                             OwnerDamageCommand {
-                                target: RED.as_bytes(),
+                                target: ROLES[3].creature.as_bytes(),
                                 occurrence: occurrence.as_bytes(),
                                 binding: binding.as_bytes(),
                                 damage: 22_500,
@@ -416,7 +457,7 @@ impl KingZelosEncounter {
             }
             self.blood.retain(|a| runtime.contains_live_creature(*a));
             if now_ms >= self.next_blood_ms && self.blood.len() < 3 {
-                let spot = nearby_cells(runtime, RED_POST, 4, map_admits).next();
+                let spot = nearby_cells(runtime, *RED_POST, 4, map_admits).next();
                 if let Some(spot) = spot {
                     self.blood.push(spawn(runtime, BLOOD, spot, map_admits)?);
                 }
@@ -433,15 +474,10 @@ impl KingZelosEncounter {
                     runtime.player_control_facts(*a, *s).is_ok()
                         && runtime
                             .read_actor_position(*a)
-                            .is_ok_and(|p| near(p.position(), REWAR_POST, 8))
+                            .is_ok_and(|p| near(p.position(), *REWAR_POST, 8))
                 })
             {
-                let spots = [
-                    at(33461, 31562, 13),
-                    at(33465, 31562, 13),
-                    at(33463, 31560, 13),
-                    at(33463, 31564, 13),
-                ];
+                let spots = DATA.fetters.map(|(x, y, floor)| at(x, y, floor));
                 for spot in spots
                     .into_iter()
                     .filter(|p| map_admits(runtime, *p) && runtime.native_summon_cell_free(*p))
@@ -462,12 +498,12 @@ impl KingZelosEncounter {
                 .filter(|a| {
                     runtime
                         .read_actor_position(**a)
-                        .is_ok_and(|p| near(p.position(), KING_POST, 9))
+                        .is_ok_and(|p| near(p.position(), *KING_POST, 9))
                 })
                 .count()
                 < 3
         {
-            let spot = nearby_cells(runtime, KING_POST, 4, map_admits).next();
+            let spot = nearby_cells(runtime, *KING_POST, 4, map_admits).next();
             if let Some(spot) = spot {
                 self.soldiers
                     .push(spawn(runtime, SOLDIER, spot, map_admits)?);
@@ -496,7 +532,7 @@ impl KingZelosEncounter {
             let form = if shielded {
                 "oteryn:creature.rewar_the_bloody_inv"
             } else {
-                REWAR
+                ROLES[2].creature
             };
             let change = runtime.prepare_creature_profile_transformation(&snapshot, form)?;
             runtime.commit_creature_profile_transformation(change)?;
@@ -516,13 +552,13 @@ impl KingZelosEncounter {
         map_admits: &impl Fn(&ChannelRuntimeV1, MovementLocalPosition) -> bool,
     ) -> Result<(), CarrierError> {
         let from = runtime.read_actor_position(actor)?;
-        if from.position() != REWAR_POST
-            && map_admits(runtime, REWAR_POST)
-            && runtime.native_summon_cell_free(REWAR_POST)
+        if from.position() != *REWAR_POST
+            && map_admits(runtime, *REWAR_POST)
+            && runtime.native_summon_cell_free(*REWAR_POST)
         {
             runtime
                 .borrow_movement_position()
-                .commit_creature_relocation(actor, from, REWAR_POST)?;
+                .commit_creature_relocation(actor, from, *REWAR_POST)?;
         }
         Ok(())
     }

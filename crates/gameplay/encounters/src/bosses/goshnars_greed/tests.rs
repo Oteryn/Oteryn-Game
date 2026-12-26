@@ -353,7 +353,7 @@ fn greed_is_released_after_thirty_four_seconds_of_sphere_immunity() {
 #[test]
 fn soul_sphere_walks_west_every_three_seconds_and_heals_greed_once_on_contact() {
     let mut room = GoshnarsGreedRoom::default();
-    let start = SPHERE_SPAWN;
+    let start = *SPHERE_SPAWN;
     assert_eq!(room.sphere_think(99, 1_000, start, false), vec![]);
     assert_eq!(room.sphere_think(99, 1_000, start, false), vec![]);
     let moved = RoomPosition {
@@ -385,7 +385,7 @@ fn sphere_summon_effects() -> Vec<GreedEffect> {
         GreedEffect::BossSpeed { speed: 0 },
         GreedEffect::SpawnMonster {
             creature_key: SOUL_SPHERE,
-            position: SPHERE_SPAWN,
+            position: *SPHERE_SPAWN,
             forced: true,
         },
     ]
@@ -396,7 +396,7 @@ fn release_effects() -> Vec<GreedEffect> {
         GreedEffect::RemoveSoulSphere { instance: Some(1) },
         GreedEffect::BossImmune { immune: false },
         GreedEffect::BossTeleport {
-            position: BOSS_HOME,
+            position: *BOSS_HOME,
         },
         GreedEffect::BossSpeed { speed: BOSS_SPEED },
     ]
@@ -443,15 +443,15 @@ fn srx3_greed_pending_callback_deadline_tracks_real_source_work_after_no_thinks(
 fn srx3_greed_spheres_share_source_type_movement_counter() {
     // Crystal soul_sphere.lua:90-124 closes over ONE counter for the type.
     let mut room = GoshnarsGreedRoom::default();
-    assert!(room.sphere_think(1, 1000, SPHERE_SPAWN, false).is_empty());
-    assert!(room.sphere_think(2, 1000, SPHERE_SPAWN, false).is_empty());
+    assert!(room.sphere_think(1, 1000, *SPHERE_SPAWN, false).is_empty());
+    assert!(room.sphere_think(2, 1000, *SPHERE_SPAWN, false).is_empty());
     assert_eq!(
-        room.sphere_think(1, 1000, SPHERE_SPAWN, false),
+        room.sphere_think(1, 1000, *SPHERE_SPAWN, false),
         vec![GreedEffect::SphereMove {
             instance: 1,
             position: RoomPosition {
                 x: SPHERE_SPAWN.x - 1,
-                ..SPHERE_SPAWN
+                ..*SPHERE_SPAWN
             },
         }]
     );
@@ -461,11 +461,11 @@ fn srx3_greed_spheres_share_source_type_movement_counter() {
 fn srx3_greed_one_sphere_reaching_boss_stops_every_source_type_actor() {
     let mut room = GoshnarsGreedRoom::default();
     assert_eq!(
-        room.sphere_think(1, 3000, SPHERE_SPAWN, true),
+        room.sphere_think(1, 3000, *SPHERE_SPAWN, true),
         vec![GreedEffect::BossHealFull]
     );
     assert!(
-        room.sphere_think(2, 3000, SPHERE_SPAWN, false).is_empty(),
+        room.sphere_think(2, 3000, *SPHERE_SPAWN, false).is_empty(),
         "shared source stop flag remains until a successful sphere spawn resets it"
     );
 }
@@ -495,17 +495,17 @@ fn srx3_greed_successful_spawn_resets_shared_sphere_stop_and_only_latest_is_remo
     let mut room = GoshnarsGreedRoom::default();
     room.sphere_spawned(7);
     assert_eq!(
-        room.sphere_think(7, 3000, SPHERE_SPAWN, true),
+        room.sphere_think(7, 3000, *SPHERE_SPAWN, true),
         vec![GreedEffect::BossHealFull]
     );
     room.sphere_spawned(8);
     assert_eq!(
-        room.sphere_think(7, 3000, SPHERE_SPAWN, false),
+        room.sphere_think(7, 3000, *SPHERE_SPAWN, false),
         vec![GreedEffect::SphereMove {
             instance: 7,
             position: RoomPosition {
                 x: SPHERE_SPAWN.x - 1,
-                ..SPHERE_SPAWN
+                ..*SPHERE_SPAWN
             }
         }]
     );

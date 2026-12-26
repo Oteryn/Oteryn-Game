@@ -4,57 +4,77 @@ use oteryn_gameplay_entities::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 
-const SCOURGE: &str = "oteryn:creature.the_scourge_of_oblivion";
-const ROLES: &[Role] = &[
-    Role {
-        creature: "oteryn:creature.the_spellstealer",
-        after: 0,
-    },
-    Role {
-        creature: "oteryn:creature.the_scion_of_havoc",
-        after: 1,
-    },
-    Role {
-        creature: "oteryn:creature.brother_chill",
-        after: 3,
-    },
-    Role {
-        creature: "oteryn:creature.brother_freeze",
-        after: 3,
-    },
-    Role {
-        creature: "oteryn:creature.the_devourer_of_secrets",
-        after: 15,
-    },
-    Role {
-        creature: SCOURGE,
-        after: 31,
-    },
-];
-const POSITIONS: [MovementLocalPosition; 6] = [
-    room(32731, 32726),
-    room(32731, 32735),
-    room(32721, 32734),
-    room(32721, 32735),
-    room(32721, 32726),
-    room(32726, 32727),
-];
-const RAID: &[&str] = &[
-    "oteryn:creature.rift_spawn",
-    "oteryn:creature.rift_minion",
-    "oteryn:creature.imp_intruder",
-    "oteryn:creature.ravenous_beyondling",
-    "oteryn:creature.yalahari_despoiler",
-    "oteryn:creature.invading_demon",
-];
-const CENTRAL_WAVE: [MovementLocalPosition; 6] = [
-    room(32725, 32725),
-    room(32726, 32725),
-    room(32727, 32725),
-    room(32729, 32725),
-    room(32730, 32725),
-    room(32731, 32725),
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoleRow<'a> {
+    creature: &'a str,
+    after: u64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    roles: [RoleRow<'a>; 6],
+    positions: [(i32, i32); 6],
+    #[serde(borrow)]
+    raid: [&'a str; 6],
+    central_wave: [(i32, i32); 6],
+    breach: (i32, i32),
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/library-finale.json"
+    ))
+    .expect("invalid embedded library-finale")
+});
+static ROLES: std::sync::LazyLock<[Role; 6]> = std::sync::LazyLock::new(|| {
+    DATA.roles.each_ref().map(|row| Role {
+        creature: row.creature,
+        after: row.after,
+    })
+});
+static POSITIONS: std::sync::LazyLock<[MovementLocalPosition; 6]> =
+    std::sync::LazyLock::new(|| DATA.positions.map(|(x, y)| room(x, y)));
+static CENTRAL_WAVE: std::sync::LazyLock<[MovementLocalPosition; 6]> =
+    std::sync::LazyLock::new(|| DATA.central_wave.map(|(x, y)| room(x, y)));
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.roles.len(), 6);
+    assert!(DATA.roles.iter().enumerate().all(|(i, row)| {
+        !DATA.roles[..i]
+            .iter()
+            .any(|other| other.creature == row.creature)
+    }));
+    assert_eq!(DATA.positions.len(), 6);
+    assert!(
+        DATA.positions
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.positions[..i].iter().any(|other| other == row))
+    );
+    assert_eq!(DATA.raid.len(), 6);
+    assert!(
+        DATA.raid
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.raid[..i].iter().any(|other| other == row))
+    );
+    assert_eq!(DATA.central_wave.len(), 6);
+    assert!(
+        DATA.central_wave
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.central_wave[..i].iter().any(|other| other == row))
+    );
+}
+
 const RAID_DELAY_US: u64 = 30_000_000;
 const BREACH_DELAY_US: u64 = 60_000_000;
 
@@ -97,14 +117,14 @@ impl Finale {
         for creature in ROLES
             .iter()
             .map(|role| role.creature)
-            .chain(RAID.iter().copied())
+            .chain(DATA.raid.iter().copied())
         {
             runtime.companion_policy(creature)?;
         }
         let phase = NativePhaseOwner::bind(
             runtime,
             Plan {
-                roles: ROLES,
+                roles: &*ROLES,
                 terminal: 1 << 5,
             },
             players,
@@ -115,7 +135,7 @@ impl Finale {
                 gate: 0,
                 raid_at: Some(admitted_at.saturating_add(RAID_DELAY_US)),
                 breach_at: None,
-                raids: Vec::with_capacity(RAID.len()),
+                raids: Vec::with_capacity(DATA.raid.len()),
                 scourge_form: None,
             },
         ))
@@ -139,7 +159,7 @@ impl Finale {
             if now >= until {
                 let (next, duration) = form.next();
                 let floor = if matches!(next, ScourgeForm::Charging) {
-                    Some(runtime.companion_policy(SCOURGE)?.maximum_health)
+                    Some(runtime.companion_policy(ROLES[5].creature)?.maximum_health)
                 } else {
                     None
                 };
@@ -164,8 +184,8 @@ impl Finale {
         }
         if self.raid_at.is_some_and(|due| now >= due) {
             // The Invading Demon joins the raid after the first wing falls.
-            let count = RAID.len() - usize::from(self.gate == 0);
-            let creatures: Vec<_> = RAID[..count]
+            let count = DATA.raid.len() - usize::from(self.gate == 0);
+            let creatures: Vec<_> = DATA.raid[..count]
                 .iter()
                 .enumerate()
                 .map(|(i, &key)| {
@@ -195,7 +215,7 @@ impl Finale {
             for index in roles {
                 let preferred = POSITIONS[index];
                 let at = if index == 5 && !map_admits(runtime, preferred) {
-                    room(32726, 32728)
+                    room(DATA.breach.0, DATA.breach.1)
                 } else {
                     preferred
                 };
@@ -225,7 +245,7 @@ mod tests {
     fn secret_library_finale_joins_both_brothers_before_the_last_wing() -> Result<(), CarrierError>
     {
         let mut progress = Progress::new(Plan {
-            roles: ROLES,
+            roles: &*ROLES,
             terminal: 1 << 5,
         })?;
         assert!(progress.record_death(5).is_err());

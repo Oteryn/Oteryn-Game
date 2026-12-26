@@ -1,0 +1,35 @@
+{
+  "source": "Crystal 201189f8: actions_king_zelos_lever.lua and grave_danger_king_zelos.lua.",
+  "roles": [
+    {
+      "creature": "oteryn:creature.magnor_mournbringer",
+      "after": 0
+    },
+    {
+      "creature": "oteryn:creature.nargol_the_impaler",
+      "after": 0
+    },
+    {
+      "creature": "oteryn:creature.rewar_the_bloody",
+      "after": 0
+    },
+    {
+      "creature": "oteryn:creature.the_red_knight",
+      "after": 0
+    },
+    {
+      "creature": "oteryn:creature.king_zelos",
+      "after": 0
+    }
+  ],
+  "nargol_post": [33423, 31529, 13],
+  "red_post": [33423, 31562, 13],
+  "rewar_post": [33463, 31562, 13],
+  "king_post": [33443, 31545, 13],
+  "fetters": [
+    [33461, 31562, 13],
+    [33465, 31562, 13],
+    [33463, 31560, 13],
+    [33463, 31564, 13]
+  ]
+}

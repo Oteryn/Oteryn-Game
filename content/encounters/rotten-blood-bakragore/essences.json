@@ -1,0 +1,97 @@
+{
+  "source": "Crystal bakragore.lua:369-414",
+  "essences": [
+    {
+      "storage": "essenceOfMurcion",
+      "echo_key": "oteryn:creature.echo_of_murcion",
+      "echo_at": {
+        "x": 33047,
+        "y": 32398,
+        "floor": 15
+      },
+      "flame_at": {
+        "x": 33085,
+        "y": 32398,
+        "floor": 15
+      },
+      "flame_item": 43984,
+      "flame_reset_item": 43983,
+      "pillar_at": {
+        "x": 33081,
+        "y": 32398,
+        "floor": 15
+      },
+      "pillar_item": 43508,
+      "pillar_reset_item": 43507
+    },
+    {
+      "storage": "essenceOfIchgahal",
+      "echo_key": "oteryn:creature.echo_of_ichgahal",
+      "echo_at": {
+        "x": 33044,
+        "y": 32393,
+        "floor": 15
+      },
+      "flame_at": {
+        "x": 33076,
+        "y": 32389,
+        "floor": 15
+      },
+      "flame_item": 43498,
+      "flame_reset_item": 43497,
+      "pillar_at": {
+        "x": 33076,
+        "y": 32395,
+        "floor": 15
+      },
+      "pillar_item": 43508,
+      "pillar_reset_item": 43507
+    },
+    {
+      "storage": "essenceOfChagorz",
+      "echo_key": "oteryn:creature.echo_of_chagorz",
+      "echo_at": {
+        "x": 33044,
+        "y": 32399,
+        "floor": 15
+      },
+      "flame_at": {
+        "x": 33067,
+        "y": 32398,
+        "floor": 15
+      },
+      "flame_item": 43988,
+      "flame_reset_item": 43987,
+      "pillar_at": {
+        "x": 33071,
+        "y": 32398,
+        "floor": 15
+      },
+      "pillar_item": 43508,
+      "pillar_reset_item": 43507
+    },
+    {
+      "storage": "essenceOfVemiath",
+      "echo_key": "oteryn:creature.echo_of_vemiath",
+      "echo_at": {
+        "x": 33039,
+        "y": 32396,
+        "floor": 15
+      },
+      "flame_at": {
+        "x": 33076,
+        "y": 32407,
+        "floor": 15
+      },
+      "flame_item": 43986,
+      "flame_reset_item": 43985,
+      "pillar_at": {
+        "x": 33076,
+        "y": 32401,
+        "floor": 15
+      },
+      "pillar_item": 43508,
+      "pillar_reset_item": 43507
+    }
+  ]
+}

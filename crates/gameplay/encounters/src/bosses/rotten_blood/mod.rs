@@ -25,7 +25,8 @@ const GLOOM_JUMP_NUMERATOR: u32 = 3;
 const GLOOM_JUMP_DENOMINATOR: u32 = 2;
 const ROTTEN_CHARGE_ROOM_DAMAGE: u32 = 1_250;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RoomPosition {
     pub x: i32,
     pub y: i32,

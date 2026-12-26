@@ -5,11 +5,32 @@ use std::collections::BTreeMap;
 
 pub const PILLAR_KEY: &str = "oteryn:creature.pillar_of_dark_energy";
 /// Bosses whose presence keeps a pillar (sorted).
-pub const PILLAR_BOSSES: [&str; 3] = [
-    "oteryn:creature.bakragore",
-    "oteryn:creature.chagorz",
-    "oteryn:creature.vemiath",
-];
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    bosses: [&'a str; 3],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/pillar-of-dark-energy.json"
+    ))
+    .expect("invalid embedded pillar-of-dark-energy")
+});
+pub static PILLAR_BOSSES: std::sync::LazyLock<[&'static str; 3]> =
+    std::sync::LazyLock::new(|| DATA.bosses);
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert!(PILLAR_BOSSES.windows(2).all(|w| w[0] < w[1]));
+}
+
 pub const PILLAR_LIFETIME_THINKS: u8 = 10;
 pub const BOSS_PRESENCE_RANGE_TILES: u16 = 15;
 

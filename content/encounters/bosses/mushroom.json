@@ -1,0 +1,8 @@
+{
+  "source": "Crystal mushroom.lua:101-172.",
+  "bosses": [
+    "oteryn:creature.bakragore",
+    "oteryn:creature.ichgahal",
+    "oteryn:creature.murcion"
+  ]
+}

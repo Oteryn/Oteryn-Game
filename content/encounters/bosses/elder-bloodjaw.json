@@ -1,0 +1,10 @@
+{
+  "source": "Crystal elder_bloodjaw.lua:104-127 and monster_ai.lua:303-401 for the Elder Bloodjaw.",
+  "bosses": [
+    "oteryn:creature.bakragore",
+    "oteryn:creature.chagorz",
+    "oteryn:creature.ichgahal",
+    "oteryn:creature.murcion",
+    "oteryn:creature.vemiath"
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "source": "Crystal 9f5a72c cults_of_tibia/creaturescripts_destroyed_pillar.lua, creaturescripts_essence_of_malice.lua",
+  "roles": [
+    {
+      "creature": "oteryn:creature.pillar_of_summoning",
+      "after": 0
+    },
+    {
+      "creature": "oteryn:creature.pillar_of_death",
+      "after": 0
+    },
+    {
+      "creature": "oteryn:creature.pillar_of_protection",
+      "after": 0
+    },
+    {
+      "creature": "oteryn:creature.pillar_of_healing",
+      "after": 0
+    },
+    {
+      "creature": "oteryn:creature.pillar_of_draining",
+      "after": 0
+    },
+    {
+      "creature": "oteryn:creature.eshtaba_the_conjurer",
+      "after": 1
+    },
+    {
+      "creature": "oteryn:creature.malkhar_deathbringer",
+      "after": 2
+    },
+    {
+      "creature": "oteryn:creature.eliz_the_unyielding",
+      "after": 4
+    },
+    {
+      "creature": "oteryn:creature.mezlon_the_defiler",
+      "after": 8
+    },
+    {
+      "creature": "oteryn:creature.dorokoll_the_mystic",
+      "after": 16
+    },
+    {
+      "creature": "oteryn:creature.essence_of_malice",
+      "after": 992
+    }
+  ],
+  "stops": [
+    "oteryn:creature.eshtaba_the_conjurer_stop",
+    "oteryn:creature.malkhar_deathbringer_stop",
+    "oteryn:creature.eliz_the_unyielding_stop",
+    "oteryn:creature.mezlon_the_defiler_stop",
+    "oteryn:creature.dorokoll_the_mystic_stop"
+  ]
+}

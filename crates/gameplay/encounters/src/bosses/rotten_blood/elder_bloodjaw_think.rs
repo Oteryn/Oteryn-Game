@@ -5,13 +5,32 @@ use oteryn_gameplay_content::content::spell_data::Vocation;
 
 pub const ELDER_BLOODJAW_KEY: &str = "oteryn:creature.elder_bloodjaw";
 /// The five bosses whose presence keeps a bloodjaw alive (sorted).
-pub const ROTTEN_BLOOD_BOSSES: [&str; 5] = [
-    "oteryn:creature.bakragore",
-    "oteryn:creature.chagorz",
-    "oteryn:creature.ichgahal",
-    "oteryn:creature.murcion",
-    "oteryn:creature.vemiath",
-];
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    bosses: [&'a str; 5],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/elder-bloodjaw.json"
+    ))
+    .expect("invalid embedded elder-bloodjaw")
+});
+pub static ROTTEN_BLOOD_BOSSES: std::sync::LazyLock<[&'static str; 5]> =
+    std::sync::LazyLock::new(|| DATA.bosses);
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert!(ROTTEN_BLOOD_BOSSES.windows(2).all(|w| w[0] < w[1]));
+}
+
 pub const BOSS_PRESENCE_RANGE_TILES: u16 = 15;
 pub const TARGET_SEARCH_RANGE_TILES: u16 = 10;
 pub const LOW_HEALTH_PERCENT: u32 = 30;

@@ -10,24 +10,86 @@ pub const TELEPORT_DELAY_MS: u64 = 2_000;
 pub const COOLDOWN_MS: u64 = 10_000;
 
 /// (creature key, line), sorted by key.
-pub const TAINT_TELEPORT_MONSTERS: [(&str, &str); 7] = [
-    ("oteryn:creature.bony_sea_devil", "Get out the way!"),
-    ("oteryn:creature.brachiodemon", "Burn in hell!"),
-    (
-        "oteryn:creature.branchy_crawler",
-        "My growth is your death!",
-    ),
-    ("oteryn:creature.cloak_of_terror", "I am your terror!"),
-    (
-        "oteryn:creature.dreadful_harvester",
-        "You have been chosen for a harvest!",
-    ),
-    ("oteryn:creature.many_faces", "Hands off my comrades!"),
-    (
-        "oteryn:creature.spiteful_spitter",
-        "You have been chosen for a harvest!",
-    ),
-];
+pub static TAINT_TELEPORT_MONSTERS: std::sync::LazyLock<[(&'static str, &'static str); 7]> =
+    std::sync::LazyLock::new(|| {
+        ZONES
+            .lines
+            .each_ref()
+            .map(|(key, line)| (key.as_str(), line.as_str()))
+    });
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Bounds {
+    x: [i32; 2],
+    y: [i32; 2],
+    floor: i16,
+}
+impl Bounds {
+    fn contains(&self, p: RoomPosition) -> bool {
+        p.floor == self.floor
+            && (self.x[0]..=self.x[1]).contains(&p.x)
+            && (self.y[0]..=self.y[1]).contains(&p.y)
+    }
+}
+struct Zones {
+    lines: [(String, String); 7],
+    hunting: [Bounds; 17],
+    safe: [Bounds; 5],
+}
+
+// Reuse the authored encounter. Its last six boxes are boss rooms, excluded here.
+// A malformed embedded definition is a build defect.
+#[allow(clippy::expect_used)]
+static ZONES: std::sync::LazyLock<Zones> = std::sync::LazyLock::new(|| {
+    let shard: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../content/encounters/definitions/encounters-00000-00107.json"
+    ))
+    .expect("encounter shard");
+    let details = &shard["records"]
+        .as_array()
+        .expect("records")
+        .iter()
+        .find(|r| r["declaration"]["identity"]["key"] == "oteryn:encounter.soul_war_taint_zones")
+        .expect("taint encounter")["authoring"]["profile"]["details"];
+    let location = &details["anchors"]
+        .as_array()
+        .expect("anchors")
+        .iter()
+        .find(|a| a["key"] == "soul_war_taint_zones")
+        .expect("taint zones")["location"];
+    let mut boxes = location["boxes"].as_array().expect("zone boxes").iter();
+    let hunting = std::array::from_fn(|_| {
+        Bounds::deserialize(boxes.next().expect("hunting floor")).expect("hunting bounds")
+    });
+    assert_eq!(boxes.len(), 6);
+    let mut lines: Vec<_> = details["rules"]
+        .as_array()
+        .expect("rules")
+        .iter()
+        .filter(|r| {
+            r["key"]
+                .as_str()
+                .is_some_and(|k| k.ends_with("_taint_teleport"))
+        })
+        .map(|r| {
+            (
+                format!(
+                    "oteryn:creature.{}",
+                    r["trigger"]["each"].as_str().expect("monster")
+                ),
+                r["actions"][0]["say"].as_str().expect("line").to_owned(),
+            )
+        })
+        .collect();
+    lines.sort_unstable();
+    Zones {
+        lines: lines.try_into().expect("seven teleport lines"),
+        hunting,
+        safe: serde::Deserialize::deserialize(&location["minus"]).expect("safe bounds"),
+    }
+});
+use serde::Deserialize;
 
 #[must_use]
 pub fn teleport_line(creature_key: &str) -> Option<&'static str> {
@@ -43,34 +105,21 @@ pub fn has_teleport_taint(state: SoulWarState, now_seconds: i64) -> bool {
     state.taint_count(now_seconds) >= 1
 }
 
-const fn in_box(position: RoomPosition, from: RoomPosition, to: RoomPosition) -> bool {
-    position.x >= from.x
-        && position.x <= to.x
-        && position.y >= from.y
-        && position.y <= to.y
-        && position.floor >= from.floor
-        && position.floor <= to.floor
-}
-
 #[must_use]
 pub fn in_soul_war_hunting_zone(position: RoomPosition) -> bool {
-    let hunting_zone = in_box(position, pos(33_982, 30_981, 9), pos(34_051, 31_110, 11))
-        || in_box(position, pos(33_873, 30_994, 8), pos(33_968, 31_150, 9))
-        || in_box(position, pos(33_814, 31_819, 3), pos(33_907, 31_920, 7))
-        // Crystal's reversed x bounds produce only one column, despite world spawns to its west.
-        // Normalize them so the intended rotten-wasteland box contains those admitted spawns.
-        || in_box(position, pos(33_901, 30_986, 11), pos(33_980, 31_105, 12))
-        || in_box(position, pos(33_877, 31_164, 9), pos(33_991, 31_241, 13));
-    let safe_area = in_box(position, pos(34_002, 31_008, 9), pos(34_019, 31_019, 9))
-        || in_box(position, pos(33_887, 31_015, 8), pos(33_920, 31_024, 8))
-        || in_box(position, pos(33_854, 31_828, 3), pos(33_869, 31_834, 3))
-        || in_box(position, pos(33_967, 31_037, 11), pos(33_977, 31_051, 11))
-        || in_box(position, pos(33_884, 31_181, 10), pos(33_892, 31_198, 10));
-    hunting_zone && !safe_area
+    ZONES.hunting.iter().any(|b| b.contains(position))
+        && !ZONES.safe.iter().any(|b| b.contains(position))
 }
 
-const fn pos(x: i32, y: i32, floor: i16) -> RoomPosition {
-    RoomPosition { x, y, floor }
+#[test]
+fn taint_box_bounds_are_ordered() {
+    assert!(
+        ZONES
+            .hunting
+            .iter()
+            .chain(&ZONES.safe)
+            .all(|b| b.x[0] <= b.x[1] && b.y[0] <= b.y[1])
+    );
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

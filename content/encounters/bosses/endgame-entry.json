@@ -1,0 +1,166 @@
+{
+  "source": "Crystal 201189f: actions/bosses_levers/the_primal_manace.lua:6-12; quests/soul_war/moveevent-soul_war_entrances.lua:18-32,60-82; quests/rotten_blood_quest/movements_blood_entrance.lua:20-32. Crystal 201189f quests/rotten_blood_quest/rotten_{ichgahal,vemiath}.lua:22 inherit boss_lever.lua:64 -> config.lua.dist:658 (20h). Murcion:6,30 and Chagorz:6,31 explicitly use 20h. Bakragore:7,23 is the accepted 68h path (PR2784 ANSWER6547488765); rotten_bakragore1.lua's duplicate 20h lever at (33079,32398,15) has no qualified profile here. Primal: actions/bosses_levers/the_primal_manace.lua:23, same default20h. Soul: lib/quests/soul_war.lua:288-293 lever positions; 330,353,392,415,443 select20h (Greed's later392 overrides372); final452,471 starts purple/72h. Current Wiki Soul War Quest/Spoiler revision 1134584 sets the final retry to 68h, overriding the donors' 72h; phase timers are separate.",
+  "encounters": [
+    {
+      "keys": [
+        "oteryn:creature.the_primal_menace"
+      ],
+      "boss_key": "oteryn:creature.the_primal_menace",
+      "family": "PrimalOrdeal",
+      "final_boss": true
+    },
+    {
+      "keys": [
+        "oteryn:creature.goshnar_s_cruelty"
+      ],
+      "boss_key": "oteryn:creature.goshnar_s_cruelty",
+      "family": "SoulWar",
+      "final_boss": false
+    },
+    {
+      "keys": [
+        "oteryn:creature.goshnar_s_greed"
+      ],
+      "boss_key": "oteryn:creature.goshnar_s_greed",
+      "family": "SoulWar",
+      "final_boss": false
+    },
+    {
+      "keys": [
+        "oteryn:creature.goshnar_s_hatred"
+      ],
+      "boss_key": "oteryn:creature.goshnar_s_hatred",
+      "family": "SoulWar",
+      "final_boss": false
+    },
+    {
+      "keys": [
+        "oteryn:creature.goshnar_s_malice"
+      ],
+      "boss_key": "oteryn:creature.goshnar_s_malice",
+      "family": "SoulWar",
+      "final_boss": false
+    },
+    {
+      "keys": [
+        "oteryn:creature.goshnar_s_spite"
+      ],
+      "boss_key": "oteryn:creature.goshnar_s_spite",
+      "family": "SoulWar",
+      "final_boss": false
+    },
+    {
+      "keys": [
+        "oteryn:creature.goshnar_s_megalomania",
+        "oteryn:creature.goshnar_s_megalomania_blue",
+        "oteryn:creature.goshnar_s_megalomania_green",
+        "oteryn:creature.goshnar_s_megalomania_purple"
+      ],
+      "boss_key": "oteryn:creature.goshnar_s_megalomania_purple",
+      "family": "SoulWar",
+      "final_boss": true
+    },
+    {
+      "keys": [
+        "oteryn:creature.ichgahal"
+      ],
+      "boss_key": "oteryn:creature.ichgahal",
+      "family": "RottenBlood",
+      "final_boss": false
+    },
+    {
+      "keys": [
+        "oteryn:creature.murcion"
+      ],
+      "boss_key": "oteryn:creature.murcion",
+      "family": "RottenBlood",
+      "final_boss": false
+    },
+    {
+      "keys": [
+        "oteryn:creature.vemiath"
+      ],
+      "boss_key": "oteryn:creature.vemiath",
+      "family": "RottenBlood",
+      "final_boss": false
+    },
+    {
+      "keys": [
+        "oteryn:creature.chagorz"
+      ],
+      "boss_key": "oteryn:creature.chagorz",
+      "family": "RottenBlood",
+      "final_boss": false
+    },
+    {
+      "keys": [
+        "oteryn:creature.bakragore"
+      ],
+      "boss_key": "oteryn:creature.bakragore",
+      "family": "RottenBlood",
+      "final_boss": true
+    }
+  ],
+  "policies": [
+    {
+      "boss_key": "oteryn:creature.the_primal_menace",
+      "lever": [33547, 32752, 14],
+      "retry_seconds": 72000
+    },
+    {
+      "boss_key": "oteryn:creature.goshnar_s_malice",
+      "lever": [33678, 31599, 14],
+      "retry_seconds": 72000
+    },
+    {
+      "boss_key": "oteryn:creature.goshnar_s_spite",
+      "lever": [33773, 31634, 14],
+      "retry_seconds": 72000
+    },
+    {
+      "boss_key": "oteryn:creature.goshnar_s_greed",
+      "lever": [33775, 31665, 14],
+      "retry_seconds": 72000
+    },
+    {
+      "boss_key": "oteryn:creature.goshnar_s_hatred",
+      "lever": [33772, 31601, 14],
+      "retry_seconds": 72000
+    },
+    {
+      "boss_key": "oteryn:creature.goshnar_s_cruelty",
+      "lever": [33853, 31854, 6],
+      "retry_seconds": 72000
+    },
+    {
+      "boss_key": "oteryn:creature.goshnar_s_megalomania_purple",
+      "lever": [33675, 31634, 14],
+      "retry_seconds": null
+    },
+    {
+      "boss_key": "oteryn:creature.ichgahal",
+      "lever": [32979, 32333, 15],
+      "retry_seconds": 72000
+    },
+    {
+      "boss_key": "oteryn:creature.murcion",
+      "lever": [32979, 32365, 15],
+      "retry_seconds": 72000
+    },
+    {
+      "boss_key": "oteryn:creature.vemiath",
+      "lever": [33079, 32333, 15],
+      "retry_seconds": 72000
+    },
+    {
+      "boss_key": "oteryn:creature.chagorz",
+      "lever": [33079, 32367, 15],
+      "retry_seconds": 72000
+    },
+    {
+      "boss_key": "oteryn:creature.bakragore",
+      "lever": [33015, 32392, 15],
+      "retry_seconds": 244800
+    }
+  ]
+}

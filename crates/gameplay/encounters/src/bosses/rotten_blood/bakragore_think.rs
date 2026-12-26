@@ -44,100 +44,60 @@ pub struct Essence {
 }
 
 /// bakragore.lua:369-414, in donor index order.
-pub const ESSENCES: [Essence; 4] = [
-    Essence {
-        storage: "essenceOfMurcion",
-        echo_key: "oteryn:creature.echo_of_murcion",
-        echo_at: RoomPosition {
-            x: 33_047,
-            y: 32_398,
-            floor: 15,
-        },
-        flame_at: RoomPosition {
-            x: 33_085,
-            y: 32_398,
-            floor: 15,
-        },
-        flame_item: 43_984,
-        flame_reset_item: 43_983,
-        pillar_at: RoomPosition {
-            x: 33_081,
-            y: 32_398,
-            floor: 15,
-        },
-        pillar_item: 43_508,
-        pillar_reset_item: 43_507,
-    },
-    Essence {
-        storage: "essenceOfIchgahal",
-        echo_key: "oteryn:creature.echo_of_ichgahal",
-        echo_at: RoomPosition {
-            x: 33_044,
-            y: 32_393,
-            floor: 15,
-        },
-        flame_at: RoomPosition {
-            x: 33_076,
-            y: 32_389,
-            floor: 15,
-        },
-        flame_item: 43_498,
-        flame_reset_item: 43_497,
-        pillar_at: RoomPosition {
-            x: 33_076,
-            y: 32_395,
-            floor: 15,
-        },
-        pillar_item: 43_508,
-        pillar_reset_item: 43_507,
-    },
-    Essence {
-        storage: "essenceOfChagorz",
-        echo_key: "oteryn:creature.echo_of_chagorz",
-        echo_at: RoomPosition {
-            x: 33_044,
-            y: 32_399,
-            floor: 15,
-        },
-        flame_at: RoomPosition {
-            x: 33_067,
-            y: 32_398,
-            floor: 15,
-        },
-        flame_item: 43_988,
-        flame_reset_item: 43_987,
-        pillar_at: RoomPosition {
-            x: 33_071,
-            y: 32_398,
-            floor: 15,
-        },
-        pillar_item: 43_508,
-        pillar_reset_item: 43_507,
-    },
-    Essence {
-        storage: "essenceOfVemiath",
-        echo_key: "oteryn:creature.echo_of_vemiath",
-        echo_at: RoomPosition {
-            x: 33_039,
-            y: 32_396,
-            floor: 15,
-        },
-        flame_at: RoomPosition {
-            x: 33_076,
-            y: 32_407,
-            floor: 15,
-        },
-        flame_item: 43_986,
-        flame_reset_item: 43_985,
-        pillar_at: RoomPosition {
-            x: 33_076,
-            y: 32_401,
-            floor: 15,
-        },
-        pillar_item: 43_508,
-        pillar_reset_item: 43_507,
-    },
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EssenceRow<'a> {
+    storage: &'a str,
+    echo_key: &'a str,
+    echo_at: RoomPosition,
+    flame_at: RoomPosition,
+    flame_item: u16,
+    flame_reset_item: u16,
+    pillar_at: RoomPosition,
+    pillar_item: u16,
+    pillar_reset_item: u16,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    essences: [EssenceRow<'a>; 4],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/rotten-blood-bakragore/essences.json"
+    ))
+    .expect("invalid embedded essences")
+});
+pub static ESSENCES: std::sync::LazyLock<[Essence; 4]> = std::sync::LazyLock::new(|| {
+    DATA.essences.each_ref().map(|r| Essence {
+        storage: r.storage,
+        echo_key: r.echo_key,
+        echo_at: r.echo_at,
+        flame_at: r.flame_at,
+        flame_item: r.flame_item,
+        flame_reset_item: r.flame_reset_item,
+        pillar_at: r.pillar_at,
+        pillar_item: r.pillar_item,
+        pillar_reset_item: r.pillar_reset_item,
+    })
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.essences.len(), 4);
+    assert!(DATA.essences.iter().enumerate().all(|(i, row)| {
+        !DATA.essences[..i]
+            .iter()
+            .any(|other| other.storage == row.storage)
+    }));
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BakragoreEffect {

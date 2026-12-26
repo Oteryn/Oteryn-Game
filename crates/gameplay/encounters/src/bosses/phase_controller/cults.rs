@@ -3,55 +3,59 @@
 //! join before Essence. Spawn/removal positions remain with the source map hook.
 use super::{Plan, Role};
 
-const ROLES: [Role; 11] = [
-    Role {
-        creature: "oteryn:creature.pillar_of_summoning",
-        after: 0,
-    },
-    Role {
-        creature: "oteryn:creature.pillar_of_death",
-        after: 0,
-    },
-    Role {
-        creature: "oteryn:creature.pillar_of_protection",
-        after: 0,
-    },
-    Role {
-        creature: "oteryn:creature.pillar_of_healing",
-        after: 0,
-    },
-    Role {
-        creature: "oteryn:creature.pillar_of_draining",
-        after: 0,
-    },
-    Role {
-        creature: "oteryn:creature.eshtaba_the_conjurer",
-        after: 1,
-    },
-    Role {
-        creature: "oteryn:creature.malkhar_deathbringer",
-        after: 2,
-    },
-    Role {
-        creature: "oteryn:creature.eliz_the_unyielding",
-        after: 4,
-    },
-    Role {
-        creature: "oteryn:creature.mezlon_the_defiler",
-        after: 8,
-    },
-    Role {
-        creature: "oteryn:creature.dorokoll_the_mystic",
-        after: 16,
-    },
-    Role {
-        creature: "oteryn:creature.essence_of_malice",
-        after: 992,
-    },
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoleRow<'a> {
+    creature: &'a str,
+    after: u64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    roles: [RoleRow<'a>; 11],
+    #[serde(borrow)]
+    stops: [&'a str; 5],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/cults.json"
+    ))
+    .expect("invalid embedded cults")
+});
+static ROLES: std::sync::LazyLock<[Role; 11]> = std::sync::LazyLock::new(|| {
+    DATA.roles.each_ref().map(|row| Role {
+        creature: row.creature,
+        after: row.after,
+    })
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.roles.len(), 11);
+    assert!(DATA.roles.iter().enumerate().all(|(i, row)| {
+        !DATA.roles[..i]
+            .iter()
+            .any(|other| other.creature == row.creature)
+    }));
+    assert_eq!(DATA.stops.len(), 5);
+    assert!(
+        DATA.stops
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.stops[..i].iter().any(|other| other == row))
+    );
+}
+
 pub fn plan() -> Plan {
     Plan {
-        roles: &ROLES,
+        roles: &*ROLES,
         terminal: 1 << 10,
     }
 }
@@ -60,14 +64,6 @@ use super::NativePhaseOwner;
 use oteryn_gameplay_entities::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
-
-const STOPS: [&str; 5] = [
-    "oteryn:creature.eshtaba_the_conjurer_stop",
-    "oteryn:creature.malkhar_deathbringer_stop",
-    "oteryn:creature.eliz_the_unyielding_stop",
-    "oteryn:creature.mezlon_the_defiler_stop",
-    "oteryn:creature.dorokoll_the_mystic_stop",
-];
 
 /// Small source hook on the shared phase owner: destroyed pillars replace the five
 /// stationary guardians; only those five exact replacement deaths release Essence.
@@ -92,7 +88,7 @@ impl CultsEncounter {
         let mut guardians_at = [essence_at; 5];
         for i in 0..5 {
             phase.attach(runtime, i, pillars[i])?;
-            if !runtime.matches_live_creature_identity(stops[i], STOPS[i].as_bytes())
+            if !runtime.matches_live_creature_identity(stops[i], DATA.stops[i].as_bytes())
                 || stops[..i].contains(&stops[i])
                 || pillars.contains(&stops[i])
             {
@@ -151,7 +147,9 @@ impl CultsEncounter {
                 5..=9 => {
                     let i = role - 5;
                     // A recycled or unrelated actor must never be removed as the guardian.
-                    if !runtime.matches_live_creature_identity(self.stops[i], STOPS[i].as_bytes()) {
+                    if !runtime
+                        .matches_live_creature_identity(self.stops[i], DATA.stops[i].as_bytes())
+                    {
                         return Err(CarrierError::StaleActorGeneration);
                     }
                     self.phase.spawn_role(

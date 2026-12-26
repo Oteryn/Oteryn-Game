@@ -1,0 +1,33 @@
+{
+  "source": "Crystal Goshnar's Greed W01a-2-greed-souls, mod.rs:26-40,73-91,213-217",
+  "home": {
+    "x": 33746,
+    "y": 31666,
+    "floor": 14
+  },
+  "sphere_spawn": {
+    "x": 33752,
+    "y": 31659,
+    "floor": 14
+  },
+  "greedbeast": {
+    "x": 33744,
+    "y": 31666,
+    "floor": 14
+  },
+  "soulsnatcher": {
+    "x": 33747,
+    "y": 31668,
+    "floor": 14
+  },
+  "soul": {
+    "x": 33750,
+    "y": 31666,
+    "floor": 14
+  },
+  "opening": [
+    "Greedbeast",
+    "Soulsnatcher",
+    "WeakSoul"
+  ]
+}
