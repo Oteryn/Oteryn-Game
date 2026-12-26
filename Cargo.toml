@@ -16,6 +16,7 @@ members = [
     "crates/gameplay/dispatch-npc",
     "crates/gameplay/dispatch-open",
     "crates/gameplay/dispatch-progression",
+    "crates/gameplay/dispatch-quests",
     "crates/gameplay/dispatch-scenarios",
     "crates/gameplay/dispatch-social",
     "crates/gameplay/dispatch-store",

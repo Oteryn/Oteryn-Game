@@ -48,6 +48,7 @@ oteryn-gameplay-dispatch-mail = { version = "=0.1.0", path = "../dispatch-mail",
 oteryn-gameplay-dispatch-store = { version = "=0.1.0", path = "../dispatch-store", features = ["test-support"] }
 oteryn-gameplay-dispatch-trade = { version = "=0.1.0", path = "../dispatch-trade", features = ["test-support"] }
 oteryn-gameplay-dispatch-progression = { version = "=0.1.0", path = "../dispatch-progression", features = ["test-support"] }
+oteryn-gameplay-dispatch-quests = { version = "=0.1.0", path = "../dispatch-quests", features = ["test-support"] }
 oteryn-gameplay-dispatch-npc = { version = "=0.1.0", path = "../dispatch-npc", features = ["test-support"] }
 oteryn-gameplay-dispatch-monsters = { version = "=0.1.0", path = "../dispatch-monsters", features = ["test-support"] }
 oteryn-gameplay-dispatch-social = { version = "=0.1.0", path = "../dispatch-social", features = ["test-support"] }
