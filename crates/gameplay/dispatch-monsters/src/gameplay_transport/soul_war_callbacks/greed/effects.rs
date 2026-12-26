@@ -64,7 +64,11 @@ pub(super) async fn drain(
                 continue;
             }
             GreedEffect::TeleportMagic { position } => {
-                crate::gameplay_transport::soul_war_scene::emit_effect(room, at(position), 11);
+                crate::gameplay_transport::host::soul_war_scene::emit_effect(
+                    room,
+                    at(position),
+                    11,
+                );
             }
             GreedEffect::SpawnMonster {
                 creature_key,
@@ -226,7 +230,7 @@ pub(super) async fn drain(
             .ok_or(())?
             .effects
             .pop_front();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(notify) = retention_test::after_effect(states, effect)? {
             notify.notify_one();
             std::future::pending::<()>().await;

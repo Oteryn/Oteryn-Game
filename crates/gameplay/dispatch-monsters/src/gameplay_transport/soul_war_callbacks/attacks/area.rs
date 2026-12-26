@@ -2,9 +2,9 @@
 //! callback prefix. Map preparation publishes no HP or presentation effects.
 use super::*;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::attacks::area::{Target, Tile};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::attacks::area::PreparedSoulWarArea;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::attacks::area::Geometry;
+pub(super) use crate::gameplay_transport::host::soul_war::attacks::area::Geometry;
+pub(crate) use crate::gameplay_transport::host::soul_war::attacks::area::PreparedSoulWarArea;
+use crate::gameplay_transport::host::soul_war::attacks::area::{Target, Tile};
 
 pub(super) async fn prepare(
     runtime: &ChannelRuntimeV1,
@@ -186,7 +186,7 @@ pub(super) fn finish(
             }
             // No await separates the canonical HP receipt and this cursor.
             pending.target_cursor += 1;
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if health > 0 && states.soul_war_callbacks.attacks.pause_after_player_commit {
                 states.soul_war_callbacks.attacks.pause_after_player_commit = false;
                 return Err(());

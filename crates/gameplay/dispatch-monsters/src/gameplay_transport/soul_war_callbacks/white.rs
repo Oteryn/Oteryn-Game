@@ -1,9 +1,9 @@
 //! Source white-floor damage, retained per-target progress and conditional restoration.
-use super::super::soul_war_scene as scene;
 use super::*;
+use crate::gameplay_transport::host::soul_war_scene as scene;
 use oteryn_gameplay_entities::carrier::soul_war::SoulWarSpawnSource;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::white::bounds;
+use crate::gameplay_transport::host::soul_war::white::bounds;
 
 pub(super) fn grounded_arena_cells(
     room: &QualifiedNativeEntryRoom,
@@ -18,7 +18,7 @@ pub(super) fn grounded_arena_cells(
         .collect())
 }
 
-pub(in crate::gameplay_transport) fn apply(
+pub(crate) fn apply(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
     room: &QualifiedNativeEntryRoom,
@@ -151,7 +151,7 @@ pub(in crate::gameplay_transport) fn apply(
 }
 
 /// Shared executable Lua helper; callers retain their separate source cadence.
-pub(in crate::gameplay_transport) fn create(
+pub(crate) fn create(
     runtime: &ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
     room: &QualifiedNativeEntryRoom,

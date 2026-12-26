@@ -1,18 +1,18 @@
 //! Accepted SW-3 Q1a's actual two-second, per-Instance current-actor consumer.
-use super::super::soul_war_scene as scene;
 use super::*;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::foundation::GameSessionId;
+use crate::gameplay_transport::host::soul_war_scene as scene;
 use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_encounters::soul_war_taint_teleport::{
     DueFacts, TaintTeleportEffect, TaintTeleportMagic, TeleportCandidate,
 };
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::taint_one::TaintOne;
+pub(super) use crate::gameplay_transport::host::soul_war::taint_one::TaintOne;
 
-#[allow(clippy::too_many_arguments)]
-pub(in crate::gameplay_transport) async fn drive_due_through(
+#[allow(clippy::result_unit_err, clippy::too_many_arguments)]
+pub async fn drive_due_through(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
     room: &QualifiedNativeEntryRoom,
@@ -306,7 +306,7 @@ fn source_map(
     }
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod metadata_capacity_tests {
     use super::*;
     type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -403,7 +403,7 @@ mod metadata_capacity_tests {
     #[test]
     fn srx3_taint_metadata_requires_current_player_session() -> TestResult {
         let (mut runtime, actor, session) =
-            crate::gameplay_transport::actor_spell::tests::runtime_with_player(91);
+            oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::runtime_with_player(91);
         runtime.initialize_movement_test_position(
             actor,
             MovementLocalPosition {

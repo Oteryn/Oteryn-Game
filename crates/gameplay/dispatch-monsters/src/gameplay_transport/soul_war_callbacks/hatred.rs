@@ -2,10 +2,10 @@
 use super::*;
 use oteryn_gameplay_encounters::bosses::goshnars_hatred::BurningForm;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::hatred::HATRED;
+use crate::gameplay_transport::host::soul_war::hatred::HATRED;
 #[cfg(test)]
 #[allow(unused_imports)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::hatred::HatredCallbacks;
+pub(super) use crate::gameplay_transport::host::soul_war::hatred::HatredCallbacks;
 
 /// Same native-owner pass and original think batch as the real attack dispatcher.
 pub(super) fn drive(
@@ -51,10 +51,13 @@ pub(super) fn drive(
             .filter(|occurrence| occurrence.actor == burning)
         {
             owner.think(runtime, native, occurrence, |speaker, at, text| {
-                let Some(map) = super::super::soul_war_scene::source_map(room) else {
+                let Some(map) = crate::gameplay_transport::host::soul_war_scene::source_map(room)
+                else {
                     return false;
                 };
-                let Some(position) = super::super::soul_war_scene::wire_position(at) else {
+                let Some(position) =
+                    crate::gameplay_transport::host::soul_war_scene::wire_position(at)
+                else {
                     return false;
                 };
                 map.facts
@@ -73,7 +76,7 @@ pub(super) fn drive(
     result
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::content::native_gameplay::test_support::activated_with_loot_tables;
