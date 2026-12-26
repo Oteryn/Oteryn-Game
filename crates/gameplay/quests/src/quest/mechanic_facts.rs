@@ -3,75 +3,10 @@
 //! text, decimal integers and fixed arrays. Missing, repeated or extra fields fail
 //! the build, including for mechanics which have no fallible startup hook.
 
-pub(super) struct Reader(pub(super) &'static str);
-
-impl Reader {
-    const fn space(&mut self) {
-        while matches!(
-            self.0.as_bytes().first(),
-            Some(b' ' | b'\n' | b'\r' | b'\t')
-        ) {
-            self.0 = self.0.split_at(1).1;
-        }
-    }
-
-    pub(super) const fn token(&mut self, expected: u8) {
-        self.space();
-        assert!(self.0.as_bytes()[0] == expected, "invalid JSON token");
-        self.0 = self.0.split_at(1).1;
-    }
-
-    pub(super) const fn text(&mut self) -> &'static str {
-        self.token(b'"');
-        let bytes = self.0.as_bytes();
-        let mut end = 0;
-        while bytes[end] != b'"' {
-            assert!(bytes[end] >= 32 && bytes[end] != b'\\', "invalid text");
-            end += 1;
-        }
-        assert!(end > 0, "empty text");
-        let value = self.0.split_at(end);
-        self.0 = value.1.split_at(1).1;
-        value.0
-    }
-
-    pub(super) const fn field(&mut self, name: &str) {
-        let actual = self.text().as_bytes();
-        assert!(actual.len() == name.len(), "unexpected field");
-        let mut i = 0;
-        while i < actual.len() {
-            assert!(actual[i] == name.as_bytes()[i], "unexpected field");
-            i += 1;
-        }
-        self.token(b':');
-    }
-
-    pub(super) const fn integer(&mut self) -> &'static str {
-        self.space();
-        let bytes = self.0.as_bytes();
-        let start = (bytes[0] == b'-') as usize;
-        let mut end = start;
-        while end < bytes.len() && bytes[end].is_ascii_digit() {
-            end += 1;
-        }
-        assert!(
-            end > start && (end == start + 1 || bytes[start] != b'0'),
-            "invalid integer"
-        );
-        let value = self.0.split_at(end);
-        self.0 = value.1;
-        value.0
-    }
-
-    pub(super) const fn finish(mut self) {
-        self.token(b'}');
-        self.space();
-        assert!(self.0.is_empty(), "trailing JSON");
-    }
-}
+pub(super) use oteryn_gameplay_domain::domain::const_json::ConstJson as Reader;
 
 macro_rules! facts {
-    (@read $r:ident, str) => { $r.text() };
+    (@read $r:ident, str) => { $r.nonempty_text() };
     (@read $r:ident, position) => {{
         $r.token(b'[');
         let x = facts!(@read $r, u16);
@@ -107,14 +42,14 @@ macro_rules! facts {
             $($field: facts!(@type $kind),)+
         }
         const FACTS: Facts = {
-            let mut reader = $crate::quest::mechanic_facts::Reader(include_str!($file));
+            let mut reader = $crate::quest::mechanic_facts::Reader::new(include_str!($file));
             reader.token(b'{');
             reader.field("schema");
             reader.token(b'1');
             $(reader.token(b',');
               reader.field(stringify!($field));
               let $field = facts!(@read reader, $kind);)+
-            reader.finish();
+            reader.finish_object();
             Facts { $($field,)+ }
         };
         $($vis const $constant: facts!(@type $kind) = FACTS.$field;)+
@@ -160,9 +95,9 @@ mod tests {
     use super::Reader;
 
     #[test]
-    #[should_panic(expected = "unexpected field")]
+    #[should_panic(expected = "unexpected JSON word")]
     fn rejects_duplicate_field_in_place_of_required_field() {
-        let mut reader = Reader(r#"{"first":1,"first":2}"#);
+        let mut reader = Reader::new(r#"{"first":1,"first":2}"#);
         reader.token(b'{');
         reader.field("first");
         reader.integer();
@@ -171,12 +106,12 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "invalid JSON token")]
+    #[should_panic(expected = "unexpected JSON delimiter")]
     fn rejects_extra_field_after_last_expected_value() {
-        let mut reader = Reader(r#"{"first":1,"extra":2}"#);
+        let mut reader = Reader::new(r#"{"first":1,"extra":2}"#);
         reader.token(b'{');
         reader.field("first");
         reader.integer();
-        reader.finish();
+        reader.finish_object();
     }
 }

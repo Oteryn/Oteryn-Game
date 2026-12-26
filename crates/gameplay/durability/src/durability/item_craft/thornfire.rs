@@ -1,10 +1,22 @@
 //! Shared World credit joins the ordinary carried-craft and terrain transaction.
+use crate::durability::account_achievement::EARNED_AWARDS;
 use super::*;
 use oteryn_gameplay_world_change::phase;
 
-pub(super) const REFILL: &str = "oteryn:world-change.thornfire.refill";
-pub(super) const EXTINGUISH: &str = "oteryn:world-change.thornfire.extinguish";
-pub(super) const RELEASE: &str = "oteryn:world-change.thornfire.release";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/items/thornfire-craft.json"),
+    refill: Key,
+    extinguish: Key,
+    release: Key,
+    live_item: Key,
+    decay_item: Key,
+    decay_ms: u32,
+);
+
+pub(super) const DECAY_ITEM: &str = PROFILE.decay_item;
+pub(super) const DECAY_MS: u32 = PROFILE.decay_ms;
+pub(super) const REFILL: &str = PROFILE.refill;
+pub(super) const EXTINGUISH: &str = PROFILE.extinguish;
+pub(super) const RELEASE: &str = PROFILE.release;
 
 pub(super) async fn prepare(
     tx: &mut super::super::item_mint_audit::Type2Transaction<'_>,
@@ -47,9 +59,11 @@ pub(super) async fn prepare(
     let recipe = if appearance == phase::BOG {
         REFILL
     } else {
-        let live: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p WHERE p.item_instance_id=encode($1,'hex')::uuid AND p.definition_production_key='oteryn:item.tibia.i12722' AND p.content_digest=$2 AND p.expires_at_unix_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_receipts r WHERE r.item_instance_id=p.item_instance_id))")
-            .bind(request.source.as_slice()).bind(native.source_digest().as_slice()).fetch_one(&mut ***tx).await?;
-        if !live { return Ok(None); }
+        let live: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p WHERE p.item_instance_id=encode($1,'hex')::uuid AND p.definition_production_key=$3 AND p.content_digest=$2 AND p.expires_at_unix_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_receipts r WHERE r.item_instance_id=p.item_instance_id))")
+            .bind(request.source.as_slice()).bind(native.source_digest().as_slice()).bind(PROFILE.live_item).fetch_one(&mut ***tx).await?;
+        if !live {
+            return Ok(None);
+        }
         let draw = reward_bag_draw(
             *request.command.game_session_id().as_bytes(),
             request.command.command_id().get(),
@@ -90,7 +104,7 @@ pub(super) async fn record_extinction(
     .fetch_one(&mut ***tx).await?;
     if release && progress >= i64::from(phase::FIREFIGHTER_GOAL) {
         super::super::account_achievement::grant_missing(
-            tx, fence.character_id, &["oteryn:achievement/firefighter"],
+            tx, fence.character_id, &[EARNED_AWARDS.thornfire],
             "thornfire_extinguish", &super::super::item_mint::uuid_text(event)?,
         ).await?;
     }

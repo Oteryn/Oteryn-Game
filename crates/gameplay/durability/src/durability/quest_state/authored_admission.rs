@@ -1,4 +1,5 @@
 //! Reuse the quest writer's already locked authoritative progression sample.
+use super::QUEST_ITEMS;
 use oteryn_gameplay_quests::quest::{QuestStateCatalogue, QuestTransition};
 
 pub(in super::super) fn permits_level(
@@ -29,10 +30,10 @@ pub(in super::super) fn requires_premium(
     // These Premium routes share quest keys with independently registered
     // exchanges, including Explorer enrollment and eating a Forbidden Fruit.
     if npc_reward
-        && matches!(
-            transition.quest.as_str(),
-            "oteryn:quest.the_explorer_society_quest" | "oteryn:quest.forgotten_knowledge_quest"
-        )
+        && QUEST_ITEMS
+            .premium_routes
+            .iter()
+            .any(|route| *route == transition.quest)
         && !bindings
             .reward_callbacks()
             .any(|callback| callback.key == transition.key)

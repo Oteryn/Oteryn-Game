@@ -523,7 +523,9 @@ pub(super) mod hireling_services {
 pub(super) mod jimmy {
     use crate::foundation::ChannelRuntimeV1;
     use crate::gameplay_transport::ComposedFreshAdmission;
-    pub use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::jimmy::remaining;
+    pub use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::jimmy::{
+        npc, remaining,
+    };
     use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
     pub(in crate::gameplay_transport) fn greet(
@@ -542,6 +544,7 @@ pub(super) mod jimmy {
 pub(super) mod reward_callbacks {
     use crate::foundation::{ExactActorRef, GameSessionId};
     use crate::gameplay_transport::ComposedFreshAdmission;
+    pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::reward_callbacks::iriana_npc;
     #[cfg(test)]
     pub use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::reward_callbacks::{
         dice, fixture_rafzan_resume,

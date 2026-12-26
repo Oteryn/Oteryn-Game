@@ -2,6 +2,7 @@ use super::*;
 use crate::durability::guild_bank::{GuildBankTransfer, GuildBankTransferResult};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::CommandRef;
+use crate::gameplay_transport::npc_command::dialogue::banking::TEXT as LINES;
 use oteryn_protocol_oteryn::npc_service::TRAVEL_CONFIRMATION_TIMEOUT_SECONDS;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::guild_bank::Pending;
@@ -54,13 +55,9 @@ pub(super) fn prepare<H: NpcHost>(
         }
     };
     let line = match &step {
-        Step::Amount => "How much guild gold do you want to send?".into(),
-        Step::Recipient(amount) => {
-            format!("Which guild should receive the {amount} gold?")
-        }
-        Step::Confirm(amount, name) => {
-            format!("Send {amount} gold from your guild bank to {name}?")
-        }
+        Step::Amount => LINES.guild_bank_amount.into(),
+        Step::Recipient(amount) => LINES.guild_bank_guild.render([&amount]),
+        Step::Confirm(amount, name) => LINES.guild_bank_confirm.render([&amount, &name]),
     };
     let mut sessions = state.sessions.lock().ok()?;
     let entry = sessions.get_mut(&session)?;
@@ -236,15 +233,15 @@ pub(super) async fn resume<H: NpcHost>(
 
 fn result(npc_actor: EntityRef, code: u8) -> NpcTalkOutcome {
     let line = match code {
-        1 => "The guild bank transfer is complete.",
-        4 => "Your guild bank has insufficient gold for this transfer.",
-        _ => "The guild bank transfer was declined.",
+        1 => LINES.guild_bank_complete,
+        4 => LINES.guild_bank_funds,
+        _ => LINES.guild_bank_declined,
     };
     NpcConversations::bank_reply(
         &NpcTalkIntent {
             npc_actor,
             text: String::new(),
         },
-        format!("{line} Check your Inbox for the receipt."),
+        LINES.guild_bank_receipt.render([&line]),
     )
 }

@@ -1,9 +1,6 @@
 //! Shared conditions belong to the retained Phosphorus visit.
 use super::*;
-
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::phosphorus::hazards::{
-    CURSE, ROOT,
-};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::phosphorus::TRIAL;
 
 pub(super) fn clear(
     runtime: &ChannelRuntimeV1,
@@ -16,8 +13,8 @@ pub(super) fn clear(
     };
     let expected = state.owned_conditions();
     let mut conditions = expected.clone();
-    let cleared_curse = conditions.remove_definition(CURSE);
-    let cleared_root = conditions.remove_definition(ROOT);
+    let cleared_curse = conditions.remove_definition(TRIAL.curse);
+    let cleared_root = conditions.remove_definition(TRIAL.root);
     if cleared_curse || cleared_root {
         let mut next = state.clone();
         if next.apply_batch_conditions(expected, &conditions).is_ok()

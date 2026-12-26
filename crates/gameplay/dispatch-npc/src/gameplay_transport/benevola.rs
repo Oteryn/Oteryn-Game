@@ -3,9 +3,10 @@ use super::*;
 use crate::durability::quest_state::QuestTransitionOutcome;
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::world_event::changes::counters::benevola::{
-    BenevolaHandover, BenevolaSource, NPC,
+    BenevolaHandover, BenevolaSource, NPC, POSITION,
 };
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::quests::TEXT as LINES;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::benevola::Pending;
 
@@ -33,7 +34,12 @@ fn observed<H: NpcHost>(
     )?;
     let npc = service_context::live_npc(runtime, actor, command.game_session_id, intent.npc_actor)?;
     if context.2 != NPC
-        || (npc.position.x, npc.position.y, npc.position.floor) != (32596, 31745, 7)
+        || (npc.position.x, npc.position.y, npc.position.floor)
+            != (
+                i32::from(POSITION[0]),
+                i32::from(POSITION[1]),
+                POSITION[2] as i16,
+            )
         || !runtime
             .player_control_facts(actor, command.game_session_id)
             .is_ok_and(|f| f.control_loss.is_none())
@@ -46,7 +52,7 @@ fn observed<H: NpcHost>(
         npc_generation: intent.npc_actor.generation,
         catalogue_revision: context.0,
         conversation_revision: context.1,
-        position: [32596, 31745, 7],
+        position: POSITION,
         world: QuestWorldContext {
             party: Vec::new(),
             map_revision: format!(
@@ -89,9 +95,7 @@ pub(super) fn prepare<H: NpcHost>(
     }
     // Preserve the donor's wolf topic precedence over trap/hunger/mission.
     if says("wolf") || says("wolves") {
-        return Some(Step::Reply(
-            "You might have occasionally encountered a few wolves and probably even fought them. Those are the few wolves that got too hungry and daring so they left their hiding place. ...",
-        ));
+        return Some(Step::Reply(LINES.benevola_wolves));
     }
     if ["trap", "hunger", "mission"].iter().any(|w| says(w)) {
         let pending = Pending {
@@ -104,7 +108,7 @@ pub(super) fn prepare<H: NpcHost>(
         return Some(if says("mission") {
             Step::Mission(Box::new(pending))
         } else {
-            Step::Reply("Have you captured any wolves?")
+            Step::Reply(LINES.benevola_captured)
         });
     }
     let mut pending = state.benevola.take()?;
@@ -119,14 +123,10 @@ pub(super) fn prepare<H: NpcHost>(
         || pending.source.world.content_revision != source.world.content_revision
         || pending.source.world.placement_context != source.world.placement_context
     {
-        return Some(Step::Reply(
-            "Perhaps another time then. The forest needs protectors.",
-        ));
+        return Some(Step::Reply(LINES.benevola_decline));
     }
     if !says("yes") {
-        return Some(Step::Reply(
-            "Perhaps another time then. The forest needs protectors.",
-        ));
+        return Some(Step::Reply(LINES.benevola_decline));
     }
     pending.retained = Some(BenevolaHandover {
         command: CommandRef::new(
@@ -241,13 +241,9 @@ pub(super) async fn apply<H: NpcHost>(
         drop(slot);
         drop(permit);
         let message = match result {
-            Ok(Some(CaptureProgress::Start)) => {
-                "Lure five starving wolves into the magic traps and pick them up. Have you captured any wolves?"
-            }
-            Ok(Some(CaptureProgress::Report)) => {
-                "You completed today's conservation task. Have you captured any wolves to hand in?"
-            }
-            Ok(_) => "Have you captured any wolves?",
+            Ok(Some(CaptureProgress::Start)) => LINES.benevola_mission,
+            Ok(Some(CaptureProgress::Report)) => LINES.benevola_completed,
+            Ok(_) => LINES.benevola_captured,
             Err(_) => {
                 return NpcTalkOutcome {
                     unknown: true,
@@ -291,10 +287,7 @@ pub(super) async fn apply<H: NpcHost>(
                 .host
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
-            let mut reply = NpcConversations::bank_reply(
-                &intent,
-                "Thank you for helping maintain the balance!".into(),
-            );
+            let mut reply = NpcConversations::bank_reply(&intent, LINES.benevola_thanks.into());
             reply.inventory_changed = true;
             reply
         }
@@ -304,10 +297,7 @@ pub(super) async fn apply<H: NpcHost>(
             {
                 state.benevola = None;
             }
-            NpcConversations::bank_reply(
-                &intent,
-                "You do not have any captured wolves with you.".into(),
-            )
+            NpcConversations::bank_reply(&intent, LINES.benevola_empty.into())
         }
         Ok(_) => rejected(),
         Err(_) => NpcTalkOutcome {
@@ -360,10 +350,7 @@ pub(super) async fn resume<H: NpcHost>(
                 .host
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
-            let mut reply = NpcConversations::bank_reply(
-                intent,
-                "Thank you for helping maintain the balance!".into(),
-            );
+            let mut reply = NpcConversations::bank_reply(intent, LINES.benevola_thanks.into());
             reply.inventory_changed = true;
             Some(reply)
         }

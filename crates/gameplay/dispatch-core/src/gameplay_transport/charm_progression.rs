@@ -10,6 +10,35 @@ use crate::durability::item_fee_burn::FeeChangeFacts;
 use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
 use std::sync::LazyLock;
 
+pub fn backpack_key() -> &'static str {
+    DISCOVERY.backpack
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoveryContent {
+    pub mains: Vec<u32>,
+    pub backpack: &'static str,
+    pub rookgaard: u32,
+    pub floors: [i8; 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static DISCOVERY: std::sync::LazyLock<DiscoveryContent> = std::sync::LazyLock::new(|| {
+    let content: DiscoveryContent = serde_json::from_str(include_str!(
+        "../../../../../content/cyclopedia/discovery-areas.json"
+    ))
+    .expect("invalid cyclopedia/discovery-areas content");
+    assert!(!content.mains.is_empty() && content.mains.windows(2).all(|p| p[0] < p[1]));
+    content
+});
+
+#[test]
+fn load_discovery_content() {
+    assert!(!DISCOVERY.mains.is_empty());
+}
+
 tokio::task_local! {
     pub static GUARD_STAGE: &'static str;
 }
@@ -123,8 +152,8 @@ pub fn fee_change(
     let index = pinned_index(runtime, admission.active_generation)?;
     let fallback = crate::durability::item_mint::TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i2854".into(),
-        revision_ref: index.revision("oteryn:item.tibia.i2854")?.into(),
+        production_key: backpack_key().into(),
+        revision_ref: index.revision(backpack_key())?.into(),
     };
     let native = admission
         .active_generation

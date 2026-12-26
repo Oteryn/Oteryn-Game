@@ -2,6 +2,7 @@
 use super::ComposedFreshAdmission;
 use super::connection::{FreshAdmissionAuthority, UseCommand};
 use crate::durability::character_progression::CharacterProgressionError;
+use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::EVENT_SOURCES;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::stall_commit;
 use oteryn_protocol_oteryn::world_event::decode_world_event_query;
@@ -100,12 +101,10 @@ pub(super) async fn use_board(
             .and_then(|revision| items.definition_ref("Item", key, revision))
             == Some(reference)
     };
-    let is_board = ["oteryn:item.tibia.i19236", "oteryn:item.tibia.i19245"]
-        .into_iter()
-        .any(matches_item);
-    let memorial = (31518..=31523)
+    let is_board = EVENT_SOURCES.boards.into_iter().any(matches_item);
+    let memorial = (EVENT_SOURCES.memorial.0..=EVENT_SOURCES.memorial.1)
         .any(|id| matches_item(&format!("oteryn:item.tibia.i{id}")))
-        .then_some("oteryn:quest.golden_outfits_quest");
+        .then_some(EVENT_SOURCES.quest);
     if (!is_board && memorial.is_none()) || entry.pickupable {
         return None;
     }
@@ -200,7 +199,7 @@ pub(super) async fn use_board(
 
 fn memorial_feedback(names: &[String]) -> String {
     if names.is_empty() {
-        return "The Golden Outfit memorial has no inscriptions yet.".into();
+        return EVENT_SOURCES.empty.into();
     }
     let mut line = format!(
         "Golden Outfit commissioners: {}",

@@ -49,29 +49,27 @@ fn validate_source_layout(
     creature: &str,
     expected_blockers: &[String],
 ) -> Result<(), ActivityTemplateRefusal> {
-    let literal_level = if matches!(
-        source,
-        PinnedActivitySourceRoom::Murcion | PinnedActivitySourceRoom::Chagorz
-    ) {
+    let layout = ROTTEN_LAYOUT
+        .as_ref()
+        .map_err(|_| ActivityTemplateRefusal::InvalidSourceCapture)?;
+    let slug = source_recipe(source)
+        .ok_or(ActivityTemplateRefusal::InvalidSourceCapture)?
+        .0;
+    let literal_level = if layout.zero_level.iter().any(|key| key == slug) {
         0
     } else {
-        250
+        super::endgame_policy::MINIMUM_LEVEL
     };
     if candidate.creature_key.as_deref() != Some(creature)
         || candidate.blockers.as_slice() != expected_blockers
         || !candidate.complete_literal_layout
-        || candidate.minimum_players != Some(1)
+        || candidate.minimum_players != Some(super::endgame_policy::MINIMUM_PLAYERS)
         || candidate.minimum_level != Some(literal_level)
-        || candidate.time_limit_seconds != Some(1200)
-        || candidate.after_kill_seconds != Some(60)
-        || candidate.lever_positions.len() != 5
-        || candidate.entry_positions.len() != 5
-        || candidate.cooldown_seconds
-            != Some(if source == PinnedActivitySourceRoom::Bakragore {
-                244800
-            } else {
-                72000
-            })
+        || candidate.time_limit_seconds != Some(super::endgame_policy::TIME_LIMIT_SECONDS)
+        || candidate.after_kill_seconds != Some(super::endgame_policy::AFTER_KILL_SECONDS)
+        || candidate.lever_positions.len() != super::endgame_policy::SLOTS
+        || candidate.entry_positions.len() != super::endgame_policy::SLOTS
+        || candidate.cooldown_seconds != Some(layout.cooldown(source))
     {
         return Err(ActivityTemplateRefusal::InvalidSourceCapture);
     }
@@ -152,6 +150,9 @@ impl ActiveGeneration {
         } else {
             vec![blocker.into()]
         };
+        let layout = ROTTEN_LAYOUT
+            .as_ref()
+            .map_err(|_| R::InvalidSourceCapture)?;
         validate_source_layout(&candidate, source, &creature, &expected_blockers)?;
         // The extra-monsters tables in Murcion/Chagorz contain only comments.
         // Bakragore's primary literal ParseDuration68h selects the existing final
@@ -167,7 +168,7 @@ impl ActiveGeneration {
                 .ok_or(R::InvalidSourceCapture)?;
             if !alt.complete_literal_layout
                 || alt.creature_key.as_deref() != Some(creature.as_str())
-                || alt.lever_positions.len() != 5
+                || alt.lever_positions.len() != super::endgame_policy::SLOTS
                 || alt.entry_positions != candidate.entry_positions
                 || alt.boss_position != candidate.boss_position
                 || alt.exit_position != candidate.exit_position
@@ -237,15 +238,11 @@ impl ActiveGeneration {
             source_exit_position: source_exit,
             exit_position: exit,
             exit_teleporter: None,
-            minimum_players: 1,
-            minimum_level: 250,
-            cooldown_seconds: if source == PinnedActivitySourceRoom::Bakragore {
-                244800
-            } else {
-                72000
-            },
-            time_limit_seconds: 1200,
-            after_kill_seconds: 60,
+            minimum_players: super::endgame_policy::MINIMUM_PLAYERS,
+            minimum_level: super::endgame_policy::MINIMUM_LEVEL,
+            cooldown_seconds: layout.cooldown(source),
+            time_limit_seconds: super::endgame_policy::TIME_LIMIT_SECONDS,
+            after_kill_seconds: super::endgame_policy::AFTER_KILL_SECONDS,
             activation_sequence: self.activation_sequence(),
             server_digest: self.identity().server_artifact_digest(),
             client_digest: self.identity().client_artifact_digest(),
@@ -254,6 +251,84 @@ impl ActiveGeneration {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MovementRooms {
+    vemiath: String,
+    chagorz: String,
+    bakragore: String,
+}
+pub fn rotten_movement_room(key: &str) -> Option<PinnedActivitySourceRoom> {
+    let rooms = &ROTTEN_LAYOUT.as_ref().ok()?.movement;
+    if key == rooms.vemiath {
+        Some(PinnedActivitySourceRoom::Vemiath)
+    } else if key == rooms.chagorz {
+        Some(PinnedActivitySourceRoom::Chagorz)
+    } else if key == rooms.bakragore {
+        Some(PinnedActivitySourceRoom::Bakragore)
+    } else {
+        None
+    }
+}
+pub(super) fn player_limit(key: &str) -> Option<usize> {
+    let layout = ROTTEN_LAYOUT.as_ref().ok()?;
+    (key == layout.bakragore_boss).then_some(super::endgame_policy::SLOTS)
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RottenLayout {
+    movement: MovementRooms,
+    bakragore_boss: String,
+    zero_level: Vec<String>,
+    ichgahal: ExitLayout,
+    vemiath: ExitLayout,
+}
+
+static ROTTEN_LAYOUT: std::sync::LazyLock<Result<RottenLayout, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../../content/encounters/rotten-layout.json"
+        ))
+    });
+
+#[test]
+fn rotten_layout_loads() -> Result<(), &'static serde_json::Error> {
+    let data = ROTTEN_LAYOUT.as_ref()?;
+    assert!(super::endgame_policy::SLOTS > 0 && super::endgame_policy::MINIMUM_PLAYERS > 0);
+    for exit in [&data.ichgahal, &data.vemiath] {
+        assert_ne!(exit.raw, exit.destination);
+    }
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExitLayout {
+    raw: [i32; 3],
+    destination: [i32; 3],
+    stack: [u32; 2],
+    teleport: u32,
+}
+impl PinnedActivitySourceRoom {
+    pub fn rotten_exit_arrival(self) -> Option<[i32; 3]> {
+        let layout = ROTTEN_LAYOUT.as_ref().ok()?;
+        match self {
+            Self::Ichgahal => Some(layout.ichgahal.raw),
+            Self::Vemiath => Some(layout.vemiath.raw),
+            _ => None,
+        }
+    }
+}
+
+impl RottenLayout {
+    fn cooldown(&self, source: PinnedActivitySourceRoom) -> u32 {
+        if source == PinnedActivitySourceRoom::Bakragore {
+            super::endgame_policy::FINAL_RETRY_SECONDS
+        } else {
+            super::endgame_policy::RETRY_SECONDS
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

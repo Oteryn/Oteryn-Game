@@ -1,5 +1,33 @@
 //! Core part of `gameplay_transport::attack::charm_combat`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub fn paralysis_duration_ms() -> u32 {
+    PARALYSIS.duration_ms
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParalysisContent {
+    pub condition: &'static str,
+    pub speed: i32,
+    pub duration_ms: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static PARALYSIS: std::sync::LazyLock<ParalysisContent> = std::sync::LazyLock::new(|| {
+    let content: ParalysisContent = serde_json::from_str(include_str!(
+        "../../../../../../content/charms/paralysis.json"
+    ))
+    .expect("invalid charms/paralysis content");
+    assert!(content.duration_ms > 0 && content.speed < 0);
+    content
+});
+
+#[test]
+fn load_paralysis_content() {
+    assert!(!PARALYSIS.condition.is_empty());
+}
+
 pub mod source_vitals;
 
 use super::*;
@@ -239,13 +267,13 @@ pub fn paralyse_creature(
         return false;
     };
     let Some(definition) = ConditionDefinition::new(
-        "oteryn:charm.paralysis",
+        PARALYSIS.condition,
         1,
         ConditionValues::Speed {
             paralysis: true,
             range: SpeedRange {
-                a_min: -1000,
-                a_max: -1000,
+                a_min: PARALYSIS.speed,
+                a_max: PARALYSIS.speed,
                 b_min: 0,
                 b_max: 0,
             },

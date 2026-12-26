@@ -163,7 +163,7 @@ fn a_pot_of_blackjack_is_eaten_and_fills_for_ten_minutes() {
 
 #[test]
 fn a_kit_is_used_where_it_lies_and_only_in_a_house() {
-    for (id, _) in KITS {
+    for (id, _) in CATALOGUE.kits {
         assert!(is_decoration_kit(&key(id)));
         assert!(is_house_transform(&key(id)));
         assert!(is_ground_action(&key(id)));

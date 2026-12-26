@@ -60,9 +60,11 @@ def source_qualified_item_references(reference, root):
 
     arbaziloth_fire(records, root)
 
+    from forgotten_knowledge_reference import extend_records as forgotten_knowledge
     from galthen_door_reference import extend_records as extend_galthen_door_references
 
     extend_galthen_door_references(records)
+    forgotten_knowledge(records)
     from writable_item_profiles import old_paper_definition
 
     records.append(old_paper_definition(root))
@@ -135,8 +137,8 @@ REWARD_CLAIM_COUNT += len(engclaim_native.CASES) + len(nrwicked_native.records()
 # StarterKit likewise (tools/content-schema/starter-kit-authoring).
 STARTER_KIT_COUNT = 1
 SERVICE_FAMILY_COUNTS = {
-    # q115 train 2 admits the Battlemart, Cael and Lootmonger trade services.
-    "Service.Trade": 342,
+    # Coco, Jimbin and his beer variant add three trade services.
+    "Service.Trade": 345,
     "Service.Travel": 59,
     "Service.Bank": 2,
     "Service.Promotion": 7,

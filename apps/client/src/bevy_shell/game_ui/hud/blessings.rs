@@ -8,17 +8,51 @@ use bevy::{
 };
 use std::time::Duration;
 
-// Storage keys and names from rulesets/character/blessings/catalogue.json.
-const BLESSINGS: [(&str, &str, &str); 8] = [
-    ("the_spiritual_shielding", "SS", "The Spiritual Shielding"),
-    ("the_embrace_of_tibia", "ET", "The Embrace of Tibia"),
-    ("the_fire_of_the_suns", "FS", "The Fire of the Suns"),
-    ("the_spark_of_the_phoenix", "SP", "The Spark of the Phoenix"),
-    ("the_wisdom_of_solitude", "WS", "The Wisdom of Solitude"),
-    ("blood_of_the_mountain", "BM", "Blood of the Mountain"),
-    ("heart_of_the_mountain", "HM", "Heart of the Mountain"),
-    ("twist_of_fate", "TF", "Twist of Fate"),
-];
+type BlessingLabel = (&'static str, &'static str, &'static str);
+static BLESSINGS: std::sync::LazyLock<[BlessingLabel; 8]> = std::sync::LazyLock::new(|| {
+    #[derive(serde::Deserialize)]
+    struct Blessing<'a> {
+        storage_key: &'a str,
+        name: &'a str,
+    }
+    #[derive(serde::Deserialize)]
+    struct Catalogue<'a> {
+        #[serde(borrow)]
+        blessings: [Blessing<'a>; 8],
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Labels<'a> {
+        #[serde(borrow)]
+        abbreviations: [&'a str; 8],
+    }
+    let catalogue: Catalogue<'_> = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../rulesets/character/blessings/catalogue.json"
+    )))
+    .unwrap_or_else(|error| unreachable!("Invalid blessing catalogue: {error}"));
+    let labels: Labels<'_> = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/presentations/bindings/blessing-labels.json"
+    )))
+    .unwrap_or_else(|error| unreachable!("Invalid blessing labels: {error}"));
+    std::array::from_fn(|index| {
+        let blessing = &catalogue.blessings[index];
+        let key = blessing
+            .storage_key
+            .strip_prefix("oteryn:blessing.")
+            .unwrap_or_else(|| unreachable!("Invalid blessing storage key"));
+        (key, labels.abbreviations[index], blessing.name)
+    })
+});
+
+#[test]
+fn blessing_labels_load_in_catalogue_order() {
+    for &(key, short, name) in BLESSINGS.iter() {
+        assert!(!key.is_empty() && !name.is_empty() && !short.is_empty());
+    }
+}
+
 #[derive(Component)]
 struct Panel(Entity);
 #[derive(Component)]
@@ -192,7 +226,7 @@ fn toggle_details(
 }
 fn ownership_text(keys: &[String]) -> String {
     let mut text = String::from("Blessing ownership\n");
-    for (key, _, name) in BLESSINGS {
+    for (key, _, name) in *BLESSINGS {
         let owned = keys
             .iter()
             .any(|value| value == &format!("oteryn:blessing.{key}"));
@@ -306,7 +340,7 @@ fn project(
     if new_session || state.snapshot.as_deref() != snapshot {
         commands.entity(panel.0).despawn_children();
         if let Some(keys) = snapshot {
-            for (key, short, _) in BLESSINGS {
+            for (key, short, _) in *BLESSINGS {
                 let key = format!("oteryn:blessing.{key}");
                 icon(
                     &mut commands,

@@ -5,78 +5,37 @@
 //! Ordinary runtime documents use serde.
 use super::world_callbacks::Position;
 
-pub(super) struct Json(pub &'static str);
+pub(super) struct Json(oteryn_gameplay_domain::domain::const_json::ConstJson);
 
 impl Json {
-    const fn trim(&mut self) {
-        while matches!(
-            self.0.as_bytes().first(),
-            Some(b' ' | b'\n' | b'\r' | b'\t')
-        ) {
-            self.0 = self.0.split_at(1).1;
-        }
+    pub const fn new(input: &'static str) -> Self {
+        Self(oteryn_gameplay_domain::domain::const_json::ConstJson::new(
+            input,
+        ))
     }
-
     pub const fn token(&mut self, byte: u8) {
-        self.trim();
-        assert!(
-            self.0.as_bytes()[0] == byte,
-            "invalid quest profile delimiter"
-        );
-        self.0 = self.0.split_at(1).1;
+        self.0.token(byte);
     }
-
     pub const fn field(&mut self, name: &str) {
-        let key = self.text().as_bytes();
-        assert!(key.len() == name.len(), "unexpected quest profile field");
-        let mut i = 0;
-        while i < key.len() {
-            assert!(
-                key[i] == name.as_bytes()[i],
-                "unexpected quest profile field"
-            );
-            i += 1;
-        }
-        self.token(b':');
+        self.0.field(name);
     }
-
-    pub const fn finish(mut self) {
-        self.token(b'}');
-        self.trim();
-        assert!(self.0.is_empty(), "trailing quest profile data");
+    pub const fn finish(self) {
+        self.0.finish_object();
     }
-
     pub const fn text(&mut self) -> &'static str {
-        self.token(b'"');
-        let mut end = 0;
-        while self.0.as_bytes()[end] != b'"' {
-            let b = self.0.as_bytes()[end];
-            assert!(b >= 32 && b <= 126 && b != b'\\');
-            end += 1;
-        }
-        assert!(end > 0);
-        let (s, tail) = self.0.split_at(end);
-        self.0 = tail.split_at(1).1;
-        s
-    }
-
-    pub const fn number(&mut self) -> i64 {
-        self.trim();
-        let negative = self.0.as_bytes()[0] == b'-';
-        if negative {
-            self.0 = self.0.split_at(1).1;
-        }
-        let bytes = self.0.as_bytes();
-        assert!(bytes[0].is_ascii_digit());
-        let mut value = 0;
+        let text = self.0.nonempty_text();
         let mut i = 0;
-        while i < bytes.len() && bytes[i].is_ascii_digit() {
-            assert!(i == 0 || bytes[0] != b'0');
-            value = value * 10 + (bytes[i] - b'0') as i64;
+        while i < text.len() {
+            assert!(text.as_bytes()[i] <= 126);
             i += 1;
         }
-        self.0 = self.0.split_at(i).1;
-        if negative { -value } else { value }
+        text
+    }
+    pub const fn number(&mut self) -> i64 {
+        let Ok(value) = i64::from_str_radix(self.0.integer(), 10) else {
+            unreachable!()
+        };
+        value
     }
 
     pub const fn word(&mut self) -> u16 {
@@ -154,7 +113,7 @@ macro_rules! profile {
     ($file:literal; $($vis:vis $constant:ident: $ty:ty = $name:ident : $read:ident $( [ $len:literal ] )? ),+ $(,)?) => {
         struct Profile { $($name: $ty),+ }
         const PROFILE: Profile = {
-            let mut json = $crate::quest::const_profile::Json(include_str!(concat!(
+            let mut json = $crate::quest::const_profile::Json::new(include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"), "/../../../content/quests/native-mechanics/", $file
             )));
             let delimiter = b'{';
@@ -198,7 +157,7 @@ mod tests {
     #[test]
     fn malformed_constant_profiles_are_refused() {
         fn read(input: &'static str) -> u16 {
-            let mut json = Json(input);
+            let mut json = Json::new(input);
             json.token(b'{');
             json.field("tile");
             let value = json.word();

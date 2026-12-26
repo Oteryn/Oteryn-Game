@@ -1,0 +1,13 @@
+{
+  "servant": "their_masters_voice.wave.0",
+  "mage": "their_masters_voice.mage",
+  "voice_respawn_ms": 86400000,
+  "mummy_respawn_ms": 86400000,
+  "voice_prefix": "their_masters_voice.",
+  "wave_prefix": "their_masters_voice.wave.",
+  "thornfire_prefix": "thornfire.home.",
+  "waves": [
+    1,
+    25
+  ]
+}

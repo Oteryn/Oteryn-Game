@@ -3,6 +3,7 @@ use super::host::{NpcHost, NpcOwner, UseCommand};
 use super::*;
 use crate::durability::tutorial_viola::{ViolaAction, ViolaReply};
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::quests::TEXT as LINES;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::viola::Context;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::viola::Pending;
@@ -28,7 +29,7 @@ pub(super) fn prepare<H: NpcHost>(
         command.game_session_id,
         intent,
     )?;
-    if context.2 != "oteryn:npc.viola" {
+    if context.2 != crate::gameplay_transport::npc_command::VIOLA {
         return None;
     }
     let text = intent.text.trim().to_ascii_lowercase();
@@ -67,16 +68,16 @@ pub(super) fn prepare<H: NpcHost>(
                 Some(ViolaAction::Accept)
             }
             _ => {
-                reply = Some("Ask me about a mission first.");
+                reply = Some(LINES.viola_no_mission);
                 None
             }
         },
         "no" => {
-            reply = Some("Please come back if you change your mind.");
+            reply = Some(LINES.viola_decline);
             None
         }
         "learn" | "spells" | "teach" => {
-            reply = Some("I have retired from teaching spells and now devote my time to reading.");
+            reply = Some(LINES.viola_retired);
             None
         }
         _ => return None,
@@ -90,25 +91,13 @@ pub(super) fn prepare<H: NpcHost>(
 }
 fn line(reply: ViolaReply) -> &'static str {
     match reply {
-        ViolaReply::ReturnOffer => "Glad to see you are back. Did you find my book? Say yes or no.",
-        ViolaReply::Offer => {
-            "A ghost took my Book of Wisdom into the mines to the northeast. Would you retrieve it for me? Say yes or no."
-        }
-        ViolaReply::Accepted => {
-            "Thank you! The book should be in a chest in the corrupted mines to the northeast. Please be careful."
-        }
-        ViolaReply::MissingBook => {
-            "Have you found my Book of Wisdom? Look in the mines to the northeast."
-        }
-        ViolaReply::Completed => {
-            "You found my Book of Wisdom! Please accept this scarf and 800 experience as thanks."
-        }
-        ViolaReply::AlreadyCompleted => {
-            "You have already helped me recover my book. Thank you again!"
-        }
-        ViolaReply::NoRoom => {
-            "I cannot give you the scarf. Please make room and return with my book."
-        }
+        ViolaReply::ReturnOffer => LINES.viola_return_offer,
+        ViolaReply::Offer => LINES.viola_mission,
+        ViolaReply::Accepted => LINES.viola_accepted,
+        ViolaReply::MissingBook => LINES.viola_reminder,
+        ViolaReply::Completed => LINES.viola_reward,
+        ViolaReply::AlreadyCompleted => LINES.viola_completed,
+        ViolaReply::NoRoom => LINES.viola_full,
     }
 }
 fn complete<H: NpcHost>(
@@ -173,13 +162,13 @@ pub(super) async fn apply<H: NpcHost>(
     };
     let Some(revision) = native
         .item_index()
-        .and_then(|index| index.revision("oteryn:item.tibia.i3572"))
+        .and_then(|index| index.revision(crate::gameplay_transport::npc_command::VIOLA_ITEM))
     else {
         return rejected();
     };
     let output = crate::durability::item_mint::TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i3572".into(),
+        production_key: crate::gameplay_transport::npc_command::VIOLA_ITEM.into(),
         revision_ref: revision.into(),
     };
     let mut slot = admission

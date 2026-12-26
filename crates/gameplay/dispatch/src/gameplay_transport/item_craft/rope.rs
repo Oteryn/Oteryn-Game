@@ -9,7 +9,7 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 mod pull;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::rope::{agent_tool_jams};
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::rope::{secret_agent_rope};
-use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::rope::is_hole;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::rope::{is_hole, ordinary_rope};
 
 #[cfg(test)]
 tokio::task_local! {
@@ -512,7 +512,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 fn rope_definition(key: &str) -> bool {
-    matches!(key, "oteryn:item.tibia.i3003" | "oteryn:item.tibia.i646") || secret_agent_rope(key)
+    ordinary_rope(key) || secret_agent_rope(key)
 }
 
 fn carried_rope<'a>(

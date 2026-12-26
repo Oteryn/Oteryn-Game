@@ -369,16 +369,13 @@ impl QualifiedNativeCallback {
     ) -> Result<Option<QualifiedNativeCallbackStage>, NativeCallbackError> {
         // Crystal 201189f data/scripts/spells/attack/candy_horror_wave.lua.
         // The first center (3) is affected. The second center (2) only anchors the mask.
-        let rows: &[&str] = match index {
-            0 => &["..x..", ".xCx.", ".x.x.", "..x.."],
-            1 => &["xxxxx", ".x.x.", "..c.."],
-            _ => return Ok(None),
+        let data = CALLBACK_AREAS
+            .as_ref()
+            .map_err(|_| NativeCallbackError::InvalidSource)?;
+        let Some(rows) = data.candy_stages.get(index) else {
+            return Ok(None);
         };
-        // Crystal's Candy Horror attack row supplies 0..352 to both Combat objects.
-        let magnitude = schedule.magnitude.unwrap_or(ProjectV2Magnitude {
-            minimum: 0,
-            maximum: 352,
-        });
+        let magnitude = schedule.magnitude.unwrap_or(data.candy_magnitude);
         let minimum =
             u32::try_from(magnitude.minimum).map_err(|_| NativeCallbackError::InvalidSource)?;
         let maximum =
@@ -394,14 +391,14 @@ impl QualifiedNativeCallback {
         Ok(Some(QualifiedNativeCallbackStage {
             parent: self.clone(),
             index,
-            delay_ms: 1,
+            delay_ms: data.candy_delay_ms,
             schedule: schedule.clone(),
             parsed: ParsedStage {
                 minimum,
                 maximum,
-                element: "earth".into(),
+                element: data.candy_element.clone(),
                 area: Some(ProjectV2AbilityArea::Matrix {
-                    north: rows.iter().map(|row| (*row).to_owned()).collect(),
+                    north: rows.clone(),
                     diagonal: Vec::new(),
                 }),
                 direction: false,
@@ -418,60 +415,14 @@ impl QualifiedNativeCallback {
 /// eruption_of_destruction_explosion.lua:8-22, gaz'haragoth_death.lua:8-22,
 /// tenebris_ultimate.lua:8-24, plagirath_bog.lua:6-20.
 pub fn source_callback_area(creature: &str) -> Option<ProjectV2AbilityArea> {
-    let rows: &[&str] = match creature {
-        "oteryn:creature.charging_outburst"
-        | "oteryn:creature.eruption_of_destruction"
-        | "oteryn:creature.gaz_haragoth" => &[
-            "......x......",
-            "....xxxxx....",
-            "...xxxxxxx...",
-            "..xxxxxxxxx..",
-            ".xxxxxxxxxxx.",
-            ".xxxxxxxxxxx.",
-            "xxxxxxCxxxxxx",
-            ".xxxxxxxxxxx.",
-            ".xxxxxxxxxxx.",
-            "..xxxxxxxxx..",
-            "...xxxxxxx...",
-            "....xxxxx....",
-            "......x......",
-        ],
-        "oteryn:creature.lady_tenebris" => &[
-            ".......x.......",
-            "......xxx......",
-            ".....xxxxx.....",
-            "....xxxxxxx....",
-            "...xxxxxxxxx...",
-            "..xxxxxxxxxxx..",
-            ".xxxxxxxxxxxxx.",
-            "xxxxxxxCxxxxxxx",
-            ".xxxxxxxxxxxxx.",
-            "..xxxxxxxxxxx..",
-            "...xxxxxxxxx...",
-            "....xxxxxxx....",
-            ".....xxxxx.....",
-            "......xxx......",
-            ".......x.......",
-        ],
-        "oteryn:creature.plagirath" => &[
-            ".............",
-            ".............",
-            "......x......",
-            ".....xxx.....",
-            "....xxxxx....",
-            "...xxxxxxx...",
-            "..xxxxCxxxx..",
-            "...xxxxxxx...",
-            "....xxxxx....",
-            ".....xxx.....",
-            "......x......",
-            ".............",
-            ".............",
-        ],
-        _ => return None,
-    };
+    let area = CALLBACK_AREAS
+        .as_ref()
+        .ok()?
+        .areas
+        .iter()
+        .find(|row| row.creatures.iter().any(|key| key == creature))?;
     Some(ProjectV2AbilityArea::Matrix {
-        north: rows.iter().map(|row| (*row).to_owned()).collect(),
+        north: area.north.clone(),
         diagonal: Vec::new(),
     })
 }
@@ -519,4 +470,46 @@ mod tests {
         }
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CallbackArea {
+    creatures: Vec<String>,
+    north: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CallbackAreas {
+    candy_stages: [Vec<String>; 2],
+    candy_magnitude: ProjectV2Magnitude,
+    candy_element: String,
+    candy_delay_ms: u64,
+    areas: Vec<CallbackArea>,
+}
+
+static CALLBACK_AREAS: std::sync::LazyLock<Result<CallbackAreas, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/abilities/source-imports/callback-areas.json"
+        ))
+    });
+
+#[test]
+fn callback_areas_loads() -> Result<(), &'static serde_json::Error> {
+    let data = CALLBACK_AREAS.as_ref()?;
+    assert!(!data.areas.is_empty());
+    for area in &data.areas {
+        assert!(!area.creatures.is_empty());
+        assert!(area.north.iter().all(|row| row.len() == area.north.len()));
+        assert_eq!(
+            area.north
+                .iter()
+                .map(|row| row.matches('C').count())
+                .sum::<usize>(),
+            1
+        );
+    }
+    Ok(())
 }

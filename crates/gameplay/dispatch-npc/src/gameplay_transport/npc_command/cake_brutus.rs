@@ -3,8 +3,9 @@
 use super::host::{NpcHost, NpcOwner, UseCommand};
 use super::*;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintRequest};
+use crate::durability::reward_claim_mint::{BRUTUS, RewardClaimMintError, RewardClaimMintRequest};
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::events::TEXT as LINES;
 
 pub(super) fn prepare<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,
@@ -20,7 +21,7 @@ pub(super) fn prepare<H: NpcHost>(
         command.game_session_id,
         intent,
     )?;
-    (context.2 == "oteryn:npc.brutus_the_baker").then_some(context)
+    (context.2 == BRUTUS.npc).then_some(context)
 }
 
 pub(super) async fn apply<H: NpcHost>(
@@ -35,29 +36,29 @@ pub(super) async fn apply<H: NpcHost>(
     let selected = if keyword("help") || keyword("reward") || keyword("yes") || keyword("one") {
         None
     } else if keyword("cabinet") {
-        Some((1_i16, 14756))
+        Some((1_i16, BRUTUS.items[0]))
     } else if keyword("backpack") {
-        Some((1, 20347))
+        Some((1, BRUTUS.items[1]))
     } else if keyword("tapestry") {
-        Some((1, 20350))
+        Some((1, BRUTUS.items[2]))
     } else if keyword("cupcake") {
         None
     } else if keyword("blueberry") {
-        Some((2, 28484))
+        Some((2, BRUTUS.cupcakes[0]))
     } else if keyword("strawberry") {
-        Some((2, 28485))
+        Some((2, BRUTUS.cupcakes[1]))
     } else if keyword("lemon") {
-        Some((2, 28486))
+        Some((2, BRUTUS.cupcakes[2]))
     } else {
-        return NpcConversations::bank_reply(&intent, "Say help, reward, one or cupcake.".into());
+        return NpcConversations::bank_reply(&intent, LINES.cake_brutus_help.into());
     };
     let Some((category, id)) = selected else {
         let reply = if keyword("help") {
-            "Step on the cake base on the isle between visits to all five extraction machines: Thais, Carlin, Darashia, Liberty Bay and Edron."
+            LINES.cake_brutus_machines
         } else if keyword("cupcake") {
-            "You can have a blueberry cupcake, a strawberry cupcake or a lemon cupcake."
+            LINES.cake_brutus_cupcakes
         } else {
-            "Choose a cake cabinet, cake backpack or cake tapestry. I will also give you a cupcake."
+            LINES.cake_brutus_furniture
         };
         return NpcConversations::bank_reply(&intent, reply.into());
     };
@@ -144,7 +145,7 @@ pub(super) async fn apply<H: NpcHost>(
             production_key: format!("oteryn:reward-claim.cake-brutus-{name}.{year}"),
             revision_ref: "oteryn:cake-brutus.v1".into(),
         },
-        source_placement: "oteryn:npc.brutus_the_baker".into(),
+        source_placement: BRUTUS.npc.into(),
         item,
         backpack,
         quantity: 1,
@@ -176,9 +177,9 @@ pub(super) async fn apply<H: NpcHost>(
             let mut reply = NpcConversations::bank_reply(
                 &intent,
                 if category == 1 {
-                    "Here it is. Handle it with care."
+                    LINES.cake_brutus_item
                 } else {
-                    "Here it is. Enjoy your meal!"
+                    LINES.cake_brutus_meal
                 }
                 .into(),
             );
@@ -190,11 +191,7 @@ pub(super) async fn apply<H: NpcHost>(
             reply.unknown = true;
             reply
         }
-        Err(_) => NpcConversations::bank_reply(
-            &intent,
-            "You have not earned this reward, already claimed it this year, or cannot carry it."
-                .into(),
-        ),
+        Err(_) => NpcConversations::bank_reply(&intent, LINES.cake_brutus_refused.into()),
     }
 }
 fn hex(bytes: [u8; 32]) -> String {

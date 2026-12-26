@@ -15,33 +15,54 @@ pub struct SantaPresentRequest {
     pub gift: Option<RewardClaimMintRequest>,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SantaPresents {
+    count_triggers: [u32; 2],
+    stack_count: u32,
+    normal: [Vec<u32>; 10],
+    bag: &'static str,
+    capacity: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PRESENTS: std::sync::LazyLock<SantaPresents> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/santa-presents.json"
+    ))
+    .expect("invalid npcs/santa-presents.json")
+});
+
+#[test]
+fn loads_presents() {
+    assert!(PRESENTS.stack_count > 0);
+    assert!(
+        PRESENTS
+            .normal
+            .iter()
+            .all(|items| !items.is_empty() && items.len() <= PRESENTS.capacity as usize)
+    );
+}
+
 /// Crystal 1e5c32f santa_claus.lua:83-97: rolls 1..=90 and, through the
 /// default, 91..=100 give a normal present. The rarer tables stay unreachable.
 pub fn santa_present_items(chance: u8, group: u8) -> Option<&'static [u32]> {
-    const NORMAL: [&[u32]; 10] = [
-        &[7439, 7440, 7443],
-        &[3599, 6507],
-        &[3599, 6508],
-        &[3599, 6506],
-        &[3599, 2995],
-        &[3599, 2992],
-        &[3051, 3097, 3098],
-        &[10310],
-        &[3039],
-        &[3036],
-    ];
     if !(1..=100).contains(&chance) {
         return None;
     }
-    NORMAL.get(usize::from(group.checked_sub(1)?)).copied()
+    PRESENTS
+        .normal
+        .get(usize::from(group.checked_sub(1)?))
+        .map(Vec::as_slice)
 }
 
 fn valid_gift(request: &RewardClaimMintRequest, ids: &[u32]) -> bool {
     if request.claim.family != "RewardClaim"
         || request.claim.production_key != SANTA_PRESENT_CLAIM
-        || request.item.definition.production_key != "oteryn:item.tibia.i6510"
+        || request.item.definition.production_key != PRESENTS.bag
         || request.item.definition.family != "Item"
-        || request.item.container_capacity != Some(5)
+        || request.item.container_capacity != Some(PRESENTS.capacity)
         || request.quantity != 1
         || request.achievement.is_some()
         || request.quest_transition.is_some()
@@ -56,8 +77,8 @@ fn valid_gift(request: &RewardClaimMintRequest, ids: &[u32]) -> bool {
         // Santa:112-119 carries count after candy/snowballs. Container:addItem
         // creates one Item (container_functions.cpp:156-202); Item::Item
         // item.cpp:322-345 applies count only to stackable/charged Items.
-        if matches!(id, 2992 | 3599) {
-            count = 10;
+        if PRESENTS.count_triggers.contains(id) {
+            count = PRESENTS.stack_count;
         }
         let quantity = if matches!(child.item.stack, ItemStackClass::Stackable { .. }) {
             count

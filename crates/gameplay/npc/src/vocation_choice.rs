@@ -9,6 +9,41 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 use crate::content::npc_catalogue::BASE_VOCATIONS;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    previous_pending: &'a str,
+    confirmed_pending: &'a str,
+    retry: &'a str,
+    welcome: &'a str,
+    farewell: &'a str,
+    monk: &'a str,
+    confirm: &'a str,
+    reconsider: &'a str,
+    choose_first: &'a str,
+    pending: &'a str,
+    choices: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    let source = include_str!("../../../../content/npcs/dawnport-choice.json");
+    assert!(source.trim_start().starts_with('{'));
+    let lines: Lines = serde_json::from_str(source).expect("invalid dawnport-choice text");
+    assert!(lines.confirm.contains("{selected}"));
+    assert_eq!(source.matches('{').count(), 2);
+    assert_eq!(source.matches('}').count(), 2);
+    lines
+});
+
+#[test]
+fn embedded_dawnport_choice_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
 /// The dispatch chat owner supplies its actual session lock, engagement and capacity checks.
 pub trait NpcDialogueOwner {
     fn converse<R>(
@@ -154,11 +189,7 @@ pub fn dawnport_choice_dialogue<O: Copy + PartialEq, R: Clone + PartialEq>(
             .and_then(NpcVocationConversation::confirmed)
             .is_some_and(|value| value.retained.is_some())
         {
-            return answer(
-                npc,
-                D::Rejected,
-                "The previous choice is still being checked.",
-            );
+            return answer(npc, D::Rejected, LINES.previous_pending);
         }
         *topic = None;
     }
@@ -167,14 +198,14 @@ pub fn dawnport_choice_dialogue<O: Copy + PartialEq, R: Clone + PartialEq>(
         .and_then(NpcVocationConversation::confirmed)
         .is_some()
     {
-        return answer(npc, D::Ok, "Your confirmed choice is being checked.");
+        return answer(npc, D::Ok, LINES.confirmed_pending);
     }
     if matches!(text.as_str(), "hi" | "hello" | "hail") {
         if chat
             .converse(session, |engaged| *engaged = Some(npc_actor))
             .is_none()
         {
-            return answer(npc, D::Rejected, "Please try again shortly.");
+            return answer(npc, D::Rejected, LINES.retry);
         }
         *topic = Some(NpcVocationConversation {
             actor,
@@ -182,11 +213,7 @@ pub fn dawnport_choice_dialogue<O: Copy + PartialEq, R: Clone + PartialEq>(
             selected: None,
             confirmed: None,
         });
-        return answer(
-            npc,
-            D::Ok,
-            "Welcome. Ask about a vocation when you are ready to choose.",
-        );
+        return answer(npc, D::Ok, LINES.welcome);
     }
     if chat.engaged(session) != Some(npc_actor) {
         return NpcTalkOutcome {
@@ -206,7 +233,7 @@ pub fn dawnport_choice_dialogue<O: Copy + PartialEq, R: Clone + PartialEq>(
             disposition: D::Ok,
             conversation: Some(NpcConversation {
                 open: None,
-                lines: vec!["Farewell.".into()],
+                lines: vec![LINES.farewell.into()],
             }),
             window: None,
         };
@@ -224,32 +251,22 @@ pub fn dawnport_choice_dialogue<O: Copy + PartialEq, R: Clone + PartialEq>(
     // four-vocation quote armed when the player asks about this different path.
     if text == "monk" {
         topic.selected = None;
-        return answer(
-            npc,
-            D::Ok,
-            "Monks follow a different path. I cannot confirm that choice here.",
-        );
+        return answer(npc, D::Ok, LINES.monk);
     }
     if let Some(selected) = BASE_VOCATIONS.into_iter().find(|key| *key == text) {
         topic.selected = Some(selected);
-        return answer(
-            npc,
-            D::Ok,
-            &format!(
-                "Do you wish to become a {selected}? Say yes to confirm, or no to reconsider."
-            ),
-        );
+        return answer(npc, D::Ok, &LINES.confirm.replace("{selected}", selected));
     }
     if text == "no" {
         topic.selected = None;
-        return answer(npc, D::Ok, "Take your time before choosing your vocation.");
+        return answer(npc, D::Ok, LINES.reconsider);
     }
     if text == "yes" {
         let Some(selected) = topic.selected else {
-            return answer(npc, D::Rejected, "Choose a vocation before confirming.");
+            return answer(npc, D::Rejected, LINES.choose_first);
         };
         let Some(occurrence) = new_occurrence() else {
-            return answer(npc, D::Rejected, "Please try again shortly.");
+            return answer(npc, D::Rejected, LINES.retry);
         };
         topic.confirmed = Some(ConfirmedNpcVocation {
             actor,
@@ -258,13 +275,9 @@ pub fn dawnport_choice_dialogue<O: Copy + PartialEq, R: Clone + PartialEq>(
             occurrence,
             retained: None,
         });
-        return answer(npc, D::Ok, "Your choice is being checked.");
+        return answer(npc, D::Ok, LINES.pending);
     }
-    answer(
-        npc,
-        D::Ok,
-        "You can choose knight, paladin, druid or sorcerer after reaching level 8.",
-    )
+    answer(npc, D::Ok, LINES.choices)
 }
 
 /// Recheck current actor, NPC generation, engagement and range. The dispatch adapter also

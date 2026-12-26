@@ -4,7 +4,7 @@ use super::quest_dialogue::{self, Choice, Step, Topic};
 use super::*;
 use oteryn_gameplay_quests::quest::isle_of_evil as quest;
 
-pub(super) const BOAT: &str = "oteryn:npc.rapanaio_boat";
+pub(super) const BOAT: &str = crate::gameplay_transport::npc_command::RAPANAIO_BOAT;
 
 pub(super) fn prepare<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,
@@ -22,7 +22,7 @@ pub(super) fn prepare<H: NpcHost>(
         runtime,
         |context, topic, _fresh, tracks| {
             // The boat stays here: the catalogue reads its topic from this dialogue.
-            if context.2 == "oteryn:npc.rapanaio_isle_of_evil" {
+            if context.2 == crate::gameplay_transport::npc_command::RAPANAIO_ISLE_OF_EVIL {
                 return None;
             }
             let decision = book.respond(&context.2, &intent.text, topic.number, tracks)?;

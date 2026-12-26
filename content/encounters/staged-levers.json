@@ -1,0 +1,18 @@
+{
+  "bosses": [
+    [
+      "oteryn:boss.magma_bubble",
+      "oteryn:creature.magma_bubble"
+    ],
+    [
+      "oteryn:boss.timira_the_many_headed",
+      "oteryn:creature.timira_the_many_headed"
+    ]
+  ],
+  "minimum_level": 250,
+  "minimum_players": 1,
+  "maximum_players": 5,
+  "cooldown_ms": 72000000,
+  "time_limit_ms": 1200000,
+  "after_kill_ms": 60000
+}

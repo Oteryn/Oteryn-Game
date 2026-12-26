@@ -360,7 +360,7 @@ pub async fn prepare_item_grant(
     // Legs in the native owner and cannot stand in for main-bag custody.
     // The SQL owner independently compares the actual bag definition.
     let backpack_policy = content
-        .item_policy_for_source_id(2854)
+        .item_policy_for_source_id(CAST_BACKPACK.source_id)
         .ok_or(SpellCastDisposition::NotAvailable)?;
     let backpack = QualifiedItemDefinition::from_native_policy(backpack_policy)
         .map_err(|_| SpellCastDisposition::NotAvailable)?;
@@ -1216,6 +1216,25 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CastBackpack {
+    pub source_id: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static CAST_BACKPACK: std::sync::LazyLock<CastBackpack> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/items/cast-backpack.json"
+    ))
+    .expect("invalid cast-backpack content")
+});
+
+#[test]
+fn loads_cast_backpack() {
+    assert!(CAST_BACKPACK.source_id > 0);
+}
 impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
     /// The resolver of a world-item attempt parked in `unresolved` (ARCH-SPELL-LOCK-2 §1.6). It
     /// resumes the writer's retained retry path with the original attempt: the AlreadyCommitted

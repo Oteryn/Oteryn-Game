@@ -20,6 +20,66 @@ use {
     oteryn_gameplay_entities::ChannelRuntimeV1,
     oteryn_gameplay_foundation::foundation::{ExactActorRef, RuntimeWorkStamp, ScopeRuntimeFence},
 };
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Casters {
+    charging_outburst: String,
+    energy_pulse: String,
+    eruption_of_destruction: String,
+    foam_stalker: String,
+    gaz_haragoth: String,
+    lady_tenebris: String,
+    plagirath: String,
+    rootthing_amber_shaper: String,
+    rootthing_nutshell: String,
+}
+
+impl Casters {
+    fn contains(&self, key: &str) -> bool {
+        [
+            self.charging_outburst.as_str(),
+            self.energy_pulse.as_str(),
+            self.eruption_of_destruction.as_str(),
+            self.foam_stalker.as_str(),
+            self.gaz_haragoth.as_str(),
+            self.lady_tenebris.as_str(),
+            self.plagirath.as_str(),
+            self.rootthing_amber_shaper.as_str(),
+            self.rootthing_nutshell.as_str(),
+        ]
+        .contains(&key)
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CastRulesData {
+    casters: Casters,
+    restricted: [String; 3],
+    remove_after_cast: [String; 2],
+    impacts: [(String, Option<u8>, String); 13],
+    charging_removal_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CAST_RULES: std::sync::LazyLock<CastRulesData> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/callback-casts.json"
+    ))
+    .expect("invalid encounters/callback-casts")
+});
+
+#[test]
+fn cast_rules_content_loads() {
+    assert!(
+        CAST_RULES
+            .impacts
+            .iter()
+            .all(|(_, _, effect)| !effect.is_empty())
+    );
+}
+
 pub type CallbackPulseBatch =
     Result<Vec<(ExactActorRef, Ref, usize, Result<SpellOutcome, AttackError>)>, AttackError>;
 use crate::content::{ProjectV2Draft, ProjectV2SourceIdentityBinding};
@@ -196,18 +256,7 @@ impl SourceCallbackCast {
         index: usize,
         content: [u8; 32],
     ) -> Result<Option<Self>, AttackError> {
-        if !matches!(
-            creature.key.as_str(),
-            "oteryn:creature.charging_outburst"
-                | "oteryn:creature.energy_pulse"
-                | "oteryn:creature.eruption_of_destruction"
-                | "oteryn:creature.foam_stalker"
-                | "oteryn:creature.gaz_haragoth"
-                | "oteryn:creature.lady_tenebris"
-                | "oteryn:creature.plagirath"
-                | "oteryn:creature.rootthing_amber_shaper"
-                | "oteryn:creature.rootthing_nutshell"
-        ) {
+        if !CAST_RULES.casters.contains(creature.key.as_str()) {
             return Ok(None);
         }
         let w: Witness = serde_json::from_str(include_str!(
@@ -601,22 +650,9 @@ impl CallbackStagePlan {
     }
     /// Qualified impact binding for this source stage, independent of HP targets.
     pub fn source_impact_binding(&self) -> Option<&str> {
-        Some(match (self.source.creature_key.as_str(), self.id.stage) {
-            ("oteryn:creature.energy_pulse", _) => "canary.appearance:effect/energyarea",
-            ("oteryn:creature.foam_stalker", _) => "canary.appearance:effect/watersplash",
-            ("oteryn:creature.charging_outburst" | "oteryn:creature.gaz_haragoth", _) => {
-                "canary.appearance:effect/purpleenergy"
-            }
-            ("oteryn:creature.candy_horror", 0) => "canary.appearance:effect/drawblood",
-            ("oteryn:creature.candy_horror", 1) => "canary.appearance:effect/green_rings",
-            ("oteryn:creature.eruption_of_destruction", _) => "canary.appearance:effect/firearea",
-            ("oteryn:creature.lady_tenebris", _) => "canary.appearance:effect/mortarea",
-            ("oteryn:creature.plagirath", _) => "canary.appearance:effect/poison",
-            ("oteryn:creature.rootthing_amber_shaper", 0) => "canary.appearance:effect/smallplants",
-            ("oteryn:creature.rootthing_amber_shaper", 1) => "canary.appearance:effect/fireattack",
-            ("oteryn:creature.rootthing_nutshell", 0) => "canary.appearance:effect/holydamage",
-            ("oteryn:creature.rootthing_nutshell", 1) => "canary.appearance:effect/groundshaker",
-            _ => return None,
+        CAST_RULES.impacts.iter().find_map(|(key, stage, effect)| {
+            (key == &self.source.creature_key && stage.is_none_or(|s| s == self.id.stage))
+                .then_some(effect.as_str())
         })
     }
     pub fn proposal(&self) -> &ProfileAbilityProposal {
@@ -628,22 +664,21 @@ impl CallbackStagePlan {
         vocation: oteryn_gameplay_content::content::spell_data::Vocation,
     ) -> bool {
         use oteryn_gameplay_content::content::spell_data::Vocation;
-        !matches!(
-            self.source.creature_key.as_str(),
-            "oteryn:creature.gaz_haragoth"
-                | "oteryn:creature.eruption_of_destruction"
-                | "oteryn:creature.lady_tenebris"
-        ) || matches!(
-            vocation,
-            Vocation::Sorcerer
-                | Vocation::MasterSorcerer
-                | Vocation::Druid
-                | Vocation::ElderDruid
-                | Vocation::Paladin
-                | Vocation::RoyalPaladin
-                | Vocation::Knight
-                | Vocation::EliteKnight
-        )
+        !CAST_RULES
+            .restricted
+            .iter()
+            .any(|key| key == self.source.creature_key.as_str())
+            || matches!(
+                vocation,
+                Vocation::Sorcerer
+                    | Vocation::MasterSorcerer
+                    | Vocation::Druid
+                    | Vocation::ElderDruid
+                    | Vocation::Paladin
+                    | Vocation::RoyalPaladin
+                    | Vocation::Knight
+                    | Vocation::EliteKnight
+            )
     }
     pub fn anchor_position(
         &self,
@@ -691,7 +726,7 @@ impl CallbackStageReaders for SingleStageReader<'_> {
 }
 fn stage_proposal(cast: &Cast, stage: usize) -> Result<ProfileAbilityProposal, AttackError> {
     let mut proposal = cast.proposal.clone();
-    if cast.source.creature != "oteryn:creature.plagirath" {
+    if cast.source.creature != CAST_RULES.casters.plagirath {
         proposal.target = proposal.issuer;
     }
     let actor = format!("actor:{}", hex(&proposal.issuer.placement_identity()));
@@ -853,7 +888,7 @@ impl CallbackCastOwner {
             .find(|cast| cast.token == id.token)
             .ok_or(AttackError::InvalidPlan)?;
         let index = usize::from(id.stage);
-        if cast.source.creature != "oteryn:creature.eruption_of_destruction"
+        if cast.source.creature != CAST_RULES.casters.eruption_of_destruction
             || cast.done.get(index).copied() != Some(false)
             || !self
                 .timers
@@ -1032,7 +1067,7 @@ impl CallbackCastOwner {
         self.speech
             .try_reserve(1)
             .map_err(|_| AttackError::LedgerFull)?;
-        let warning = if s.native_parent.is_some() && s.creature == "oteryn:creature.lady_tenebris"
+        let warning = if s.native_parent.is_some() && s.creature == CAST_RULES.casters.lady_tenebris
         {
             // Native prelude emits after the actual source teleport, at its new position.
             None
@@ -1044,7 +1079,7 @@ impl CallbackCastOwner {
             .try_reserve_exact(s.stages.len())
             .map_err(|_| AttackError::LedgerFull)?;
         for (_, stage) in &s.stages {
-            anchors.push(if s.creature == "oteryn:creature.foam_stalker" {
+            anchors.push(if s.creature == CAST_RULES.casters.foam_stalker {
                 Some(crate::creature_damage_spell::SourcePositionAnchor::capture(
                     r, stage, p,
                 )?)
@@ -1052,7 +1087,7 @@ impl CallbackCastOwner {
                 Some(SourcePositionAnchor::capture_directional_variant(
                     r, stage, p,
                 )?)
-            } else if s.creature == "oteryn:creature.plagirath" {
+            } else if s.creature == CAST_RULES.casters.plagirath {
                 Some(
                     crate::creature_damage_spell::SourcePositionAnchor::capture_target_variant(
                         r, stage, p,
@@ -1405,11 +1440,11 @@ impl CallbackCastOwner {
                 self.speech.push(line)
             }
             let charging = c.source.native_parent.is_some()
-                && c.source.creature == "oteryn:creature.charging_outburst";
+                && c.source.creature == CAST_RULES.casters.charging_outburst;
             let removal_due = clock
                 .now()
                 .get()
-                .checked_add(1_000_000)
+                .checked_add(CAST_RULES.charging_removal_us)
                 .map(SemanticTimeMicros::from_micros);
             let result = if charging && removal_due.is_none() {
                 Err(AttackError::NumericOverflow)
@@ -1468,10 +1503,10 @@ impl CallbackCastOwner {
             // Source remove follows a successfully committed cast, never mints death/rewards.
             // Preserve the damage outcome even if independently guarded administrative removal refuses.
             if result.is_ok()
-                && matches!(
-                    c.source.creature.as_str(),
-                    "oteryn:creature.energy_pulse" | "oteryn:creature.eruption_of_destruction"
-                )
+                && CAST_RULES
+                    .remove_after_cast
+                    .iter()
+                    .any(|key| key == c.source.creature.as_str())
             {
                 self.removals.push((
                     c.proposal.issuer,

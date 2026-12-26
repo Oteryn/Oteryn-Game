@@ -1,0 +1,5 @@
+{
+  "npc": "oteryn:npc.carlos",
+  "greeting": "oteryn:quest-progress/quest/u8_2/the_beginning_quest/carlos_npc_greet_storage",
+  "transition": "oteryn:quest-transition/beginning/carlos-food-sale"
+}

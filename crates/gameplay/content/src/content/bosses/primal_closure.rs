@@ -6,23 +6,72 @@ use crate::content::native_gameplay::{
 };
 use crate::content::{ProjectV2AuthoringProfileData, ReferenceItemField};
 
-pub const PRIMAL_MENACE_KEY: &str = "oteryn:creature.the_primal_menace";
-pub const FUNGOSAURUS_KEY: &str = "oteryn:creature.fungosaurus";
-// One roster supplies both data qualification and actual native scheduled spawns.
-pub const PRIMAL_BEAST_POOL: [&str; 11] = [
-    "oteryn:creature.emerald_tortoise_primal",
-    "oteryn:creature.gore_horn_primal",
-    "oteryn:creature.gorerilla_primal",
-    "oteryn:creature.headpecker_primal",
-    "oteryn:creature.hulking_prehemoth_primal",
-    "oteryn:creature.mantosaurus_primal",
-    "oteryn:creature.nighthunter_primal",
-    "oteryn:creature.noxious_ripptor_primal",
-    "oteryn:creature.sabretooth_primal",
-    "oteryn:creature.stalking_stalk_primal",
-    "oteryn:creature.sulphider_primal",
-];
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/bosses/primal-roles.json"),
+    primal_menace_key: Key,
+    fungosaurus_key: Key,
+);
 
+pub const PRIMAL_MENACE_KEY: &str = PROFILE.primal_menace_key;
+pub const FUNGOSAURUS_KEY: &str = PROFILE.fungosaurus_key;
+// One roster supplies both data qualification and actual native scheduled spawns.
+// Invalid embedded branches are a build defect.
+#[allow(clippy::expect_used)]
+static BEAST_KEYS: std::sync::LazyLock<[String; 11]> = std::sync::LazyLock::new(|| {
+    let shard: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/definitions/encounters-00000-00107.json"
+    ))
+    .expect("encounter definitions");
+    let rules = &shard["records"]
+        .as_array()
+        .expect("records")
+        .iter()
+        .find(|row| row["declaration"]["identity"]["key"] == "oteryn:encounter.the_primal_menace")
+        .expect("primal encounter")["authoring"]["profile"]["details"]["rules"];
+    let wave = rules
+        .as_array()
+        .expect("rules")
+        .iter()
+        .find(|r| r["key"] == "primal_initial_add_wave")
+        .expect("initial wave");
+    let branches = wave["actions"][0]["branches"]
+        .as_array()
+        .expect("beast branches");
+    assert_eq!(branches.len(), 11);
+    std::array::from_fn(|i| {
+        branches[i]["actions"][0]["creature"]["key"]
+            .as_str()
+            .expect("beast")
+            .to_owned()
+    })
+});
+pub static PRIMAL_BEAST_POOL: std::sync::LazyLock<[&'static str; 11]> =
+    std::sync::LazyLock::new(|| BEAST_KEYS.each_ref().map(String::as_str));
+#[test]
+fn primal_pool_is_sorted_and_unique() {
+    assert!(PRIMAL_BEAST_POOL.windows(2).all(|w| w[0] < w[1]));
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue {
+    #[serde(rename = "source")]
+    _source: String,
+    corpse_items: [u32; 4],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/primal/corpse-items.json"
+    ))
+    .expect("invalid embedded corpse-items")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert!(DATA.corpse_items.windows(2).all(|w| w[1] == w[0] + 1));
+}
 /// Only the complete current generation can construct this capability. Both the
 /// room qualifier and its real native cadence consume it; callback spelling alone
 /// never admits an encounter, a creature or a portable Item.
@@ -42,7 +91,7 @@ impl QualifiedPrimalClosure {
 }
 
 pub fn qualify(native: &NativeGameplayState) -> Option<QualifiedPrimalClosure> {
-    for key in PRIMAL_BEAST_POOL
+    for key in (*PRIMAL_BEAST_POOL)
         .into_iter()
         .chain([PRIMAL_MENACE_KEY, FUNGOSAURUS_KEY])
     {
@@ -66,22 +115,25 @@ pub fn qualify(native: &NativeGameplayState) -> Option<QualifiedPrimalClosure> {
     let corpse = rewards.corpse_item.as_ref()?;
     let loot = rewards.loot_table_ref.as_ref()?;
     if corpse.family != "Item"
-        || corpse.production_key != "oteryn:item.tibia.i39530"
+        || corpse.production_key != super::activity_template::primal::PRIMAL_CORPSE
         || loot.family != "Loot"
-        || loot.production_key != "oteryn:loot.creature.the_primal_menace"
+        || loot.production_key != super::activity_template::primal::PRIMAL_LOOT
         || loot.revision_ref != "definition-r1"
         || !rewards.loot_table.entries.is_empty()
     {
         return None;
     }
     // The source corpse's complete decay chain stays on existing Item owners.
-    for id in 39527..=39530 {
+    for id in DATA.corpse_items {
         native.item_policy(&format!("oteryn:item.tibia.i{id}"), "definition-r1")?;
     }
     // hazard_primal.lua:78-87 creates a real immovable, unpickupable pod. It
     // blocks no tile; only this exact pinned source policy may project it.
     let pod = native
-        .item_policy("oteryn:item.tibia.i39176", "definition-r1")?
+        .item_policy(
+            super::activity_template::primal::PRIMAL_POD,
+            "definition-r1",
+        )?
         .record();
     if !pod_closed(pod) {
         return None;
@@ -176,7 +228,7 @@ mod tests {
                 "../../../../../../content/creatures/definitions/spell-native-profiles.json"
             ))
             .map_err(|e| e.to_string())?;
-        for key in PRIMAL_BEAST_POOL
+        for key in (*PRIMAL_BEAST_POOL)
             .into_iter()
             .chain([PRIMAL_MENACE_KEY, FUNGOSAURUS_KEY])
         {

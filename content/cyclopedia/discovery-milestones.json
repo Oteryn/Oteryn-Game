@@ -1,0 +1,11 @@
+{
+  "outfits": [
+    "oteryn:outfit.discoverer/quest-grant/0",
+    "oteryn:outfit.discoverer/quest-grant/1",
+    "oteryn:outfit.discoverer/quest-grant/2"
+  ],
+  "achievements": [
+    "oteryn:achievement/widely_travelled",
+    "oteryn:achievement/measuring_the_world"
+  ]
+}

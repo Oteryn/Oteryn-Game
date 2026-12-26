@@ -14,7 +14,11 @@ use crate::durability::command_replay::encode_receipt_fence;
 use crate::foundation::CommandRef;
 use sha2::{Digest, Sha256};
 
-pub const KOOLDOWN_AID_KEY: &str = "oteryn:item.tibia.i36723";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../../content/items/kooldown-aid-use.json"),
+    kooldown_aid_key: Key,
+);
+
+pub const KOOLDOWN_AID_KEY: &str = PROFILE.kooldown_aid_key;
 
 impl DurabilityRoot {
     /// Read the exact original intent before resolving a possibly consumed source handle.
@@ -211,15 +215,16 @@ async fn read_receipt(
                            LEFT JOIN game_character_concoction_effects e USING(transaction_id)
                           WHERE u.game_session_id=encode($1,'hex')::uuid
                             AND u.command_id=$2::text::numeric AND u.cause_kind=527
-                            AND u.source_definition_production_key='oteryn:item.tibia.i36723'",
-                    )
-                    .bind(command.game_session_id().as_bytes().as_slice())
-                    .bind(command.command_id().get().to_string())
-                    .bind(fence.character_id.as_bytes().as_slice())
-                    .bind(encode_receipt_fence(fence))
-                    .bind(wire)
-                    .fetch_optional(connection)
-                    .await?;
+                            AND u.source_definition_production_key=$6",
+    )
+    .bind(command.game_session_id().as_bytes().as_slice())
+    .bind(command.command_id().get().to_string())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(encode_receipt_fence(fence))
+    .bind(wire)
+    .bind(KOOLDOWN_AID_KEY)
+    .fetch_optional(connection)
+    .await?;
     match matches {
         None => Ok(false),
         Some(true) => Ok(true),

@@ -1,23 +1,14 @@
 //! Hatred's exact-incarnation source counter, not an immutable policy mutation.
 use super::*;
-const HATRED: &str = "oteryn:creature.goshnar_s_hatred";
+use oteryn_gameplay_content::content::native_soul_war_callbacks::realm::{
+    BURNING, HATRED, MEGALOMANIA_BLUE, MEGALOMANIA_GREEN, MEGALOMANIA_PURPLE,
+};
+const FORMS: [&str; 3] = [MEGALOMANIA_PURPLE, MEGALOMANIA_GREEN, MEGALOMANIA_BLUE];
 fn empowered_boss(key: &str) -> bool {
-    matches!(
-        key,
-        HATRED
-            | "oteryn:creature.goshnar_s_megalomania_purple"
-            | "oteryn:creature.goshnar_s_megalomania_green"
-            | "oteryn:creature.goshnar_s_megalomania_blue"
-    )
+    key == HATRED || FORMS.contains(&key)
 }
 fn burning(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:creature.ashes_of_burning_hatred"
-            | "oteryn:creature.spark_of_burning_hatred"
-            | "oteryn:creature.flame_of_burning_hatred"
-            | "oteryn:creature.blaze_of_burning_hatred"
-    )
+    BURNING.contains(&key)
 }
 #[derive(Debug, Clone, Copy)]
 pub enum HatredEmpowerment {
@@ -139,11 +130,7 @@ impl ChannelRuntimeV1 {
     /// Creature(name) sees registered actors until the death dispatcher removes
     /// them (Crystal game.cpp1150-1175), including a queued zero-HP successor.
     pub fn soul_war_megalomania_name_present(&self) -> Result<bool, CarrierError> {
-        self.soul_war_boss_name_present(&[
-            "oteryn:creature.goshnar_s_megalomania_purple",
-            "oteryn:creature.goshnar_s_megalomania_green",
-            "oteryn:creature.goshnar_s_megalomania_blue",
-        ])
+        self.soul_war_boss_name_present(&FORMS)
     }
     /// The Symbol of Hatred's own boss (Crystal e4b2ee1f `lib/quests/soul_war.lua:1418`).
     pub fn soul_war_hatred_name_present(&self) -> Result<bool, CarrierError> {

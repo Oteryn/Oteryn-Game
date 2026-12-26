@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -37,6 +38,21 @@ def closed_owner_fixture(relative):
 
 
 class ContextTests(unittest.TestCase):
+    def test_client_rekey_preserves_each_wiki_record(self):
+        with patch.object(
+            sys, "path", [str(check.ROOT / "tools/content-migration"), *sys.path]
+        ):
+            from source_relocations import historical_wiki_snapshot
+
+        raw = (check.ROOT / check.base.WIKI).read_bytes()
+        records = json.loads(raw)["records"]
+        previous = json.loads(historical_wiki_snapshot(raw, 1))["records"]
+        for iid in (53192, 53287, 53288, 53423):
+            self.assertEqual(
+                records.pop(f"oteryn:item.tibia.i{iid}"), previous.pop(str(iid))
+            )
+        self.assertEqual(records, previous)
+
     def test_own_rebuild_preserves_frozen_facts_and_rejects_foreign_lineage(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

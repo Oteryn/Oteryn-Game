@@ -3,7 +3,7 @@ use super::super::npc_trade_command::{derived, occurrence};
 use super::host::{generation_item_facts, pinned_index};
 use super::*;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::npc_trade::yeo::{GLOO, NPC, POSITION};
+use crate::durability::npc_trade::yeo::{GLOO, GLOO_COUNT, NPC, POSITION, UNIT_PRICE};
 use crate::durability::npc_trade::{
     self, NpcTradeCause, NpcTradeCoins, NpcTradeOutcome, NpcTradeRequest, NpcTradeSide,
 };
@@ -11,6 +11,7 @@ use crate::foundation::{CommandId, CommandRef};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::yeo::Pending;
 use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::yeo::Source;
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::yeo::YEO_BARTER;
 
 pub(super) enum Step {
     Reply,
@@ -59,8 +60,7 @@ fn clear<H: NpcHost>(admission: &super::host::NpcOwner<'_, '_, '_, '_, H>, sessi
     }
 }
 fn success(intent: &NpcTalkIntent) -> NpcTalkOutcome {
-    let mut reply =
-        NpcConversations::bank_reply(intent, "Here is your bottle of gloo for ten shrimp.".into());
+    let mut reply = NpcConversations::bank_reply(intent, YEO_BARTER.success.into());
     reply.inventory_changed = true;
     reply
 }
@@ -103,7 +103,7 @@ pub(super) async fn resume<H: NpcHost>(
             if receipt.npc_key == NPC
                 && receipt.side == NpcTradeSide::Buy
                 && receipt.quantity == 1
-                && receipt.unit_price == 0
+                && receipt.unit_price == UNIT_PRICE
                 && receipt.catalogue_revision == request.cause.catalogue_revision
                 && receipt.offer_index == 0
                 && !receipt.sell_all =>
@@ -145,10 +145,7 @@ pub(super) fn prepare<H: NpcHost>(
         return Some(Step::Commit(Box::new(pending.clone())));
     }
     let text = intent.text.trim().to_ascii_lowercase();
-    if matches!(
-        text.as_str(),
-        "gloo" | "shrimp" | "trade" | "offer" | "offers"
-    ) {
+    if YEO_BARTER.topics.contains(&text.as_str()) {
         state.yeo = Some(Pending {
             source,
             fence,
@@ -157,7 +154,7 @@ pub(super) fn prepare<H: NpcHost>(
         });
         return Some(Step::Reply);
     }
-    if text != "yes" {
+    if text != YEO_BARTER.confirm {
         return None;
     }
     let pending = state.yeo.take()?;
@@ -168,7 +165,7 @@ pub(super) fn prepare<H: NpcHost>(
             .owner_now()
             .get()
             .saturating_sub(pending.opened)
-            >= 30_000_000
+            >= YEO_BARTER.timeout_us
     {
         return None;
     }
@@ -183,7 +180,7 @@ pub(super) async fn apply<H: NpcHost>(
     step: Step,
 ) -> NpcTalkOutcome {
     let Step::Commit(mut pending) = step else {
-        return NpcConversations::bank_reply(&intent,"I can barter one bottle of gloo for ten shrimp. Place the shrimp in your main backpack. Do you agree?".into());
+        return NpcConversations::bank_reply(&intent, YEO_BARTER.prompt.into());
     };
     let attempted = pending.request.as_ref().map(|request| request.command);
     let opened = pending.opened;
@@ -260,9 +257,9 @@ pub(super) async fn apply<H: NpcHost>(
                 })
             };
             let (Some(gold), Some(platinum), Some(crystal), Some(gloo)) = (
-                definition("oteryn:item.tibia.i3031"),
-                definition("oteryn:item.tibia.i3035"),
-                definition("oteryn:item.tibia.i3043"),
+                definition(YEO_BARTER.gold),
+                definition(YEO_BARTER.platinum),
+                definition(YEO_BARTER.crystal),
                 definition(GLOO),
             ) else {
                 return rejected();
@@ -317,8 +314,8 @@ pub(super) async fn apply<H: NpcHost>(
             },
             command: CommandRef::new(command.game_session_id, id),
             quantity: 1,
-            unit_price: 0,
-            offer_count: 1,
+            unit_price: UNIT_PRICE,
+            offer_count: GLOO_COUNT,
             item,
             coins,
             backpack,
@@ -369,11 +366,7 @@ pub(super) async fn apply<H: NpcHost>(
         },
         _ => {
             clear(admission, command.game_session_id);
-            NpcConversations::bank_reply(
-                &intent,
-                "I need ten plain shrimp in your main backpack and room for one bottle of gloo."
-                    .into(),
-            )
+            NpcConversations::bank_reply(&intent, YEO_BARTER.refusal.into())
         }
     }
 }

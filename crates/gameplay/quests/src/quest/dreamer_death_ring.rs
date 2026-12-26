@@ -12,12 +12,17 @@ super::const_facts::facts!(include_str!("../../../../../content/quests/dreamer-d
     effect: u16,
     appearance: u16,
     entrance_stage: i64,
+    offering_uid: u16,
+    ring: Key,
 );
 
 pub const RESET: &str = DATA.reset;
 pub const JOURNEY_RESET: &str = DATA.journey_reset;
 pub const ORDER_RANKS: [&str; 2] = DATA.order_ranks;
 pub(crate) const ENTRANCE_TRACK: &str = DATA.entrance_track;
+pub const RING: &str = DATA.ring;
+pub const OFFERING_UID: u16 = DATA.offering_uid;
+pub const TREE: u16 = DATA.appearance;
 pub const TREES: [Position; 3] = DATA.trees;
 pub const DESTINATION: Position = DATA.destination;
 

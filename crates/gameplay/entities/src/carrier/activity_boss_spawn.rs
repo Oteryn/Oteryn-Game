@@ -424,12 +424,12 @@ pub(super) fn herald_occupies_fire_field(
         .ok_or(CarrierError::PositionContextMismatch)
 }
 
-const SAPLING: &str = "oteryn:creature.megasylvan_sapling";
-const INCANTATION: &str = "demihbouldr sommbha wither";
+use oteryn_gameplay_content::content::bosses::activity_template::galthen_activity::INCANTATION;
+use oteryn_gameplay_content::content::bosses::activity_template::galthen_activity::SAPLING;
 // BR Megasylvan Sapling (Criatura) and Adventures of Galthen. The turn uses
 // Yselda's two-second attack interval from Crystal's monster definition.
-const SAPLING_HEALTH: i64 = 10_000;
-const PRESSURE: i64 = 200;
+use oteryn_gameplay_content::content::bosses::activity_template::galthen_activity::PRESSURE;
+use oteryn_gameplay_content::content::bosses::activity_template::galthen_activity::SAPLING_HEALTH;
 
 /// Occurrence and binding of one sapling pressure tick: the occurrence is
 /// NUL-free text and the binding starts with it and a NUL, as the
@@ -441,7 +441,7 @@ pub(super) fn sapling_pressure(due: u64) -> (Vec<u8>, Vec<u8>) {
     binding.extend_from_slice(&PRESSURE.to_be_bytes());
     (occurrence, binding)
 }
-const TURN_US: u64 = 2_000_000;
+use oteryn_gameplay_content::content::bosses::activity_template::galthen_activity::TURN_US;
 
 #[derive(Debug)]
 pub(super) struct ProtectedBoss {

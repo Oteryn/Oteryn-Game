@@ -8,6 +8,7 @@ use super::character_progression::CurrentCharacterGameplayFence;
 use super::quest_state::QuestTransitionRequest;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::CharacterId;
+use crate::durability::account_achievement::EARNED_AWARDS;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use sqlx::Row;
 
@@ -21,7 +22,7 @@ pub(super) fn prepare(
     {
         return Ok(None);
     }
-    let key = "oteryn:achievement/hope_of_the_merudri";
+    let key = EARNED_AWARDS.monk;
     let entries = oteryn_gameplay_progression::achievement_catalogue::parse_shards(
         &oteryn_gameplay_progression::achievement_catalogue::SHARDS,
     )

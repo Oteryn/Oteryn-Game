@@ -114,11 +114,11 @@ impl NativeOutburstEvents {
         eligible_through_us: u64,
         now: u64,
     ) -> Result<(), ()> {
-        const KEY: &[u8] = b"oteryn:creature.outburst";
+        let key = OUTBURST.creature.as_bytes();
         if !self.has_work()
             && !occurrences
                 .iter()
-                .any(|o| runtime.matches_live_creature_identity(o.actor, KEY))
+                .any(|o| runtime.matches_live_creature_identity(o.actor, key))
         {
             return Ok(());
         }
@@ -137,7 +137,7 @@ impl NativeOutburstEvents {
         }
         let source = self.source.as_ref().ok_or(())?;
         for occurrence in occurrences {
-            if !runtime.matches_live_creature_identity(occurrence.actor, KEY)
+            if !runtime.matches_live_creature_identity(occurrence.actor, key)
                 || self.seen.iter().any(|seen| {
                     seen.actor == occurrence.actor && seen.sequence >= occurrence.sequence
                 })
@@ -161,13 +161,11 @@ impl NativeOutburstEvents {
                 .map_err(|_| ())?;
             globals.observe_health_sample(sample).ok_or(())?;
             let stage = globals.source_stage();
-            let threshold = match stage {
-                0 => 80,
-                1 => 60,
-                2 => 40,
-                3 => 20,
-                _ => 0,
-            };
+            let threshold = OUTBURST
+                .thresholds
+                .get(usize::from(stage))
+                .copied()
+                .unwrap_or(0);
             if threshold > 0
                 && i128::from(snapshot.health) * 100
                     <= i128::from(snapshot.state.policy.maximum_health) * threshold
@@ -178,15 +176,14 @@ impl NativeOutburstEvents {
                 let mut births = Vec::new();
                 births.try_reserve(5).map_err(|_| ())?;
                 let stamp = runtime.issue_owner_work().map_err(|_| ())?;
-                const POS: [[i32; 3]; 5] = [
-                    [32229, 31282, 14],
-                    [32230, 31287, 14],
-                    [32237, 31287, 14],
-                    [32238, 31282, 14],
-                    [32234, 31284, 14],
-                ];
+
                 // Prepare all five closed proofs while the original actor still exists.
-                for (index, point) in POS.into_iter().enumerate() {
+                for (index, point) in OUTBURST
+                    .sparks
+                    .into_iter()
+                    .chain([OUTBURST.center])
+                    .enumerate()
+                {
                     let child = if index == 4 {
                         source.charging()
                     } else {
@@ -270,4 +267,33 @@ impl NativeOutburstEvents {
         }
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct OutburstContent {
+    pub(super) creature: &'static str,
+    pub(super) charging: &'static str,
+
+    pub(super) sparks: [[i32; 3]; 4],
+    pub(super) center: [i32; 3],
+    thresholds: [i128; 4],
+    pub(super) destination: [i32; 3],
+    pub(super) spectators: [i32; 3],
+    pub(super) health: u64,
+    pub(super) range: i64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(super) static OUTBURST: std::sync::LazyLock<OutburstContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/outburst-phases.json"
+    ))
+    .expect("invalid encounters/outburst-phases content")
+});
+
+#[test]
+fn load_outburst_content() {
+    assert!(OUTBURST.thresholds.windows(2).all(|p| p[0] > p[1]));
 }

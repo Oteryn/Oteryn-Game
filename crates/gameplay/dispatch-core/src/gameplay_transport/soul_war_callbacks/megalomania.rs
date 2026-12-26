@@ -1,5 +1,33 @@
 //! Core part of `gameplay_transport::soul_war_callbacks::megalomania`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MegaRules<'a> {
+    pub name: &'a str,
+    pub wrath: &'a str,
+    pub vulnerable: &'a str,
+    pub rage: &'a str,
+    pub restored: &'a str,
+    pub necromantic_focus: &'a str,
+    pub revert_ms: u64,
+    pub first_look: u32,
+    pub last_look: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static MEGA_RULES: std::sync::LazyLock<MegaRules<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/soul-war-megalomania.json"
+    ))
+    .expect("invalid soul-war-megalomania content")
+});
+
+#[test]
+fn loads_mega_rules() {
+    assert!(MEGA_RULES.first_look <= MEGA_RULES.last_look);
+}
+
 pub mod phases;
 pub mod sanity;
 pub mod splinter;
@@ -11,15 +39,8 @@ use oteryn_gameplay_encounters::bosses::goshnars_megalomania::WhiteClock;
 use oteryn_gameplay_entities::carrier::soul_war::SoulWarSpawnSource;
 use std::sync::Arc;
 
-pub const PURPLE: &str = "oteryn:creature.goshnar_s_megalomania_purple";
-
-pub const ASPECT: &str = "oteryn:creature.aspect_of_power";
-
-pub const FORMS: [&str; 3] = [
-    PURPLE,
-    "oteryn:creature.goshnar_s_megalomania_green",
-    "oteryn:creature.goshnar_s_megalomania_blue",
-];
+pub static FORMS: std::sync::LazyLock<[&str; 3]> =
+    std::sync::LazyLock::new(|| realm::MEGALOMANIA_FORMS);
 
 #[derive(Debug)]
 pub struct MegalomaniaCallbacks {
@@ -107,20 +128,20 @@ impl MegalomaniaCallbacks {
         use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Role;
         if room.pinned_activity_source_room() != Some(Role::GoshnarsMegalomania)
             || !qualifies_source(runtime, native)
-            || source_actor(runtime, native, boss).as_deref() != Some(PURPLE)
+            || source_actor(runtime, native, boss).as_deref() != Some(FORMS[0])
             || runtime
                 .read_actor_position(boss)
                 .map_err(|_| ())?
                 .position()
                 != (MovementLocalPosition {
-                    x: 33710,
-                    y: 31634,
-                    floor: 14,
+                    x: realm::HOME.0,
+                    y: realm::HOME.1,
+                    floor: realm::HOME.2,
                 })
             || runtime.content_pin().frame_binding_digest() != room.frame_binding().digest()
             || runtime.map_revision_digest() != room.map_revision_digest()
             || super::super::soul_war_scene::source_map(room)
-                .and_then(|map| map.facts.movement_item_facts(409))
+                .and_then(|map| map.facts.movement_item_facts(SOUL_ROOMS.white))
                 .is_none()
         {
             return Err(());
@@ -130,11 +151,11 @@ impl MegalomaniaCallbacks {
         runtime
             .spawn_soul_war_child(
                 boss,
-                ASPECT,
+                realm::ASPECT,
                 MovementLocalPosition {
-                    x: 33710,
-                    y: 31635,
-                    floor: 14,
+                    x: realm::ASPECT_SPAWN.0,
+                    y: realm::ASPECT_SPAWN.1,
+                    floor: realm::ASPECT_SPAWN.2,
                 },
                 |_, position| {
                     super::super::soul_war_scene::current_ground(room, position).map(|_| true)

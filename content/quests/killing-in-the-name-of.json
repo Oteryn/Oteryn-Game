@@ -2636,7 +2636,7 @@
         "revision": "definition-r1"
       },
       "direction": "SellToPlayer",
-      "unit_price": 35000,
+      "unit_price": 34000,
       "minimum_points": 20,
       "donor_line": 70
     },

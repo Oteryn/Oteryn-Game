@@ -8,12 +8,18 @@ use super::*;
 use crate::durability::db::{begin_semantic_transaction, commit_semantic_transaction};
 use crate::durability::item_mint_audit::Type2Transaction;
 
-pub const PREMIUM_SCROLL_KEY: &str = "oteryn:item.tibia.i14758";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/items/premium-scroll-use.json"),
+    premium_scroll_key: Key,
+    premium_scroll_days: u16,
+    premium_scroll_days_left_max: i64,
+);
+
+pub const PREMIUM_SCROLL_KEY: &str = PROFILE.premium_scroll_key;
 pub(in crate::durability) const PREMIUM_SCROLL_CAUSE: u32 = 5300;
 /// The days of one scroll.
-pub const PREMIUM_SCROLL_DAYS: u16 = 30;
+pub const PREMIUM_SCROLL_DAYS: u16 = PROFILE.premium_scroll_days;
 /// The donor's limit before a use: the days left may be at most this many.
-pub const PREMIUM_SCROLL_DAYS_LEFT_MAX: i64 = 365;
+pub const PREMIUM_SCROLL_DAYS_LEFT_MAX: i64 = PROFILE.premium_scroll_days_left_max;
 /// The bytes of one stored Platform answer.
 pub const PREMIUM_SCROLL_ANSWER_MAX: usize = 512;
 const RETURNS_PER_PASS: i64 = 16;

@@ -9,7 +9,7 @@ use crate::durability::activity_handoff::{
 use crate::foundation::MovementLocalPosition;
 
 pub(super) fn is_outburst(key: &str) -> bool {
-    matches!(key, "oteryn:boss.outburst" | "oteryn:creature.outburst")
+    key == OUTBURST_ENTRY.boss || key == OUTBURST_ENTRY.creature
 }
 fn source(key: &str) -> Option<Room> {
     is_outburst(key).then_some(Room::CallbackOutburst)
@@ -89,12 +89,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || definition.content_revision != template.content_revision()
             || definition.room_template_key != template.template_key()
             || definition.template_revision != template.template_revision()
-            || definition.policy.minimum_players != 1
-            || definition.policy.maximum_players != 5
-            || definition.policy.minimum_level != 1
+            || definition.policy.minimum_players != OUTBURST_ENTRY.minimum_players
+            || definition.policy.maximum_players != OUTBURST_ENTRY.maximum_players
+            || definition.policy.minimum_level != OUTBURST_ENTRY.minimum_level
             || definition.policy.cooldown_ms != u64::from(template.cooldown_seconds()) * 1000
-            || definition.policy.time_limit_ms != 1_200_000
-            || definition.after_kill_ms != 60_000
+            || definition.policy.time_limit_ms != OUTBURST_ENTRY.time_limit_ms
+            || definition.after_kill_ms != OUTBURST_ENTRY.after_kill_ms
             || definition.lever_positions
                 != template
                     .lever_positions()
@@ -130,4 +130,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await?;
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OutburstEntry<'a> {
+    boss: &'a str,
+    creature: &'a str,
+    minimum_players: usize,
+    maximum_players: usize,
+    minimum_level: u32,
+    time_limit_ms: u64,
+    after_kill_ms: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static OUTBURST_ENTRY: std::sync::LazyLock<OutburstEntry<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/encounters/outburst-entry.json"
+        ))
+        .expect("invalid outburst-entry content")
+    });
+
+#[test]
+fn loads_outburst_entry() {
+    assert!(OUTBURST_ENTRY.minimum_players <= OUTBURST_ENTRY.maximum_players);
 }

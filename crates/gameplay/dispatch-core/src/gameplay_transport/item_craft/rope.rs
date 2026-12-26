@@ -4,6 +4,34 @@ use crate::gameplay_transport::connection::UseCommand;
 use crate::gameplay_transport::world_map::MapViewSource;
 use crate::map::view::{self, MapFacts};
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PullContent {
+    #[serde(borrow)]
+    pub tools: Vec<&'static str>,
+    pub holes: Vec<u16>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static PULL: std::sync::LazyLock<PullContent> = std::sync::LazyLock::new(|| {
+    let content: PullContent = serde_json::from_str(include_str!(
+        "../../../../../../content/interactions/rope-holes.json"
+    ))
+    .expect("invalid interactions/rope-holes content");
+    assert!(content.holes.windows(2).all(|pair| pair[0] < pair[1]));
+    content
+});
+
+#[test]
+fn load_pull_content() {
+    assert!(!PULL.holes.is_empty() && !PULL.tools.is_empty());
+}
+
+pub fn ordinary_rope(key: &str) -> bool {
+    PULL.tools.contains(&key)
+}
+
 /// Crystal 201189f8 Secret Agent tools try rope before shovel, pick and machete.
 pub fn secret_agent_rope(key: &str) -> bool {
     oteryn_gameplay_items::secret_agent::jammed_successor(key).is_some()
@@ -35,11 +63,5 @@ pub fn is_hole(map: &MapViewSource<'_, impl MapFacts>, placement: u64) -> bool {
                 .nth(usize::from(ordinal))
         })
         .and_then(|(&id, _)| map.facts.base_entry(pos, ordinal, id))
-        .is_some_and(|entry| {
-            matches!(entry.appearance_id,
-            294 | 369 | 370 | 385 | 394 | 411..=413 | 432 | 433 | 435 | 482 | 483
-            | 594 | 595 | 609 | 610 | 615 | 868 | 874 | 1156 | 4824 | 7515..=7522
-            | 7737 | 7755 | 7762 | 7767 | 7768 | 8144 | 8690 | 8709 | 12203 | 12961
-            | 17239 | 19220 | 23364)
-        })
+        .is_some_and(|entry| PULL.holes.binary_search(&entry.appearance_id).is_ok())
 }

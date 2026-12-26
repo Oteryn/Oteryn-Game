@@ -1,6 +1,62 @@
 //! SV15 command owner. The client requests transitions; only the current carrier's
 //! committed lethal projection can open the next pit. Commands take the spell
 //! lane before the gate. Polls use a short gate check after reading durable state.
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Backpack {
+    source_id: u16,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static BACKPACK: std::sync::LazyLock<Backpack> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/cast-backpack.json"
+    ))
+    .expect("invalid embedded items/cast-backpack.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_backpack() {
+    assert!(BACKPACK.source_id > 0);
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArenaAccess {
+    entrance_floor: i16,
+    entrance_x: [i32; 2],
+    entrance_y: [i32; 2],
+    pit_floor: i16,
+    pit_radius: u32,
+    reward_x: u32,
+    reward_y: u32,
+    summon_y: i32,
+    award_category: u8,
+    award: String,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static ARENA: std::sync::LazyLock<ArenaAccess> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/arenas/svargrond-access.json"
+    ))
+    .expect("invalid embedded encounters/arenas/svargrond-access.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_arena() {
+    assert!(
+        ARENA.entrance_x[0] <= ARENA.entrance_x[1]
+            && ARENA.entrance_y[0] <= ARENA.entrance_y[1]
+            && ARENA.award.matches("{}").count() == 1
+    );
+}
+
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::arena_match::{self as durable, MatchState, MatchTransition, donor};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
@@ -86,7 +142,7 @@ fn position(point: (i32, i32, i16)) -> MovementLocalPosition {
 }
 fn center(pit: u8) -> Option<MovementLocalPosition> {
     let (x, y) = *donor::CENTERS.get(usize::from(pit.checked_sub(1)?))?;
-    Some(position((x, y, 7)))
+    Some(position((x, y, ARENA.pit_floor)))
 }
 fn opponent(rank: u8, pit: u8) -> Option<String> {
     Some(format!(
@@ -96,12 +152,26 @@ fn opponent(rank: u8, pit: u8) -> Option<String> {
             .get(usize::from(pit.checked_sub(1)?))?
     ))
 }
-fn at_entrance(at: MovementLocalPosition) -> bool {
-    at.floor == 6 && (32220..=32260).contains(&at.x) && (31080..=31105).contains(&at.y)
+#[cfg(test)]
+pub(super) fn entrance_minimum() -> MovementLocalPosition {
+    MovementLocalPosition {
+        x: ARENA.entrance_x[0],
+        y: ARENA.entrance_y[0],
+        floor: ARENA.entrance_floor,
+    }
+}
+
+pub(super) fn at_entrance(at: MovementLocalPosition) -> bool {
+    at.floor == ARENA.entrance_floor
+        && (ARENA.entrance_x[0]..=ARENA.entrance_x[1]).contains(&at.x)
+        && (ARENA.entrance_y[0]..=ARENA.entrance_y[1]).contains(&at.y)
 }
 fn in_pit(at: MovementLocalPosition, pit: u8) -> bool {
-    center(pit)
-        .is_some_and(|c| at.floor == c.floor && at.x.abs_diff(c.x) <= 6 && at.y.abs_diff(c.y) <= 6)
+    center(pit).is_some_and(|c| {
+        at.floor == c.floor
+            && at.x.abs_diff(c.x) <= ARENA.pit_radius
+            && at.y.abs_diff(c.y) <= ARENA.pit_radius
+    })
 }
 pub(super) fn walkable(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -588,11 +658,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .is_ok_and(|p| in_pit(p.position(), after.pit))
                     {
                         disposition = D::WrongState;
-                    } else if after.pit == 10
+                    } else if usize::from(after.pit) == donor::CENTERS.len()
                         && !walkable(self, &runtime, position(donor::REWARD_ROOM))
                     {
                         disposition = D::ContentUnavailable;
-                    } else if after.pit == 10 {
+                    } else if usize::from(after.pit) == donor::CENTERS.len() {
                         after.completed = after.rank;
                         after.phase = 3;
                         after.pit = 0;
@@ -626,8 +696,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // (Crystal data-global/startup/tables/chest.lua:2308-2420).
                     if after.phase != 3
                         || !(room.floor..=room.floor + 1).contains(&at.floor)
-                        || at.x.abs_diff(room.x) > 20
-                        || at.y.abs_diff(room.y) > 30
+                        || at.x.abs_diff(room.x) > ARENA.reward_x
+                        || at.y.abs_diff(room.y) > ARENA.reward_y
                     {
                         disposition = D::WrongState;
                     } else {
@@ -862,7 +932,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let current = runtime.read_actor_position(actor).ok()?;
             let at = current.position();
-            if !at_entrance(at) && !(1..=10).any(|pit| in_pit(at, pit)) {
+            if !at_entrance(at)
+                && !(1..=u8::try_from(donor::CENTERS.len()).ok()?).any(|pit| in_pit(at, pit))
+            {
                 return None;
             }
             drop(runtime);
@@ -886,7 +958,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = pillar::project(self, state, PillarProjection::Fighting);
             pit_reset::reset_monsters(&mut runtime, actor, session, state)?;
             let mut summon = destination;
-            summon.y += 2;
+            summon.y += ARENA.summon_y;
             let key = opponent(state.rank, state.pit)?;
             let target = runtime
                 .spawn_arena_opponent(&key, summon, |runtime, at| Some(admits(self, runtime, at)))
@@ -918,11 +990,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let before = runtime.read_actor_position(actor).ok()?;
             let current = before.position();
             let reward_room = position(donor::REWARD_ROOM);
-            let needs_relocation = (1..=10).any(|pit| in_pit(current, pit))
+            let needs_relocation = (1..=u8::try_from(donor::CENTERS.len()).ok()?)
+                .any(|pit| in_pit(current, pit))
                 || (state.rank == 0
                     && current.floor == reward_room.floor
-                    && current.x.abs_diff(reward_room.x) <= 20
-                    && current.y.abs_diff(reward_room.y) <= 30);
+                    && current.x.abs_diff(reward_room.x) <= ARENA.reward_x
+                    && current.y.abs_diff(reward_room.y) <= ARENA.reward_y);
             let destination = if state.phase == 3 {
                 reward_room
             } else {
@@ -990,7 +1063,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         }
         let mut summon = at;
-        summon.y += 2;
+        summon.y += ARENA.summon_y;
         admits(self, runtime, at)
             && admits(self, runtime, summon)
             && self.states.arena_matches.live.lock().is_ok_and(|matches| {
@@ -1040,15 +1113,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::item_ref_admission::generation_item_facts(native, &bag.backpack.definition)
                     .ok()?
             }
-            None => facts(2854)?,
+            None => facts(BACKPACK.source_id)?,
         };
-        let root_text = if category == 4 {
+        let root_text = if category == ARENA.award_category {
             let name = self
                 .root
                 .read_character_chat_name(self.character, fence.character_id)
                 .await
                 .ok()??;
-            Some(format!("Awarded to {}.", name.as_str()))
+            Some(ARENA.award.replace("{}", name.as_str()))
         } else {
             None
         };

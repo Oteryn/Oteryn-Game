@@ -4,6 +4,75 @@ use crate::content::creature_reward::CreatureRewardTable;
 use crate::durability::DurabilityError;
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::gameplay_transport::creature_death::DeathScene;
+use oteryn_gameplay_encounters::bosses::rotten_blood::bakragore_think::BAKRAGORE_KEY;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeathRewards {
+    pub tutorial: String,
+    pub tutorial_mints: usize,
+    pub portal_roll: [u32; 2],
+    pub library_roster: Vec<String>,
+    pub outfit_grant: [String; 2],
+    pub quest_remains: Vec<String>,
+    pub berry_item: u32,
+    pub berry_count: u32,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+pub static REWARDS: std::sync::LazyLock<DeathRewards> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/loot/death-rewards.json"
+    ))
+    .expect("invalid embedded loot/death-rewards.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_rewards() {
+    assert!(REWARDS.berry_count > 0 && REWARDS.portal_roll[0] <= REWARDS.portal_roll[1]);
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CradleRoles {
+    #[serde(rename = "source")]
+    _source: serde::de::IgnoredAny,
+    #[serde(rename = "posts")]
+    _posts: serde::de::IgnoredAny,
+    #[serde(rename = "cage")]
+    _cage: serde::de::IgnoredAny,
+    pub roles: [(String, u32); 5],
+    #[serde(rename = "doctor")]
+    _doctor: serde::de::IgnoredAny,
+    #[serde(rename = "container_shell")]
+    _container_shell: serde::de::IgnoredAny,
+    #[serde(rename = "bars")]
+    _bars: serde::de::IgnoredAny,
+    #[serde(rename = "goo")]
+    _goo: serde::de::IgnoredAny,
+    #[serde(rename = "container")]
+    _container: serde::de::IgnoredAny,
+    #[serde(rename = "phase")]
+    _phase: serde::de::IgnoredAny,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+pub static CRADLE: std::sync::LazyLock<CradleRoles> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/cradle.json"
+    ))
+    .expect("invalid embedded encounters/cradle.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_cradle() {
+    assert!(!CRADLE.roles[0].0.is_empty());
+}
+
 pub mod boss_reward_contribution;
 pub mod list_experience;
 pub mod loot_notice;
@@ -168,6 +237,12 @@ pub struct CapturedActivityDeath {
     pub protected_survivors: Option<bool>,
 }
 
+pub fn cradle_boss() -> &'static str {
+    &CRADLE.roles[0].0
+}
+pub(super) fn soul_cage() -> &'static str {
+    crate::content::native_soul_war_callbacks::realm::CAGE
+}
 impl PendingKillSettlement {
     /// The corpse that players see and that the settle does not commit.
     pub fn recorded_corpse(&self) -> Option<&crate::combat::RecordedCorpseLoot> {
@@ -828,7 +903,7 @@ impl KillSettlementQueue {
             .filter(|entry| matches(entry))
         {
             if !entry.source_death_pending
-                || entry.creature != "oteryn:creature.bakragore"
+                || entry.creature != BAKRAGORE_KEY
                 || entry
                     .source_callback_loot
                     .as_ref()
@@ -1777,7 +1852,8 @@ impl KillSettlementQueue {
                     .checked_add(entry.callback_loot.len() + entry.corpse_bonus_mint_count())
                     .and_then(|mints| {
                         mints.checked_add(
-                            usize::from(entry.creature == "oteryn:creature.the_corruptor") * 3,
+                            usize::from(entry.creature == REWARDS.tutorial)
+                                * REWARDS.tutorial_mints,
                         )
                     })
             })

@@ -82,10 +82,10 @@ impl ChannelRuntimeV1 {
     ) -> Result<ExactActorRef, EncounterSpawnError> {
         use EncounterSpawnError as E;
         self.owner_fence().map_err(E::Native)?;
-        if !matches!(
-            creature,
-            "oteryn:creature.horse" | "oteryn:creature.grey_horse" | "oteryn:creature.brown_horse"
-        ) {
+        if !HORSE_SPAWNS
+            .as_ref()
+            .is_ok_and(|data| data.keys.iter().any(|key| key == creature))
+        {
             return Err(E::Native(CarrierError::InvalidSpawnDefinition));
         }
         let policy = self.companion_policy(creature).map_err(E::Native)?;
@@ -443,4 +443,25 @@ impl ChannelRuntimeV1 {
         self.preflight_native_masterless_removal_with_liveness(actor, key, content, death)?;
         self.carrier.remove(&self.continuity, actor.0).map(|_| ())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HorseSpawns {
+    keys: Vec<String>,
+}
+
+static HORSE_SPAWNS: std::sync::LazyLock<Result<HorseSpawns, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/creatures/horse-spawns.json"
+        ))
+    });
+
+#[test]
+fn horse_spawns_loads() -> Result<(), &'static serde_json::Error> {
+    let data = HORSE_SPAWNS.as_ref()?;
+    assert!(!data.keys.is_empty());
+    assert!(data.keys.iter().all(|key| !key.is_empty()));
+    Ok(())
 }

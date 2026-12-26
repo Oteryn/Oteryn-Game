@@ -12,10 +12,31 @@ pub const ITEM_NAME15_PACKET: &[u8] = include_bytes!(
 );
 pub const ITEM_NAME15_PACKET_SHA256: &str =
     "b7aeeeb4fb8f759565a4aa8c11ff383661fdcc5c492dafd68d2d0499a098ae14";
-const IDS: [u32; 15] = [
-    23577, 23583, 23589, 23596, 23605, 23609, 23619, 23624, 23638, 23641, 23644, 23656, 23659,
-    23662, 23665,
-];
+// Use the embedded evidence as the baseline even when qualifying candidate bytes.
+// A malformed pinned packet is a build defect.
+#[allow(clippy::expect_used)]
+static IDS: std::sync::LazyLock<[u32; 15]> = std::sync::LazyLock::new(|| {
+    let packet: Packet =
+        serde_json::from_slice(ITEM_NAME15_PACKET).expect("item promotion evidence");
+    let ids: Vec<u32> = packet
+        .promotions
+        .iter()
+        .map(|row| {
+            row.target
+                .key
+                .strip_prefix("oteryn:item.tibia.i")
+                .expect("item key")
+                .parse()
+                .expect("numeric item id")
+        })
+        .collect();
+    ids.try_into().expect("promotion count")
+});
+#[test]
+fn promotion_ids_are_sorted_and_unique() {
+    assert!(IDS.windows(2).all(|w| w[0] < w[1]));
+}
+
 #[derive(Deserialize)]
 struct Packet {
     schema: String,

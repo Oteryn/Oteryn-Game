@@ -299,17 +299,20 @@ pub fn use_key_checked(
 }
 
 /// `WORLDINT0-RL-02`: the per-actor `world_action` cooldown.
-pub const WORLD_ACTION_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(200);
+pub const WORLD_ACTION_COOLDOWN: std::time::Duration =
+    std::time::Duration::from_millis(super::item_use::WORLD_ACTION_MS);
 
 /// The per-actor cooldown for a fresh World USE-WITH action.
-pub const WORLD_USE_WITH_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(1);
+pub const WORLD_USE_WITH_COOLDOWN: std::time::Duration =
+    std::time::Duration::from_secs(super::item_use::WORLD_USE_WITH_SECONDS);
 
 /// `WORLDINT0-RL-08`: world interactions admitted per Channel per owner turn.
 pub const WORLD_ACTIONS_PER_TURN: u32 = 512;
 
 /// Crystal 201189f config.lua.dist:469 and game.cpp:11325-11396: 500 - 10 ms.
 /// PR #2771 ANSWER6544165094 exempts the two read-only native panel projections.
-const WHEEL_EX_ACTION_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(490);
+const WHEEL_EX_ACTION_COOLDOWN: std::time::Duration =
+    std::time::Duration::from_millis(super::item_use::WHEEL_ACTION_MS);
 
 /// One running clock: whose it is, when it started and the wire command that started it.
 #[derive(Debug)]

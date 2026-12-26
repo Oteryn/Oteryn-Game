@@ -1,31 +1,25 @@
 //! Time and native-death gated forms for Lokathmor and Mazzinor.
-use super::{NativePhaseOwner, Plan, Role, health_floor, secret_library::spawn};
+use super::{
+    NativePhaseOwner, Plan, Role, health_floor,
+    secret_library::{EXITS, LIBRARY, position, spawn},
+};
 use oteryn_gameplay_entities::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 
-pub(super) const LOKATHMOR: &str = "oteryn:creature.lokathmor";
-pub(super) const MAZZINOR: &str = "oteryn:creature.mazzinor";
-const STUCK: &str = "oteryn:creature.lokathmor_stuck";
-const SUPERCHARGED: &str = "oteryn:creature.supercharged_mazzinor";
-pub(super) const WILD_KNOWLEDGE: &str = "oteryn:creature.wild_knowledge";
-const DARK_KNOWLEDGE: &str = "oteryn:creature.dark_knowledge";
-const LOKATHMOR_ROLES: &[Role] = &[Role {
-    creature: LOKATHMOR,
-    after: 0,
-}];
-const MAZZINOR_ROLES: &[Role] = &[Role {
-    creature: MAZZINOR,
-    after: 0,
-}];
-const VULNERABLE_US: u64 = 20_000_000;
-const POWER_SURGE_US: u64 = 8_000_000;
-const WRITING_DESK: MovementLocalPosition = at(32743, 32689);
-const DARK_KNOWLEDGE_SPAWN: MovementLocalPosition = at(32751, 32683);
-
-const fn at(x: i32, y: i32) -> MovementLocalPosition {
-    MovementLocalPosition { x, y, floor: 10 }
-}
+use std::sync::LazyLock;
+static LOKATHMOR_ROLES: LazyLock<[Role; 1]> = LazyLock::new(|| {
+    [Role {
+        creature: LIBRARY.lokathmor,
+        after: 0,
+    }]
+});
+static MAZZINOR_ROLES: LazyLock<[Role; 1]> = LazyLock::new(|| {
+    [Role {
+        creature: LIBRARY.mazzinor,
+        after: 0,
+    }]
+});
 
 #[derive(Debug)]
 enum Form {
@@ -57,12 +51,12 @@ impl FormFight {
         now: u64,
         actors: &[ExactActorRef],
     ) -> Result<(NativePhaseOwner, Self), CarrierError> {
-        let lokathmor = runtime.matches_live_creature_identity(boss, LOKATHMOR.as_bytes());
+        let lokathmor = runtime.matches_live_creature_identity(boss, LIBRARY.lokathmor.as_bytes());
         let (roles, protected) = if lokathmor {
-            runtime.companion_policy(DARK_KNOWLEDGE)?;
-            (LOKATHMOR_ROLES, STUCK)
+            runtime.companion_policy(LIBRARY.dark_knowledge)?;
+            (&*LOKATHMOR_ROLES, LIBRARY.stuck)
         } else {
-            (MAZZINOR_ROLES, SUPERCHARGED)
+            (&*MAZZINOR_ROLES, LIBRARY.supercharged)
         };
         let mut phase = NativePhaseOwner::bind(runtime, Plan { roles, terminal: 1 }, players)?;
         phase.attach(runtime, 0, boss)?;
@@ -70,8 +64,11 @@ impl FormFight {
         // Lokathmor enters the trap before a burst can kill him. D25 gives
         // vulnerable Mazzinor ordinary, attributed damage.
         if lokathmor {
-            let maximum = runtime.companion_policy(LOKATHMOR)?.maximum_health;
-            runtime.set_encounter_damage_floor(boss, Some(health_floor(maximum, 75)))?;
+            let maximum = runtime.companion_policy(LIBRARY.lokathmor)?.maximum_health;
+            runtime.set_encounter_damage_floor(
+                boss,
+                Some(health_floor(maximum, LIBRARY.trap_health_percent)),
+            )?;
         }
         Ok((
             phase,
@@ -79,12 +76,15 @@ impl FormFight {
                 boss,
                 lokathmor,
                 form: Form::Base,
-                charge_at: now.saturating_add(VULNERABLE_US),
+                charge_at: now.saturating_add(LIBRARY.vulnerable_us),
                 wild_knowledge: actors
                     .iter()
                     .copied()
                     .filter(|actor| {
-                        runtime.matches_live_creature_identity(*actor, WILD_KNOWLEDGE.as_bytes())
+                        runtime.matches_live_creature_identity(
+                            *actor,
+                            LIBRARY.wild_knowledge.as_bytes(),
+                        )
                     })
                     .collect(),
                 vortexes: Vec::new(),
@@ -94,17 +94,9 @@ impl FormFight {
 
     pub(super) fn exit_position(&self) -> MovementLocalPosition {
         if self.lokathmor {
-            MovementLocalPosition {
-                x: 32466,
-                y: 32654,
-                floor: 12,
-            }
+            EXITS.lokathmor
         } else {
-            MovementLocalPosition {
-                x: 32616,
-                y: 32531,
-                floor: 13,
-            }
+            EXITS.mazzinor
         }
     }
 
@@ -126,7 +118,7 @@ impl FormFight {
         now: u64,
     ) {
         self.wild_knowledge.retain(|member| *member != actor);
-        let expires = now.saturating_add(60_000_000);
+        let expires = now.saturating_add(LIBRARY.vortex_us);
         if let Some(entry) = self.vortexes.iter_mut().find(|(pos, _)| *pos == at) {
             entry.1 = expires;
         } else {
@@ -155,7 +147,7 @@ impl FormFight {
     }
 
     pub(super) fn desk() -> MovementLocalPosition {
-        WRITING_DESK
+        position(LIBRARY.writing_desk)
     }
 
     pub(super) fn advance(
@@ -167,7 +159,11 @@ impl FormFight {
     ) -> Result<(), CarrierError> {
         match &mut self.form {
             Form::Base if now >= self.charge_at => {
-                let key = if self.lokathmor { STUCK } else { SUPERCHARGED };
+                let key = if self.lokathmor {
+                    LIBRARY.stuck
+                } else {
+                    LIBRARY.supercharged
+                };
                 // A lower-capacity temporary form must not subtract health
                 // simply because its native type has a different maximum.
                 let maximum = runtime.companion_policy(key)?.maximum_health;
@@ -186,15 +182,19 @@ impl FormFight {
                     }
                 } else {
                     Form::Surge {
-                        ends: now.saturating_add(POWER_SURGE_US),
+                        ends: now.saturating_add(LIBRARY.power_surge_us),
                     }
                 };
             }
             Form::Surge { ends } if now >= *ends => {
-                let key = if self.lokathmor { LOKATHMOR } else { MAZZINOR };
+                let key = if self.lokathmor {
+                    LIBRARY.lokathmor
+                } else {
+                    LIBRARY.mazzinor
+                };
                 self.boss = phase.replace_form(runtime, self.boss, key, None, &map_admits)?;
                 phase.attach(runtime, 0, self.boss)?;
-                self.charge_at = now.saturating_add(VULNERABLE_US);
+                self.charge_at = now.saturating_add(LIBRARY.vulnerable_us);
                 self.form = Form::Base;
             }
             Form::Trap {
@@ -203,8 +203,8 @@ impl FormFight {
             } if dark_knowledge.is_none() => {
                 *dark_knowledge = Some(spawn(
                     runtime,
-                    DARK_KNOWLEDGE,
-                    DARK_KNOWLEDGE_SPAWN,
+                    LIBRARY.dark_knowledge,
+                    position(LIBRARY.dark_knowledge_spawn),
                     &map_admits,
                 )?);
             }

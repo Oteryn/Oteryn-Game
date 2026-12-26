@@ -11,8 +11,6 @@ use oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathS
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
 
-pub const ASPECT: &str = "oteryn:creature.aspect_of_power";
-
 #[derive(Debug)]
 pub enum Capture {
     Aspect(SourcePlacementPlan),

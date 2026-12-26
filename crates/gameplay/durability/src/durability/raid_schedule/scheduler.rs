@@ -25,6 +25,35 @@ use sqlx::Row;
 use std::collections::BTreeSet;
 use std::time::Instant;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScheduleGates {
+    widow_raid: &'static str,
+    widow_creature: &'static str,
+    cake_raid: &'static str,
+    cake_minute: u16,
+    bewitched_raid: &'static str,
+}
+
+// Invalid embedded data must never produce partial rules.
+#[allow(clippy::expect_used)]
+static SCHEDULE_GATES: std::sync::LazyLock<ScheduleGates> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/raids/schedule-gates.json"
+    ))
+    .expect("invalid encounters/raids/schedule-gates")
+});
+
+#[test]
+fn schedule_gates_loads() {
+    assert!(
+        SCHEDULE_GATES.cake_minute < 60
+            && SCHEDULE_GATES
+                .widow_creature
+                .starts_with("oteryn:creature.")
+    );
+}
+
 #[derive(Debug, Clone)]
 pub struct RaidScheduleCandidate {
     pub key: ProductionKey,
@@ -123,6 +152,7 @@ impl DurabilityRoot {
             }
         }
         drop(keys);
+        let schedule_gates = &*SCHEDULE_GATES;
         let requirements = crate::durability::world_event::changes::raid_requirements()?;
         let recovery = authority
             .record_for(self)
@@ -321,10 +351,10 @@ impl DurabilityRoot {
                     } else if let Some(lua_candidate) = &candidate.lua {
                         // The reset spawn can belong to another Channel. Its World clock
                         // is locked through the admission commit, including the first claim.
-                        if candidate.key.as_str() == "raid:venore.the_old_widow"
+                        if candidate.key.as_str() == schedule_gates.widow_raid
                             && request.now_ms >= before.next_check_at_ms
                             && super::super::boss_encounter::world_boss_is_active(
-                                &mut tx, request.world, "oteryn:creature.the_old_widow",
+                                &mut tx, request.world, schedule_gates.widow_creature,
                             ).await.map_err(|_| DurabilityError::Unavailable)?
                         {
                             continue 'checks;
@@ -368,13 +398,13 @@ impl DurabilityRoot {
                         // Crystal globalevents_cake_raids.lua:9-29 registers 24
                         // absolute daily slots: four minutes past each hour, including Server Save.
                         // Its config:388-405 requires stage1 at the actual firing.
-                        let interval_due = if candidate.key.as_str() == "oteryn:raid.piece_of_cake" {
+                        let interval_due = if candidate.key.as_str() == schedule_gates.cake_raid {
                             let phase = crate::durability::raid_runner::cake::phase_one_in_transaction(
                                 &mut tx, request.world, request.reset_epoch).await?;
-                            clock.minute_of_day % 60 == 4
+                            clock.minute_of_day % 60 == schedule_gates.cake_minute
                                 && before.last_fired_at_ms.is_none_or(|last| last < clock.minute_started_at_ms)
                                 && phase.is_some_and(|progress| progress.phase_one_active())
-                        } else if candidate.key.as_str() == "oteryn:raid.bewitched" {
+                        } else if candidate.key.as_str() == schedule_gates.bewitched_raid {
                             crate::durability::world_event::rounds::bewitched_wave_due(
                                 &mut tx, request.now_ms, before.last_fired_at_ms,
                             ).await?

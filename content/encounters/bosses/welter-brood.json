@@ -1,0 +1,10 @@
+{
+  "hatch_us": 10000000,
+  "hatch_retry_us": 1000000,
+  "lay_percent": 9,
+  "brood": 10,
+  "brood_tiles": 50,
+  "lay": "canary.appearance:effect/green_rings",
+  "hatch": "canary.appearance:effect/poisonarea",
+  "followup": "canary.appearance:effect/teleport"
+}

@@ -8,6 +8,7 @@ use crate::gameplay_transport::host::rotten_blood_callbacks::{
 };
 use crate::gameplay_transport::host::{ChannelAttackStates, ChannelSpellStates, ServerMessageHub};
 use crate::movement::monster_map::CurrentMonsterMap;
+use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::ROTTEN_ROOMS;
 use oteryn_gameplay_encounters::bosses::rotten_blood::{
     RoomPosition, elder_bloodjaw_think as elder, ichgahal_think as ich, murcion_think as mur,
 };
@@ -215,19 +216,17 @@ pub async fn drive(
             .read_actor_position(actor)
             .map_err(|_| ())?
             .position());
-        let center = RoomPosition {
-            x: 33008,
-            y: if key == mur::MURCION_KEY {
-                32367
-            } else {
-                32334
-            },
-            floor: 15,
+        use crate::content::native_rotten_blood_callbacks::rooms;
+        let (x, y, floor) = if key == mur::MURCION_KEY {
+            rooms::MURCION
+        } else {
+            rooms::ICHGAHAL
         };
+        let center = RoomPosition { x, y, floor };
         let mut maximum = 0;
         for (a, p, s) in &census {
             if let Some(session) = s
-                && near(center, pos(p.position()), 15)
+                && near(center, pos(p.position()), ROTTEN_ROOMS.radius)
             {
                 maximum = maximum.max(
                     states
@@ -256,9 +255,13 @@ pub async fn drive(
         let mushrooms = nearby(
             mur::MUSHROOM_KEY,
             boss_position,
-            if key == mur::MURCION_KEY { 16 } else { 14 },
+            if key == mur::MURCION_KEY {
+                ROTTEN_ROOMS.murcion_range
+            } else {
+                ROTTEN_ROOMS.other_range
+            },
         );
-        let jaws = nearby(mur::ELDER_BLOODJAW_KEY, boss_position, 15);
+        let jaws = nearby(mur::ELDER_BLOODJAW_KEY, boss_position, ROTTEN_ROOMS.radius);
         let owner = &mut states.rotten_blood_callbacks;
         let boss = owner
             .bosses
@@ -272,7 +275,14 @@ pub async fn drive(
         let mut waved = false;
         let mut interval_draw = || {
             waved = true;
-            draw(native, actor, occurrence.sequence, 0, 1001).map_or(0, |n| 8000 + u64::from(n))
+            draw(
+                native,
+                actor,
+                occurrence.sequence,
+                0,
+                ROTTEN_ROOMS.delay_draw,
+            )
+            .map_or(0, |n| ROTTEN_ROOMS.delay_ms + u64::from(n))
         };
         let effects: Vec<BossSummonChange> = if key == mur::MURCION_KEY {
             boss.murcion

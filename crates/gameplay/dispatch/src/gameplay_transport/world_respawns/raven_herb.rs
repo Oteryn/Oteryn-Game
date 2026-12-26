@@ -6,19 +6,21 @@ use crate::map::boot::BundleMap;
 use crate::world_clock::{DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS, WorldClockSource, is_night};
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::world_respawns::raven_herb::{
-    APPEARANCE, BUSH,
+    RAVEN_HERB, bush,
 };
-
-const BIG_PLANTS: u16 = 51;
 
 pub(super) fn sync(map: &BundleMap, utc_ms: Option<u64>) {
     let clock = WorldClockSource::new(DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS);
     let Some(minute) = utc_ms.and_then(|now| clock.tibian_minute(now)) else {
         return;
     };
-    let pos = tile(BUSH);
+    let pos = tile(bush());
     if map.overlay.base().tile(pos.x, pos.y, pos.floor).is_some() {
-        map.facts
-            .project_light_period_item(pos, APPEARANCE, is_night(minute), BIG_PLANTS);
+        map.facts.project_light_period_item(
+            pos,
+            RAVEN_HERB.appearance,
+            is_night(minute),
+            RAVEN_HERB.big_plants,
+        );
     }
 }

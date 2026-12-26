@@ -458,7 +458,7 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn erayo_stairs(&self) -> MovementLocalPosition {
-        super::quest_callbacks::erayo::STAIRS
+        super::quest_callbacks::erayo::stairs()
     }
 
     async fn herald_activity_room(&self) -> Option<&QualifiedActivityRoomTemplate> {
@@ -740,7 +740,8 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         removed: &[[u8; 16]],
     ) -> Vec<ImbuementElapsed> {
-        self.owners.equipment_move_imbuement_debits(session, removed)
+        self.owners
+            .equipment_move_imbuement_debits(session, removed)
     }
 
     async fn refresh_clock_equipment_effects(

@@ -11,12 +11,11 @@ use super::account_achievement::{
 };
 use super::character_progression::CurrentCharacterGameplayFence;
 use super::quest_state::{QuestCause, QuestTransitionRequest};
+use crate::durability::account_achievement::EARNED_AWARDS;
 use oteryn_gameplay_quests::quest::{
     QuestTrackChange, unnatural_selection,
     world_callbacks::{Callback, NativeRule},
 };
-
-const ACHIEVEMENT: &str = "oteryn:achievement/talented_dancer";
 
 fn is_dance(callback: &Callback) -> bool {
     callback.quest == unnatural_selection::QUEST
@@ -38,7 +37,7 @@ pub(super) fn prepare(
     )
     .map_err(|_| DurabilityError::InvalidStoredState)?;
     let entry = entries
-        .get(ACHIEVEMENT)
+        .get(EARNED_AWARDS.dance)
         .ok_or(DurabilityError::InvalidStoredState)?;
     let catalogue = if entry.retired {
         AchievementCatalogueLookup::Retired
@@ -48,7 +47,7 @@ pub(super) fn prepare(
         }
     };
     Ok(Some(AchievementGrantRequest {
-        achievement_key: ACHIEVEMENT.into(),
+        achievement_key: EARNED_AWARDS.dance.into(),
         catalogue,
         source: AchievementSourceEvent {
             kind: "oteryn:quest-unnatural-dance".into(),
@@ -61,15 +60,17 @@ fn completed(changes: &[QuestTrackChange]) -> bool {
     changes.len() == 3
         && changes.iter().any(|change| {
             change.track == unnatural_selection::DANCE_STATUS_TRACK
-                && change.before == 16
-                && change.after == 17
+                && change.before == EARNED_AWARDS.dance_before
+                && change.after == EARNED_AWARDS.dance_after
         })
-        && changes
-            .iter()
-            .any(|change| change.track == unnatural_selection::MISSION03_TRACK && change.after == 3)
-        && changes
-            .iter()
-            .any(|change| change.track == unnatural_selection::QUESTLINE_TRACK && change.after == 7)
+        && changes.iter().any(|change| {
+            change.track == unnatural_selection::MISSION03_TRACK
+                && change.after == EARNED_AWARDS.dance_mission
+        })
+        && changes.iter().any(|change| {
+            change.track == unnatural_selection::QUESTLINE_TRACK
+                && change.after == EARNED_AWARDS.dance_questline
+        })
 }
 
 /// Called only after the existing quest receipt and changes are inserted under
@@ -165,7 +166,9 @@ mod tests {
             &oteryn_gameplay_progression::achievement_catalogue::SHARDS,
         )
         .map_err(|error| format!("{error:?}"))?;
-        let entry = entries.get(ACHIEVEMENT).ok_or("Talented Dancer missing")?;
+        let entry = entries
+            .get(EARNED_AWARDS.dance)
+            .ok_or("Talented Dancer missing")?;
         assert_eq!(entry.name, "Talented Dancer");
         assert!(!entry.retired);
         Ok(())

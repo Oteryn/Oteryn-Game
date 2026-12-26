@@ -11,7 +11,7 @@ pub const ITEM_STACK_DEFAULT_SUCCESSOR8_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261002-item-stack-default-successor8-promotion-v1.json"
 );
 pub const ITEM_STACK_DEFAULT_SUCCESSOR8_PACKET_SHA256: &str =
-    "16f6643ad1c3a16d57784ee8cf7dda3cd7665eff38d2ac761626fe714e6a8be3";
+    "119ec39df40fb368e1274212bf941c9a8a5060b2fa774c0c6eeadbc4fa8ceb4d";
 
 fn validate_targets<'a>(
     identities: impl Iterator<Item = &'a DefinitionIdentityDocument>,
@@ -21,7 +21,10 @@ fn validate_targets<'a>(
     let rows = packet["promotions"]
         .as_array()
         .ok_or("missing successor8 rows")?;
-    let ids: BTreeSet<u64> = [23229, 23230, 23231, 23232, 23295, 23299, 23335, 23339]
+    let ids: BTreeSet<_> = STACK_DEFAULTS
+        .as_ref()
+        .map_err(|e| e.to_string())?
+        .ids
         .into_iter()
         .collect();
     let mut native = BTreeMap::new();
@@ -230,4 +233,24 @@ mod tests {
             assert_eq!(records, before);
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StackDefaults {
+    ids: [u64; 8],
+}
+
+static STACK_DEFAULTS: std::sync::LazyLock<Result<StackDefaults, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/stack-default-successor8.json"
+        ))
+    });
+
+#[test]
+fn stack_defaults_loads() -> Result<(), &'static serde_json::Error> {
+    let data = STACK_DEFAULTS.as_ref()?;
+    assert!(data.ids.windows(2).all(|pair| pair[0] < pair[1]));
+    Ok(())
 }

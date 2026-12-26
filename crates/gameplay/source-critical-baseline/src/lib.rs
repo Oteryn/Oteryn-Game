@@ -29,6 +29,62 @@ impl SourceCriticalEvent {
         amount + (amount * u64::from(self.bonus_basis_points) + 5_000) / 10_000
     }
 }
+// This leaf crate has no serde dependency. Only accept an object of unique
+// creature keys with [chance in ppm, spell damage bonus in basis points].
+type Override = (&'static str, u32, u32);
+fn overrides(source: &'static str) -> Option<[Override; 5]> {
+    fn decimal(text: &str) -> Option<u32> {
+        let text = text.trim();
+        if (text.len() > 1 && text.starts_with('0')) || !text.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        text.parse().ok()
+    }
+    let mut rest = source.trim().strip_prefix('{')?;
+    let mut rows = [("", 0, 0); 5];
+    for index in 0..rows.len() {
+        if index != 0 {
+            rest = rest.trim_start().strip_prefix(',')?;
+        }
+        let (key, fields) = rest.trim_start().strip_prefix('"')?.split_once('"')?;
+        let slug = key.strip_prefix("oteryn:creature.")?;
+        if slug.is_empty()
+            || !slug.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+            || rows[..index].iter().any(|row| row.0 == key)
+        {
+            return None;
+        }
+        let (pair, next) = fields
+            .trim_start()
+            .strip_prefix(':')?
+            .trim_start()
+            .strip_prefix('[')?
+            .split_once(']')?;
+        let (ppm, bonus) = pair.split_once(',')?;
+        let chance = decimal(ppm)?;
+        let bonus = decimal(bonus)?;
+        if !(1..=1_000_000).contains(&chance) || bonus > 10_000 {
+            return None;
+        }
+        rows[index] = (key, chance, bonus);
+        rest = next;
+    }
+    (rest.trim() == "}").then_some(rows)
+}
+
+#[allow(clippy::expect_used)]
+static OVERRIDES: std::sync::LazyLock<[Override; 5]> = std::sync::LazyLock::new(|| {
+    overrides(include_str!(
+        "../../../../content/combat/critical-overrides.json"
+    ))
+    .expect("invalid source critical overrides")
+});
+
+#[test]
+fn loads_critical_overrides() {
+    assert_eq!(OVERRIDES.iter().filter(|row| row.2 > 0).count(), 1);
+}
+
 impl SourceCriticalBaseline {
     /// Native source profiles must originate from the current owning artifact loader. Closed
     /// keys/chances qualify source overrides; a zero source chance gets the Global 1%
@@ -38,38 +94,26 @@ impl SourceCriticalBaseline {
         reason = "mechanical crate extraction preserves the existing unit-error API"
     )]
     pub fn qualify(key: &str, chance_ppm: u32, auto_attack: bool) -> Result<Option<Self>, ()> {
-        // W17's poison hit has a separate authored critical policy. Ordinary
-        // Scissorion melee retains the Global auto-attack floor.
-        if key == "oteryn:creature.scissorion" && chance_ppm == 100_000 {
-            return Ok(Some(if auto_attack {
-                Self {
-                    chance_ppm: 10_000,
-                    bonus_basis_points: 0,
-                }
-            } else {
-                Self {
-                    chance_ppm,
-                    bonus_basis_points: 2500,
-                }
-            }));
-        }
         if chance_ppm == 0 {
             return Ok(auto_attack.then_some(Self {
                 chance_ppm: 10_000,
                 bonus_basis_points: 0,
             }));
         }
-        let expected = match key {
-            "oteryn:creature.doctor_marrow" | "oteryn:creature.the_monster" => 100_000,
-            "oteryn:creature.mitmah_scout" | "oteryn:creature.mitmah_seer" => 30_000,
-            _ => return Err(()),
-        };
-        if chance_ppm != expected {
-            return Err(());
+        let &(_, _, bonus_basis_points) = OVERRIDES
+            .iter()
+            .find(|&&(creature, expected, _)| creature == key && chance_ppm == expected)
+            .ok_or(())?;
+        // A spell-only bonus leaves ordinary auto attacks at the global floor.
+        if auto_attack && bonus_basis_points != 0 {
+            return Ok(Some(Self {
+                chance_ppm: 10_000,
+                bonus_basis_points: 0,
+            }));
         }
         Ok(Some(Self {
             chance_ppm,
-            bonus_basis_points: 0,
+            bonus_basis_points,
         }))
     }
     pub fn fingerprint_parts(self) -> (u32, &'static str) {

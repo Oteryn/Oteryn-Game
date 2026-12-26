@@ -1,0 +1,32 @@
+{
+  "domestikion": [
+    "oteryn:creature.domestikion",
+    750,
+    150
+  ],
+  "hoodinion": [
+    "oteryn:creature.hoodinion",
+    800,
+    300
+  ],
+  "mearidion": [
+    "oteryn:creature.mearidion",
+    850,
+    250
+  ],
+  "murmillion": [
+    "oteryn:creature.murmillion",
+    1100,
+    80
+  ],
+  "scissorion": [
+    "oteryn:creature.scissorion",
+    950,
+    220
+  ],
+  "paralyze_ms": 5000,
+  "paralyze_interval_us": 10000000,
+  "invisible_start_us": 1000000,
+  "invisible_ms": 3000,
+  "invisible_interval_us": 6000000
+}

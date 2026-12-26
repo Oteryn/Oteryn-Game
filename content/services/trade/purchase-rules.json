@@ -1,0 +1,19 @@
+{
+  "fluid_containers": [
+    "oteryn:item.tibia.i2874",
+    "oteryn:item.tibia.i2875",
+    "oteryn:item.tibia.i2877",
+    "oteryn:item.tibia.i2880",
+    "oteryn:item.tibia.i2901",
+    "oteryn:item.tibia.i5552",
+    "oteryn:item.tibia.i9232"
+  ],
+  "yasir": "oteryn:npc.yasir",
+  "chip": "oteryn:npc.chip",
+  "chip_event": "lumberjack",
+  "monk_promoter": "oteryn:npc.enpa_rudra",
+  "phoenix_npc": "oteryn:npc.kawill",
+  "henricus": "oteryn:npc.henricus",
+  "henricus_service": "oteryn:service.blessing.henricus",
+  "twist_service": "oteryn:service.blessing.twist_of_fate"
+}

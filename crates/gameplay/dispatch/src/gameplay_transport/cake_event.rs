@@ -8,9 +8,11 @@ use super::{
 };
 use crate::durability::cake_event::{CakeBite, CakeMapSource};
 use crate::durability::item_decay_retire::CorpseDecayFence;
+use crate::durability::raid_runner::cake::CAKE_ACTIONS;
 use crate::durability::terrain_tool::{MapMutation, TerrainScope};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, RuntimeScopeRefV1};
 use crate::map::WorldBase;
+use crate::map::facts::cake_bridge;
 use crate::map::overlay::TilePos;
 use crate::map::view::{self, ComposedEntry, EntrySource, MapEntryKey, MapFacts};
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::cake_event::{
@@ -22,17 +24,20 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use oteryn_world_bundle::bundle::TerrainKind;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::cake_event::BonusSample;
-
-const BRIDGE_FLOOR: u16 = 48227;
+use oteryn_gameplay_dispatch_core::gameplay_transport::cake_event::CAKE;
 
 fn bridge_item(pos: TilePos) -> Option<u16> {
-    if pos.floor != -7 || !(32052..=32059).contains(&pos.y) {
+    let c = &*CAKE;
+    if pos.floor != cake_bridge::FLOOR || !(cake_bridge::Y[0]..=cake_bridge::Y[1]).contains(&pos.y)
+    {
         return None;
     }
-    match pos.x {
-        33301..=33305 => Some(BRIDGE_FLOOR),
-        33300 | 33306 => Some(12113),
-        _ => None,
+    if (c.bridge_x[0]..=c.bridge_x[1]).contains(&pos.x) {
+        Some(cake_bridge::GROUND)
+    } else {
+        cake_bridge::EDGES
+            .contains(&pos.x)
+            .then_some(cake_bridge::EDGE_ITEM)
     }
 }
 
@@ -42,7 +47,7 @@ pub(super) fn has_projected_bridge_floor(
     pos: TilePos,
     entries: &[ComposedEntry],
 ) -> bool {
-    if bridge_item(pos) != Some(BRIDGE_FLOOR) {
+    if bridge_item(pos) != Some(cake_bridge::GROUND) {
         return false;
     }
     let Some(original) = base.tile(pos.x, pos.y, pos.floor) else {
@@ -60,10 +65,10 @@ pub(super) fn has_projected_bridge_floor(
         else {
             return false;
         };
-        entry.facts.appearance_id == BRIDGE_FLOOR
+        entry.facts.appearance_id == cake_bridge::GROUND
             && entry.facts.terrain_kind == Some(TerrainKind::Ground)
             && matches!(entry.facts.definition, MapDefinition::Item(_))
-            && original.appearance(ordinal) != Some(BRIDGE_FLOOR)
+            && original.appearance(ordinal) != Some(cake_bridge::GROUND)
             && facts.object_revision(placement_key) != 0
     })
 }
@@ -185,7 +190,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         super::item_look::typed_definition(index, reference)
             .and_then(|definition| item_id(&definition.production_key))
-            .is_some_and(|id| matches!(id, 12085 | 12086))
+            .is_some_and(|id| CAKE_ACTIONS.bite.contains(&id))
     }
 
     /// Immutable source facts, never the current hidden/transformed stack, define
@@ -203,9 +208,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(entries.clone());
         }
-        let source_ids = [12085_u16, 12086, 12147, 12148, 12152, 12153, 12154, 12155];
-        let compact = source_ids
+        let compact = CAKE_ACTIONS
+            .bite
             .into_iter()
+            .chain(CAKE.upper)
             .filter_map(|id| {
                 index
                     .definition_ref("Item", &format!("oteryn:item.tibia.i{id}"), "definition-r1")
@@ -246,11 +252,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     MapDefinition::Terrain(_) if bridge_item != 0 => 0,
                     _ => continue,
                 };
-                let upper = (4..=6).contains(&z)
-                    && (33287..=33330).contains(&x)
-                    && (32065..=32103).contains(&y)
-                    && matches!(id, 12147 | 12148 | 12152..=12155);
-                if bridge_item == 0 && !((z == 7 && matches!(id, 12085 | 12086)) || upper) {
+                let upper = (CAKE.tower_z[0]..=CAKE.tower_z[1]).contains(&z)
+                    && (CAKE.tower_x[0]..=CAKE.tower_x[1]).contains(&x)
+                    && (CAKE.tower_y[0]..=CAKE.tower_y[1]).contains(&y)
+                    && CAKE.upper.contains(&id);
+                if bridge_item == 0
+                    && !((z == CAKE.edible_z && CAKE_ACTIONS.bite.contains(&id)) || upper)
+                {
                     continue;
                 }
                 sources.push(CakeMapSource {
@@ -520,7 +528,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let definition = super::item_look::typed_definition(native.item_index()?, reference)?;
         let id = item_id(&definition.production_key)?;
-        if !matches!(id, 12085 | 12086) {
+        if !CAKE_ACTIONS.bite.contains(&id) {
             return None;
         }
         if i32::from(resolved.pos.floor) != -i32::from(at.floor)
@@ -639,15 +647,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let id =
                 item_id(&super::item_look::typed_definition(index, reference)?.production_key)?;
-            if id == 8886 {
-                let expected = match (p.x, p.y, p.floor) {
-                    (32346, 31822 | 31823, 7) => 43910,
-                    (32350, 32275 | 32276, 7) => 43911,
-                    (33251, 31802 | 31803, 7) => 43912,
-                    (33191, 32397 | 32398, 7) => 43913,
-                    (32377, 32801 | 32802, 7) => 43914,
-                    _ => return None,
-                };
+            if id == CAKE_ACTIONS.machine {
+                let expected = CAKE_ACTIONS
+                    .errands
+                    .iter()
+                    .find_map(|&(x, ys, z, action)| {
+                        (i32::from(x) == p.x
+                            && ys.map(i32::from).contains(&p.y)
+                            && i16::try_from(z).ok() == Some(p.floor))
+                        .then_some(action)
+                    })?;
                 let MapEntryKey::Base(key) = entry.source.key() else {
                     return None;
                 };
@@ -656,7 +665,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 return Some(id);
             }
-            matches!(id, 12090..=12095).then_some(id)
+            (CAKE_ACTIONS.isle[0]..=CAKE_ACTIONS.isle[1])
+                .contains(&id)
+                .then_some(id)
         });
         let Some(source) = source else { return };
         let Ok(Some(fence)) = self.current_quest_fence(session).await else {

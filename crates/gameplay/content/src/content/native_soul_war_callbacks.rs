@@ -69,21 +69,21 @@ pub fn qualifies_document(
 /// Owner ANSWER6839182665 selects retained Fandom page94059/revision1002465,
 /// SHA0a78bf485aeef1dd4eeeec5f487ae513e14ce2203a45b1173e0280eba6cfc79b,
 /// line6 raw `15.000`, as15000. Raw compiled15 and donor10000 remain evidence.
-pub const SOUL_SPHERE_MAXIMUM_HEALTH: i64 = 15_000;
+pub use realm::SOUL_SPHERE_MAXIMUM_HEALTH;
 
 pub(super) fn effective_creature_health(
     document: &crate::content::native_gameplay::CreatureProfilesDocument,
     record: &crate::content::native_gameplay::CreatureProfileRecord,
     raw_health: i64,
 ) -> Result<i64, crate::content::ContentError> {
-    if record.profile.target.key != "oteryn:creature.soul_sphere" {
+    if record.profile.target.key != realm::SPHERE {
         return Ok(raw_health);
     }
     // Full witness equality binds the exact canonical source definition hash,
     // source revision, Creature/Behavior/attacks and their immutable raw values.
     // A new source/revision/raw health needs a new explicit qualification.
     if record.profile.target.revision != "definition-r1"
-        || raw_health != 15
+        || raw_health != realm::RAW_HEALTH
         || !qualifies_document(document)
     {
         return Err(crate::content::ContentError::InvalidArtifact(
@@ -91,6 +91,22 @@ pub(super) fn effective_creature_health(
         ));
     }
     Ok(SOUL_SPHERE_MAXIMUM_HEALTH)
+}
+
+pub mod realm {
+    pub use crate::content::bosses::activity_template::endgame_policy::{
+        AFTER_KILL_SECONDS, FINAL_RETRY_SECONDS as SOUL_WAR_FINAL_RETRY_SECONDS, MINIMUM_LEVEL,
+        MINIMUM_PLAYERS, SLOTS, TIME_LIMIT_SECONDS,
+    };
+
+    include!(concat!(env!("OUT_DIR"), "/realm.rs"));
+    pub const MEGALOMANIA_FORMS: [&str; 3] =
+        [MEGALOMANIA_PURPLE, MEGALOMANIA_GREEN, MEGALOMANIA_BLUE];
+}
+#[test]
+fn realm_loads() {
+    assert!(realm::SOUL_SPHERE_MAXIMUM_HEALTH > realm::RAW_HEALTH);
+    assert!(!realm::BURNING.is_empty());
 }
 
 #[cfg(test)]
@@ -180,13 +196,49 @@ impl crate::content::native_gameplay::NativeGameplayState {
         // compiled table belong to the same immutable NativeGameplayState
         // generation; no caller-provided boolean or mutable cache can issue it.
         // The loader still performs full validation before actor admission.
-        const KEY: &str = "oteryn:creature.mirror_image";
+        const KEY: &str = realm::MIRROR;
         self.policies()
             .soul_war_health_policy(KEY, "definition-r1")
             .is_some_and(|policy| {
                 policy.kind() == SoulWarHealthCallbackKind::MirrorImage
                     && policy.matches(active, KEY, "definition-r1")
             })
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrepareHeals {
+    events: [(String, String, u32, String); 2],
+    #[serde(rename = "marker_sub_id")]
+    _marker_sub_id: u32,
+    #[serde(rename = "marker_duration_ms")]
+    _marker_duration_ms: u32,
+}
+
+static PREPARE_HEALS: std::sync::LazyLock<Result<PrepareHeals, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/encounters/prepare-death-heals.json"
+        ))
+    });
+
+#[test]
+fn prepare_heals_loads() -> Result<(), &'static serde_json::Error> {
+    let data = PREPARE_HEALS.as_ref()?;
+    assert!(data.events.iter().all(|(_, _, heal, _)| *heal > 0));
+    Ok(())
+}
+
+impl QualifiedSoulWarHealthPolicy {
+    pub fn prepare_death_heal(&self) -> Option<i64> {
+        PREPARE_HEALS
+            .as_ref()
+            .ok()?
+            .events
+            .iter()
+            .find(|(key, _, _, _)| key == &self.key)
+            .map(|(_, _, heal, _)| i64::from(*heal))
     }
 }
 
@@ -217,8 +269,7 @@ impl QualifiedSoulWarHealthPolicy {
     /// Literal Soul War mechanics.lua:15-30,37-52. The full native body and
     /// pinned callback closure qualified this immutable target before issue.
     pub fn is_cruelty(&self) -> bool {
-        self.kind == SoulWarHealthCallbackKind::PassiveHealth
-            && self.key == "oteryn:creature.goshnar_s_cruelty"
+        self.kind == SoulWarHealthCallbackKind::PassiveHealth && self.key == realm::CRUELTY
     }
     /// Exact effective GoshnarsHatredBuff registration on Hatred and all three
     /// Megalomania native forms; no name-prefix or mutable percentage grants it.
@@ -226,10 +277,10 @@ impl QualifiedSoulWarHealthPolicy {
         self.kind == SoulWarHealthCallbackKind::PassiveHealth
             && matches!(
                 self.key.as_str(),
-                "oteryn:creature.goshnar_s_hatred"
-                    | "oteryn:creature.goshnar_s_megalomania_purple"
-                    | "oteryn:creature.goshnar_s_megalomania_green"
-                    | "oteryn:creature.goshnar_s_megalomania_blue"
+                realm::HATRED
+                    | realm::MEGALOMANIA_PURPLE
+                    | realm::MEGALOMANIA_GREEN
+                    | realm::MEGALOMANIA_BLUE
             )
     }
     pub fn lua_reflection_percent(&self, element: Option<&str>) -> u32 {
@@ -237,10 +288,10 @@ impl QualifiedSoulWarHealthPolicy {
             return 0;
         }
         match self.key.as_str() {
-            "oteryn:creature.goshnar_s_malice" if matches!(element, Some("physical" | "death")) => {
-                100
+            realm::MALICE if element.is_some_and(|key| realm::MALICE_ELEMENTS.contains(&key)) => {
+                realm::MALICE_REFLECTION
             }
-            "oteryn:creature.soul_cage" => 10,
+            realm::CAGE => realm::CAGE_REFLECTION,
             _ => 0,
         }
     }
@@ -252,38 +303,30 @@ impl QualifiedSoulWarHealthPolicy {
     }
 }
 
-const FOURTH_TAINT: [&str; 14] = [
-    "bony_sea_devil",
-    "brachiodemon",
-    "branchy_crawler",
-    "capricious_phantom",
-    "distorted_phantom",
-    "cloak_of_terror",
-    "courage_leech",
-    "vibrant_phantom",
-    "infernal_demon",
-    "infernal_phantom",
-    "many_faces",
-    "mould_phantom",
-    "rotten_golem",
-    "turbulent_elemental",
-];
+use realm::FOURTH_TAINT;
 /// Reserved donor identities cannot silently lose their registered callbacks
 /// when a content revision no longer matches the reviewed source closure.
 pub fn requires_health_policy(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:creature.mirror_image"
-            | "oteryn:creature.goshnar_s_malice"
-            | "oteryn:creature.soul_cage"
-            | "oteryn:creature.goshnar_s_cruelty"
-            | "oteryn:creature.goshnar_s_hatred"
-            | "oteryn:creature.goshnar_s_megalomania_purple"
-            | "oteryn:creature.goshnar_s_megalomania_green"
-            | "oteryn:creature.goshnar_s_megalomania_blue"
-    ) || key
-        .strip_prefix("oteryn:creature.")
-        .is_some_and(|slug| FOURTH_TAINT.contains(&slug))
+    health_kind(key).is_some()
+}
+fn health_kind(key: &str) -> Option<SoulWarHealthCallbackKind> {
+    match key {
+        realm::MIRROR => Some(SoulWarHealthCallbackKind::MirrorImage),
+        realm::MALICE
+        | realm::CAGE
+        | realm::CRUELTY
+        | realm::HATRED
+        | realm::MEGALOMANIA_PURPLE
+        | realm::MEGALOMANIA_GREEN
+        | realm::MEGALOMANIA_BLUE => Some(SoulWarHealthCallbackKind::PassiveHealth),
+        _ if key
+            .strip_prefix("oteryn:creature.")
+            .is_some_and(|slug| FOURTH_TAINT.contains(&slug)) =>
+        {
+            Some(SoulWarHealthCallbackKind::FourthTaint)
+        }
+        _ => None,
+    }
 }
 pub(crate) fn health_policies(
     document: &crate::content::native_gameplay::CreatureProfilesDocument,
@@ -305,28 +348,7 @@ fn soul_war_health_policies(
         .iter()
         .filter_map(|record| {
             let target = &record.profile.target;
-            let kind = if target.key == "oteryn:creature.mirror_image" {
-                SoulWarHealthCallbackKind::MirrorImage
-            } else if target
-                .key
-                .strip_prefix("oteryn:creature.")
-                .is_some_and(|slug| FOURTH_TAINT.contains(&slug))
-            {
-                SoulWarHealthCallbackKind::FourthTaint
-            } else if matches!(
-                target.key.as_str(),
-                "oteryn:creature.goshnar_s_malice"
-                    | "oteryn:creature.soul_cage"
-                    | "oteryn:creature.goshnar_s_cruelty"
-                    | "oteryn:creature.goshnar_s_hatred"
-                    | "oteryn:creature.goshnar_s_megalomania_purple"
-                    | "oteryn:creature.goshnar_s_megalomania_green"
-                    | "oteryn:creature.goshnar_s_megalomania_blue"
-            ) {
-                SoulWarHealthCallbackKind::PassiveHealth
-            } else {
-                return None;
-            };
+            let kind = health_kind(&target.key)?;
             Some(QualifiedSoulWarHealthPolicy {
                 digest,
                 key: target.key.clone(),

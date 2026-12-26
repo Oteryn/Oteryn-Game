@@ -1,6 +1,23 @@
 //! Keg filling rules from Crystal 201189f871d23597b82caf88fd611454a2ddefb8,
 //! `data/scripts/actions/objects/cask_and_kegs.lua:2-23,33-54`.
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/dispensers.json"),
+    dispensers: [(u32,u32,u32,u32);11],
+);
+
+#[test]
+fn loads_dispensers() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../content/items/dispensers.json"))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "dispensers": PROFILE.dispensers,
+        })
+    );
+    Ok(())
+}
+
 /// The atomic inventory changes required by one flask-on-keg interaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KegFill {
@@ -19,27 +36,20 @@ impl KegFill {
 
 /// Dispensers spend charges only through flask filling, never through plain use.
 pub fn is_dispenser(item: u32) -> bool {
-    [283, 284, 285]
-        .into_iter()
-        .any(|flask| keg_fill(item, flask, 1, 1).is_some())
+    contents(item).is_some()
 }
 
-/// The empty flask a dispenser takes and the potion it gives.
+// Each row pairs a cask and keg with their empty flask and potion.
 const fn contents(keg: u32) -> Option<(u32, u32)> {
-    Some(match keg {
-        25879 | 25903 => (285, 266),
-        25880 | 25904 => (283, 236),
-        25881 | 25905 => (284, 239),
-        25882 | 25906 => (284, 7643),
-        25883 | 25907 => (284, 23375),
-        25889 | 25908 => (285, 268),
-        25890 | 25909 => (283, 237),
-        25891 | 25910 => (284, 238),
-        25892 | 25911 => (284, 23373),
-        25899 | 25913 => (284, 7642),
-        25900 | 25914 => (284, 23374),
-        _ => return None,
-    })
+    let mut index = 0;
+    while index < PROFILE.dispensers.len() {
+        let (cask, barrel, flask, potion) = PROFILE.dispensers[index];
+        if keg == cask || keg == barrel {
+            return Some((flask, potion));
+        }
+        index += 1;
+    }
+    None
 }
 
 /// The potion a cask or keg fills into a flask, if `keg` is one.

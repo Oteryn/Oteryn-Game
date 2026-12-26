@@ -1,0 +1,17 @@
+{
+  "creatures": [
+    "oteryn:creature.grand_master_oberon",
+    "oteryn:creature.scarlett_etzel",
+    "oteryn:creature.mitmah_vanguard"
+  ],
+  "oberon": [
+    "oteryn:achievement/master_debater",
+    "oteryn:achievement/millennial_falcon"
+  ],
+  "scarlett": [
+    "oteryn:achievement/a_study_in_scarlett"
+  ],
+  "mitmah": [
+    "oteryn:achievement/museum_goer"
+  ]
+}

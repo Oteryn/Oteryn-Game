@@ -1,21 +1,30 @@
 //! Crystal 201189f court_warlock_fight.lua:22-40,134-147,204-278,363-403.
 //! A timed source adapter on NativePhaseOwner, sharing its scope and terminal death proof.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/court-warlock.json",
+    raubritters: [Key; 4],
+    falcons: [Key; 2],
+    warlock: Key,
+    offset: u64,
+    raubritter_count: usize,
+    falcon_count: usize,
+    long_interval: u64,
+    short_interval: u64,
+    kill_percent: i64,
+    final_second: u64,
+    duration_us: u64,
+    exit_us: u64,
+}
+
 use super::{NativePhaseOwner, Plan, Role};
 use oteryn_gameplay_entities::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 
-pub const RAUBRITTERS: [&str; 4] = [
-    "oteryn:creature.poisoned_raubritter",
-    "oteryn:creature.frozen_raubritter",
-    "oteryn:creature.raging_raubritter",
-    "oteryn:creature.energised_raubritter",
-];
-pub const FALCONS: [&str; 2] = [
-    "oteryn:creature.falcon_knight",
-    "oteryn:creature.falcon_paladin",
-];
-pub const WARLOCK: &str = "oteryn:creature.court_warlock";
+pub const RAUBRITTERS: [&str; 4] = FACTS.raubritters;
+pub const FALCONS: [&str; 2] = FACTS.falcons;
+pub const WARLOCK: &str = FACTS.warlock;
 const ROLES: [Role; 1] = [Role {
     creature: WARLOCK,
     after: 0,
@@ -32,21 +41,21 @@ pub struct Wave {
 /// takes precedence over the 22-second branch (floor(45/2)), not a 22.5s interval.
 pub fn waves() -> Vec<Wave> {
     let mut waves = vec![Wave {
-        second: 3,
-        count: 7,
+        second: FACTS.offset,
+        count: FACTS.raubritter_count,
         creatures: &RAUBRITTERS,
     }];
-    for second in 1..=315 {
-        if second == 315 {
+    for second in 1..=FACTS.final_second {
+        if second == FACTS.final_second {
             waves.push(Wave {
-                second: second + 3,
-                count: 22,
+                second: second + FACTS.offset,
+                count: FACTS.falcon_count,
                 creatures: &FALCONS,
             });
-        } else if second % 45 == 0 || second % 22 == 0 {
+        } else if second % FACTS.long_interval == 0 || second % FACTS.short_interval == 0 {
             waves.push(Wave {
-                second: second + 3,
-                count: 7,
+                second: second + FACTS.offset,
+                count: FACTS.raubritter_count,
                 creatures: &RAUBRITTERS,
             });
         }
@@ -140,10 +149,10 @@ impl CourtWarlock {
             && (self.low.y..=self.high.y).contains(&at.y)
     }
     pub fn exit_due(&self, now: u64) -> bool {
-        now.saturating_sub(self.start) >= 1_800_000_000
+        now.saturating_sub(self.start) >= FACTS.duration_us
             || self
                 .victory_at
-                .is_some_and(|at| now.saturating_sub(at) >= 60_000_000)
+                .is_some_and(|at| now.saturating_sub(at) >= FACTS.exit_us)
     }
     pub fn retire(&self, runtime: &mut ChannelRuntimeV1) -> Result<(), CarrierError> {
         for &(actor, _) in &self.minions {
@@ -245,7 +254,8 @@ impl CourtWarlock {
             let health = if self.spawned == 0 {
                 maximum
             } else {
-                maximum * (self.spawned * 100 - self.killed * 60) / (self.spawned * 100)
+                maximum * (self.spawned * 100 - self.killed * FACTS.kill_percent)
+                    / (self.spawned * 100)
             };
             let actors = runtime.commit_quest_creature_spawn(&[(WARLOCK, health.max(1), at)])?;
             self.phase.attach(runtime, 0, actors[0])?;

@@ -7,6 +7,7 @@ use crate::domain::hireling::{
     dialogue::{Action, Dialogue, Topic},
 };
 use crate::durability::house_hireling::{HirelingSnapshot, npc_identity};
+use crate::gameplay_transport::npc_command::dialogue::travel_and_hirelings::TEXT as LINES;
 use sha2::{Digest, Sha256};
 
 #[path = "hireling_services/purchase.rs"]
@@ -122,16 +123,36 @@ pub(super) async fn talk<H: NpcHost>(
         Action::Reply(line) => {
             if let Topic::PackageConfirmation(index) = selected_topic {
                 let package = &catalogue::PACKAGES[index];
-                reply(format!("The {} package costs {} gold. Do you want to buy it?", package.name, package.gold))
+                reply(
+                    LINES
+                        .hireling_services_offer
+                        .render([&package.name, &package.gold]),
+                )
             } else if selected_topic == Topic::Packages {
-                reply(format!("Available imbuement packages: {}.", catalogue::PACKAGES.iter().map(|p| p.name).collect::<Vec<_>>().join(", ")))
-            } else { reply(line.into()) }
+                reply(
+                    LINES
+                        .hireling_services_packages
+                        .render([&catalogue::PACKAGES
+                            .iter()
+                            .map(|p| p.name)
+                            .collect::<Vec<_>>()
+                            .join(", ")]),
+                )
+            } else {
+                reply(line.into())
+            }
         }
-        Action::Services => reply("I can help you with bank, food, stash, goods, and imbuement packages. My master can also change my outfit or ask me to return to my lamp.".into()),
-        Action::OpenStash => reply("Your supply stash is available while you remain here with me.".into()),
-        Action::Trade { category, page } => Some(trade::open(admission, actor, command, intent, context, category, page).await),
-        Action::Cook(plan) => Some(purchase::cook(admission, actor, command, intent, context, snapshot, plan).await),
-        Action::Package(index) => Some(purchase::package(admission, actor, command, intent, context, snapshot, index).await),
+        Action::Services => reply(LINES.hireling_services_services.into()),
+        Action::OpenStash => reply(LINES.hireling_services_stash.into()),
+        Action::Trade { category, page } => {
+            Some(trade::open(admission, actor, command, intent, context, category, page).await)
+        }
+        Action::Cook(plan) => {
+            Some(purchase::cook(admission, actor, command, intent, context, snapshot, plan).await)
+        }
+        Action::Package(index) => Some(
+            purchase::package(admission, actor, command, intent, context, snapshot, index).await,
+        ),
         Action::ReturnLamp => {
             if let Ok(id) = crate::foundation::CommandId::new(command.command_id) {
                 admission.host.mark_house_command(
@@ -140,18 +161,30 @@ pub(super) async fn talk<H: NpcHost>(
                     super::host::HouseCommandReceipt::HirelingReturnLamp(snapshot.id),
                 );
             }
-            match super::super::hireling::return_to_lamp(admission, actor, command, snapshot.id).await {
-            Some(oteryn_protocol_oteryn::hireling::management::Reply::Committed)=>{
-                let mut outcome=NpcConversations::bank_reply(intent,"As you wish!".into());outcome.inventory_changed=true;Some(outcome)
+            match super::super::hireling::return_to_lamp(admission, actor, command, snapshot.id)
+                .await
+            {
+                Some(oteryn_protocol_oteryn::hireling::management::Reply::Committed) => {
+                    let mut outcome =
+                        NpcConversations::bank_reply(intent, LINES.hireling_services_wish.into());
+                    outcome.inventory_changed = true;
+                    Some(outcome)
+                }
+                Some(_) => Some(rejected()),
+                None => Some(unknown()),
             }
-            Some(_)=>Some(rejected()),None=>Some(unknown()),
-            }
-        },
-        Action::Outfit => reply("Choose one of your unlocked appearances in Hireling management.".into()),
-        Action::Close => Some(NpcTalkOutcome { unknown: false, inventory_changed: false,
+        }
+        Action::Outfit => reply(LINES.hireling_services_outfit.into()),
+        Action::Close => Some(NpcTalkOutcome {
+            unknown: false,
+            inventory_changed: false,
             disposition: NpcIntentDisposition::Ok,
-            conversation: Some(NpcConversation { open: None, lines: vec!["Good bye!".into()] }),
-            window: Some(NpcTradeWindow::default()) }),
+            conversation: Some(NpcConversation {
+                open: None,
+                lines: vec![LINES.hireling_services_farewell.into()],
+            }),
+            window: Some(NpcTradeWindow::default()),
+        }),
     }
 }
 

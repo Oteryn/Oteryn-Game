@@ -1,5 +1,31 @@
 //! Core part of `gameplay_transport::monster_profile_cycle::physical_spell`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhysicalContent {
+    pub mushroom: &'static str,
+    pub curse: &'static str,
+    pub hunter_arrow: &'static str,
+
+    #[serde(borrow)]
+    pub callback_damage: Vec<&'static str>,
+    pub arrow: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static PHYSICAL: std::sync::LazyLock<PhysicalContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/combat/physical-spells.json"
+    ))
+    .expect("invalid combat/physical-spells content")
+});
+
+#[test]
+fn load_physical_content() {
+    assert!(!PHYSICAL.callback_damage.is_empty());
+}
+
 pub mod composed;
 pub mod phosphorus_field;
 pub mod smelly_reader;
@@ -75,12 +101,9 @@ impl SpellWorldReader for CurrentTarget<'_> {
             SourceDraw::Callback(stage) => (
                 stage.minimum(),
                 stage.maximum(),
-                matches!(
-                    stage.parent().entry().creature.key.as_str(),
-                    "oteryn:creature.gaz_haragoth"
-                        | "oteryn:creature.lady_tenebris"
-                        | "oteryn:creature.eruption_of_destruction"
-                ),
+                PHYSICAL
+                    .callback_damage
+                    .contains(&stage.parent().entry().creature.key.as_str()),
             ),
             SourceDraw::Omrafir(stage) => (stage.minimum(), stage.maximum(), false),
         };
@@ -113,22 +136,21 @@ impl SpellWorldReader for CurrentTarget<'_> {
             .iter()
             .find(|(actor, _)| *actor == target)?
             .1;
-        let result = match (&self.retained_caster, &self.source_draw) {
-            (Some(caster), Some(SourceDraw::Callback(stage))) => {
-                policy.apply_retained(runtime, issuer, target, now, magnitude, caster, stage)
-            }
-            (None, None)
-                if self.element.as_deref() == Some("life_drain")
-                    && runtime
-                        .companion_snapshot_including_dead(issuer)
-                        .is_ok_and(|source| {
-                            source.state.policy.definition_key == "oteryn:creature.mushroom"
-                        }) =>
-            {
-                policy.apply_registered_mushroom(runtime, issuer, target, now, magnitude)
-            }
-            _ => policy.apply(runtime, issuer, target, now, magnitude),
-        };
+        let result =
+            match (&self.retained_caster, &self.source_draw) {
+                (Some(caster), Some(SourceDraw::Callback(stage))) => {
+                    policy.apply_retained(runtime, issuer, target, now, magnitude, caster, stage)
+                }
+                (None, None)
+                    if self.element.as_deref() == Some("life_drain")
+                        && runtime.companion_snapshot_including_dead(issuer).is_ok_and(
+                            |source| source.state.policy.definition_key == PHYSICAL.mushroom,
+                        ) =>
+                {
+                    policy.apply_registered_mushroom(runtime, issuer, target, now, magnitude)
+                }
+                _ => policy.apply(runtime, issuer, target, now, magnitude),
+            };
         #[cfg(any(test, feature = "test-support"))]
         if result.is_none()
             && matches!(&self.source_draw,Some(SourceDraw::Callback(stage)) if stage.parent().entry().creature.key == "oteryn:creature.foam_stalker")

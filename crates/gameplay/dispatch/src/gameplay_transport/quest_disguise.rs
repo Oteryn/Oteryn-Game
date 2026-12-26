@@ -1,6 +1,7 @@
 //! Cosmetic projection consumes only a fenced Quest copy and this generation's Creature policy.
 use super::{ComposedFreshAdmission, GameSessionId};
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_disguise::SPIKE_DISGUISE;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_disguise::qualified_carried_disguise;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -41,17 +42,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Some(&stamp) = tracks
             .as_ref()
-            .and_then(|tracks| tracks.get("oteryn:quest-progress/spike/nests/transformed_at"))
+            .and_then(|tracks| tracks.get(SPIKE_DISGUISE.stamp))
             .filter(|stamp| **stamp > 0)
         {
             let Ok(now) = self.root.quest_clock_seconds().await else {
                 return true;
             };
             let elapsed = now.saturating_sub(stamp);
-            if (0..120).contains(&elapsed) {
+            if (0..i64::from(SPIKE_DISGUISE.seconds)).contains(&elapsed) {
                 creature = Some((
-                    "oteryn:creature.mutated_bat".into(),
-                    Some((120 - elapsed as u32) * 1000),
+                    SPIKE_DISGUISE.creature.into(),
+                    Some((SPIKE_DISGUISE.seconds - elapsed as u32) * 1000),
                 ));
             }
         }

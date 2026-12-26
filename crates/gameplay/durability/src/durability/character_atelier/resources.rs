@@ -127,7 +127,7 @@ impl DurabilityRoot {
                              JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id
                              LEFT JOIN game_item_instances i ON i.item_instance_id=n.item_instance_id
                             WHERE loc.character_id=encode($1,'hex')::uuid AND loc.world_id=encode($2,'hex')::uuid
-                              AND p.definition_production_key='oteryn:item.tibia.i23721'
+                              AND p.definition_production_key=$6
                             GROUP BY i.definition_family,i.definition_production_key,i.definition_revision_ref
                             LIMIT 4
                          ), totals AS (
@@ -140,26 +140,26 @@ impl DurabilityRoot {
                                       AND world=encode($2,'hex')::uuid AND item_world=world
                                       AND lifecycle=1 AND quantity BETWEEN 1 AND 4294967295,false)),true) AS valid,
                                   COALESCE(sum(CASE WHEN definition_family='Item' THEN quantity::numeric *
-                                      CASE definition_production_key WHEN 'oteryn:item.tibia.i3031' THEN 1
-                                      WHEN 'oteryn:item.tibia.i3035' THEN 100 WHEN 'oteryn:item.tibia.i3043' THEN 10000 ELSE 0 END ELSE 0 END),0)::text AS carried_gold,
+                                      CASE definition_production_key WHEN $7 THEN 1
+                                      WHEN $8 THEN 100 WHEN $9 THEN 10000 ELSE 0 END ELSE 0 END),0)::text AS carried_gold,
                                   COALESCE(sum(quantity) FILTER(WHERE definition_family='Item' AND definition_production_key=$3),0)::text AS lesser_gems,
                                   COALESCE(sum(quantity) FILTER(WHERE definition_family='Item' AND definition_production_key=$4),0)::text AS regular_gems,
                                   COALESCE(sum(quantity) FILTER(WHERE definition_family='Item' AND definition_production_key=$5),0)::text AS greater_gems,
-                                  COALESCE(sum(quantity) FILTER(WHERE definition_family='Item' AND definition_production_key='oteryn:item.tibia.i46625'),0)::text AS carried_basic,
-                                  COALESCE(sum(quantity) FILTER(WHERE definition_family='Item' AND definition_production_key='oteryn:item.tibia.i46626'),0)::text AS carried_supreme
+                                  COALESCE(sum(quantity) FILTER(WHERE definition_family='Item' AND definition_production_key=$10),0)::text AS carried_basic,
+                                  COALESCE(sum(quantity) FILTER(WHERE definition_family='Item' AND definition_production_key=$11),0)::text AS carried_supreme
                              FROM inventory
                          ), stash_totals AS (
-                           SELECT COALESCE(sum(quantity) FILTER(WHERE definition_key='oteryn:item.tibia.i46625'),0)::text AS stash_basic,
-                                  COALESCE(sum(quantity) FILTER(WHERE definition_key='oteryn:item.tibia.i46626'),0)::text AS stash_supreme
+                           SELECT COALESCE(sum(quantity) FILTER(WHERE definition_key=$10),0)::text AS stash_basic,
+                                  COALESCE(sum(quantity) FILTER(WHERE definition_key=$11),0)::text AS stash_supreme
                              FROM game_character_stash_balances
                             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
-                              AND quantity>0 AND definition_key IN ('oteryn:item.tibia.i46625','oteryn:item.tibia.i46626')
+                              AND quantity>0 AND definition_key IN ($10,$11)
                          ), pouch_totals AS (
                            SELECT count(*)<=3 AND COALESCE(bool_and(valid AND definition_family='Item'
-                                      AND definition_production_key IN ('oteryn:item.tibia.i3031','oteryn:item.tibia.i3035','oteryn:item.tibia.i3043')),true) AS pouch_valid,
+                                      AND definition_production_key IN ($7,$8,$9)),true) AS pouch_valid,
                                   COALESCE(sum(quantity * CASE definition_production_key
-                                      WHEN 'oteryn:item.tibia.i3031' THEN 1 WHEN 'oteryn:item.tibia.i3035' THEN 100
-                                      WHEN 'oteryn:item.tibia.i3043' THEN 10000 ELSE 0 END),0)::text AS pouch_gold
+                                      WHEN $7 THEN 1 WHEN $8 THEN 100
+                                      WHEN $9 THEN 10000 ELSE 0 END),0)::text AS pouch_gold
                              FROM pouch
                          )
                          SELECT totals.*,stash_totals.*,pouch_totals.*,
@@ -173,7 +173,7 @@ impl DurabilityRoot {
                     .bind(keys[0])
                     .bind(keys[1])
                     .bind(keys[2])
-                    .fetch_one(&mut **tx)
+                    .bind(crate::durability::item_loop_move::CUSTODY_ITEMS.pouch).bind(crate::durability::item_loop_move::CUSTODY_ITEMS.coins[0]).bind(crate::durability::item_loop_move::CUSTODY_ITEMS.coins[1]).bind(crate::durability::item_loop_move::CUSTODY_ITEMS.coins[2]).bind(crate::durability::item_imbuement::CRAFT_ITEMS.basic_fragment).bind(crate::durability::item_imbuement::CRAFT_ITEMS.supreme_fragment).fetch_one(&mut **tx)
                     .await?;
                     if !row.try_get::<bool, _>("valid")?
                         || !row.try_get::<bool, _>("pouch_valid")?

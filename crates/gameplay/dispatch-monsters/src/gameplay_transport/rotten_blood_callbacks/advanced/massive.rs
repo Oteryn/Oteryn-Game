@@ -15,8 +15,8 @@ pub const MAX_PENDING: usize = 16;
 #[allow(clippy::result_unit_err)]
 pub fn deadlines(step_us: u64) -> Result<[u64; 2], ()> {
     Ok([
-        step_us.checked_add(5_000_000).ok_or(())?,
-        step_us.checked_add(15_000_000).ok_or(())?,
+        step_us.checked_add(MASSIVE_RESPAWN.first_us).ok_or(())?,
+        step_us.checked_add(MASSIVE_RESPAWN.second_us).ok_or(())?,
     ])
 }
 
@@ -31,7 +31,7 @@ pub fn named_boss(
         .map_err(|_| ())?
         .into_iter()
         .find_map(|(actor, at)| {
-            (near(centre, pos(at.position()), 15)
+            (near(centre, pos(at.position()), ROTTEN_ROOMS.radius)
                 && runtime
                     .companion_snapshot_including_dead(actor)
                     .is_ok_and(|snapshot| snapshot.state.policy.definition_key == key))
@@ -182,7 +182,7 @@ async fn drive_through(
                     let mut maximum = 0;
                     for (actor, at, session) in runtime.positioned_melee_census().map_err(|_| ())? {
                         if let Some(session) = session
-                            && near(pending.centre, pos(at.position()), 15)
+                            && near(pending.centre, pos(at.position()), ROTTEN_ROOMS.radius)
                         {
                             maximum = maximum.max(
                                 states
@@ -377,4 +377,24 @@ mod tests {
         assert_eq!(deadlines(83_000_001), Ok([88_000_001, 98_000_001]));
         assert!(deadlines(u64::MAX - 14_999_999).is_err());
     }
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MassiveRespawn {
+    first_us: u64,
+    second_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static MASSIVE_RESPAWN: std::sync::LazyLock<MassiveRespawn> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/rotten-massive.json"
+    ))
+    .expect("invalid rotten-massive content")
+});
+
+#[test]
+fn loads_massive_respawn() {
+    assert!(MASSIVE_RESPAWN.first_us < MASSIVE_RESPAWN.second_us);
 }

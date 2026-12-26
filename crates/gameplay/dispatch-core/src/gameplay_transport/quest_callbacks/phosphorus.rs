@@ -20,61 +20,123 @@ pub fn admits_arena(at: MovementLocalPosition) -> bool {
         .any(|battle| battle.admits(at))
 }
 
-pub const EXIT: &str = "oteryn:quest-callback/authored-make-believe/phosphorus-victory-exit";
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhosphorusContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    pub role_spawns: [(i32, i32); 3],
+    pub roles: [Role; 5],
+    pub boss: &'static str,
+    pub hall_floor: i16,
+    pub sentinel: &'static str,
+    pub protector: &'static str,
+    pub augur: &'static str,
+    pub sentinel_spawns: [(i32, i32); 2],
+    pub protector_spawn: (i32, i32),
+    pub passages: [&'static str; 4],
+    pub cloud_pulses_s: [u64; 5],
+    pub high_extra: usize,
+    pub mid_extra: usize,
+    pub high_level: u8,
+    pub mid_level: u8,
+    pub vulnerable_us: u64,
+    pub check_us: u64,
+    pub replacement_us: u64,
+    pub curse: &'static str,
+    pub root: &'static str,
+    pub curse_period: u64,
+    pub root_window: u64,
+    pub root_duration: u32,
+    pub root_cloud_effect: u16,
+    pub maior_domus_final: &'static str,
+    pub mimar_haffar_final: &'static str,
+    pub phosphorus_final: &'static str,
+    pub trial_us: u64,
+    pub rift_us: u64,
+    pub extended_rift_us: u64,
+    pub rift: u16,
+    pub effect: u16,
+    pub open_portal: u16,
+    pub closed_portal: u16,
+    pub maior_center: (i32, i32),
+    pub mimar_center: (i32, i32),
+    pub final_center: (i32, i32),
+    pub maior_bounds: (i32, i32, i32, i32),
+    pub mimar_bounds: (i32, i32, i32, i32),
+    pub final_bounds: (i32, i32, i32, i32),
+    pub curse_interval_ms: u32,
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static TRIAL: std::sync::LazyLock<PhosphorusContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/phosphorus.json"
+    ))
+    .expect("invalid phosphorus content")
+});
+// The authored journey owns each portal's callback identity and native position.
+#[allow(clippy::expect_used)]
+pub fn journey_portal(stage_key: &str) -> (&'static str, TilePos) {
+    use oteryn_gameplay_quests::quest::authored_bindings::{Bindings, Trigger};
+    static JOURNEY: std::sync::LazyLock<Bindings> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/authored-bindings/make_believe_journey.json"
+        ))
+        .expect("invalid Make Believe journey")
+    });
+    JOURNEY
+        .quests
+        .iter()
+        .flat_map(|quest| &quest.stages)
+        .find_map(|stage| {
+            if stage.key != stage_key {
+                return None;
+            }
+            let Trigger::StepIn { callback } = &stage.trigger else {
+                return None;
+            };
+            Some((
+                callback.key.as_str(),
+                super::tile(callback.selector.position?),
+            ))
+        })
+        .expect("missing Make Believe portal")
+}
+pub static PASSAGES: std::sync::LazyLock<[(&str, TilePos); 4]> =
+    std::sync::LazyLock::new(|| TRIAL.passages.map(journey_portal));
+#[test]
+fn phosphorus_content_invariants() {
+    assert_eq!(TRIAL.role_spawns.len(), 3);
+    assert!(TRIAL.role_spawns.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(TRIAL.roles.len(), 5);
+    assert!(
+        TRIAL
+            .roles
+            .windows(2)
+            .all(|w| w[0].appearance < w[1].appearance)
+    );
+    assert_eq!(TRIAL.sentinel_spawns.len(), 2);
+    assert!(TRIAL.sentinel_spawns.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(TRIAL.passages.len(), 4);
+    assert!(
+        TRIAL
+            .passages
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !TRIAL.passages[..i].iter().any(|prior| prior == row))
+    );
+    assert_eq!(PASSAGES.len(), 4);
+}
 
-pub(super) const RETREAT: &str = "oteryn:quest-callback/authored-make-believe/phosphorus-retreat";
-
-const BOSS: &str = "oteryn:creature.phosphorus";
-
-const HALL_FLOOR: i16 = 15;
-
-const VULNERABLE_US: u64 = 40_000_000;
-
-const CHECK_US: u64 = 250_000;
-
-const REPLACEMENT_US: u64 = 1_000_000;
-
-const ROLE_SPAWNS: [(i32, i32); 3] = [(33742, 32745), (33743, 32745), (33744, 32745)];
-
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Role {
     creature: &'static str,
     appearance: u16,
     pedestal: (i32, i32),
     boss_landing: (i32, i32),
 }
-
-const ROLES: [Role; 5] = [
-    Role {
-        creature: "oteryn:creature.knight_rival",
-        appearance: 54390,
-        pedestal: (33752, 32756),
-        boss_landing: (33751, 32757),
-    },
-    Role {
-        creature: "oteryn:creature.paladin_rival",
-        appearance: 54391,
-        pedestal: (33742, 32759),
-        boss_landing: (33744, 32758),
-    },
-    Role {
-        creature: "oteryn:creature.sorcerer_rival",
-        appearance: 54392,
-        pedestal: (33752, 32748),
-        boss_landing: (33751, 32748),
-    },
-    Role {
-        creature: "oteryn:creature.druid_rival",
-        appearance: 54393,
-        pedestal: (33732, 32748),
-        boss_landing: (33734, 32748),
-    },
-    Role {
-        creature: "oteryn:creature.monk_rival",
-        appearance: 54394,
-        pedestal: (33732, 32756),
-        boss_landing: (33734, 32757),
-    },
-];
 
 #[derive(Debug)]
 pub struct Trial {
@@ -116,12 +178,12 @@ impl Trial {
         let mut boss = actors
             .iter()
             .copied()
-            .filter(|actor| runtime.matches_live_creature_identity(*actor, BOSS.as_bytes()));
+            .filter(|actor| runtime.matches_live_creature_identity(*actor, TRIAL.boss.as_bytes()));
         let first = boss.next().ok_or(CarrierError::CreatureTargetMismatch)?;
         if boss.next().is_some() {
             return Err(CarrierError::CreatureTargetMismatch);
         }
-        if participants.is_empty() || !ROLES.iter().all(|role| native_pedestal(map, role)) {
+        if participants.is_empty() || !TRIAL.roles.iter().all(|role| native_pedestal(map, role)) {
             return Err(CarrierError::PlanConflict);
         }
         for actor in actors.iter().copied() {
@@ -142,9 +204,9 @@ impl Trial {
             visible_passages: [false; 4],
             rematches: [Battle::Maior, Battle::Mimar, Battle::Phosphorus].map(Rematch::new),
             arrivals: std::array::from_fn(|_| Vec::new()),
-            expires: now.saturating_add(1_200_000_000),
+            expires: now.saturating_add(TRIAL.trial_us),
             difficulty,
-            next_rift: now.saturating_add(8_000_000),
+            next_rift: now.saturating_add(TRIAL.rift_us),
             hazards: hazards::Hazards::new(now, difficulty.map_or(0, |(_, level)| level)),
             boss: first,
             phase: Phase::Pending(0),
@@ -224,7 +286,7 @@ impl Trial {
             Some(Battle::Maior) => self.retreated(),
             Some(Battle::Mimar) => self.rematches[0].defeated,
             Some(Battle::Phosphorus) => self.rematches[1].defeated,
-            None => callback == EXIT && self.rematches[2].defeated,
+            None => callback == PASSAGES[3].0 && self.rematches[2].defeated,
         }
     }
 
@@ -247,17 +309,11 @@ impl Trial {
                             .is_ok_and(|at| battle.admits(at.position()))
                 })
                 && self.rematches[index].spawn(runtime, map, cells, self.difficulty)
-                && self.level() >= 10
+                && self.level() >= TRIAL.mid_level
                 && battle == Battle::Phosphorus
             {
-                for at in [(33737, 32750), (33749, 32752)] {
-                    self.spawn_add(
-                        runtime,
-                        map,
-                        cells,
-                        "oteryn:creature.moonsilver_sentinel",
-                        cell(at),
-                    );
+                for at in TRIAL.sentinel_spawns {
+                    self.spawn_add(runtime, map, cells, TRIAL.sentinel, cell(at));
                 }
             }
         }
@@ -281,7 +337,7 @@ impl Trial {
                 let _ = runtime.remove_encounter_actor(actor);
             }
         }
-        for phase in [RETREAT, AFTER_REMATCH[0], AFTER_REMATCH[1], EXIT] {
+        for &(_, phase) in PASSAGES.iter() {
             publish_portal(map, phase, false);
         }
     }
@@ -297,7 +353,7 @@ impl Trial {
         if self.next_rift > now {
             return;
         }
-        self.next_rift = now.saturating_add(8_000_000);
+        self.next_rift = now.saturating_add(TRIAL.rift_us);
         let Some(player) = self.participants.iter().find_map(|(player, session)| {
             runtime.player_control_facts(*player, *session).ok()?;
             let at = runtime.read_actor_position(*player).ok()?.position();
@@ -351,20 +407,26 @@ impl Trial {
         let final_active = self.rematches[Battle::Phosphorus.index()].actor.is_some()
             && !self.rematches[Battle::Phosphorus.index()].defeated;
         let extra = match (final_active, self.level()) {
-            (true, 15..) => 3,
-            (true, 10..) => 1,
+            (true, level) if level >= TRIAL.high_level => TRIAL.high_extra,
+            (true, level) if level >= TRIAL.mid_level => TRIAL.mid_extra,
             _ => 0,
         };
         let field_count = 1 + extra;
         for tile in candidates.by_ref().take(field_count).filter_map(native) {
-            map.facts
-                .create_timed_movement_item(tile, 53682, now.saturating_add(8_000_000));
+            map.facts.create_timed_movement_item(
+                tile,
+                TRIAL.rift,
+                now.saturating_add(TRIAL.rift_us),
+            );
         }
         for at in self.sentinel_fields.drain(..) {
             if let Some(tile) = native(at) {
-                map.facts
-                    .create_timed_movement_item(tile, 53682, now.saturating_add(16_000_000));
-                map.facts.emit_movement_effect(tile, 38);
+                map.facts.create_timed_movement_item(
+                    tile,
+                    TRIAL.rift,
+                    now.saturating_add(TRIAL.extended_rift_us),
+                );
+                map.facts.emit_movement_effect(tile, TRIAL.effect);
             }
         }
         if self.retreated()
@@ -382,9 +444,9 @@ impl Trial {
         // Global documents the visible energy at every stage, with its effect still under investigation.
         if let Some(tile) = candidates.next().and_then(native) {
             // Native client presentation bindings: CONST_ME_ENERGYAREA.
-            map.facts.emit_movement_effect(tile, 38);
+            map.facts.emit_movement_effect(tile, TRIAL.effect);
         }
-        if self.level() >= 15
+        if self.level() >= TRIAL.high_level
             && let Some(round) = self.rematches.iter().find(|round| {
                 !round.defeated
                     && round
@@ -412,10 +474,7 @@ impl Trial {
             self.rematches[1].defeated,
             self.rematches[2].defeated,
         ];
-        for (index, phase) in [RETREAT, AFTER_REMATCH[0], AFTER_REMATCH[1], EXIT]
-            .into_iter()
-            .enumerate()
-        {
+        for (index, &(_, phase)) in PASSAGES.iter().enumerate() {
             if unlocked[index] && !self.visible_passages[index] {
                 self.visible_passages[index] = publish_portal(map, phase, true);
             }
@@ -437,19 +496,19 @@ impl Trial {
         }
         if self.retreated() {
             self.tick_rematches(runtime, map, cells);
-            self.next_due = now.saturating_add(REPLACEMENT_US);
+            self.next_due = now.saturating_add(TRIAL.replacement_us);
             return;
         }
         match self.phase {
             Phase::Exposed(until) => {
-                if self.level() >= 10 && now < until && self.next_protector <= now {
-                    self.next_protector = now.saturating_add(8_000_000);
+                if self.level() >= TRIAL.mid_level && now < until && self.next_protector <= now {
+                    self.next_protector = now.saturating_add(TRIAL.rift_us);
                     self.spawn_add(
                         runtime,
                         map,
                         cells,
-                        "oteryn:creature.moonsilver_protector",
-                        cell((33743, 32747)),
+                        TRIAL.protector,
+                        cell(TRIAL.protector_spawn),
                     );
                 }
                 if runtime.live_creature_health(self.boss) == Some(1)
@@ -465,13 +524,14 @@ impl Trial {
                     self.phase = Phase::Pending(0);
                     self.next_due = now;
                 } else {
-                    self.next_due = until.min(now.saturating_add(CHECK_US));
+                    self.next_due = until.min(now.saturating_add(TRIAL.check_us));
                 }
             }
             Phase::Pending(role) => {
-                self.next_due = now.saturating_add(REPLACEMENT_US);
-                let role_data = &ROLES[role];
-                let Some(spawn) = ROLE_SPAWNS
+                self.next_due = now.saturating_add(TRIAL.replacement_us);
+                let role_data = &TRIAL.roles[role];
+                let Some(spawn) = TRIAL
+                    .role_spawns
                     .into_iter()
                     .map(cell)
                     .find(|at| walkable(runtime, map, cells, *at))
@@ -512,14 +572,8 @@ impl Trial {
                     self.creatures
                         .retain(|actor| runtime.contains_live_creature(*actor));
                     self.creatures.push(*rival);
-                    if self.level() >= 10 {
-                        self.spawn_add(
-                            runtime,
-                            map,
-                            cells,
-                            "oteryn:creature.moonsilver_augur",
-                            retreat,
-                        );
+                    if self.level() >= TRIAL.mid_level {
+                        self.spawn_add(runtime, map, cells, TRIAL.augur, retreat);
                     }
                 }
             }
@@ -528,7 +582,7 @@ impl Trial {
                     let _ = runtime.enrage_phosphorus_hall(self.boss);
                     self.phase = Phase::Pending(role);
                 }
-                self.next_due = now.saturating_add(REPLACEMENT_US);
+                self.next_due = now.saturating_add(TRIAL.replacement_us);
             }
             Phase::Retreated => {}
         }
@@ -543,14 +597,14 @@ impl Trial {
         if now >= self.expires {
             return false;
         }
-        if self.level() >= 10
+        if self.level() >= TRIAL.mid_level
             && self.creatures.contains(&actor)
             && runtime
                 .borrow_combat_death()
                 .committed_lethal_receipt(actor)
                 .is_ok()
             && let Ok(snapshot) = runtime.companion_snapshot_including_dead(actor)
-            && snapshot.state.policy.definition_key == "oteryn:creature.moonsilver_sentinel"
+            && snapshot.state.policy.definition_key == TRIAL.sentinel
         {
             self.sentinel_fields.push(snapshot.position);
             self.next_rift = now;
@@ -573,7 +627,7 @@ impl Trial {
         {
             return false;
         }
-        let role_data = &ROLES[role];
+        let role_data = &TRIAL.roles[role];
         let Some(placed) = runtime
             .companion_snapshot_including_dead(actor)
             .ok()
@@ -591,8 +645,8 @@ impl Trial {
             if runtime.enrage_phosphorus_hall(self.boss).is_err() {
                 return false;
             }
-        } else if role + 1 == ROLES.len() {
-            let until = now.saturating_add(VULNERABLE_US);
+        } else if role + 1 == TRIAL.roles.len() {
+            let until = now.saturating_add(TRIAL.vulnerable_us);
             if runtime
                 .expose_phosphorus_hall(self.boss, until / 1_000)
                 .is_err()
@@ -604,16 +658,10 @@ impl Trial {
             return true;
         }
         self.phase = Phase::Pending(if converted { role + 1 } else { role });
-        self.next_due = now.saturating_add(REPLACEMENT_US);
+        self.next_due = now.saturating_add(TRIAL.replacement_us);
         true
     }
 }
-
-const AFTER_REMATCH: [&str; 3] = [
-    "oteryn:quest-callback/authored-make-believe/phosphorus-maior-passage",
-    "oteryn:quest-callback/authored-make-believe/phosphorus-mimar-passage",
-    EXIT,
-];
 
 fn native_pedestal(map: &BundleMap, role: &Role) -> bool {
     let (x, y) = role.pedestal;
@@ -633,22 +681,15 @@ fn native_pedestal(map: &BundleMap, role: &Role) -> bool {
     })
 }
 
-fn publish_portal(map: &BundleMap, phase: &str, visible: bool) -> bool {
-    let (x, y) = match phase {
-        RETREAT => (33749, 32745),
-        EXIT => (33749, 32746),
-        name if name == AFTER_REMATCH[0] => (33817, 32756),
-        name if name == AFTER_REMATCH[1] => (33879, 32752),
-        _ => return false,
-    };
-    let position = TilePos { x, y, floor: -15 };
+fn publish_portal(map: &BundleMap, position: TilePos, visible: bool) -> bool {
     let Some(key) = placement_key(position, 1) else {
         return false;
     };
-    let Some(after) = map
-        .facts
-        .movement_item_facts(if visible { 25057 } else { 39238 })
-    else {
+    let Some(after) = map.facts.movement_item_facts(if visible {
+        TRIAL.open_portal
+    } else {
+        TRIAL.closed_portal
+    }) else {
         return false;
     };
     map.facts.apply_quest_callback(
@@ -666,13 +707,13 @@ fn cell((x, y): (i32, i32)) -> MovementLocalPosition {
     MovementLocalPosition {
         x,
         y,
-        floor: HALL_FLOOR,
+        floor: TRIAL.hall_floor,
     }
 }
 
 fn on_pedestal(role: &Role, at: MovementLocalPosition) -> bool {
     let (x, y) = role.pedestal;
-    at.floor == HALL_FLOOR && (x..=x + 1).contains(&at.x) && (y..=y + 1).contains(&at.y)
+    at.floor == TRIAL.hall_floor && (x..=x + 1).contains(&at.x) && (y..=y + 1).contains(&at.y)
 }
 
 fn walkable(
@@ -732,6 +773,10 @@ pub(in crate::gameplay_transport) fn root_contact(
     hits && hazards::apply_root(runtime, states, player.0, player.1, now)
 }
 
+#[test]
+fn vulnerability_outlasts_the_check() {
+    assert!(TRIAL.vulnerable_us > TRIAL.check_us);
+}
 pub fn owns_final_curse(
     states: &ChannelSpellStates,
     runtime: &ChannelRuntimeV1,

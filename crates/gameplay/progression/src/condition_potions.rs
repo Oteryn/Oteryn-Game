@@ -4,14 +4,28 @@ use oteryn_gameplay_domain::domain::condition::ConditionValues;
 
 use crate::item_use_achievement::Counted;
 
-pub const DURATION_MS: u32 = 10 * 60 * 1_000;
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/condition-potion-effects.json"),
+    duration_ms: u32,
+    shield_ms: u32,
+    achievement_total: u32,
+    berserk: (i32,i32,i32,i32,i32),
+    berserk_achievement: Key,
+    mastermind: (i32,i32,i32,i32,i32),
+    mastermind_achievement: Key,
+    bullseye: (i32,i32,i32,i32,i32),
+    bullseye_achievement: Key,
+    transcendence: (i32,i32,i32,i32,i32),
+    transcendence_achievement: Key,
+);
+
+pub const DURATION_MS: u32 = PROFILE.duration_ms;
 /// The donor passes undefined bare JeanPierre* globals to lua_tonumber: nil becomes zero.
 /// lua_enums.cpp:479-483 exports only AttrSubId_*; lua_functions_loader.hpp:74-88 is unchecked.
 /// All four therefore replace the same slot. Using the intended 4/5/6 would change the donor.
 pub const SUB_ID: u8 = 0;
 pub const DEFINITION_REVISION: u32 = 1;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub enum ConditionPotion {
     Berserk,
     Mastermind,
@@ -19,45 +33,66 @@ pub enum ConditionPotion {
     Transcendence,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PotionRule {
+    condition: PotionCondition,
+    vocations: Option<Vec<String>>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConditionPotions {
+    potions: std::collections::HashMap<String, PotionRule>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static CONDITION_POTIONS: std::sync::LazyLock<ConditionPotions> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/items/condition-potions.json"
+    ))
+    .expect("invalid embedded ConditionPotions")
+});
+
+#[test]
+fn loads_condition_potions() {
+    let conditions = [
+        PotionCondition::Skill(ConditionPotion::Berserk),
+        PotionCondition::Skill(ConditionPotion::Mastermind),
+        PotionCondition::Skill(ConditionPotion::Bullseye),
+        PotionCondition::Skill(ConditionPotion::Transcendence),
+        PotionCondition::Antidote,
+        PotionCondition::MagicShield,
+    ];
+    assert_eq!(CONDITION_POTIONS.potions.len(), conditions.len());
+    for condition in conditions {
+        assert_eq!(PotionCondition::from_key(condition.key()), Some(condition));
+    }
+}
+
 impl ConditionPotion {
     pub fn from_key(key: &str) -> Option<Self> {
-        match key {
-            "oteryn:item.tibia.i7439" => Some(Self::Berserk),
-            "oteryn:item.tibia.i7440" => Some(Self::Mastermind),
-            "oteryn:item.tibia.i7443" => Some(Self::Bullseye),
-            "oteryn:item.tibia.i49271" => Some(Self::Transcendence),
+        match PotionCondition::from_key(key)? {
+            PotionCondition::Skill(skill) => Some(skill),
             _ => None,
         }
     }
 
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Berserk => "oteryn:item.tibia.i7439",
-            Self::Mastermind => "oteryn:item.tibia.i7440",
-            Self::Bullseye => "oteryn:item.tibia.i7443",
-            Self::Transcendence => "oteryn:item.tibia.i49271",
-        }
+    pub fn key(self) -> &'static str {
+        PotionCondition::Skill(self).key()
     }
 
     pub fn allows_base_vocation(self, vocation: &str) -> bool {
-        match self {
-            Self::Berserk => vocation == "knight",
-            Self::Mastermind => matches!(vocation, "sorcerer" | "druid"),
-            Self::Bullseye => vocation == "paladin",
-            // The donor has no vocation restriction for Transcendence.
-            Self::Transcendence => matches!(
-                vocation,
-                "none" | "sorcerer" | "druid" | "knight" | "paladin" | "monk"
-            ),
-        }
+        PotionCondition::Skill(self).allows_base_vocation(vocation)
     }
 
     pub const fn values(self) -> ConditionValues {
         let (magic_level, fist, melee, distance, shielding) = match self {
-            Self::Berserk => (0, 0, 5, 0, -10),
-            Self::Mastermind => (3, 0, 0, 0, 0),
-            Self::Bullseye => (0, 0, 0, 5, -10),
-            Self::Transcendence => (0, 4, 0, 0, 0),
+            Self::Berserk => PROFILE.berserk,
+            Self::Mastermind => PROFILE.mastermind,
+            Self::Bullseye => PROFILE.bullseye,
+            Self::Transcendence => PROFILE.transcendence,
         };
         ConditionValues::SpellSkills {
             duration_ms: DURATION_MS,
@@ -73,19 +108,19 @@ impl ConditionPotion {
     pub const fn achievement(self) -> Counted {
         Counted {
             key: match self {
-                Self::Berserk => "oteryn:achievement/berserker",
-                Self::Mastermind => "oteryn:achievement/mastermind",
-                Self::Bullseye => "oteryn:achievement/sharpshooter",
-                Self::Transcendence => "oteryn:achievement/inner_peace",
+                Self::Berserk => PROFILE.berserk_achievement,
+                Self::Mastermind => PROFILE.mastermind_achievement,
+                Self::Bullseye => PROFILE.bullseye_achievement,
+                Self::Transcendence => PROFILE.transcendence_achievement,
             },
-            total: 100,
+            total: PROFILE.achievement_total,
         }
     }
 }
 
 /// Source-qualified effects sharing the existing reserved item-condition transaction.
 /// Crystal 201189f potions.lua:21-26,36-42,57,62,78-110,125-147.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub enum PotionCondition {
     Skill(ConditionPotion),
     Antidote,
@@ -100,26 +135,30 @@ impl From<ConditionPotion> for PotionCondition {
 
 impl PotionCondition {
     pub fn from_key(key: &str) -> Option<Self> {
-        match key {
-            "oteryn:item.tibia.i7644" => Some(Self::Antidote),
-            "oteryn:item.tibia.i35563" => Some(Self::MagicShield),
-            _ => ConditionPotion::from_key(key).map(Self::Skill),
-        }
+        CONDITION_POTIONS
+            .potions
+            .get(key)
+            .map(|rule| rule.condition)
     }
 
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Skill(potion) => potion.key(),
-            Self::Antidote => "oteryn:item.tibia.i7644",
-            Self::MagicShield => "oteryn:item.tibia.i35563",
-        }
+    fn entry(self) -> Option<(&'static str, &'static PotionRule)> {
+        CONDITION_POTIONS
+            .potions
+            .iter()
+            .find(|(_, rule)| rule.condition == self)
+            .map(|(key, rule)| (key.as_str(), rule))
+    }
+
+    /// The load test proves that every condition has exactly one item.
+    pub fn key(self) -> &'static str {
+        self.entry().map_or("", |(key, _)| key)
     }
 
     pub const fn duration_ms(self) -> u32 {
         match self {
             Self::Skill(_) => DURATION_MS,
             Self::Antidote => 0,
-            Self::MagicShield => 60_000,
+            Self::MagicShield => PROFILE.shield_ms,
         }
     }
 
@@ -128,17 +167,17 @@ impl PotionCondition {
             Self::Skill(potion) => Some(potion.values()),
             Self::Antidote => None,
             Self::MagicShield => Some(ConditionValues::ManaShield {
-                duration_ms: 60_000,
+                duration_ms: PROFILE.shield_ms,
             }),
         }
     }
 
     pub fn allows_base_vocation(self, vocation: &str) -> bool {
-        match self {
-            Self::Skill(potion) => potion.allows_base_vocation(vocation),
-            Self::Antidote => true,
-            Self::MagicShield => matches!(vocation, "sorcerer" | "druid"),
-        }
+        self.entry().is_some_and(|(_, rule)| {
+            rule.vocations
+                .as_ref()
+                .is_none_or(|allowed| allowed.iter().any(|key| key == vocation))
+        })
     }
 
     /// Lua's integer setter truncates the donor's positive floating-point formula.

@@ -2,6 +2,1608 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-callback/boss-fight-the-keeper",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33168,
+          "y": 31073,
+          "floor": -11
+        },
+        "appearance": 10737,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission03_the_keeper.lua:1-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/creaturescripts_keeper_kill.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_keeper.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1584-1616"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [],
+          "monsters": [],
+          "room_min": {
+            "x": 33155,
+            "y": 31045,
+            "floor": -11
+          },
+          "room_max": {
+            "x": 33192,
+            "y": 31092,
+            "floor": -11
+          },
+          "phase": {
+            "boss_room": {
+              "exit": {
+                "x": 33173,
+                "y": 31043,
+                "floor": -11
+              },
+              "limit_ms": 86400000,
+              "after_kill_ms": 1000,
+              "cooldown_s": 0,
+              "fight": {
+                "boss_key": "oteryn:boss.the_keeper",
+                "boss": "oteryn:creature.the_keeper",
+                "win": [
+                  {
+                    "creature": "oteryn:creature.the_keeper"
+                  }
+                ],
+                "rules": [
+                  {
+                    "when": {
+                      "used_at": {
+                        "positions": [
+                          {
+                            "x": 33168,
+                            "y": 31073,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33179,
+                            "y": 31072,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33181,
+                            "y": 31078,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33176,
+                            "y": 31082,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33167,
+                            "y": 31060,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33182,
+                            "y": 31071,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33161,
+                            "y": 31074,
+                            "floor": -11
+                          }
+                        ],
+                        "object": 10737,
+                        "item": "oteryn:item.tibia.i11364",
+                        "keep": {
+                          "unless": {
+                            "counter": {
+                              "counter": "plant",
+                              "min": 5,
+                              "max": 5
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "counter": {
+                          "counter": "plant",
+                          "min": 5,
+                          "max": 5
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "plant",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": "here",
+                          "effect": 8
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.the_keeper",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33171,
+                                "y": 31058,
+                                "floor": -11
+                              }
+                            ]
+                          },
+                          "effect": 11
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.the_keeper",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33168,
+                                "y": 31055,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33174,
+                                "y": 31061,
+                                "floor": -11
+                              }
+                            }
+                          },
+                          "at_most": 1
+                        }
+                      },
+                      {
+                        "mark": {
+                          "mark": "awake",
+                          "for_ms": 60000
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "used_at": {
+                        "positions": [
+                          {
+                            "x": 33168,
+                            "y": 31073,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33179,
+                            "y": 31072,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33181,
+                            "y": 31078,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33176,
+                            "y": 31082,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33167,
+                            "y": 31060,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33182,
+                            "y": 31071,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33161,
+                            "y": 31074,
+                            "floor": -11
+                          }
+                        ],
+                        "object": 10737,
+                        "item": "oteryn:item.tibia.i11364",
+                        "keep": {
+                          "unless": {
+                            "counter": {
+                              "counter": "plant",
+                              "min": 5,
+                              "max": 5
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "counter": {
+                          "counter": "plant",
+                          "min": 0,
+                          "max": 4
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "plant",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": "here",
+                          "text": "The plant twines and twiggles even more than before, it almost looks as it would scream great pain."
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "used_at": {
+                        "positions": [
+                          {
+                            "x": 33175,
+                            "y": 31078,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33161,
+                            "y": 31061,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33161,
+                            "y": 31070,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33167,
+                            "y": 31075,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33165,
+                            "y": 31084,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33180,
+                            "y": 31063,
+                            "floor": -11
+                          }
+                        ],
+                        "object": 10740,
+                        "item": "oteryn:item.tibia.i11364",
+                        "keep": {
+                          "unless": {
+                            "counter": {
+                              "counter": "plant",
+                              "min": 5,
+                              "max": 5
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "counter": {
+                          "counter": "plant",
+                          "min": 5,
+                          "max": 5
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "plant",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": "here",
+                          "effect": 8
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.the_keeper",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33171,
+                                "y": 31058,
+                                "floor": -11
+                              }
+                            ]
+                          },
+                          "effect": 11
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.the_keeper",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33168,
+                                "y": 31055,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33174,
+                                "y": 31061,
+                                "floor": -11
+                              }
+                            }
+                          },
+                          "at_most": 1
+                        }
+                      },
+                      {
+                        "mark": {
+                          "mark": "awake",
+                          "for_ms": 60000
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "used_at": {
+                        "positions": [
+                          {
+                            "x": 33175,
+                            "y": 31078,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33161,
+                            "y": 31061,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33161,
+                            "y": 31070,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33167,
+                            "y": 31075,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33165,
+                            "y": 31084,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33180,
+                            "y": 31063,
+                            "floor": -11
+                          }
+                        ],
+                        "object": 10740,
+                        "item": "oteryn:item.tibia.i11364",
+                        "keep": {
+                          "unless": {
+                            "counter": {
+                              "counter": "plant",
+                              "min": 5,
+                              "max": 5
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "counter": {
+                          "counter": "plant",
+                          "min": 0,
+                          "max": 4
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "plant",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": "here",
+                          "text": "The plant twines and twiggles even more than before, it almost looks as it would scream great pain."
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "used_at": {
+                        "positions": [
+                          {
+                            "x": 33183,
+                            "y": 31076,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33184,
+                            "y": 31072,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33165,
+                            "y": 31067,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33182,
+                            "y": 31059,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33178,
+                            "y": 31067,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33182,
+                            "y": 31066,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33166,
+                            "y": 31081,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33177,
+                            "y": 31062,
+                            "floor": -11
+                          }
+                        ],
+                        "object": 10736,
+                        "item": "oteryn:item.tibia.i11364",
+                        "keep": {
+                          "unless": {
+                            "counter": {
+                              "counter": "plant",
+                              "min": 5,
+                              "max": 5
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "counter": {
+                          "counter": "plant",
+                          "min": 5,
+                          "max": 5
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "plant",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": "here",
+                          "effect": 8
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.the_keeper",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33171,
+                                "y": 31058,
+                                "floor": -11
+                              }
+                            ]
+                          },
+                          "effect": 11
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.the_keeper",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33168,
+                                "y": 31055,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33174,
+                                "y": 31061,
+                                "floor": -11
+                              }
+                            }
+                          },
+                          "at_most": 1
+                        }
+                      },
+                      {
+                        "mark": {
+                          "mark": "awake",
+                          "for_ms": 60000
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "used_at": {
+                        "positions": [
+                          {
+                            "x": 33183,
+                            "y": 31076,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33184,
+                            "y": 31072,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33165,
+                            "y": 31067,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33182,
+                            "y": 31059,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33178,
+                            "y": 31067,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33182,
+                            "y": 31066,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33166,
+                            "y": 31081,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33177,
+                            "y": 31062,
+                            "floor": -11
+                          }
+                        ],
+                        "object": 10736,
+                        "item": "oteryn:item.tibia.i11364",
+                        "keep": {
+                          "unless": {
+                            "counter": {
+                              "counter": "plant",
+                              "min": 5,
+                              "max": 5
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "counter": {
+                          "counter": "plant",
+                          "min": 0,
+                          "max": 4
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "plant",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": "here",
+                          "text": "The plant twines and twiggles even more than before, it almost looks as it would scream great pain."
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "used_at": {
+                        "positions": [
+                          {
+                            "x": 33161,
+                            "y": 31066,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33164,
+                            "y": 31064,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33170,
+                            "y": 31068,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33176,
+                            "y": 31070,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33183,
+                            "y": 31069,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33164,
+                            "y": 31076,
+                            "floor": -11
+                          }
+                        ],
+                        "object": 10735,
+                        "item": "oteryn:item.tibia.i11364",
+                        "keep": {
+                          "unless": {
+                            "counter": {
+                              "counter": "plant",
+                              "min": 5,
+                              "max": 5
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "counter": {
+                          "counter": "plant",
+                          "min": 5,
+                          "max": 5
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "plant",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": "here",
+                          "effect": 8
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.the_keeper",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33171,
+                                "y": 31058,
+                                "floor": -11
+                              }
+                            ]
+                          },
+                          "effect": 11
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.the_keeper",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33168,
+                                "y": 31055,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33174,
+                                "y": 31061,
+                                "floor": -11
+                              }
+                            }
+                          },
+                          "at_most": 1
+                        }
+                      },
+                      {
+                        "mark": {
+                          "mark": "awake",
+                          "for_ms": 60000
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "used_at": {
+                        "positions": [
+                          {
+                            "x": 33161,
+                            "y": 31066,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33164,
+                            "y": 31064,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33170,
+                            "y": 31068,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33176,
+                            "y": 31070,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33183,
+                            "y": 31069,
+                            "floor": -11
+                          },
+                          {
+                            "x": 33164,
+                            "y": 31076,
+                            "floor": -11
+                          }
+                        ],
+                        "object": 10735,
+                        "item": "oteryn:item.tibia.i11364",
+                        "keep": {
+                          "unless": {
+                            "counter": {
+                              "counter": "plant",
+                              "min": 5,
+                              "max": 5
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "counter": {
+                          "counter": "plant",
+                          "min": 0,
+                          "max": 4
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "plant",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": "here",
+                          "text": "The plant twines and twiggles even more than before, it almost looks as it would scream great pain."
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "faded": {
+                        "mark": "awake"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "plant",
+                          "by": -32768
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "step": {
+                        "creature": "oteryn:creature.the_keeper",
+                        "item": 11378
+                      }
+                    },
+                    "actions": [
+                      {
+                        "lower": {
+                          "creature": "oteryn:creature.the_keeper",
+                          "amount": [
+                            6000,
+                            8000
+                          ]
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": "here",
+                          "effect": 51
+                        }
+                      },
+                      {
+                        "turn": {
+                          "at": "here",
+                          "from": 11378,
+                          "to": 11379,
+                          "for_ms": [
+                            10000,
+                            30000
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "open": true,
+              "begins": "tool"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-aspect-3189-access",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33052,
+          "y": 31083,
+          "floor": -14
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33052,
+            "y": 31083,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33041,
+        "y": 31086,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 31,
+          "maximum": 34,
+          "set": 31,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "Go to another Teleport or take mission with Zizzle.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_boss_teleport.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4377-4392",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:91-98",
+        "oteryn-authored:Wote10 and questline 31 are granted together. Use the published questline for permanent access."
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-aspect-3189-aspect",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33052,
+          "y": 31083,
+          "floor": -14
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33052,
+            "y": 31083,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33041,
+        "y": 31086,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 0,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/boss_status",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "Go to another Teleport or take mission with Zizzle.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_boss_teleport.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4377-4392",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:91-98",
+        "oteryn-authored:Wote10 and questline 31 are granted together. Use the published questline for permanent access."
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-aspect-3189-return",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33052,
+          "y": 31083,
+          "floor": -14
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33052,
+            "y": 31083,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33072,
+        "y": 31151,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 0,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/boss_status",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "Go to another Teleport or take mission with Zizzle.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_boss_teleport.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4377-4392",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:91-98",
+        "oteryn-authored:Wote10 and questline 31 are granted together. Use the published questline for permanent access."
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-aspect-3190-access",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33098,
+          "y": 31083,
+          "floor": -14
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33098,
+            "y": 31083,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33091,
+        "y": 31083,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 31,
+          "maximum": 34,
+          "set": 31,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "Go to another Teleport or take mission with Zizzle.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_boss_teleport.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4377-4392",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:91-98",
+        "oteryn-authored:Wote10 and questline 31 are granted together. Use the published questline for permanent access."
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-aspect-3190-aspect",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33098,
+          "y": 31083,
+          "floor": -14
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33098,
+            "y": 31083,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33091,
+        "y": 31083,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 0,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/boss_status",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "Go to another Teleport or take mission with Zizzle.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_boss_teleport.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4377-4392",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:91-98",
+        "oteryn-authored:Wote10 and questline 31 are granted together. Use the published questline for permanent access."
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-aspect-3190-return",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33098,
+          "y": 31083,
+          "floor": -14
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33098,
+            "y": 31083,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33072,
+        "y": 31151,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 0,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/boss_status",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "Go to another Teleport or take mission with Zizzle.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_boss_teleport.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4377-4392",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:91-98",
+        "oteryn-authored:Wote10 and questline 31 are granted together. Use the published questline for permanent access."
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-aspect-3191-access",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33101,
+          "y": 31118,
+          "floor": -14
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33101,
+            "y": 31118,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33094,
+        "y": 31118,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 31,
+          "maximum": 34,
+          "set": 31,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "Go to another Teleport or take mission with Zizzle.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_boss_teleport.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4377-4392",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:91-98",
+        "oteryn-authored:Wote10 and questline 31 are granted together. Use the published questline for permanent access."
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-aspect-3191-aspect",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33101,
+          "y": 31118,
+          "floor": -14
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33101,
+            "y": 31118,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33094,
+        "y": 31118,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 0,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/boss_status",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "Go to another Teleport or take mission with Zizzle.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_boss_teleport.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4377-4392",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:91-98",
+        "oteryn-authored:Wote10 and questline 31 are granted together. Use the published questline for permanent access."
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-aspect-3191-return",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33101,
+          "y": 31118,
+          "floor": -14
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33101,
+            "y": 31118,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33072,
+        "y": 31151,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 0,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/boss_status",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "Go to another Teleport or take mission with Zizzle.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_boss_teleport.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4377-4392",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:91-98",
+        "oteryn-authored:Wote10 and questline 31 are granted together. Use the published questline for permanent access."
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-aspect-3192-access",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33059,
+          "y": 31122,
+          "floor": -14
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33059,
+            "y": 31122,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33038,
+        "y": 31119,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 31,
+          "maximum": 34,
+          "set": 31,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "Go to another Teleport or take mission with Zizzle.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_boss_teleport.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4377-4392",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:91-98",
+        "oteryn-authored:Wote10 and questline 31 are granted together. Use the published questline for permanent access."
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-aspect-3192-aspect",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33059,
+          "y": 31122,
+          "floor": -14
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33059,
+            "y": 31122,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33038,
+        "y": 31119,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 0,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/boss_status",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "Go to another Teleport or take mission with Zizzle.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_boss_teleport.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4377-4392",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:91-98",
+        "oteryn-authored:Wote10 and questline 31 are granted together. Use the published questline for permanent access."
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-aspect-3192-return",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33059,
+          "y": 31122,
+          "floor": -14
+        },
+        "appearance": 1949,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33059,
+            "y": 31122,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33072,
+        "y": 31151,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 0,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/boss_status",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "Go to another Teleport or take mission with Zizzle.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/movements_boss_teleport.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4377-4392",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/awareness_of_the_emperor.lua:91-98",
+        "oteryn-authored:Wote10 and questline 31 are granted together. Use the published questline for permanent access."
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
       "key": "oteryn:quest-callback/wrath-rebel-pool-31036",
       "quest": "oteryn:quest.wrath_of_the_emperor_quest",
       "trigger": "use",

@@ -21,41 +21,41 @@ impl Battle {
 
     pub fn from_passage(callback: &str) -> Option<Self> {
         match callback {
-            "oteryn:quest-callback/authored-make-believe/phosphorus-retreat" => Some(Self::Maior),
-            "oteryn:quest-callback/authored-make-believe/phosphorus-maior-passage" => {
-                Some(Self::Mimar)
-            }
-            "oteryn:quest-callback/authored-make-believe/phosphorus-mimar-passage" => {
-                Some(Self::Phosphorus)
-            }
+            name if name == PASSAGES[0].0 => Some(Self::Maior),
+            name if name == PASSAGES[1].0 => Some(Self::Mimar),
+            name if name == PASSAGES[2].0 => Some(Self::Phosphorus),
             _ => None,
         }
     }
 
     fn creature(self) -> &'static str {
         match self {
-            Self::Maior => "oteryn:creature.maior_domus_final",
-            Self::Mimar => "oteryn:creature.mimar_haffar_final",
-            Self::Phosphorus => "oteryn:creature.phosphorus_final",
+            Self::Maior => TRIAL.maior_domus_final,
+            Self::Mimar => TRIAL.mimar_haffar_final,
+            Self::Phosphorus => TRIAL.phosphorus_final,
         }
     }
 
     fn center(self) -> MovementLocalPosition {
         let (x, y) = match self {
-            Self::Maior => (33814, 32752),
-            Self::Mimar => (33877, 32752),
-            Self::Phosphorus => (33743, 32749),
+            Self::Maior => TRIAL.maior_center,
+            Self::Mimar => TRIAL.mimar_center,
+            Self::Phosphorus => TRIAL.final_center,
         };
-        MovementLocalPosition { x, y, floor: 15 }
+        MovementLocalPosition {
+            x,
+            y,
+            floor: TRIAL.hall_floor,
+        }
     }
 
     pub fn admits(self, at: MovementLocalPosition) -> bool {
         let (x1, x2, y1, y2) = match self {
-            Self::Maior => (33795, 33820, 32739, 32764),
-            Self::Mimar => (33861, 33882, 32745, 32758),
-            Self::Phosphorus => (33732, 33753, 32744, 32761),
+            Self::Maior => TRIAL.maior_bounds,
+            Self::Mimar => TRIAL.mimar_bounds,
+            Self::Phosphorus => TRIAL.final_bounds,
         };
-        at.floor == 15 && (x1..=x2).contains(&at.x) && (y1..=y2).contains(&at.y)
+        at.floor == TRIAL.hall_floor && (x1..=x2).contains(&at.x) && (y1..=y2).contains(&at.y)
     }
 }
 

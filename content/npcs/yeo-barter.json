@@ -1,0 +1,17 @@
+{
+  "topics": [
+    "gloo",
+    "shrimp",
+    "trade",
+    "offer",
+    "offers"
+  ],
+  "success": "Here is your bottle of gloo for ten shrimp.",
+  "confirm": "yes",
+  "prompt": "I can barter one bottle of gloo for ten shrimp. Place the shrimp in your main backpack. Do you agree?",
+  "gold": "oteryn:item.tibia.i3031",
+  "platinum": "oteryn:item.tibia.i3035",
+  "crystal": "oteryn:item.tibia.i3043",
+  "refusal": "I need ten plain shrimp in your main backpack and room for one bottle of gloo.",
+  "timeout_us": 30000000
+}

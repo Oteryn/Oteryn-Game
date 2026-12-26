@@ -9,6 +9,15 @@ pub enum DromeHealthLoss {
     ExplodingCorpse,
     Lava,
 }
+impl DromeHealthLoss {
+    pub(in crate::gameplay_transport) fn percent(self) -> u32 {
+        match self {
+            Self::GoingDown => DROME.going_down,
+            Self::ExplodingCorpse => DROME.exploding_corpse,
+            Self::Lava => DROME.lava,
+        }
+    }
+}
 
 impl ChannelSpellStates {
     pub fn apply_drome_murmillion_paralyze(
@@ -32,7 +41,7 @@ impl ChannelSpellStates {
             return Some(false);
         }
         let definition = ConditionDefinition::new(
-            "oteryn:condition.drome.murmillion.paralyze",
+            DROME.condition,
             1,
             ConditionValues::Speed {
                 paralysis: true,
@@ -42,7 +51,7 @@ impl ChannelSpellStates {
                     b_min: 0,
                     b_max: 0,
                 },
-                duration_ms: 5000,
+                duration_ms: DROME.duration_ms,
             },
         )?;
         let digest = Sha256::digest(format!("drome-murmillion:{source:?}:{}", now.get()));
@@ -95,11 +104,7 @@ impl ChannelSpellStates {
         loss: DromeHealthLoss,
         now: crate::foundation::owner_timer::SemanticTimeMicros,
     ) -> Option<CreatureHit> {
-        let percent = match loss {
-            DromeHealthLoss::GoingDown => 40,
-            DromeHealthLoss::ExplodingCorpse => 25,
-            DromeHealthLoss::Lava => 60,
-        };
+        let percent = loss.percent();
         if !runtime.permits_tibiadrome_health_loss(target, percent) {
             return None;
         }
@@ -119,4 +124,34 @@ impl ChannelSpellStates {
             None,
         )
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DromeContent {
+    condition: &'static str,
+    duration_ms: u32,
+    going_down: u32,
+    exploding_corpse: u32,
+    lava: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DROME: std::sync::LazyLock<DromeContent> = std::sync::LazyLock::new(|| {
+    let content: DromeContent = serde_json::from_str(include_str!(
+        "../../../../../../content/combat/drome-modifiers.json"
+    ))
+    .expect("invalid combat/drome-modifiers content");
+    assert!(
+        [content.going_down, content.exploding_corpse, content.lava]
+            .into_iter()
+            .all(|n| (1..=100).contains(&n))
+    );
+    content
+});
+
+#[test]
+fn load_drome_content() {
+    assert!(!DROME.condition.is_empty());
 }

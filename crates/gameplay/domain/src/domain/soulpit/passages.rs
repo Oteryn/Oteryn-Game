@@ -16,24 +16,41 @@ pub enum SoulpitPassage {
     ArenaExit,
 }
 
+type Cell = (u16, u16, i8);
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Passages {
+    lobby: [(Cell, Cell); 3],
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static PASSAGES: std::sync::LazyLock<Passages> =
+    std::sync::LazyLock::new(|| {
+        let data: Passages = serde_json::from_str(include_str!(
+            "../../../../../../content/encounters/soulpit/passages.json"
+        ))
+        .expect("invalid passages content");
+        assert!(data.lobby.iter().all(|(from, to)| from != to
+            && (-15..=0).contains(&from.2)
+            && (-15..=0).contains(&to.2)));
+        data
+    });
+
+#[test]
+fn loads_passages() {
+    std::sync::LazyLock::force(&PASSAGES);
+}
+
 pub fn soulpit_passage(trigger: PassageTrigger, position: TilePos) -> Option<SoulpitPassage> {
-    match (trigger, position.x, position.y, position.floor) {
-        (PassageTrigger::StepIn, 32349 | 32350, 31030, -3) => {
-            Some(SoulpitPassage::Lobby(TilePos {
-                x: 32374,
-                y: 31171,
-                floor: -8,
-            }))
+    match trigger {
+        PassageTrigger::StepIn => PASSAGES.lobby.iter().find_map(|&(from, (x, y, floor))| {
+            (from == (position.x, position.y, position.floor))
+                .then_some(SoulpitPassage::Lobby(TilePos { x, y, floor }))
+        }),
+        PassageTrigger::Use => {
+            (position == ARENA_EXIT_POSITION).then_some(SoulpitPassage::ArenaExit)
         }
-        (PassageTrigger::StepIn, 32374, 31173, -8) => Some(SoulpitPassage::Lobby(TilePos {
-            x: 32349,
-            y: 31032,
-            floor: -3,
-        })),
-        (PassageTrigger::Use, _, _, _) if position == ARENA_EXIT_POSITION => {
-            Some(SoulpitPassage::ArenaExit)
-        }
-        _ => None,
     }
 }
 

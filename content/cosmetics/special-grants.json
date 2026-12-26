@@ -1,0 +1,11 @@
+{
+  "marriage_male": 328,
+  "marriage_female": 329,
+  "mount_look": 1417,
+  "outfit_female": 1207,
+  "outfit_male": 1206,
+  "mount_selector": 17,
+  "outfit_selector": 18,
+  "mount_grant": "oteryn:appearance-grant/tibiadrome/phant",
+  "outfit_grant": "oteryn:appearance-grant/tibiadrome/lion-of-war-base"
+}

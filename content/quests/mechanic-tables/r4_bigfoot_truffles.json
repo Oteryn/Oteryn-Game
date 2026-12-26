@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "creature_step",
+      "key": "oteryn:creature-step/bigfoot/truffles",
+      "creature": "oteryn:creature.mushroom_sniffer",
+      "appearance": 15829,
+      "except_action": 100,
+      "outcomes": [
+        {
+          "weight": 2,
+          "becomes": {
+            "appearance": 15701,
+            "minimum_ms": 40000,
+            "maximum_ms": 40000
+          },
+          "effect": 3
+        },
+        {
+          "weight": 1,
+          "becomes": {
+            "appearance": 15830,
+            "minimum_ms": 12000,
+            "maximum_ms": 12000
+          },
+          "effect": 35
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_truffles.lua:1-27"
+      ]
+    },
+    {
+      "kind": "live_target",
+      "callback": "oteryn:quest-callback/bigfoot-burden/pig",
+      "shows": [
+        15830
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_pig.lua:2-25"
+      ]
+    },
+    {
+      "kind": "live_target",
+      "callback": "oteryn:quest-callback/bigfoot-burden/spores-15817-15705",
+      "shows": [
+        15705
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36"
+      ]
+    },
+    {
+      "kind": "live_target",
+      "callback": "oteryn:quest-callback/bigfoot-burden/spores-15817-15706",
+      "shows": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36"
+      ]
+    },
+    {
+      "kind": "live_target",
+      "callback": "oteryn:quest-callback/bigfoot-burden/spores-15818-15705",
+      "shows": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36"
+      ]
+    },
+    {
+      "kind": "live_target",
+      "callback": "oteryn:quest-callback/bigfoot-burden/spores-15818-15706",
+      "shows": [
+        15706
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36"
+      ]
+    },
+    {
+      "kind": "live_target",
+      "callback": "oteryn:quest-callback/bigfoot-burden/spores-15819-15707",
+      "shows": [
+        15707
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36"
+      ]
+    },
+    {
+      "kind": "live_target",
+      "callback": "oteryn:quest-callback/bigfoot-burden/spores-15820-15708",
+      "shows": [
+        15708
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36"
+      ]
+    }
+  ]
+}

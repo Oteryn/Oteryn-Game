@@ -1,6 +1,6 @@
 //! The Herald's source attack runs on the private Instance AI clock.
 
-use crate::content::bosses::activity_template::herald::HeraldRedFloors;
+use crate::content::bosses::activity_template::herald::{HERALD_AREA, HeraldRedFloors};
 use crate::durability::creature_source_items::HeraldFieldClear;
 use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::herald_fire_fields::HeraldFloorReset;
@@ -12,8 +12,16 @@ pub fn red_floors(map: &crate::map::boot::BundleMap) -> Option<[Plate; 3]> {
     use crate::map::view;
     use crate::map::view::EntrySource;
     let plate = |(x, y)| {
-        let tile =
-            view::compose_tile(&map.overlay, &map.facts, TilePos { x, y, floor: -15 }).ok()??;
+        let tile = view::compose_tile(
+            &map.overlay,
+            &map.facts,
+            TilePos {
+                x,
+                y,
+                floor: -HERALD_AREA.z,
+            },
+        )
+        .ok()??;
         tile.entries.into_iter().find_map(|entry| {
             let EntrySource::Base { placement_key, .. } = entry.source else {
                 return None;
@@ -51,7 +59,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         };
         let Some(index) = HeraldRedFloors::PLATES
             .iter()
-            .position(|cell| pos.floor == -15 && *cell == (pos.x, pos.y))
+            .position(|cell| pos.floor == -HERALD_AREA.z && *cell == (pos.x, pos.y))
         else {
             return false;
         };
@@ -86,7 +94,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             speaker: actor,
             position: pos,
             talk_type: 36,
-            text: "Click!".into(),
+            text: HERALD_AREA.speech.into(),
             captured_name: self.states.chat.speaker_name(session).and_then(|name| {
                 oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(&name).ok()
             }),

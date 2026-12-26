@@ -1,6 +1,7 @@
 use super::*;
 use crate::gameplay_transport::source_death::KillDrainError;
 use crate::gameplay_transport::{ComposedFreshAdmission, source_death::PreparedSourceDeathAction};
+use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::megalomania::MEGA_RULES;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::megalomania::phases::death::Kind;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::megalomania::phases::death::CopiedDeath;
@@ -49,7 +50,7 @@ impl CopiedDeathSettlement for CopiedDeath {
             if mego.phases.aspect.is_some() {
                 None
             } else {
-                Some(owner.prepare_source_names(&runtime, &[NAME])?)
+                Some(owner.prepare_source_names(&runtime, &[MEGA_RULES.name])?)
             }
         };
         let names = if let Some(plan) = &plan {

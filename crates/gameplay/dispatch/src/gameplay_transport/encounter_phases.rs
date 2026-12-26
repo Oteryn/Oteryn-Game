@@ -3,6 +3,7 @@ use super::{actor_spell::ChannelSpellStates, grizzly_kills};
 use crate::foundation::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::PHASES;
 use oteryn_gameplay_encounters::bosses::phase_controller::{
     arbaziloth::{self, ArbazilothEncounter},
     court_warlock::CourtWarlock,
@@ -57,9 +58,100 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::{Fight,
 const DOOR_CALL_US: u64 = 60_000_000;
 /// So many lost items wait for a database that does not answer; later ones never exist.
 const MAX_LOST_ITEMS: usize = 256;
-// Crystal 201189f8 boss_lever.lua uses the configured fallback for Arbaziloth.
-// config.lua.dist sets bossDefaultTimeToDefeat to 20 minutes.
-const ARBAZILOTH_ATTEMPT_US: u64 = 20 * 60 * 1_000_000;
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Zelos {
+    #[serde(rename = "exit")]
+    _exit: serde::de::IgnoredAny,
+    #[serde(rename = "resurrection_ms")]
+    _resurrection_ms: serde::de::IgnoredAny,
+    #[serde(rename = "magnor")]
+    _magnor: serde::de::IgnoredAny,
+    #[serde(rename = "nargol")]
+    _nargol: serde::de::IgnoredAny,
+    #[serde(rename = "rewar")]
+    _rewar: serde::de::IgnoredAny,
+    #[serde(rename = "red")]
+    _red: serde::de::IgnoredAny,
+    #[serde(rename = "king")]
+    _king: serde::de::IgnoredAny,
+    #[serde(rename = "shard")]
+    _shard: serde::de::IgnoredAny,
+    #[serde(rename = "mass")]
+    _mass: serde::de::IgnoredAny,
+    #[serde(rename = "blood")]
+    _blood: serde::de::IgnoredAny,
+    #[serde(rename = "fetter")]
+    _fetter: serde::de::IgnoredAny,
+    #[serde(rename = "soldier")]
+    _soldier: serde::de::IgnoredAny,
+    #[serde(rename = "nargol_post")]
+    _nargol_post: serde::de::IgnoredAny,
+    #[serde(rename = "red_post")]
+    _red_post: serde::de::IgnoredAny,
+    #[serde(rename = "rewar_post")]
+    _rewar_post: serde::de::IgnoredAny,
+    #[serde(rename = "king_post")]
+    _king_post: serde::de::IgnoredAny,
+    #[serde(rename = "legacy_exit")]
+    _legacy_exit: serde::de::IgnoredAny,
+    #[serde(rename = "gate")]
+    _gate: serde::de::IgnoredAny,
+    #[serde(rename = "arrival")]
+    _arrival: serde::de::IgnoredAny,
+    #[serde(rename = "attempt_us")]
+    _attempt_us: serde::de::IgnoredAny,
+    #[serde(rename = "ritual_ms")]
+    _ritual_ms: serde::de::IgnoredAny,
+    #[serde(rename = "blood_ms")]
+    _blood_ms: serde::de::IgnoredAny,
+    #[serde(rename = "soldier_ms")]
+    _soldier_ms: serde::de::IgnoredAny,
+    #[serde(rename = "fetters_ms")]
+    _fetters_ms: serde::de::IgnoredAny,
+    #[serde(rename = "release_ms")]
+    _release_ms: serde::de::IgnoredAny,
+    #[serde(rename = "damage")]
+    _damage: serde::de::IgnoredAny,
+    #[serde(rename = "shielded_rewar")]
+    _shielded_rewar: serde::de::IgnoredAny,
+    #[serde(rename = "fetter_spots")]
+    _fetter_spots: serde::de::IgnoredAny,
+    #[serde(rename = "rewar_post_radius")]
+    _rewar_post_radius: serde::de::IgnoredAny,
+    #[serde(rename = "king_post_radius")]
+    _king_post_radius: serde::de::IgnoredAny,
+    #[serde(rename = "death_at_radius")]
+    _death_at_radius: serde::de::IgnoredAny,
+    shard_radius: u32,
+    #[serde(rename = "blood_cap")]
+    _blood_cap: serde::de::IgnoredAny,
+    #[serde(rename = "blood_radius")]
+    _blood_radius: serde::de::IgnoredAny,
+    #[serde(rename = "fetter_count")]
+    _fetter_count: serde::de::IgnoredAny,
+    #[serde(rename = "soldier_cap")]
+    _soldier_cap: serde::de::IgnoredAny,
+    #[serde(rename = "soldier_radius")]
+    _soldier_radius: serde::de::IgnoredAny,
+    #[serde(rename = "late_damage_percent")]
+    _late_damage_percent: serde::de::IgnoredAny,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static ZELOS: std::sync::LazyLock<Zelos> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/bosses/king-zelos.json"
+    ))
+    .expect("invalid embedded encounters/bosses/king-zelos.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_zelos() {
+    assert!(ZELOS.shard_radius > 0);
+}
 
 #[allow(
     clippy::too_many_arguments,
@@ -287,7 +379,7 @@ pub(super) fn bind(
         if index
             .map()
             .facts
-            .movement_item_facts(49362)
+            .movement_item_facts(PHASES.arbaziloth_fire)
             .is_none_or(|fire| fire.pickupable)
         {
             return Err(CarrierError::PlanConflict);
@@ -315,7 +407,7 @@ pub(super) fn bind(
             library_deadline: None,
             arbaziloth_deadline: Some(
                 now_us
-                    .checked_add(ARBAZILOTH_ATTEMPT_US)
+                    .checked_add(PHASES.arbaziloth_minutes * 60 * 1_000_000)
                     .ok_or(CarrierError::CapacityArithmeticOverflow)?,
             ),
         });
@@ -398,7 +490,7 @@ pub(super) fn bind(
             cells,
             fire: None,
             arbaziloth_deadline: None,
-            library_deadline: Some(now_us.saturating_add(17 * 60 * 1_000_000)),
+            library_deadline: Some(now_us.saturating_add(PHASES.library_minutes * 60 * 1_000_000)),
         });
     }
     if let Some(config) = &encounter.skirmish {
@@ -442,21 +534,21 @@ pub(super) fn bind(
         }
         let rules = Rules {
             cuts: if phase == EncounterPhase::PodzillaRoots {
-                13
+                PODZILLA.cuts
             } else {
                 0
             },
             barriers: match phase {
-                EncounterPhase::PodzillaCoinToss => 1,
-                EncounterPhase::PodzillaRootkraken => 2,
+                EncounterPhase::PodzillaCoinToss => PODZILLA.coin_barriers,
+                EncounterPhase::PodzillaRootkraken => PODZILLA.root_barriers,
                 _ => 0,
             },
-            window_us: 45_000_000,
-            cut_interval_us: 3_000_000,
+            window_us: PODZILLA.window_us,
+            cut_interval_us: PODZILLA.cut_interval_us,
             duration_us: if phase == EncounterPhase::PodzillaRootkraken {
-                900_000_000
+                PODZILLA.root_duration_us
             } else {
-                600_000_000
+                PODZILLA.duration_us
             },
             charge_required: phase == EncounterPhase::PodzillaRootkraken,
         };
@@ -611,8 +703,8 @@ pub(super) fn dispatch_shard_explosions(
                 if runtime.read_actor_position(actor).is_ok_and(|p| {
                     let p = p.position();
                     p.floor == center.floor
-                        && p.x.abs_diff(center.x) <= 2
-                        && p.y.abs_diff(center.y) <= 2
+                        && p.x.abs_diff(center.x) <= ZELOS.shard_radius
+                        && p.y.abs_diff(center.y) <= ZELOS.shard_radius
                 }) && !states.is_dead(actor)
                     && !states.has_pending_spell_commit(actor, session)
                     && runtime.assert_actor_spell_unreserved(actor).is_ok()
@@ -621,7 +713,7 @@ pub(super) fn dispatch_shard_explosions(
                         runtime,
                         actor,
                         session,
-                        2_000,
+                        PHASES.shard_damage,
                         crate::player_lethal::PlayerHitKind::LifeDrain,
                         &occurrence,
                         now,
@@ -1076,7 +1168,8 @@ fn tick_library(
     };
     if let Some(at) = fight.take_ward(runtime) {
         // CONST_ME_HOLYAREA
-        map.facts.emit_movement_effect(tile(at)?, 50);
+        map.facts
+            .emit_movement_effect(tile(at)?, PHASES.ward_effect);
     }
     fight.advance(runtime, now_us, draw, |runtime, at| {
         super::quest_callbacks::room_contains(room, at) && placement(cells, runtime, at)
@@ -1093,7 +1186,7 @@ fn tick_library(
             Some((from, until, chambers)) => chambers
                 .into_iter()
                 .find(|to| placement(cells, runtime, *to))
-                .map(|to| Ok::<_, CarrierError>((tile(from)?, tile(to)?, 1949, until)))
+                .map(|to| Ok::<_, CarrierError>((tile(from)?, tile(to)?, PHASES.portal, until)))
                 .transpose()?,
             None => None,
         };
@@ -1104,17 +1197,56 @@ fn tick_library(
     Ok(true)
 }
 
+#[derive(serde::Deserialize)]
+enum RoomAction {
+    Cut,
+    Charge,
+    Barrier(u8),
+    Generator,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PodzillaActions {
+    cuts: u8,
+    coin_barriers: u8,
+    root_barriers: u8,
+    window_us: u64,
+    cut_interval_us: u64,
+    root_duration_us: u64,
+    duration_us: u64,
+    actions: Vec<(String, EncounterPhase, RoomAction)>,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static PODZILLA: std::sync::LazyLock<PodzillaActions> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/podzilla-actions.json"
+    ))
+    .expect("invalid embedded quests/podzilla-actions.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_podzilla() {
+    assert!(!PODZILLA.actions.is_empty() && PODZILLA.cut_interval_us <= PODZILLA.window_us);
+}
+
 pub(super) fn room_action(key: &str) -> Option<(EncounterPhase, Action)> {
-    Some(match key.strip_prefix("oteryn:quest-callback/podzilla/")? {
-        "cut-roots" => (EncounterPhase::PodzillaRoots, Action::Cut),
-        "weakened-barrier" => (EncounterPhase::PodzillaCoinToss, Action::Barrier(0)),
-        "coin-toss" => (EncounterPhase::PodzillaCoinToss, Action::Generator),
-        "vortex" => (EncounterPhase::PodzillaRootkraken, Action::Charge),
-        "barrier-west" => (EncounterPhase::PodzillaRootkraken, Action::Barrier(0)),
-        "barrier-east" => (EncounterPhase::PodzillaRootkraken, Action::Barrier(1)),
-        "final-generator" => (EncounterPhase::PodzillaRootkraken, Action::Generator),
-        _ => return None,
-    })
+    let (_, phase, action) = PODZILLA
+        .actions
+        .iter()
+        .find(|(callback, _, _)| callback == key)?;
+    Some((
+        phase.clone(),
+        match action {
+            RoomAction::Cut => Action::Cut,
+            RoomAction::Charge => Action::Charge,
+            RoomAction::Barrier(index) => Action::Barrier(*index),
+            RoomAction::Generator => Action::Generator,
+        },
+    ))
 }
 
 fn tick_interaction_room(

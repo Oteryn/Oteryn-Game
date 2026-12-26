@@ -8,18 +8,12 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, Movement
 use crate::map::boot::BundleCollisionIndexExt;
 use crate::map::view::{EntrySource, MapFacts};
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::primal_pods::POD_RULES;
 use oteryn_gameplay_dispatch_core::gameplay_transport::primal_pods::{
-    Impact, POD, Pin, Pod, Projection, tile,
+    Impact, Pin, Pod, Projection, tile,
 };
 
-// Crystal config.lua.dist:247,255-259, exact201189f source defaults.
-const DAMAGE_TIME_MS: u64 = 2_000;
-const SPAWN_TIME_MS: u64 = 4_000;
-const DAMAGE_PERCENT: u64 = 5;
 // Crystal src/utils/utils_definitions.hpp:56,66-67.
-const DRAW_BLOOD: u16 = 1;
-const TELEPORT: u16 = 11;
-const ENERGY_HIT: u16 = 12;
 
 /// The use of the Pod projection, which reaches the admission.
 trait ProjectionOwner: Sized {
@@ -69,16 +63,16 @@ impl ProjectionOwner for Projection {
             Self::Source(projection) => projection.create_pod(owner, runtime, position),
             Self::Bundle(index) => {
                 // Reuse only an admitted Item policy and this actual map's facts.
-                let policy = owner
-                    .active_generation?
-                    .native_gameplay()?
-                    .item_policy("oteryn:item.tibia.i39176", "definition-r1")?;
+                let policy = owner.active_generation?.native_gameplay()?.item_policy(
+                    crate::content::bosses::activity_template::primal::PRIMAL_POD,
+                    "definition-r1",
+                )?;
                 if !policy.record().admission.materializable {
                     return None;
                 }
                 let position = tile(position)?;
                 let facts = &index.map().facts;
-                if !facts.create_movement_item(position, POD, 0, || true) {
+                if !facts.create_movement_item(position, POD_RULES.pod, 0, || true) {
                     return None;
                 }
                 facts
@@ -86,7 +80,7 @@ impl ProjectionOwner for Projection {
                     .movement_items(position)
                     .iter()
                     .filter_map(|entry| match entry.source {
-                        EntrySource::Added(id) if entry.facts.appearance_id == POD => {
+                        EntrySource::Added(id) if entry.facts.appearance_id == POD_RULES.pod => {
                             Some(id.get())
                         }
                         _ => None,
@@ -113,18 +107,18 @@ impl ProjectionOwner for Projection {
 fn damage(max_health: u32, hazard: u16) -> Option<u32> {
     // hazard_primal.lua:42-48: ceil each percentage separately, then add500.
     let base = u64::from(max_health)
-        .checked_mul(DAMAGE_PERCENT)?
+        .checked_mul(POD_RULES.damage_percent)?
         .div_ceil(100);
     u32::try_from(
         base.checked_mul(100 + u64::from(hazard))?
             .div_ceil(100)
-            .checked_add(500)?,
+            .checked_add(POD_RULES.damage_bonus)?,
     )
     .ok()
 }
 fn damage_window(created: u64, now: u64) -> Option<bool> {
     let elapsed = now.checked_sub(created)?;
-    Some((DAMAGE_TIME_MS..SPAWN_TIME_MS).contains(&elapsed))
+    Some((POD_RULES.damage_time_ms..POD_RULES.spawn_time_ms).contains(&elapsed))
 }
 
 pub(super) fn spawn(
@@ -192,7 +186,7 @@ pub(super) fn sparkle(
         return false;
     }
     Projection::current(owner, runtime)
-        .is_some_and(|projection| projection.effect(owner, runtime, position, TELEPORT))
+        .is_some_and(|projection| projection.effect(owner, runtime, position, POD_RULES.teleport))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -257,9 +251,9 @@ fn apply_impact(
         ImpactResult::Stale => true,
         ImpactResult::Applied => {
             pod.projection
-                .effect(owner, runtime, pod.position, ENERGY_HIT);
+                .effect(owner, runtime, pod.position, POD_RULES.energy_hit);
             pod.projection
-                .effect(owner, runtime, pod.position, DRAW_BLOOD);
+                .effect(owner, runtime, pod.position, POD_RULES.draw_blood);
             true
         }
     }
@@ -371,7 +365,7 @@ pub(super) fn tick(
             }
         } else if now_ms
             .checked_sub(pod.created_ms)
-            .is_some_and(|elapsed| elapsed >= SPAWN_TIME_MS)
+            .is_some_and(|elapsed| elapsed >= POD_RULES.spawn_time_ms)
         {
             if spawn_positions.try_reserve(1).is_err() {
                 index += 1;

@@ -262,10 +262,32 @@ pub fn rule_for_key(key: &str) -> Option<&'static NoveltyRule> {
         .or_else(|| item_uses::rule(id))
 }
 
-pub const GHOSTSILVER_LANTERN_UNLIT: u32 = 23734;
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/ghostsilver-lantern.json"),
+    unlit: u32,
+    keys: [Key;2],
+    lit: u32,
+    effect: u16,
+    cue: Key,
+);
+pub const GHOSTSILVER_LANTERN_KEYS: [&str; 2] = PROFILE.keys;
+pub const GHOSTSILVER_LANTERN_UNLIT: u32 = PROFILE.unlit;
+
+#[test]
+fn loads_lantern() -> Result<(), serde_json::Error> {
+    let data: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../content/items/ghostsilver-lantern.json"
+    ))?;
+    assert_eq!(
+        data["keys"],
+        serde_json::json!(
+            [PROFILE.unlit, PROFILE.lit].map(|id| format!("oteryn:item.tibia.i{id}"))
+        )
+    );
+    Ok(())
+}
 
 pub fn is_ghostsilver_lantern(key: &str) -> bool {
-    matches!(key, "oteryn:item.tibia.i23734" | "oteryn:item.tibia.i23738")
+    PROFILE.keys.contains(&key)
 }
 
 fn ghostsilver_lantern_rule(id: u32) -> Option<&'static NoveltyRule> {
@@ -274,8 +296,8 @@ fn ghostsilver_lantern_rule(id: u32) -> Option<&'static NoveltyRule> {
     RULES
         .get_or_init(|| {
             [
-                (GHOSTSILVER_LANTERN_UNLIT, 23738),
-                (23738, GHOSTSILVER_LANTERN_UNLIT),
+                (GHOSTSILVER_LANTERN_UNLIT, PROFILE.lit),
+                (PROFILE.lit, GHOSTSILVER_LANTERN_UNLIT),
             ]
             .map(|(source, output)| NoveltyRule {
                 item_ids: vec![source],
@@ -283,12 +305,12 @@ fn ghostsilver_lantern_rule(id: u32) -> Option<&'static NoveltyRule> {
                     .into(),
                 kind: NoveltyKind::CarriedTransform,
                 cues: if source == GHOSTSILVER_LANTERN_UNLIT {
-                    vec!["appearance:effect/energyarea".into()]
+                    vec![PROFILE.cue.into()]
                 } else {
                     Vec::new()
                 },
                 effect_ids: if source == GHOSTSILVER_LANTERN_UNLIT {
-                    vec![38]
+                    vec![PROFILE.effect]
                 } else {
                     Vec::new()
                 },

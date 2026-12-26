@@ -1826,7 +1826,10 @@ pub(super) fn shares_ownership(left: &Callback, right: &Callback) -> bool {
 
 /// Both rows can answer one World event.
 pub(super) fn shares_event(left: &Callback, right: &Callback) -> bool {
-    left.trigger == right.trigger && selectors_share_event(&left.selector, &right.selector)
+    left.trigger == right.trigger
+        && selectors_share_event(&left.selector, &right.selector)
+        && !super::quest_scripts::credits(&left.key)
+        && !super::quest_scripts::credits(&right.key)
 }
 
 fn selectors_share_event(left: &Selector, right: &Selector) -> bool {
@@ -1968,8 +1971,11 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                 callback.key
             ));
         }
+        // Dispatch excludes script credits from both use and step selection. Their
+        // keys are still unique, even when several dice outcomes name the same tile.
         if callback.selector.target_definition.is_some()
             || super::live_targets::of(&callback.key).is_some()
+            || super::quest_scripts::credits(&callback.key)
         {
             continue;
         }
@@ -3267,6 +3273,12 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
         .and_then(serde_json::Value::as_object_mut)
     {
         effects.remove("tool_refusal");
+        if let Some(encounter) = effects
+            .get_mut("encounter")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            encounter.remove("busy");
+        }
     }
     let bytes = serde_json::to_vec(&value).map_err(|error| error.to_string())?;
     Ok(Some(Sha256::digest(bytes).into()))

@@ -9,6 +9,9 @@ use crate::gameplay_transport::host::{
 };
 use crate::map::boot::BundleMap;
 use crate::map::view::MapFacts;
+use oteryn_gameplay_dispatch_core::gameplay_transport::{
+    paced_movement::special_movement::SPECIAL_TILES, quest_callbacks::CLEARING,
+};
 use oteryn_gameplay_domain::domain::condition::{ConditionValues, DotElement};
 use oteryn_gameplay_entities::carrier::runtime_actor_periodic::CreatureFieldEntry;
 use oteryn_gameplay_foundation::foundation::condition::ConditionDefinition;
@@ -17,6 +20,39 @@ use oteryn_simulation_determinism::{
 };
 use sha2::{Digest, Sha256};
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MonsterTraps<'a> {
+    silvered: u16,
+    capture_effect: u16,
+    #[serde(borrow)]
+    feroxa: Vec<&'a str>,
+    damaging_health: i64,
+    damage: i64,
+    spent: u16,
+    blood_effect: u16,
+    block_effect: u16,
+    spike_interval_ms: u32,
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TRAPS: std::sync::LazyLock<MonsterTraps<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/items/monster-traps.json"
+    ))
+    .expect("invalid embedded monster-traps")
+});
+
+#[test]
+fn loads_monster_traps() {
+    assert!(
+        TRAPS.silvered != TRAPS.spent
+            && !TRAPS.feroxa.is_empty()
+            && TRAPS.damage > 0
+            && SPECIAL_TILES.reopen.iter().all(|&id| id > 0)
+    );
+}
 pub fn apply_monster_trap_steps(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
@@ -33,7 +69,7 @@ pub fn apply_monster_trap_steps(
             && !protection_zone
         {
             for (key, entry) in entries {
-                if matches!(entry.appearance_id, 2146 | 2148 | 3945 | 44530) {
+                if SPECIAL_TILES.reopen.contains(&entry.appearance_id) {
                     transform_trap(
                         map,
                         key,
@@ -58,7 +94,7 @@ pub fn apply_monster_trap_steps(
         };
         // The Grimvale callback is independent of generic spike-trap PZ/jaw gates.
         for (key, entry) in &destination.entries {
-            if entry.appearance_id == 22059 {
+            if entry.appearance_id == TRAPS.silvered {
                 silvered_trap_hit(runtime, map, step.actor, *key, step.to);
             }
         }
@@ -78,22 +114,21 @@ pub fn apply_monster_trap_steps(
         if let Some((key, _)) = destination
             .entries
             .iter()
-            .find(|(key, entry)| key >> 62 == 2 && entry.appearance_id == 12187)
+            .find(|(key, entry)| key >> 62 == 2 && entry.appearance_id == CLEARING.net)
             && map.overlay.runtime_scope() == runtime.binding().runtime_scope()
-            && runtime
-                .matches_live_creature_identity(step.actor, b"oteryn:creature.travelling_merchant")
+            && runtime.matches_live_creature_identity(step.actor, CLEARING.merchant.as_bytes())
             && map.facts.transform_movement_item_with(
                 *key,
                 map.facts.object_revision(*key),
-                12189,
+                CLEARING.corpse,
                 |current| {
-                    current.appearance_id == 12187
+                    current.appearance_id == CLEARING.net
                         && runtime.remove_encounter_actor(step.actor).is_ok()
                 },
             )
         {
             if let Some(pos) = tile_position(step.to) {
-                map.facts.emit_movement_effect(pos, 45);
+                map.facts.emit_movement_effect(pos, TRAPS.capture_effect);
             }
             continue;
         }
@@ -101,7 +136,7 @@ pub fn apply_monster_trap_steps(
             || destination
                 .entries
                 .iter()
-                .filter(|(_, entry)| entry.appearance_id == 3482)
+                .filter(|(_, entry)| entry.appearance_id == crate::movement::monster_map::JAW_TRAP)
                 .count()
                 > 1
         {
@@ -132,18 +167,13 @@ fn silvered_trap_hit(
         return;
     };
     if map.overlay.runtime_scope() != runtime.binding().runtime_scope()
-        || !matches!(
-            body.state.policy.definition_key.as_str(),
-            "oteryn:creature.feroxa"
-                | "oteryn:creature.feroxa2"
-                | "oteryn:creature.feroxa3"
-                | "oteryn:creature.feroxa4"
-                | "oteryn:creature.feroxa5"
-        )
+        || !TRAPS
+            .feroxa
+            .contains(&body.state.policy.definition_key.as_str())
     {
         return;
     }
-    let damaging = body.maximum_health == 50_000;
+    let damaging = body.maximum_health == TRAPS.damaging_health;
     let committed = if damaging {
         let digest = Sha256::new()
             .chain_update(b"oteryn:feroxa-silvered-trap:v1")
@@ -155,20 +185,20 @@ fn silvered_trap_hit(
         let occurrence: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
         let mut binding = occurrence.as_bytes().to_vec();
         binding.push(0);
-        binding.extend_from_slice(&1_000_i64.to_be_bytes());
+        binding.extend_from_slice(&TRAPS.damage.to_be_bytes());
         runtime.borrow_exact_actor_commit().commit_raw_creature_damage_batch(
             &[actor], oteryn_gameplay_entities::OwnerDamageCommand {
                 target: body.state.policy.definition_key.as_bytes(),
                 occurrence: occurrence.as_bytes(),
                 binding: &binding,
-                damage: 1_000,
+                damage: TRAPS.damage,
             }, |_| {
-                if transform(map, key, 22074) { Ok(()) }
+                if transform(map, key, TRAPS.spent) { Ok(()) }
                 else { Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict) }
             },
         ).is_ok()
     } else {
-        transform(map, key, 22074)
+        transform(map, key, TRAPS.spent)
     };
     if committed
         && let Some(pos) = (|| {
@@ -181,9 +211,9 @@ fn silvered_trap_hit(
     {
         // Qualified client effect bindings: DRAWBLOOD=1, BLOCKHIT=4.
         if damaging {
-            map.facts.emit_movement_effect(pos, 1);
+            map.facts.emit_movement_effect(pos, TRAPS.blood_effect);
         }
-        map.facts.emit_movement_effect(pos, 4);
+        map.facts.emit_movement_effect(pos, TRAPS.block_effect);
     }
 }
 
@@ -235,7 +265,7 @@ fn spike_trap_hit(
             total_min: damage,
             total_max: damage,
             per_tick: damage,
-            interval_ms: 2_000,
+            interval_ms: TRAPS.spike_interval_ms,
             delayed: false,
         },
     ) else {

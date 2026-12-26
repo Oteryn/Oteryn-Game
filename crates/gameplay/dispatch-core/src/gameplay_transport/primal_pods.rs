@@ -11,7 +11,34 @@ use crate::map::overlay::TilePos;
 use std::sync::Arc;
 use std::sync::Mutex;
 
-pub const POD: u16 = 39176; // data/items/items.xml:71987 (00ce02a5 pinned donor).
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PodRules {
+    pub damage_time_ms: u64,
+    pub spawn_time_ms: u64,
+    pub damage_percent: u64,
+    pub pod: u16,
+    pub draw_blood: u16,
+    pub teleport: u16,
+    pub energy_hit: u16,
+    pub damage_bonus: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static POD_RULES: std::sync::LazyLock<PodRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/primal-pods.json"
+    ))
+    .expect("invalid primal-pods content")
+});
+
+#[test]
+fn loads_pod_rules() {
+    assert!(POD_RULES.damage_time_ms < POD_RULES.spawn_time_ms);
+}
+
+// data/items/items.xml:71987 (00ce02a5 pinned donor).
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Pin {
@@ -52,8 +79,12 @@ impl Projection {
     fn remove(&self, position: MovementLocalPosition, key: u64) -> bool {
         match self {
             Self::Source(projection) => projection.remove_pod(position, key),
-            Self::Bundle(index) => tile(position)
-                .is_some_and(|position| index.map().facts.remove_movement_item(position, key, POD)),
+            Self::Bundle(index) => tile(position).is_some_and(|position| {
+                index
+                    .map()
+                    .facts
+                    .remove_movement_item(position, key, POD_RULES.pod)
+            }),
         }
     }
 }

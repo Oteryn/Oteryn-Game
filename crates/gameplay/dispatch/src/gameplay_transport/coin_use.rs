@@ -25,10 +25,8 @@ tokio::task_local! {
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
-const GOLD_CONVERTER: &str = "oteryn:item.tibia.i23722";
-const TEMPORARY_GOLD_CONVERTER: &str = "oteryn:item.tibia.i25719";
-const GOLD_COIN: &str = "oteryn:item.tibia.i3031";
-const PLATINUM_COIN: &str = "oteryn:item.tibia.i3035";
+const GOLD_COIN: &str = Coin::Gold.production_key();
+const PLATINUM_COIN: &str = Coin::Platinum.production_key();
 
 /// Fingerprint of the carried tree; a refused upgrade is retried only after it changes.
 fn inventory_revision(inventory: &ItemUseInventory) -> [u8; 16] {
@@ -44,24 +42,16 @@ fn inventory_revision(inventory: &ItemUseInventory) -> [u8; 16] {
     key
 }
 
-/// Canary items.xml gives every coin converter form charges="500"; the content definitions
+/// Canary items.xml gives every coin converter form the same charges. The content definitions
 /// and the admitted native profiles record the same count. The converters carry no temporal
 /// or transform semantics, so their charge-only facts are formed here and the durable owner
 /// pins them in the timed definitions on first write.
-const CONVERTER_CHARGES: u32 = 500;
 
 fn converter_facts(definition: &TypedDefinitionRef) -> Option<TimedDefinitionFacts> {
-    let converter = matches!(
-        definition.production_key.as_str(),
-        GOLD_CONVERTER
-            | TEMPORARY_GOLD_CONVERTER
-            | MAGIC_CONVERTER_INACTIVE
-            | MAGIC_CONVERTER_ACTIVE
-    );
-    (converter && definition.family == "Item").then_some(())?;
+    (is_coin_converter(definition) && definition.family == "Item").then_some(())?;
     Some(TimedDefinitionFacts {
         definition: definition.clone(),
-        full: TimedValues::new(Some(CONVERTER_CHARGES), None).ok()?,
+        full: TimedValues::new(Some(CONVERTERS.converter_charges), None).ok()?,
         lit_continuous: false,
     })
 }
@@ -91,13 +81,11 @@ fn exchange_refusal(failure: CoinExchangeFailure) -> Option<UseOutcome> {
 }
 
 fn is_coin_converter(definition: &TypedDefinitionRef) -> bool {
-    matches!(
-        definition.production_key.as_str(),
-        GOLD_CONVERTER
-            | TEMPORARY_GOLD_CONVERTER
-            | MAGIC_CONVERTER_INACTIVE
-            | MAGIC_CONVERTER_ACTIVE
-    )
+    is_gold_converter(&definition.production_key)
+        || matches!(
+            definition.production_key.as_str(),
+            MAGIC_CONVERTER_INACTIVE | MAGIC_CONVERTER_ACTIVE
+        )
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -126,7 +114,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .find(|entry| entry.item.item_instance_id == id)?;
         match entry.item.definition.production_key.as_str() {
-            GOLD_CONVERTER | TEMPORARY_GOLD_CONVERTER => Some(Some(not_possible())),
+            key if is_gold_converter(key) => Some(Some(not_possible())),
             MAGIC_CONVERTER_INACTIVE | MAGIC_CONVERTER_ACTIVE => {
                 Some(self.toggle_magic_converter(actor, command, id).await)
             }
@@ -436,8 +424,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(definition) => definition,
                 None => TypedDefinitionRef {
                     family: "Item".into(),
-                    production_key: GOLD_CONVERTER.into(),
-                    revision_ref: native.item_index()?.revision(GOLD_CONVERTER)?.into(),
+                    production_key: CONVERTERS.gold_converter.into(),
+                    revision_ref: native
+                        .item_index()?
+                        .revision(CONVERTERS.gold_converter)?
+                        .into(),
                 },
             };
             let facts = converter_facts(&definition)?;
@@ -487,7 +478,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let converter_definition = converter_definition?;
         // Canary magic_gold_converter.lua L10-21: using it on anything only switches it.
         let tool = match converter_definition.production_key.as_str() {
-            GOLD_CONVERTER | TEMPORARY_GOLD_CONVERTER => CoinConverter::Gold(converter),
+            key if is_gold_converter(key) => CoinConverter::Gold(converter),
             MAGIC_CONVERTER_INACTIVE | MAGIC_CONVERTER_ACTIVE => {
                 return Some(
                     self.toggle_magic_converter(actor, command, converter)
@@ -615,8 +606,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             Some(definition) => definition,
                             None => TypedDefinitionRef {
                                 family: "Item".into(),
-                                production_key: GOLD_CONVERTER.into(),
-                                revision_ref: native.item_index()?.revision(GOLD_CONVERTER)?.into(),
+                                production_key: CONVERTERS.gold_converter.into(),
+                                revision_ref: native
+                                    .item_index()?
+                                    .revision(CONVERTERS.gold_converter)?
+                                    .into(),
                             },
                         };
                         Some((tool, converter_facts(&definition)?))
@@ -833,12 +827,14 @@ mod tests {
     use super::*;
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-    const KEYS: [&str; 4] = [
-        GOLD_CONVERTER,
-        TEMPORARY_GOLD_CONVERTER,
-        MAGIC_CONVERTER_INACTIVE,
-        MAGIC_CONVERTER_ACTIVE,
-    ];
+    fn keys() -> [&'static str; 4] {
+        [
+            CONVERTERS.gold_converter,
+            CONVERTERS.temporary_gold_converter,
+            MAGIC_CONVERTER_INACTIVE,
+            MAGIC_CONVERTER_ACTIVE,
+        ]
+    }
 
     fn charges(semantics: &serde_json::Value) -> Option<u64> {
         semantics["charges"]["value"]["count"]["value"].as_u64()
@@ -885,13 +881,13 @@ mod tests {
             for record in document["records"].as_array().ok_or("records")? {
                 let definition = &record["definition"];
                 let key = definition["identity"]["key"].as_str().ok_or("key")?;
-                if !KEYS.contains(&key) {
+                if !keys().contains(&key) {
                     continue;
                 }
                 seen += 1;
                 assert_eq!(
                     charges(&definition["semantics"]),
-                    Some(u64::from(CONVERTER_CHARGES)),
+                    Some(u64::from(CONVERTERS.converter_charges)),
                     "{key}"
                 );
                 let typed = TypedDefinitionRef {
@@ -903,11 +899,11 @@ mod tests {
                         .into(),
                 };
                 let facts = converter_facts(&typed).ok_or("facts")?;
-                assert_eq!(facts.full.charges(), Some(CONVERTER_CHARGES));
+                assert_eq!(facts.full.charges(), Some(CONVERTERS.converter_charges));
                 assert_eq!(facts.full.remaining_ms(), None);
             }
         }
-        assert_eq!(seen, KEYS.len());
+        assert_eq!(seen, keys().len());
         // The admitted native profiles carry the same budget the carried planner reads.
         let native: serde_json::Value = serde_json::from_slice(&std::fs::read(format!(
             "{root}/spell-native-profiles.json"
@@ -917,16 +913,16 @@ mod tests {
             let key = record["production_definition"]["production_key"]
                 .as_str()
                 .ok_or("key")?;
-            if KEYS.contains(&key) {
+            if keys().contains(&key) {
                 profiled += 1;
                 assert_eq!(
                     charges(&record["semantics"]),
-                    Some(u64::from(CONVERTER_CHARGES)),
+                    Some(u64::from(CONVERTERS.converter_charges)),
                     "{key}"
                 );
             }
         }
-        assert_eq!(profiled, KEYS.len());
+        assert_eq!(profiled, keys().len());
         let coin = TypedDefinitionRef {
             family: "Item".into(),
             production_key: GOLD_COIN.into(),
@@ -935,4 +931,35 @@ mod tests {
         assert!(converter_facts(&coin).is_none());
         Ok(())
     }
+}
+
+fn is_gold_converter(key: &str) -> bool {
+    key == CONVERTERS.gold_converter || key == CONVERTERS.temporary_gold_converter
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConvertersContent {
+    gold_converter: &'static str,
+    temporary_gold_converter: &'static str,
+    converter_charges: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CONVERTERS: std::sync::LazyLock<ConvertersContent> = std::sync::LazyLock::new(|| {
+    let content: ConvertersContent = serde_json::from_str(include_str!(
+        "../../../../../content/items/coin-converters.json"
+    ))
+    .expect("invalid items/coin-converters content");
+    assert!(content.converter_charges > 0);
+    content
+});
+
+#[test]
+fn load_converters_content() {
+    assert_ne!(
+        CONVERTERS.gold_converter,
+        CONVERTERS.temporary_gold_converter
+    );
 }

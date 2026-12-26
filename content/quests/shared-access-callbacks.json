@@ -33,6 +33,7 @@
         "portals": null,
         "item_cycle": null,
         "encounter": {
+          "busy": "A team is already inside the quest room.",
           "minimum_level": 100,
           "players": [
             {

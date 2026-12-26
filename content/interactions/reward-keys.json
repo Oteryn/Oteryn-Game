@@ -1,0 +1,108 @@
+{
+  "container_keys": ["oteryn:item.tibia.i2970", "oteryn:item.tibia.i2971", "oteryn:item.tibia.i2972"],
+  "binding": "crystalserver:door-key/3002",
+  "unique_id": 6093,
+  "item": "oteryn:item.tibia.i2969",
+  "position": {
+    "x": 32802,
+    "y": 31576,
+    "z": 7
+  },
+  "medusa": {
+    "claim": "oteryn:reward-claim.quest.u7_3.the_medusa_quest",
+    "items": [
+      3436,
+      3567,
+      3324
+    ],
+    "appearance": 1983,
+    "position": {
+      "x": 33049,
+      "y": 32399,
+      "z": 10
+    },
+    "unique_id": 6183,
+    "container": 2853,
+    "text_length": 70,
+    "text_digest": "3d95b7c96da6a14a36118fbbd5a8397239e7e3cc9931c5f60f65d136bd72ff27",
+    "line": 2017,
+    "capacity": 8,
+    "storage": "Storage.Quest.U7_3.TheMedusaQuest"
+  },
+  "annihilator_ids": [
+    6085,
+    6086,
+    6087,
+    6088
+  ],
+  "annihilator_achievement": "oteryn:achievement/annihilator",
+  "annihilator_storage": "Storage.Quest.U7_24.TheAnnihilator.Reward",
+  "child_text_id": 6195,
+  "written_texts": [
+    [
+      6013,
+      "oteryn:item.tibia.i2821",
+      "bdeaf6e287079dc867ef991a0d8b2afefae3ffaac3e5c12f189b943581f80263"
+    ],
+    [
+      6112,
+      "oteryn:item.tibia.i2821",
+      "82c070d062d19713a8dcb51b748174e179a9570800e07a316e209d641708119f"
+    ],
+    [
+      6179,
+      "oteryn:item.tibia.i2815",
+      "3d95b7c96da6a14a36118fbbd5a8397239e7e3cc9931c5f60f65d136bd72ff27"
+    ],
+    [
+      6187,
+      "oteryn:item.tibia.i2821",
+      "53dec5b27efa9bdef83a186a77b25230554dbade9ae2ce10cf1858d6a328bff1"
+    ],
+    [
+      6195,
+      "oteryn:item.tibia.i2816",
+      "484f70e524471dc25e2dc695deae9e697aa11497a1d6d7d6d32b2e79f3d7f476"
+    ],
+    [
+      6196,
+      "oteryn:item.tibia.i2821",
+      "feb0cc940641e7a9e502fe1bfe7437958b826ee3938270d5f6217c010e751658"
+    ],
+    [
+      6202,
+      "oteryn:item.tibia.i2836",
+      "c80460595bd34757c3d5065a1af387e1a5af38b8d8c54813d153add07bad182b"
+    ],
+    [
+      6203,
+      "oteryn:item.tibia.i2816",
+      "d066a264757f85fdf15d081a61e5554426884420ac6e67dcb8c4ddc82821c70d"
+    ],
+    [
+      6214,
+      "oteryn:item.tibia.i2820",
+      "41bc61280d076bacf1f1af4d5566c0fecec27a1ef58224a87c1b1e13050bbaf7"
+    ],
+    [
+      6250,
+      "oteryn:item.tibia.i5956",
+      "dd0900f6022f0c8f804fa153ab0c101015fd1d6d5c34b5d39cbc5c510b1c4328"
+    ],
+    [
+      6272,
+      "oteryn:item.tibia.i8117",
+      "28974209eb9e879c26e4f9c92c6ea10918ebaef9d7dcb4a783c15a2bb69824c2"
+    ],
+    [
+      6296,
+      "oteryn:item.tibia.i11699",
+      "ab5fcc7f25cc5e5039b1cdd1cf3dca12fc6e55bcfb9fa43ac0c6d79fc8e06cc4"
+    ],
+    [
+      6500,
+      "oteryn:item.tibia.i2821",
+      "96ac3309e4bc4f53b6d1d45e86b907e5a7ad05475e823960e666e1916a9b4ec0"
+    ]
+  ]
+}

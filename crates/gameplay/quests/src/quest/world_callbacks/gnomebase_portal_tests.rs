@@ -1,4 +1,5 @@
 use super::{Trigger, load_for};
+use crate::quest::quest_scripts::{Check, of_callback};
 
 #[test]
 fn gnomebase_portal_publishes_a_read_only_gate_on_the_existing_track() -> Result<(), String> {
@@ -27,7 +28,26 @@ fn gnomebase_portal_publishes_a_read_only_gate_on_the_existing_track() -> Result
         assert!(gate.minimum <= track.max && track.max <= gate.maximum);
         assert!(portal.return_on_failure);
         assert!(portal.failure_teleport.is_none());
-        assert!(portal.failure_message.is_some());
+        // The script owns the refusal so the portal cannot send it a second time.
+        assert!(portal.failure_message.is_none());
+        let [script] = of_callback(key) else {
+            return Err(format!("expected one script for {key}"));
+        };
+        let [guard] = script.require.as_slice() else {
+            return Err(format!("expected one refusal for {key}"));
+        };
+        assert!(!guard.not);
+        assert!(
+            matches!(&guard.check, Check::Track { track: name, minimum, maximum }
+            if name == &gate.track && *minimum == Some(gate.minimum)
+                && *maximum == Some(track.max))
+        );
+        assert_eq!(
+            guard.message.as_deref(),
+            Some(
+                "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+            )
+        );
         assert!(portal.teleport.is_some());
     }
     Ok(())

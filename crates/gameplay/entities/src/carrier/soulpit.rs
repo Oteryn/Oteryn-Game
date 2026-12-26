@@ -521,7 +521,9 @@ impl ChannelActorCarrier {
             if position.floor != content.entry_start().floor
                 || !ARENA_X.contains(&position.x)
                 || !ARENA_Y.contains(&position.y)
-                || (stack == SoulpitStack::Boss && (position.x, position.y) != (32376, 31144))
+                || (stack == SoulpitStack::Boss
+                    && [position.x, position.y]
+                        != oteryn_gameplay_content::content::soulpit_activity::layout::BOSS)
             {
                 return Err(CarrierError::PositionSnapshotMismatch);
             }

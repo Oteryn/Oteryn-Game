@@ -1,4 +1,5 @@
 //! Durable NPC participant. Only lower-layer request and operation traits cross this boundary.
+use crate::durability::npc_trade::PURCHASE_RULES;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
@@ -217,7 +218,7 @@ impl DurabilityRoot {
                     return Ok(Ok(outcome));
                 }
                 let twist = matches!(&request.service, PurchaseService::Blessing(key)
-                    if key == "oteryn:service.blessing.twist_of_fate");
+                    if key == PURCHASE_RULES.twist_service);
                 let nonpremium_blessing = matches!(&request.service, PurchaseService::Blessing(_))
                     && oteryn_gameplay_content::content::blessing_catalogue::BlessingCatalogue::load()
                         .map_err(|_| DurabilityError::InvalidStoredState)?.blessings.iter()

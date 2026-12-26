@@ -13,19 +13,6 @@ use oteryn_gameplay_foundation::foundation::condition::DamageSegment;
 use oteryn_simulation_determinism::DecisionOccurrenceId;
 use oteryn_simulation_determinism::GameplayDecisionRoot;
 
-pub const CURSE: &str = "oteryn:effect.spell.phosphorus_curse.effect-condition-1";
-
-pub const ROOT: &str = "oteryn:effect.phosphorus.rooting_cloud";
-
-const CURSE_PERIOD: u64 = 12_000_000;
-
-const ROOT_WINDOW: u64 = 6_000_000;
-
-const ROOT_DURATION: u32 = 3_000;
-
-// Native client presentation bindings: CONST_ME_PLANTATTACK.
-const ROOT_CLOUD_EFFECT: u16 = 55;
-
 #[derive(Debug, Default)]
 pub struct Hazards {
     next_curse: u64,
@@ -36,7 +23,7 @@ pub struct Hazards {
 impl Hazards {
     pub(super) fn new(now: u64, level: u8) -> Self {
         Self {
-            next_curse: now.saturating_add(CURSE_PERIOD),
+            next_curse: now.saturating_add(TRIAL.curse_period),
             level,
             root_clouds: Vec::new(),
         }
@@ -62,15 +49,16 @@ impl Hazards {
         self.root_clouds
             .retain(|&(at, deadline)| deadline > now && at != position);
         self.root_clouds
-            .push((position, now.saturating_add(ROOT_WINDOW)));
+            .push((position, now.saturating_add(TRIAL.root_window)));
         // The current Global spoiler identifies a visible rooting cloud. Use
         // the existing Plant Attack effect where its native effect is unavailable.
-        map.facts.emit_movement_effect(tile, ROOT_CLOUD_EFFECT);
-        for seconds in [1, 2, 3, 4, 5] {
+        map.facts
+            .emit_movement_effect(tile, TRIAL.root_cloud_effect);
+        for seconds in TRIAL.cloud_pulses_s {
             map.facts.schedule_movement_effect(
                 now.saturating_add(seconds * 1_000_000),
                 tile,
-                ROOT_CLOUD_EFFECT,
+                TRIAL.root_cloud_effect,
             );
         }
     }
@@ -87,7 +75,7 @@ impl Hazards {
         if self.next_curse > now {
             return;
         }
-        self.next_curse = now.saturating_add(CURSE_PERIOD);
+        self.next_curse = now.saturating_add(TRIAL.curse_period);
         let mut eligible = party.iter().copied().filter(|(actor, session)| {
             runtime
                 .player_control_facts(*actor, *session)
@@ -102,7 +90,7 @@ impl Hazards {
                 state
                     .owned_conditions()
                     .active_at(ConflictKey::Element(DotElement::Cursed), now)
-                    .is_some_and(|active| active.definition().key() == CURSE)
+                    .is_some_and(|active| active.definition().key() == TRIAL.curse)
             })
         }) {
             return;
@@ -112,7 +100,7 @@ impl Hazards {
         };
         let damage_percent = 100 + u32::from(self.level) * 10;
         let Some(curse) = ConditionDefinition::new_damage_schedule(
-            CURSE,
+            TRIAL.curse,
             1,
             DotElement::Cursed,
             DamageSchedule::Fixed {
@@ -122,7 +110,7 @@ impl Hazards {
                     .map(|amount| DamageSegment {
                         count: 1,
                         amount: amount.saturating_mul(damage_percent) / 100,
-                        interval_ms: 2_000,
+                        interval_ms: TRIAL.curse_interval_ms,
                     })
                     .collect(),
             },
@@ -145,11 +133,11 @@ pub(super) fn apply_root(
     now: u64,
 ) -> bool {
     ConditionDefinition::new(
-        ROOT,
+        TRIAL.root,
         1,
         ConditionValues::TimedStatus {
             kind: StatusKind::Rooted,
-            duration_ms: ROOT_DURATION,
+            duration_ms: TRIAL.root_duration,
         },
     )
     .is_some_and(|definition| apply(runtime, states, actor, session, &definition, now))

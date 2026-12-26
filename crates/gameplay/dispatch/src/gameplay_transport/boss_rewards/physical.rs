@@ -5,9 +5,13 @@ use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/items/boss-reward-chest.json"),
+    reward_chest_key: Key,
+);
+
 /// Crystal utils_definitions.hpp:646 ITEM_REWARD_CHEST=19250. The same physical
 /// chest opens the Character's personal store in a boss room and at a depot.
-pub(super) const REWARD_CHEST_KEY: &str = "oteryn:item.tibia.i19250";
+pub(super) const REWARD_CHEST_KEY: &str = PROFILE.reward_chest_key;
 
 pub(super) async fn current_session(
     owner: &ComposedFreshAdmission<'_, '_, '_>,

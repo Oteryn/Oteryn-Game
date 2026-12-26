@@ -1,4 +1,57 @@
 //! What a consumable command retains until its receipt settles.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FluidActions {
+    pub sources: Vec<(u32, u32, u8)>,
+    pub dawnport_town: u32,
+    pub drunk: Vec<u8>,
+    pub drunk_ms: u32,
+    pub poison: u8,
+    pub poison_interval_ms: u32,
+    pub poison_max: u32,
+    pub poison_min: u32,
+    pub poison_initial: u32,
+    pub poison_threshold: u32,
+    pub dawnport_reserve: u32,
+    pub restores: Vec<(u8, ReferencePotionRestore)>,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+pub static FLUIDS: std::sync::LazyLock<FluidActions> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/fluid-actions.json"
+    ))
+    .expect("invalid embedded items/fluid-actions.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_fluids() {
+    assert!(
+        !FLUIDS.sources.is_empty()
+            && FLUIDS.sources.iter().all(|(lo, hi, _)| lo <= hi)
+            && FLUIDS
+                .restores
+                .iter()
+                .all(|(_, r)| r.min > 0 && r.min <= r.max)
+    );
+}
+
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/use-cooldowns.json"),
+    potion_cooldown_ms: u64,
+    food_cooldown_ms: u64,
+    world_action_ms: u64,
+    world_use_with_seconds: u64,
+    wheel_action_ms: u64,
+);
+
+pub const WORLD_ACTION_MS: u64 = PROFILE.world_action_ms;
+
+pub const WORLD_USE_WITH_SECONDS: u64 = PROFILE.world_use_with_seconds;
+
+pub const WHEEL_ACTION_MS: u64 = PROFILE.wheel_action_ms;
+
 pub mod condition_potions;
 pub mod drome_cube;
 pub mod from_memory;
@@ -88,29 +141,35 @@ impl DrinkCondition {
                 1,
                 crate::domain::condition::ConditionValues::TimedStatus {
                     kind: crate::domain::condition::StatusKind::Drunk,
-                    duration_ms: 60_000,
+                    duration_ms: FLUIDS.drunk_ms,
                 },
             ),
             // Crystal 201189f8 data-global/scripts/actions/other/fluids.lua:48-87.
             Self::Poison { dawnport } => {
                 let maximum = if *dawnport {
-                    health.checked_sub(10)?.min(120)
+                    health
+                        .checked_sub(FLUIDS.dawnport_reserve)?
+                        .min(FLUIDS.poison_max)
                 } else {
-                    120
+                    FLUIDS.poison_max
                 };
                 if maximum == 0 {
                     return None;
                 }
-                let initial = if maximum < 15 { maximum.isqrt() } else { 5 };
+                let initial = if maximum < FLUIDS.poison_threshold {
+                    maximum.isqrt()
+                } else {
+                    FLUIDS.poison_initial
+                };
                 ConditionDefinition::new_damage_schedule(
                     "crystal:fluid.poison",
                     1,
                     crate::domain::condition::DotElement::Poison,
                     DamageSchedule::Decreasing {
-                        minimum: 50.min(maximum),
+                        minimum: FLUIDS.poison_min.min(maximum),
                         maximum,
                         initial: Some(initial),
-                        interval_ms: 4_000,
+                        interval_ms: FLUIDS.poison_interval_ms,
                         delayed: true,
                     },
                 )
@@ -126,10 +185,10 @@ pub const ITEMUSE0_RL_01_USES_PER_SECOND: usize = 5;
 pub const ITEMUSE0_RL_04_AMBIGUOUS_MS: u64 = 2_000;
 
 /// Crystal 201189f config.lua.dist:455 / src/lua/creature/actions.cpp:624-627: shared potion delay.
-const POTION_COOLDOWN_MS: u64 = 1_000;
+const POTION_COOLDOWN_MS: u64 = PROFILE.potion_cooldown_ms;
 
 /// The `food` cooldown. `PARITY_PENDING`: no official value.
-const FOOD_COOLDOWN_MS: u64 = 200;
+const FOOD_COOLDOWN_MS: u64 = PROFILE.food_cooldown_ms;
 
 /// The item-use state of one present actor; runtime state only (ITEM-USE-0 §9 item 3).
 #[derive(Debug, Default)]

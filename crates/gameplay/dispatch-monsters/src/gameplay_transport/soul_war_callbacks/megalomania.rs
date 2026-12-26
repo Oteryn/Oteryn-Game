@@ -3,10 +3,9 @@
 use super::*;
 use crate::durability::creature_source_items::MegalomaniaFloodCleanup;
 
-pub(super) use crate::gameplay_transport::host::soul_war::megalomania::{
-    ASPECT, MegalomaniaCallbacks,
-};
-use crate::gameplay_transport::host::soul_war::megalomania::{FORMS, Flood, FloodStage, PURPLE};
+pub(super) use crate::gameplay_transport::host::soul_war::megalomania::MegalomaniaCallbacks;
+use crate::gameplay_transport::host::soul_war::megalomania::{FORMS, Flood, FloodStage};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::megalomania::MEGA_RULES;
 
 pub mod phases;
 mod splinter;
@@ -123,7 +122,7 @@ pub(super) async fn drive(
                         speaker: owner.boss,
                         position,
                         talk_type: 36,
-                        text: "FEEL THE POWER OF MY WRATH!!".into(),
+                        text: MEGA_RULES.wrath.into(),
                         captured_name,
                     });
             }
@@ -151,7 +150,11 @@ pub(super) async fn drive(
                 if flood.stage == FloodStage::AwaitingCommit {
                     return Ok(());
                 }
-                Some((execution_now / 1000).checked_add(8000).ok_or(())?)
+                Some(
+                    (execution_now / 1000)
+                        .checked_add(MEGA_RULES.revert_ms)
+                        .ok_or(())?,
+                )
             } else {
                 None
             };

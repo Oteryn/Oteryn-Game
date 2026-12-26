@@ -17,6 +17,29 @@ use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::spell::combat_batch::OwnerCombatChange;
 use oteryn_protocol_oteryn::damage_element::DamageElement;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reflection {
+    pub creature: String,
+    pub element: String,
+    pub percent: u32,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+pub static REFLECTION: std::sync::LazyLock<Reflection> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/combat/damage-reflection.json"
+    ))
+    .expect("invalid embedded combat/damage-reflection.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_reflection() {
+    assert!(REFLECTION.percent <= 100 && !REFLECTION.creature.is_empty());
+}
+
 // Player splits carry the primary HP loss. Creature splits are clipped against the receipt.
 pub type DamageSplit = (u16, i64, DamageElement, DamageElement);
 
@@ -736,12 +759,13 @@ impl PlayerBatchPreflight {
                     ));
                 }
                 // Crystal's Condensed Sins give a player's death damage back in full.
-                let phase_percent =
-                    if key == Some("death") && definition == b"oteryn:creature.condensed_sins" {
-                        100
-                    } else {
-                        runtime.encounter_reflection(effect.target)
-                    };
+                let phase_percent = if key == Some(REFLECTION.element.as_str())
+                    && definition == REFLECTION.creature.as_bytes()
+                {
+                    REFLECTION.percent
+                } else {
+                    runtime.encounter_reflection(effect.target)
+                };
                 if !healing && amount > 0 && phase_percent != 0 {
                     let reflected_amount = amount
                         .checked_mul(u64::from(phase_percent))

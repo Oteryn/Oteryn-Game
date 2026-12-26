@@ -31,8 +31,40 @@ const SCHEDULE: &str = include_str!("../../../../content/encounters/event-schedu
 /// `data/global.lua:69-73`: the neutral rate of every schedule.
 pub const NEUTRAL_RATE: u32 = 100;
 /// Rapid Respawn multiplier for eligible home spawns.
-pub const RAPID_RESPAWN_RATE: u32 = 500;
-const EXALTATION_OVERLOAD: &str = "Exaltation Overload";
+pub const RAPID_RESPAWN_RATE: u32 =
+    include!("../../../../content/encounters/event-schedule/rapid-respawn-rate.json");
+
+#[test]
+fn rapid_respawn_rate_loads() -> Result<(), serde_json::Error> {
+    let rate: u32 = serde_json::from_str(include_str!(
+        "../../../../content/encounters/event-schedule/rapid-respawn-rate.json"
+    ))?;
+    assert_eq!(rate, RAPID_RESPAWN_RATE);
+    assert!(rate > NEUTRAL_RATE && rate.is_multiple_of(NEUTRAL_RATE));
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EventSelectors {
+    overload: &'static str,
+    excluded_islands: [&'static str; 2],
+}
+
+// Invalid embedded data must never produce partial rules.
+#[allow(clippy::expect_used)]
+static EVENT_SELECTORS: std::sync::LazyLock<EventSelectors> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/encounters/event-schedule/event-selectors.json"
+    ))
+    .expect("invalid encounters/event-schedule/event-selectors")
+});
+
+#[test]
+fn event_selectors_loads() {
+    assert!(EVENT_SELECTORS.excluded_islands[0] != EVENT_SELECTORS.excluded_islands[1]);
+}
+
 const ISLANDS: &str =
     include_str!("../../../../content/world/areas/islands/islands-00000-00062.json");
 /// `spawn_monster.cpp:35-36`: an event-scaled respawn interval stays within 1 s and one day.
@@ -235,7 +267,7 @@ impl Schedule {
                     forge_chance: rate(event.ingame.forgechance),
                     fast_exercise: event.ingame.fastexercise,
                     double_daily_rewards: event.ingame.double_daily_rewards,
-                    exaltation_overload: event.name == EXALTATION_OVERLOAD
+                    exaltation_overload: event.name == EVENT_SELECTORS.overload
                         || event.ingame.exaltation_overload.is_some(),
                     overload_profile: event.ingame.exaltation_overload,
                 },
@@ -434,15 +466,17 @@ fn parse_exclusions(source: &str) -> Option<[Footprint; 2]> {
     }
 
     let islands: Islands = serde_json::from_str(source).ok()?;
-    let mut dawnport = None;
-    let mut rookgaard = None;
+    let mut slots = [None, None];
     for island in islands.records {
         let island = island.declaration;
-        let slot = match island.name.as_str() {
-            "Dawnport" => &mut dawnport,
-            "Rookgaard" => &mut rookgaard,
-            _ => continue,
+        let Some(index) = EVENT_SELECTORS
+            .excluded_islands
+            .iter()
+            .position(|name| *name == island.name)
+        else {
+            continue;
         };
+        let slot = &mut slots[index];
         let footprint = island.footprint?;
         if footprint.min_x > footprint.max_x
             || footprint.min_y > footprint.max_y
@@ -451,7 +485,8 @@ fn parse_exclusions(source: &str) -> Option<[Footprint; 2]> {
             return None;
         }
     }
-    Some([dawnport?, rookgaard?])
+    let [first, second] = slots;
+    Some([first?, second?])
 }
 
 fn exclusions() -> Option<&'static [Footprint; 2]> {
@@ -914,25 +949,38 @@ pub enum ExaltationOverload {
     October2026,
 }
 
+// Keep these getters usable in const contexts. Rows follow the announcement order,
+// with onslaught, ruse and transcendence chances in each row.
+const OVERLOAD_PERMYRIAD: [[u16; 3]; 2] =
+    include!("../../../../content/encounters/event-schedule/overload-permyriad.json");
+
+#[test]
+fn overload_permyriad_loads() -> Result<(), serde_json::Error> {
+    let rows: [[u16; 3]; 2] = serde_json::from_str(include_str!(
+        "../../../../content/encounters/event-schedule/overload-permyriad.json"
+    ))?;
+    assert_eq!(rows, OVERLOAD_PERMYRIAD);
+    assert!(rows.iter().flatten().all(|chance| *chance <= 10_000));
+    Ok(())
+}
+
 impl ExaltationOverload {
-    pub const fn onslaught_permyriad(self) -> u16 {
+    const fn chances(self) -> [u16; 3] {
         match self {
-            Self::January2026 => 400,
-            Self::October2026 => 0,
+            Self::January2026 => OVERLOAD_PERMYRIAD[0],
+            Self::October2026 => OVERLOAD_PERMYRIAD[1],
         }
+    }
+
+    pub const fn onslaught_permyriad(self) -> u16 {
+        self.chances()[0]
     }
 
     pub const fn ruse_permyriad(self) -> u16 {
-        match self {
-            Self::January2026 => 0,
-            Self::October2026 => 400,
-        }
+        self.chances()[1]
     }
 
     pub const fn transcendence_permyriad(self) -> u16 {
-        match self {
-            Self::January2026 => 100,
-            Self::October2026 => 150,
-        }
+        self.chances()[2]
     }
 }

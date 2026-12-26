@@ -140,7 +140,7 @@ fn pick_exchange_fixed_recipe_and_audit_refuse_other_sources() {
 #[test]
 fn present_exchange_exact_recipe_empty_container_and_closed_audit() {
     let mut value = request(NpcTradeSide::Exchange, 1, 0);
-    value.cause.npc_key = present_exchange::NPC.into();
+    value.cause.npc_key = EXCHANGES.seymour.into();
     value.item = facts(
         present_exchange::output().clone(),
         ItemStackClass::NonStackable,
@@ -216,7 +216,7 @@ fn present_exchange_exact_recipe_empty_container_and_closed_audit() {
 #[test]
 fn obsidian_knife_two_inputs_partial_steel_and_closed_audit() {
     let mut value = request(NpcTradeSide::Exchange, 1, 0);
-    value.cause.npc_key = obsidian_knife::NPC.into();
+    value.cause.npc_key = EXCHANGES.uzgod.into();
     value.item = facts(obsidian_knife::knife().clone(), ItemStackClass::NonStackable);
     assert_eq!(priced(&value).unwrap(), (0, 1));
     let entries = [entry(12, 3, obsidian_knife::lance().clone(), 1),

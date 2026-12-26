@@ -80,10 +80,17 @@ pub(super) async fn nested_source(
         .fetch_optional(&mut ***tx).await?)
 }
 
-pub const BLUE_PRESENT: &str = "oteryn:item.tibia.i6570";
-pub(super) const BLUE_PRESENT_RECIPE: &str = "oteryn:reward-bag.event_6570";
-pub const RED_CHRISTMAS_BUNDLE: &str = "oteryn:item.tibia.i6506";
-pub(super) const RED_CHRISTMAS_BUNDLE_RECIPE: &str = "oteryn:reward-bag.event_6506";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/items/event-container-recipes.json"),
+    blue_present: Key,
+    blue_present_recipe: Key,
+    red_christmas_bundle: Key,
+    red_christmas_bundle_recipe: Key,
+);
+
+pub const BLUE_PRESENT: &str = PROFILE.blue_present;
+pub(super) const BLUE_PRESENT_RECIPE: &str = PROFILE.blue_present_recipe;
+pub const RED_CHRISTMAS_BUNDLE: &str = PROFILE.red_christmas_bundle;
+pub(super) const RED_CHRISTMAS_BUNDLE_RECIPE: &str = PROFILE.red_christmas_bundle_recipe;
 
 pub(super) struct DropAdmission<'a> {
     pub(super) target: &'a LoopGround,

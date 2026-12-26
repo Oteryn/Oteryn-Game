@@ -1,5 +1,11 @@
 //! Source-specific authored phase state registry, with actual pinned Crystal participant bindings.
 //! Does NOT assert a donor Lua producer or full shared-life/spawn/quest implementation.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/bone-overlord.json",
+    participants: [(Key,Key,Key,u64); 5],
+}
+
 use crate::bosses::bone_overlord::native_owner::{BoneOverlordCarrierExt, BoneSharedCarrierExt};
 use crate::content::{
     ProjectReferenceRecord, ProjectV2AuthoringProfile, ProjectV2AuthoringProfileData as Data,
@@ -31,41 +37,10 @@ fn register_bone_phase(
     if runtime.content_pin().server_artifact_digest() != artifact_digest {
         return Err(BonePhaseError::ContentChanged);
     }
-    for (slug, name, file, hp) in [
-        (
-            "elyrax_s_soulcage",
-            "Elyrax's Soulcage",
-            "elyraxs_soulcage.lua",
-            120000,
-        ),
-        (
-            "myzareth_s_soulcage",
-            "Myzareth's Soulcage",
-            "myzareths_soulcage.lua",
-            120000,
-        ),
-        (
-            "scarith_s_soulcage",
-            "Scarith's Soulcage",
-            "scariths_soulcage.lua",
-            120000,
-        ),
-        (
-            "zharvorin_s_soulcage",
-            "Zharvorin's Soulcage",
-            "zharvorins_soulcage.lua",
-            120000,
-        ),
-        (
-            "bonelord_s_phylactery",
-            "Bonelord's Phylactery",
-            "bonelords_phylactery.lua",
-            50000,
-        ),
-    ] {
+    for (key, name, file, hp) in FACTS.participants {
         let target = Ref {
             family: ProjectV2Family::Creature,
-            key: format!("oteryn:creature.{slug}"),
+            key: key.into(),
             revision: "definition-r1".into(),
         };
         if records.iter().filter(|r|matches!(r,ProjectReferenceRecord::Creature{identity,..} if identity.family=="Creature" && identity.key==target.key && identity.revision==target.revision)).count()!=1 {return Err(BonePhaseError::InvalidSource)}
@@ -143,13 +118,7 @@ pub fn register_bone_phase_shared(
     map_fence
         .qualifies_current_content(scope, binding.scope_generation(), map)
         .map_err(|_| BonePhaseError::ContentChanged)?;
-    let keys = [
-        "oteryn:creature.elyrax_s_soulcage",
-        "oteryn:creature.myzareth_s_soulcage",
-        "oteryn:creature.scarith_s_soulcage",
-        "oteryn:creature.zharvorin_s_soulcage",
-        "oteryn:creature.bonelord_s_phylactery",
-    ];
+    let keys = FACTS.participants.map(|row| row.0);
     let actors = [cages[0], cages[1], cages[2], cages[3], phylactery];
     for i in 0..5 {
         if placements[..i].contains(&placements[i]) {

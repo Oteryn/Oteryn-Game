@@ -1,6 +1,6 @@
 //! Closed barter validates each existing typed BURN/MINT line with the NPC Trade validator.
 use super::*;
-use crate::durability::npc_trade::yeo::{GLOO, NPC, SHRIMP};
+use crate::durability::npc_trade::yeo::{GLOO, GLOO_COUNT, NPC, SHRIMP, SHRIMP_COUNT, UNIT_PRICE};
 pub(super) fn check(value: &OneItemNpcTradeV1) -> Result<(), AuditError> {
     if value.shopping_bag.is_some()
         || value.include_equipped
@@ -14,7 +14,7 @@ pub(super) fn check(value: &OneItemNpcTradeV1) -> Result<(), AuditError> {
     if cause.npc_key != NPC
         || cause.side != SIDE_BUY
         || value.quantity != 1
-        || value.unit_price != 0
+        || value.unit_price != UNIT_PRICE
         || value.total_gold_units != 0
         || value.burned_gold_units != 0
         || value.minted_gold_units != 0
@@ -31,7 +31,7 @@ pub(super) fn check(value: &OneItemNpcTradeV1) -> Result<(), AuditError> {
         .iter()
         .take_while(|line| line.kind == LINE_ITEM_BURN)
         .count();
-    if !(1..=10).contains(&burns) || value.lines.len() != burns + 1 {
+    if !(1..=SHRIMP_COUNT as usize).contains(&burns) || value.lines.len() != burns + 1 {
         return Err(AuditError::InvalidInput);
     }
     let mut paid = 0u32;
@@ -57,14 +57,14 @@ pub(super) fn check(value: &OneItemNpcTradeV1) -> Result<(), AuditError> {
         input.lines = vec![line.clone()];
         check_ordinary_npc_trade(&input)?;
     }
-    if paid != 10 {
+    if paid != SHRIMP_COUNT {
         return Err(AuditError::InvalidInput);
     }
     let output = value.lines.last().ok_or(AuditError::InvalidInput)?;
     let after = output.after.as_ref().ok_or(AuditError::InvalidInput)?;
     let definition = after.definition.as_ref().ok_or(AuditError::InvalidInput)?;
     if output.kind != LINE_ITEM_MINT
-        || after.quantity != 1
+        || after.quantity != GLOO_COUNT
         || definition.family != "Item"
         || definition.production_key != GLOO
         || definition.revision_ref != "definition-r1"

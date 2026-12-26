@@ -24,73 +24,47 @@ pub struct MemorialEntry {
     pub phrase: &'static str,
     pub instructions: &'static str,
 }
-const GOLDEN: &[MemorialEntry] = &[
-    MemorialEntry {
-        key: "oteryn:outfit.golden",
-        label: "Golden armour",
-        npc: "King Tibianus",
-        male: 1210,
-        female: 1211,
-        phrase: "outfit",
-        instructions: "Outfit -> Yes -> Armour -> read server quote -> Yes. Accepted base price: 100,000 gold.",
-    },
-    MemorialEntry {
-        key: "oteryn:outfit.golden",
-        label: "Golden boots (addon 1)",
-        npc: "King Tibianus",
-        male: 1210,
-        female: 1211,
-        phrase: "outfit",
-        instructions: "Outfit -> Yes -> Boots -> read server quote -> Yes. Accepted price: 50,000 gold; base required.",
-    },
-    MemorialEntry {
-        key: "oteryn:outfit.golden",
-        label: "Golden helmet (addon 2)",
-        npc: "King Tibianus",
-        male: 1210,
-        female: 1211,
-        phrase: "outfit",
-        instructions: "Outfit -> Yes -> Helmet -> read server quote -> Yes. Accepted price: 50,000 gold; boots required.",
-    },
-];
-const TOKENS: &[MemorialEntry] = &[
-    MemorialEntry {
-        key: "oteryn:outfit.soil_guardian",
-        label: "Soil Guardian outfit",
-        npc: "Gnomally",
-        male: 516,
-        female: 514,
-        phrase: "basic soil guardian outfit",
-        instructions: "20 major crystalline tokens. Read the NPC quote, then Yes. Use the received outfit item from your inventory.",
-    },
-    MemorialEntry {
-        key: "oteryn:outfit.soil_guardian",
-        label: "Soil Guardian first addon",
-        npc: "Gnomally",
-        male: 516,
-        female: 514,
-        phrase: "addition to the soil guardian outfit",
-        instructions: "70 minor crystalline tokens. Read the NPC quote, then Yes. Use the received addon item from your inventory.",
-    },
-    MemorialEntry {
-        key: "oteryn:outfit.crystal_warlord",
-        label: "Crystal Warlord outfit",
-        npc: "Gnomally",
-        male: 512,
-        female: 513,
-        phrase: "basic crystal warlord outfit",
-        instructions: "20 major crystalline tokens. Read the NPC quote, then Yes. Use the received outfit item from your inventory.",
-    },
-    MemorialEntry {
-        key: "oteryn:outfit.crystal_warlord",
-        label: "Crystal Warlord first addon",
-        npc: "Gnomally",
-        male: 512,
-        female: 513,
-        phrase: "addition to the crystal warlord armor outfit",
-        instructions: "70 minor crystalline tokens. Read the NPC quote, then Yes. Use the received addon item from your inventory.",
-    },
-];
+type Text = &'static str;
+type Offer = (Text, Text, Text, u32, u32, Text, Text);
+struct Memorial {
+    golden: [MemorialEntry; 3],
+    tokens: [MemorialEntry; 4],
+    replies: [Text; 5],
+}
+
+static MEMORIAL: std::sync::LazyLock<Memorial> = std::sync::LazyLock::new(|| {
+    let (golden, tokens, replies): ([Offer; 3], [Offer; 4], [Text; 5]) =
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../content/cosmetics/outfits/memorial-offers.json"
+        )))
+        .unwrap_or_else(|error| unreachable!("Invalid memorial offers: {error}"));
+    let entry = |(key, label, npc, male, female, phrase, instructions)| MemorialEntry {
+        key,
+        label,
+        npc,
+        male,
+        female,
+        phrase,
+        instructions,
+    };
+    Memorial {
+        golden: golden.map(entry),
+        tokens: tokens.map(entry),
+        replies,
+    }
+});
+
+#[test]
+fn memorial_offers_load() {
+    for offer in MEMORIAL.golden.iter().chain(&MEMORIAL.tokens) {
+        assert!(offer.key.starts_with("oteryn:outfit."));
+        assert!(offer.male > 0 && offer.female > 0);
+        assert!(!offer.npc.is_empty() && !offer.phrase.is_empty());
+    }
+    assert!(MEMORIAL.replies.iter().all(|reply| !reply.is_empty()));
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MemorialPanel {
     pub open: bool,
@@ -103,7 +77,11 @@ pub struct MemorialPanel {
 }
 impl MemorialPanel {
     fn entries(&self) -> &'static [MemorialEntry] {
-        if self.tokens { TOKENS } else { GOLDEN }
+        if self.tokens {
+            &MEMORIAL.tokens
+        } else {
+            &MEMORIAL.golden
+        }
     }
     pub fn offer(&self) -> &'static MemorialEntry {
         &self.entries()[self.selected % self.entries().len()]
@@ -136,13 +114,14 @@ impl MemorialPanel {
         }
     }
     pub fn phrase(&self, action: MemorialAction) -> Option<&'static str> {
+        let [yes, no, armour, boots, helmet] = MEMORIAL.replies;
         match action {
             MemorialAction::Ask => Some(self.offer().phrase),
-            MemorialAction::Yes => Some("yes"),
-            MemorialAction::No => Some("no"),
-            MemorialAction::Armour if !self.tokens => Some("armor"),
-            MemorialAction::Boots if !self.tokens => Some("boots"),
-            MemorialAction::Helmet if !self.tokens => Some("helmet"),
+            MemorialAction::Yes => Some(yes),
+            MemorialAction::No => Some(no),
+            MemorialAction::Armour if !self.tokens => Some(armour),
+            MemorialAction::Boots if !self.tokens => Some(boots),
+            MemorialAction::Helmet if !self.tokens => Some(helmet),
             _ => None,
         }
     }

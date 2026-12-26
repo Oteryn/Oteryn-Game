@@ -2,21 +2,8 @@
 use super::*;
 use crate::map::floor::{self, BundleDoors};
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::make_believe::{CARGO_CRATE_DISGUISE};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::make_believe::{VOYAGE, salgadora, ship_hold};
 
-const SHIP_HOLD: MovementLocalPosition = MovementLocalPosition {
-    x: 34011,
-    y: 32475,
-    floor: 6,
-};
-const SALGADORA: MovementLocalPosition = MovementLocalPosition {
-    x: 34010,
-    y: 32476,
-    floor: 6,
-};
-const STORY: &str = "oteryn:quest-progress/make-believe/story";
-const STOREHOUSE: &str = "oteryn:quest-progress/make-believe/storehouse";
-const DEPARTED_AT: &str = "oteryn:quest-progress/make-believe/departed-at";
-const VOYAGE_SECONDS: i64 = 6;
 const ARRIVALS_PER_TURN: usize = 4;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -24,10 +11,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let sessions = self.states.quest_sessions.lock().ok()?;
         let state = sessions.get(&session)?.copy.as_ref()?;
         let tracks = state.tracks();
-        if tracks.get(STORY) != Some(&2) || tracks.get(STOREHOUSE) != Some(&1) {
+        if tracks.get(VOYAGE.story) != Some(&VOYAGE.story_stage)
+            || tracks.get(VOYAGE.storehouse) != Some(&VOYAGE.storehouse_stage)
+        {
             return None;
         }
-        tracks.get(DEPARTED_AT).copied().filter(|&stamp| stamp > 0)
+        tracks
+            .get(VOYAGE.departed_at)
+            .copied()
+            .filter(|&stamp| stamp > 0)
     }
 
     pub(in crate::gameplay_transport) fn make_believe_awaits_arrival(
@@ -35,7 +27,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         at: MovementLocalPosition,
     ) -> bool {
-        at == SHIP_HOLD && self.make_believe_departure(session).is_some()
+        at == ship_hold() && self.make_believe_departure(session).is_some()
     }
 
     pub(in crate::gameplay_transport) async fn drain_make_believe_arrivals(&self) {
@@ -48,7 +40,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             census
                 .into_iter()
                 .filter_map(|(actor, at, session)| {
-                    if at.position() != SHIP_HOLD {
+                    if at.position() != ship_hold() {
                         return None;
                     }
                     let departed = self.make_believe_departure(session)?;
@@ -64,7 +56,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         for (actor, session, departed) in sailors
             .into_iter()
-            .filter(|&(_, _, stamp)| now.saturating_sub(stamp) >= VOYAGE_SECONDS)
+            .filter(|&(_, _, stamp)| now.saturating_sub(stamp) >= VOYAGE.voyage_seconds)
             .take(ARRIVALS_PER_TURN)
         {
             let Some((permit, optional_pvp)) = self
@@ -77,7 +69,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(before) = runtime.read_actor_position(actor) else {
                 continue;
             };
-            if before.position() != SHIP_HOLD
+            if before.position() != ship_hold()
                 || self.make_believe_departure(session) != Some(departed)
                 || states.is_dead(actor)
                 || !states.spell_idle(&runtime, actor, session)
@@ -96,7 +88,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
                 session,
                 before,
-                SALGADORA,
+                salgadora(),
                 pz_blocked,
                 &doors,
             ) else {
@@ -112,7 +104,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
                 self.states
                     .chat
-                    .push_quest_feedback(session, "The supply ship has arrived in Salgadora.");
+                    .push_quest_feedback(session, VOYAGE.arrival);
             }
         }
     }

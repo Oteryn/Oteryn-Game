@@ -3,6 +3,7 @@
 use super::BundleCollisionIndexExt;
 use super::MapFacts;
 use super::*;
+use crate::gameplay_transport::npc_command::dialogue::encounters::TEXT as LINES;
 use oteryn_gameplay_encounters::bosses::phase_controller::NativePhaseOwner;
 use oteryn_gameplay_encounters::bosses::phase_controller::Plan;
 use oteryn_gameplay_encounters::bosses::phase_controller::Role;
@@ -14,23 +15,27 @@ use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_gameplay_quests::quest::world_callbacks::TimedInteraction;
 use oteryn_gameplay_quests::quest::world_callbacks::TimedMechanic;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/bosses/timed-phases.json"),
+    dream_catcher: u16,
+    empty_pole: u16,
+    faceless: Key,
+    spectres: [Key; 3],
+    nightmare: Key,
+);
 const FACELESS: [Role; 1] = [Role {
-    creature: "oteryn:creature.faceless_bane",
+    creature: PROFILE.faceless,
     after: 0,
 }];
 
-const FACELESS_SPECTRES: [&str; 3] = [
-    "oteryn:creature.burster_spectre",
-    "oteryn:creature.gazer_spectre",
-    "oteryn:creature.ripper_spectre",
-];
+const FACELESS_SPECTRES: [&str; 3] = PROFILE.spectres;
 
-pub const DREAM_CATCHER: u16 = 29276;
+pub const DREAM_CATCHER: u16 = PROFILE.dream_catcher;
+pub const EMPTY_POLE: u16 = PROFILE.empty_pole;
 
 const SLEEP_EFFECT: u16 = 33;
 
 const NIGHTMARE: [Role; 1] = [Role {
-    creature: "oteryn:creature.the_nightmare_beast",
+    creature: PROFILE.nightmare,
     after: 0,
 }];
 
@@ -340,10 +345,8 @@ impl ActivePhase {
                     if *announced != Some((holder, stage)) {
                         *announced = Some((holder, stage));
                         let message = match stage {
-                            CurseStage::First => "The beast's curse makes you a Spectre.",
-                            CurseStage::Second => {
-                                "You are a Phantasm. Pass the curse before it ejects you!"
-                            }
+                            CurseStage::First => LINES.timed_spectre,
+                            CurseStage::Second => LINES.timed_phantasm,
                             CurseStage::Eject => return Err(CarrierError::PlanConflict),
                         };
                         feedback.push((session, message));
@@ -367,7 +370,7 @@ impl ActivePhase {
                 {
                     *next_sleep_ms = now_ms.saturating_add(1_000);
                     *announced = Some((actor, CurseStage::First));
-                    feedback.push((session, "The beast laid a terrible curse on you!"));
+                    feedback.push((session, LINES.timed_curse));
                 }
             }
         }

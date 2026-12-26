@@ -1,4 +1,13 @@
 //! Exact source startup selectors applied without rewriting binary map assets.
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../../content/movement/source-bindings.json",
+    dragon_corpse_hole: (u16,u16,i8),
+    flame: u16,
+    draconia: [(u16,u16,i8,u16); 6],
+    gate: (u16,u16,i8,u16),
+    gate_action: u16,
+}
+
 use super::{Attrs, TilePos};
 use serde::Deserialize;
 use std::sync::OnceLock;
@@ -6,7 +15,7 @@ use std::sync::OnceLock;
 /// The retained Tombs flames are walkable magic forcefields. The WorldObject
 /// collision fact for 1959 is non-solid, but the retained B3 uses Item keys.
 pub(super) fn walkable_coal_basin_flame(pos: TilePos, ordinal: usize, appearance: u16) -> bool {
-    appearance == 1959
+    appearance == FACTS.flame
         && ordinal == 1
         && oteryn_gameplay_quests::quest::world_callbacks::ground_add::moves_from(
             oteryn_gameplay_quests::quest::world_callbacks::Position {
@@ -17,10 +26,9 @@ pub(super) fn walkable_coal_basin_flame(pos: TilePos, ordinal: usize, appearance
         )
 }
 /// Crystal items.xml:1002–1006 defines the dug Bear Cave ground's down flag.
-pub(super) const DRAGON_CORPSE_HOLE: TilePos = TilePos {
-    x: 32166,
-    y: 32216,
-    floor: -8,
+pub(super) const DRAGON_CORPSE_HOLE: TilePos = {
+    let (x, y, floor) = FACTS.dragon_corpse_hole;
+    TilePos { x, y, floor }
 };
 
 #[derive(Deserialize)]
@@ -37,15 +45,9 @@ struct Binding {
 
 /// Crystal door_key.lua:9–62 assigns the carried number to these loose silver keys.
 pub(super) fn loose_draconia_key(position: TilePos, attrs: &Attrs) -> Option<u16> {
-    let number = match (position.x, position.y, position.floor) {
-        (32794, 31572, -7) => 3001,
-        (32790, 31593, -7) => 3003,
-        (32807, 31576, -6) => 3004,
-        (32792, 31590, -6) => 3005,
-        (32801, 31579, -6) => 3006,
-        (32813, 31576, -5) => 3007,
-        _ => return None,
-    };
+    let number = FACTS.draconia.into_iter().find_map(|(x, y, floor, n)| {
+        ((x, y, floor) == (position.x, position.y, position.floor)).then_some(n)
+    })?;
     (*attrs
         == Attrs {
             action: Some(number),
@@ -77,8 +79,8 @@ pub(super) fn apply(position: TilePos, appearance: u16, house: u32, attrs: &mut 
     }
     // Crystal 201189f8 startup/tables/door_level.lua:76,105 (Koshei’s level-40 gate).
     // The retained B3 tile has the closed gate at ordinal 1 without its action.
-    if (position.x, position.y, position.floor, appearance) == (33271, 32418, -12, 5120) {
-        attrs.action.get_or_insert(1040);
+    if (position.x, position.y, position.floor, appearance) == FACTS.gate {
+        attrs.action.get_or_insert(FACTS.gate_action);
     }
     for binding in &capture.bindings {
         if binding.item != appearance

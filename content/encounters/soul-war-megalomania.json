@@ -1,0 +1,11 @@
+{
+  "name": "Goshnar's Megalomania",
+  "wrath": "FEEL THE POWER OF MY WRATH!!",
+  "vulnerable": "THE DEATH OF ASPECTS DIMINISHES GOSHNAR'S POWER AND HE TURNS VULNERABLE!",
+  "rage": "ENOUGH! I WILL MAKE YOU SUFFER FOR YOUR INSOLENCE! NOW - I - WILL - ANIHILATE - YOU!",
+  "restored": "GOSHNAR REGAINED ENOUGH POWER TO TURN INVULNERABLE AGAIN!",
+  "necromantic_focus": "oteryn:creature.necromantic_focus",
+  "revert_ms": 8000,
+  "first_look": 1303,
+  "last_look": 1307
+}

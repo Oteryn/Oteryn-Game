@@ -20,8 +20,8 @@ import grizzly_shop_profiles as accepted
 
 sys.path.insert(0, str(ROOT / "tools/content-schema/quest-authoring"))
 import m07_lion_flower_profile as lion_flower
-import qmech_m39
 import q115_dream_warden
+import qmech_m39
 import questl2_ready
 
 IDS = {

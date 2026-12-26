@@ -17,11 +17,12 @@ use crate::foundation::owner_timer::OwnerTimerLane;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::owner_timer::TimerFamily;
 
-const BASE: &[u8] = b"oteryn:creature.the_time_guardian";
+use oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven as forms;
+const BASE: &[u8] = forms::BASE.as_bytes();
 
-const FIRE: &[u8] = b"oteryn:creature.the_blazing_time_guardian";
+const FIRE: &[u8] = forms::BLAZING.as_bytes();
 
-const ICE: &[u8] = b"oteryn:creature.the_freezing_time_guardian";
+const ICE: &[u8] = forms::FREEZING.as_bytes();
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Family;
@@ -68,10 +69,7 @@ fn at(frame: PublishedWorldSourceFrame, point: [i32; 3]) -> Result<MovementLocal
 }
 
 fn is_pair(p: &ProfileAbilityProposal) -> bool {
-    matches!(
-        p.ability.key.as_str(),
-        "oteryn:ability.spell.time_guardian" | "oteryn:ability.spell.time_guardiann"
-    )
+    GUARDIAN.abilities.contains(&p.ability.key.as_str())
 }
 
 fn binding(occurrence: &str, target: crate::foundation::ExactActorRef, health: i64) -> Vec<u8> {
@@ -269,7 +267,7 @@ impl NativeTimeGuardian {
                 ))
                 .ok_or(())?;
             // Original script draws before its floor guard; alternate guards first.
-            if alternate && source_at[2] != 14 {
+            if alternate && source_at[2] != GUARDIAN.alternate_first[2] {
                 self.memos.insert(
                     p.issuer,
                     p.ability.clone(),
@@ -291,19 +289,19 @@ impl NativeTimeGuardian {
             )
             .map_err(|_| ())?;
             let index = oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(draw, 1, 2);
-            if source_at[2] == 14 {
+            if source_at[2] == GUARDIAN.alternate_first[2] {
                 let parking = at(
                     context.source_frame(),
                     if alternate {
                         if index == 1 {
-                            [32810, 32664, 14]
+                            GUARDIAN.alternate_first
                         } else {
-                            [32815, 32664, 14]
+                            GUARDIAN.alternate_second
                         }
                     } else if index == 1 {
-                        [32980, 31664, 13]
+                        GUARDIAN.first
                     } else {
-                        [32975, 31664, 13]
+                        GUARDIAN.second
                     },
                 )?;
                 if exists(map, runtime, parking, &context).await?
@@ -316,8 +314,9 @@ impl NativeTimeGuardian {
                     }
                     self.pending.try_reserve(1).map_err(|_| ())?;
                     let key = self.next.checked_add(1).ok_or(())?;
-                    let deadline =
-                        SemanticTimeMicros::from_micros(now.checked_add(30_000_000).ok_or(())?);
+                    let deadline = SemanticTimeMicros::from_micros(
+                        now.checked_add(GUARDIAN.return_us).ok_or(())?,
+                    );
                     self.timers
                         .as_mut()
                         .ok_or(())?
@@ -383,4 +382,32 @@ impl NativeTimeGuardian {
         }
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GuardianContent {
+    #[serde(borrow)]
+    abilities: Vec<&'static str>,
+    alternate_first: [i32; 3],
+    alternate_second: [i32; 3],
+    first: [i32; 3],
+    second: [i32; 3],
+    return_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static GUARDIAN: std::sync::LazyLock<GuardianContent> = std::sync::LazyLock::new(|| {
+    let content: GuardianContent = serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/time-guardian-phases.json"
+    ))
+    .expect("invalid encounters/time-guardian-phases content");
+    assert_eq!(content.alternate_first[2], content.alternate_second[2]);
+    content
+});
+
+#[test]
+fn load_guardian_content() {
+    assert!(!GUARDIAN.abilities.is_empty());
 }

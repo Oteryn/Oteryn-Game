@@ -38,7 +38,7 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
     let Some(rule) = plan.selected_rule_keys.first() else {
         return Ok(Err(RewardClaimMintError::InvalidInput));
     };
-    let claim_key = if plan.quest == "oteryn:quest.bigfoot_s_burden_quest" {
+    let claim_key = if plan.quest == crate::durability::quest_world_callback::QUEST_ITEMS.bigfoot {
         // The NPC source trigger checks the same rule and command-bound claim key.
         sqlx::query_scalar("SELECT game_quest_npc_reward_claim_key($1,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric)")
             .bind(serde_json::json!({"quest": plan.quest}))

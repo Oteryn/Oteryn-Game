@@ -12,6 +12,7 @@ use super::item_transfer::{CurrentCharacterItemFence, definition_message};
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::spell_owner_commit::SpellLanePermit;
 use super::{DurabilityError, DurabilityRoot};
+use crate::durability::item_mint::DEATH_ITEMS;
 use crate::foundation::RuntimeScopeRefV1;
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
@@ -20,7 +21,6 @@ use sqlx::{PgConnection, Row};
 const NECKLACE_SLOT: u8 = 7;
 const BACKPACK_SLOT: u8 = 9;
 // Tibia manual §characters, §Death, capture 2026-09-28: a fresh empty bag.
-const REPLACEMENT_BAG: &str = "oteryn:item.tibia.i2853";
 
 pub mod audit;
 mod recovery;
@@ -528,7 +528,7 @@ async fn write(
             world_id: world_id.as_bytes().to_vec(),
             definition: Some(mint::OneItemTypedDefinitionRevisionV1 {
                 family: "Item".into(),
-                production_key: REPLACEMENT_BAG.into(),
+                production_key: DEATH_ITEMS.replacement_bag.into(),
                 revision_ref: "definition-r1".into(),
             }),
             quantity: 1,

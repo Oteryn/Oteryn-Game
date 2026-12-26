@@ -8,24 +8,89 @@ use crate::foundation::ThinkOccurrence;
 use sha2::Digest;
 use sha2::Sha256;
 
-const ANOMALY: &str = "oteryn:creature.anomaly";
-
-pub const CHARGED_ANOMALY: &str = "oteryn:creature.charged_anomaly";
-
 /// Health percent at which the Anomaly of each stage turns into its charged form.
-const ANOMALY_THRESHOLDS: [i128; 4] = [75, 50, 25, 5];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeathScriptsContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    pub anomaly_thresholds: [i128; 4],
+    pub anomaly_removed: [i64; 4],
+    pub anomaly_transform_tiles: [[i32; 3]; 5],
+    pub events: [&'static str; 6],
+    pub outburst_tile: [[i32; 3]; 1],
+    pub capsule_heal: [i64; 2],
+    pub ragiaz_tiles: [[i32; 3]; 2],
+    pub summons: [&'static str; 4],
+    pub mounted_forms: [&'static str; 2],
+    pub shielded_forms: [&'static str; 1],
+    pub charged_anomaly: &'static str,
+    pub anomaly: &'static str,
+    pub charging_outburst: &'static str,
+    pub bone_capsule: &'static str,
+    pub disgusting_ooze: &'static str,
+    pub possessed_tree: &'static str,
+    pub mounted_thorn_knight: &'static str,
+    pub outburst: &'static str,
+    pub spark_of_destruction: &'static str,
+    pub ragiaz: &'static str,
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static SCRIPTS: std::sync::LazyLock<DeathScriptsContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/death-scripts.json"
+    ))
+    .expect("invalid death scripts content")
+});
 
-/// Health missing from the returning Anomaly, by the number of the charged form that died.
-const ANOMALY_REMOVED: [i64; 4] = [72_500, 145_000, 217_500, 275_500];
-
-/// The four sparks and then the charged form.
-const ANOMALY_TRANSFORM_TILES: [[i32; 3]; 5] = [
-    [32267, 31253, 14],
-    [32274, 31255, 14],
-    [32274, 31249, 14],
-    [32267, 31249, 14],
-    [32271, 31249, 14],
-];
+#[test]
+fn death_scripts_content_invariants() {
+    assert_eq!(SCRIPTS.anomaly_thresholds.len(), 4);
+    assert!(SCRIPTS.anomaly_thresholds.windows(2).all(|w| w[0] > w[1]));
+    assert_eq!(SCRIPTS.anomaly_removed.len(), 4);
+    assert!(SCRIPTS.anomaly_removed.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(SCRIPTS.anomaly_transform_tiles.len(), 5);
+    assert!(
+        SCRIPTS
+            .anomaly_transform_tiles
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !SCRIPTS.anomaly_transform_tiles[..i]
+                .iter()
+                .any(|prior| prior == row))
+    );
+    assert_eq!(SCRIPTS.events.len(), 6);
+    assert!(
+        SCRIPTS
+            .events
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !SCRIPTS.events[..i].iter().any(|prior| prior == row))
+    );
+    assert_eq!(SCRIPTS.outburst_tile.len(), 1);
+    assert!(SCRIPTS.outburst_tile.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(SCRIPTS.ragiaz_tiles.len(), 2);
+    assert!(SCRIPTS.ragiaz_tiles.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(SCRIPTS.summons.len(), 4);
+    assert!(SCRIPTS.summons.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(SCRIPTS.mounted_forms.len(), 2);
+    assert!(
+        SCRIPTS
+            .mounted_forms
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !SCRIPTS.mounted_forms[..i].iter().any(|prior| prior == row))
+    );
+    assert_eq!(SCRIPTS.shielded_forms.len(), 1);
+    assert!(
+        SCRIPTS
+            .shielded_forms
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !SCRIPTS.shielded_forms[..i].iter().any(|prior| prior == row))
+    );
+}
 
 const POSSESSED_TREE_RESPAWN_US: u64 = 60_000_000;
 
@@ -93,50 +158,46 @@ impl DeathScripts {
             .ok()
             .map(|at| at.position());
         match creature {
-            "oteryn:creature.mounted_thorn_knight"
-            | "oteryn:creature.the_shielded_thorn_knight" => {
+            key if key == SCRIPTS.mounted_thorn_knight || key == SCRIPTS.mounted_forms[0] => {
                 let Some(at) = dead_at else {
                     return born;
                 };
-                let forms: &[&str] = if creature == "oteryn:creature.mounted_thorn_knight" {
-                    &[
-                        "oteryn:creature.the_shielded_thorn_knight",
-                        "oteryn:creature.thorn_steed",
-                    ]
+                let forms: &[&str] = if creature == SCRIPTS.mounted_thorn_knight {
+                    &SCRIPTS.mounted_forms
                 } else {
-                    &["oteryn:creature.the_enraged_thorn_knight"]
+                    &SCRIPTS.shielded_forms
                 };
                 for form in forms {
                     born.extend(spawn(runtime, form, at, |maximum| maximum));
                 }
             }
-            "oteryn:creature.charging_outburst" => {
+            key if key == SCRIPTS.charging_outburst => {
                 // Stored health zero would kill the new Outburst at once.
                 if let (Some(&at), Some(health)) = (fixed.first(), outburst_health)
                     && let Ok(health) = i64::try_from(health)
                     && health > 0
                 {
-                    born.extend(spawn(runtime, "oteryn:creature.outburst", at, |maximum| {
+                    born.extend(spawn(runtime, SCRIPTS.outburst, at, |maximum| {
                         health.min(maximum)
                     }));
                 }
             }
-            CHARGED_ANOMALY => {
+            key if key == SCRIPTS.charged_anomaly => {
                 let removed = self
                     .anomaly_stage
                     .checked_sub(1)
-                    .and_then(|index| ANOMALY_REMOVED.get(index))
+                    .and_then(|index| SCRIPTS.anomaly_removed.get(index))
                     .copied()
                     .unwrap_or(0);
                 if let Some(&at) = fixed.first() {
-                    born.extend(spawn(runtime, ANOMALY, at, |maximum| {
+                    born.extend(spawn(runtime, SCRIPTS.anomaly, at, |maximum| {
                         maximum.saturating_sub(removed).max(1)
                     }));
                     self.returned_anomaly = born.first().copied();
                 }
             }
             // math.random(20) < 3 splits the ooze in two.
-            "oteryn:creature.disgusting_ooze" => {
+            key if key == SCRIPTS.disgusting_ooze => {
                 if let Some(at) = dead_at
                     && draw(runtime, dead, "ooze", 1, 20) < 3
                 {
@@ -145,7 +206,7 @@ impl DeathScripts {
                     }
                 }
             }
-            "oteryn:creature.bone_capsule" => {
+            key if key == SCRIPTS.bone_capsule => {
                 if let &[capsule, ragiaz_tile] = fixed {
                     born.extend(spawn(runtime, creature, capsule, |maximum| maximum));
                     if let Some(at) = dead_at {
@@ -153,18 +214,13 @@ impl DeathScripts {
                     }
                 }
             }
-            "oteryn:creature.possessed_tree" => {
+            key if key == SCRIPTS.possessed_tree => {
                 let Some(at) = dead_at else {
                     return born;
                 };
-                const SUMMONS: [&str; 4] = [
-                    "oteryn:creature.unbound_blightwalker",
-                    "oteryn:creature.unbound_demon",
-                    "oteryn:creature.unbound_demon_outcast",
-                    "oteryn:creature.unbound_defiler",
-                ];
+
                 let pick = usize::try_from(draw(runtime, dead, "tree", 0, 3)).unwrap_or(0);
-                if let Some(summon) = SUMMONS.get(pick) {
+                if let Some(summon) = SCRIPTS.summons.get(pick) {
                     born.extend(spawn(runtime, summon, at, |maximum| maximum));
                 }
                 if self.trees.len() < POSSESSED_TREES_MAX {
@@ -180,7 +236,7 @@ impl DeathScripts {
 
     /// AnomalyTransform onThink: below the threshold of its stage the Anomaly leaves, and
     /// four sparks and its charged form come, all or none. `tiles` are
-    /// [`ANOMALY_TRANSFORM_TILES`] on this map.
+    /// the four sparks and charged form on this map.
     pub fn transform_anomaly(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
@@ -192,7 +248,7 @@ impl DeathScripts {
         } else {
             0
         };
-        let Some(&threshold) = ANOMALY_THRESHOLDS.get(stage) else {
+        let Some(&threshold) = SCRIPTS.anomaly_thresholds.get(stage) else {
             return;
         };
         if !runtime.contains_live_creature(anomaly)
@@ -209,10 +265,12 @@ impl DeathScripts {
         {
             return;
         }
-        let spark = "oteryn:creature.spark_of_destruction";
+        let spark = SCRIPTS.spark_of_destruction;
         let born = runtime.companion_policy(spark).and_then(|policy| {
             let spark_health = policy.maximum_health;
-            let charged_health = runtime.companion_policy(CHARGED_ANOMALY)?.maximum_health;
+            let charged_health = runtime
+                .companion_policy(SCRIPTS.charged_anomaly)?
+                .maximum_health;
             let [a, b, c, d, center] = tiles;
             runtime.commit_quest_creature_wave(
                 &[
@@ -220,7 +278,7 @@ impl DeathScripts {
                     (spark, spark_health, b),
                     (spark, spark_health, c),
                     (spark, spark_health, d),
-                    (CHARGED_ANOMALY, charged_health, center),
+                    (SCRIPTS.charged_anomaly, charged_health, center),
                 ],
                 Some(anomaly),
                 false,
@@ -248,7 +306,8 @@ impl DeathScripts {
         occurrences: &[ThinkOccurrence],
     ) {
         for occurrence in occurrences {
-            if !runtime.matches_live_creature_identity(occurrence.actor, ANOMALY.as_bytes()) {
+            if !runtime.matches_live_creature_identity(occurrence.actor, SCRIPTS.anomaly.as_bytes())
+            {
                 continue;
             }
             let Some(context) = active.qualify_callback_source_context(
@@ -263,7 +322,7 @@ impl DeathScripts {
                 y: 0,
                 floor: 0,
             }; 5];
-            for (tile, point) in tiles.iter_mut().zip(ANOMALY_TRANSFORM_TILES) {
+            for (tile, point) in tiles.iter_mut().zip(SCRIPTS.anomaly_transform_tiles) {
                 let Some((x, y, floor)) = context.source_frame().physical_position(point) else {
                     return;
                 };
@@ -284,12 +343,9 @@ impl DeathScripts {
             if due > through {
                 return true;
             }
-            grown.extend(spawn(
-                runtime,
-                "oteryn:creature.possessed_tree",
-                at,
-                |maximum| maximum,
-            ));
+            grown.extend(spawn(runtime, SCRIPTS.possessed_tree, at, |maximum| {
+                maximum
+            }));
             false
         });
         self.note_birth(None, &grown);
@@ -321,13 +377,13 @@ fn move_and_heal_ragiaz(
     ragiaz_tile: MovementLocalPosition,
     to: MovementLocalPosition,
 ) {
-    const RAGIAZ: &str = "oteryn:creature.ragiaz";
+    let ragiaz_key = SCRIPTS.ragiaz;
     let Ok(census) = runtime.source_registered_creature_census() else {
         return;
     };
     let Some((ragiaz, at)) = census.into_iter().find(|(actor, at)| {
         at.position() == ragiaz_tile
-            && runtime.matches_live_creature_identity(*actor, RAGIAZ.as_bytes())
+            && runtime.matches_live_creature_identity(*actor, ragiaz_key.as_bytes())
     }) else {
         return;
     };
@@ -339,12 +395,19 @@ fn move_and_heal_ragiaz(
             "event=source_bone_capsule_teleport_refused reason={error:?}"
         ));
     }
-    let amount = u64::try_from(draw(runtime, dead, "capsule", 25_000, 35_000)).unwrap_or(0);
-    let healed = runtime.companion_policy(RAGIAZ).and_then(|policy| {
+    let amount = u64::try_from(draw(
+        runtime,
+        dead,
+        "capsule",
+        SCRIPTS.capsule_heal[0],
+        SCRIPTS.capsule_heal[1],
+    ))
+    .unwrap_or(0);
+    let healed = runtime.companion_policy(ragiaz_key).and_then(|policy| {
         let maximum = u64::try_from(policy.maximum_health).unwrap_or(0);
         runtime.commit_source_creature_heal_batch(
             runtime.content_pin().server_artifact_digest(),
-            &[(ragiaz, RAGIAZ.into(), maximum, amount)],
+            &[(ragiaz, ragiaz_key.into(), maximum, amount)],
         )
     });
     if let Err(error) = healed {

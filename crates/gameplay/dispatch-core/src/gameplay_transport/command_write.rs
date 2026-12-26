@@ -347,3 +347,26 @@ pub async fn stall_commit<F: std::future::Future>(
         commit.await
     }
 }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EventSources<'a> {
+    pub empty: &'a str,
+    pub boards: [&'a str; 2],
+    pub memorial: (u16, u16),
+    pub quest: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static EVENT_SOURCES: std::sync::LazyLock<EventSources<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/world-event-sources.json"
+        ))
+        .expect("invalid world-event-sources content")
+    });
+
+#[test]
+fn loads_event_sources() {
+    assert!(EVENT_SOURCES.memorial.0 <= EVENT_SOURCES.memorial.1);
+}

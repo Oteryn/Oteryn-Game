@@ -1,0 +1,76 @@
+[
+  [
+    [
+      "oteryn:outfit.golden",
+      "Golden armour",
+      "King Tibianus",
+      1210,
+      1211,
+      "outfit",
+      "Outfit -> Yes -> Armour -> read server quote -> Yes. Accepted base price: 100,000 gold."
+    ],
+    [
+      "oteryn:outfit.golden",
+      "Golden boots (addon 1)",
+      "King Tibianus",
+      1210,
+      1211,
+      "outfit",
+      "Outfit -> Yes -> Boots -> read server quote -> Yes. Accepted price: 50,000 gold; base required."
+    ],
+    [
+      "oteryn:outfit.golden",
+      "Golden helmet (addon 2)",
+      "King Tibianus",
+      1210,
+      1211,
+      "outfit",
+      "Outfit -> Yes -> Helmet -> read server quote -> Yes. Accepted price: 50,000 gold; boots required."
+    ]
+  ],
+  [
+    [
+      "oteryn:outfit.soil_guardian",
+      "Soil Guardian outfit",
+      "Gnomally",
+      516,
+      514,
+      "basic soil guardian outfit",
+      "20 major crystalline tokens. Read the NPC quote, then Yes. Use the received outfit item from your inventory."
+    ],
+    [
+      "oteryn:outfit.soil_guardian",
+      "Soil Guardian first addon",
+      "Gnomally",
+      516,
+      514,
+      "addition to the soil guardian outfit",
+      "70 minor crystalline tokens. Read the NPC quote, then Yes. Use the received addon item from your inventory."
+    ],
+    [
+      "oteryn:outfit.crystal_warlord",
+      "Crystal Warlord outfit",
+      "Gnomally",
+      512,
+      513,
+      "basic crystal warlord outfit",
+      "20 major crystalline tokens. Read the NPC quote, then Yes. Use the received outfit item from your inventory."
+    ],
+    [
+      "oteryn:outfit.crystal_warlord",
+      "Crystal Warlord first addon",
+      "Gnomally",
+      512,
+      513,
+      "addition to the crystal warlord armor outfit",
+      "70 minor crystalline tokens. Read the NPC quote, then Yes. Use the received addon item from your inventory."
+    ]
+  ],
+  [
+    "yes",
+    "no",
+    "armor",
+    "boots",
+    "helmet"
+  ]
+]

@@ -13,6 +13,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::creature_death::{
     LethalHit, ProjectedDeath, RecognisedDeath,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::PendingKillSettlement;
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::REWARDS;
 
 pub(super) static SUBSCRIBERS: CreatureDeathSubscribers = CreatureDeathSubscribers {
     lethal: &[
@@ -271,15 +272,7 @@ fn library_room_credit(
     entry: &mut PendingKillSettlement,
     _: Option<i64>,
 ) {
-    if matches!(
-        entry.creature.as_str(),
-        "oteryn:creature.ghulosh"
-            | "oteryn:creature.gorzindel"
-            | "oteryn:creature.lokathmor"
-            | "oteryn:creature.mazzinor"
-            | "oteryn:creature.the_scourge_of_oblivion"
-            | "oteryn:creature.grand_master_oberon"
-    ) {
+    if REWARDS.library_roster.contains(&entry.creature) {
         let roster = scene.states.and_then(|states| {
             states
                 .encounter_phases
@@ -298,7 +291,7 @@ fn corruptor_tutorial_loot(
     entry: &mut PendingKillSettlement,
     _: Option<i64>,
 ) {
-    if entry.creature == "oteryn:creature.the_corruptor" {
+    if entry.creature == REWARDS.tutorial {
         entry.tutorial_loot = scene
             .queue
             .freeze_tutorial_loot(scene.runtime, entry.target);
