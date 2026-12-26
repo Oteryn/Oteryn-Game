@@ -1,6 +1,6 @@
 //! Closed carried-tool callbacks routed through the existing World receipt owner.
 use oteryn_gameplay_quests::quest::{
-    rottin_walls, shards_laboratory, targuna_ram, threatened_dreams,
+    live_targets, rottin_walls, shards_laboratory, targuna_ram, threatened_dreams,
     world_callbacks::{Callback, ItemOnTarget, timira_water},
     world_contributions,
 };
@@ -236,6 +236,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                         callback.quest == *quest && callback.key.starts_with(prefix)
                     })))
             || callback.effects.weapon_destruction.is_some()
+            || live_targets::of(&callback.key).is_some()
             || rottin_walls::accepts(callback)
             || callback.effects.place_item == Some(12187)
             || matches!(

@@ -2,9 +2,9 @@
 //! `content/quests/mechanic-tables/r4_<name>.json`. Each mechanic keeps its rules in its own module.
 use super::{
     KEY_PREFIX, carried_step, creature_steps, elemental_arrival, elemental_spheres,
-    fire_feathered_native, harm_wards, koshei_amulet, lions_rock, quest_scripts, rotten_blood,
-    rottin_walls, shared_switches, side_passages, source_world_objects, staggers, step_hazards,
-    threatened_dreams, use_starts, valid_quest_key, world_callbacks::ground_add,
+    fire_feathered_native, harm_wards, koshei_amulet, lions_rock, live_targets, quest_scripts,
+    rotten_blood, rottin_walls, shared_switches, side_passages, source_world_objects, staggers,
+    step_hazards, threatened_dreams, use_starts, valid_quest_key, world_callbacks::ground_add,
 };
 use crate::r4_entries::{R4_MECHANIC_TABLES, parse_rows};
 use serde::{Deserialize, Deserializer};
@@ -93,6 +93,7 @@ enum Row {
     LightVessel(threatened_dreams::LightVessel),
     LionObject(source_world_objects::LionObject),
     LionTrial(lions_rock::Trial),
+    LiveTarget(live_targets::LiveTarget),
     OverlordAltar(elemental_spheres::Altar),
     QuestScript(Box<quest_scripts::Script>),
     ReadyObject(source_world_objects::ReadyObject),
@@ -121,6 +122,7 @@ pub(super) struct Table {
     pub(super) light_vessels: Vec<threatened_dreams::LightVessel>,
     pub(super) lion_objects: Vec<source_world_objects::LionObject>,
     pub(super) lion_trials: Vec<lions_rock::Trial>,
+    pub(super) live_targets: Vec<live_targets::LiveTarget>,
     pub(super) quest_scripts: Vec<quest_scripts::Script>,
     pub(super) ready_objects: Vec<source_world_objects::ReadyObject>,
     pub(super) rotten_essences: Vec<rotten_blood::EssenceSource>,
@@ -150,6 +152,7 @@ impl Table {
             light_vessels: Vec::new(),
             lion_objects: Vec::new(),
             lion_trials: Vec::new(),
+            live_targets: Vec::new(),
             quest_scripts: Vec::new(),
             ready_objects: Vec::new(),
             rotten_essences: Vec::new(),
@@ -224,6 +227,17 @@ impl Table {
             Row::LightVessel(row) => self.light_vessels.push(row),
             Row::LionObject(row) => self.lion_objects.push(row),
             Row::LionTrial(row) => self.lion_trials.push(row),
+            Row::LiveTarget(row) => {
+                row.check()?;
+                if self
+                    .live_targets
+                    .iter()
+                    .any(|known| known.callback == row.callback)
+                {
+                    return Err(format!("duplicate callback {}", row.callback));
+                }
+                self.live_targets.push(row);
+            }
             Row::OverlordAltar(row) => {
                 self.altar_recipes.push(elemental_arrival::Recipe {
                     altar: row.altar,
@@ -309,8 +323,8 @@ impl Table {
     }
 
     /// A mechanic that addresses its rows by number needs exactly that many, and every kind but
-    /// `creature_step`, `ground_add`, `quest_script`, `side_passage`, `stagger`, `step_hazard`,
-    /// `timed_toggle` and `use_start` and every list needs a row.
+    /// `creature_step`, `ground_add`, `harm_ward`, `live_target`, `quest_script`, `side_passage`,
+    /// `stagger`, `step_hazard`, `timed_toggle` and `use_start` and every list needs a row.
     fn check_complete(&self) -> Result<(), String> {
         for (kind, rows, wanted) in [
             (
@@ -388,6 +402,7 @@ impl Row {
             Self::LionTrial(row) => {
                 check_all([(row.key, CALLBACK), (row.flag, PROGRESS), (row.item, ITEM)])
             }
+            Self::LiveTarget(row) => check_key(row.callback, CALLBACK),
             Self::OverlordAltar(row) => {
                 check_all([(row.key, "item-arrival/"), (row.creature, "creature.")])
             }

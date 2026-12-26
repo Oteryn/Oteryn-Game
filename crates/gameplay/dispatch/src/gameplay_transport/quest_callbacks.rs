@@ -41,6 +41,7 @@ mod gathering;
 mod goblin_elevator;
 mod ground_stack;
 mod harm_wards;
+mod live_targets;
 pub(super) mod maior;
 mod make_believe;
 pub(super) use make_believe::CARGO_CRATE_DISGUISE;
@@ -304,6 +305,8 @@ pub(super) struct QuestToolUse<'a> {
     pub(super) selected_tool: Option<([u8; 16], Vec<u8>)>,
     /// The selected weapon's attack for a rolled weapon-destruction source.
     pub(super) weapon_attack: Option<i32>,
+    /// The row for a tool that no other row takes, put on the used object.
+    pub(super) unmatched: Option<&'a Callback>,
 }
 
 impl Drop for PaidCallbackClose<'_> {
@@ -917,6 +920,9 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
             || !(32178..=32190).contains(&pos.y))
     {
         return false;
+    }
+    if let Some(row) = oteryn_gameplay_quests::quest::live_targets::of(&callback.key) {
+        return live_targets::matches(map, callback, row, key);
     }
     // Definition selectors are admitted through live Ground handles.
     if callback.selector.target_definition.is_some() {
@@ -2196,6 +2202,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 tool_definition: None,
                 selected_tool,
                 weapon_attack: None,
+                unmatched: None,
             },
         )
         .await
@@ -2230,6 +2237,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             tool_definition,
             selected_tool,
             weapon_attack,
+            unmatched,
         } = tool_use;
         if let Some(outcome) = self.use_rafzane_elevator(actor, command, map, target).await {
             return Some(outcome);
@@ -2478,6 +2486,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && !quest_scripts::credits(&c.key)
             })
             .collect::<Vec<_>>();
+        if let Some(row) = unmatched {
+            candidates = vec![row];
+        }
         if let [left, right] = candidates.as_slice()
             && world_callbacks::phase::hoard_reentry_pair(left, right)
         {
@@ -3349,6 +3360,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.credit_players_nearby(callback, resolved.pos, actor, command)
                 .await;
             self.light_fuse(callback, actor, command);
+            live_targets::show_effect(map, callback, resolved.pos);
         }
         if let Some(turn) = &script_turn {
             Box::pin(self.settle_scripts(&callback.key, turn, result)).await;

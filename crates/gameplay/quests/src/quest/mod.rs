@@ -80,6 +80,7 @@ pub mod last_creep_native;
 pub mod lightbearer;
 pub mod lions_rock;
 pub mod liquid_black;
+pub mod live_targets;
 pub mod loader;
 pub mod log;
 #[cfg(test)]
