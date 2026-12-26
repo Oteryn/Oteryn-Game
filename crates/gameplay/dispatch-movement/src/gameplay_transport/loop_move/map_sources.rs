@@ -47,7 +47,11 @@ pub(super) async fn observe(
         }
         let index = pinned_index(&runtime, admission.active_generation)?;
         (
-            super::super::bundle_map_position(&mut runtime, &admission.movement_cells, actor)?,
+            super::super::bundle_map_position::bundle_map_position(
+                &mut runtime,
+                &admission.movement_cells,
+                actor,
+            )?,
             index,
         )
     };

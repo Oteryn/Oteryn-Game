@@ -225,8 +225,8 @@ pub fn item_move_current(
                     && lease.generation() == fence.character_lease_generation
             })
         && admission
-            .activity_runtimes
-            .connection(session)
+            .host
+            .activity_connection(session)
             .is_none_or(|current| {
                 current.runtime_actor == Some(actor) && current.item_fence == Some(fence)
             })
@@ -475,7 +475,7 @@ async fn relocate_source_item_attempt(
             Some((
                 origin,
                 control_lost,
-                super::session_ingress::MapPickupReply::ItemUse,
+                super::session_ingress::pending_use::MapPickupReply::ItemUse,
             )),
         )
         .await;
@@ -510,8 +510,11 @@ async fn relocate_source_item_attempt(
             states.is_dead(actor),
             states.has_pending_spell_commit(actor, command.game_session_id),
         );
-        let Some(at) = super::bundle_map_position(&mut runtime, &admission.movement_cells, actor)
-        else {
+        let Some(at) = super::bundle_map_position::bundle_map_position(
+            &mut runtime,
+            &admission.movement_cells,
+            actor,
+        ) else {
             return LoopMoveResult::Refused(LoopMoveRefusal::NotSupported);
         };
         let map = at.map;
@@ -556,7 +559,7 @@ async fn relocate_source_item_attempt(
         destination: LoopDestination::Ground(ground),
     };
     let reference = CommandRef::new(command.game_session_id, command_id);
-    let weights = NativeItemWeights(native).for_admission(admission);
+    let weights = NativeItemWeights(native).for_admission(&admission.0);
     let offering = if from != to {
         ground_add::commit(
             admission,
@@ -582,7 +585,7 @@ async fn relocate_source_item_attempt(
                     admission.holder,
                     &fence,
                     CommandRef::new(command.game_session_id, command_id),
-                    &NativeItemWeights(native).for_admission(admission),
+                    &NativeItemWeights(native).for_admission(&admission.0),
                     request,
                     None,
                     &[],

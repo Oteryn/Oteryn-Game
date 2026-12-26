@@ -251,15 +251,19 @@ async fn move_loop_item_attempt(
         let pin = runtime.content_pin();
         let content_digest = pin.server_artifact_digest();
         let frame_digest = pin.frame_binding_digest();
-        let pins =
-            super::bundle_map_position(&mut runtime, &admission.movement_cells, actor).map(|at| {
-                (
-                    at.map.overlay.base().clone(),
-                    (at.at.x, at.at.y, at.at.floor),
-                    frame_digest,
-                    content_digest,
-                )
-            });
+        let pins = super::bundle_map_position::bundle_map_position(
+            &mut runtime,
+            &admission.movement_cells,
+            actor,
+        )
+        .map(|at| {
+            (
+                at.map.overlay.base().clone(),
+                (at.at.x, at.at.y, at.at.floor),
+                frame_digest,
+                content_digest,
+            )
+        });
         (
             native,
             pins,
@@ -303,7 +307,7 @@ async fn move_loop_item_attempt(
                 admission.holder,
                 fence,
                 reference,
-                &NativeItemWeights(native).for_admission(admission),
+                &NativeItemWeights(native).for_admission(&admission.0),
                 item,
             )
             .await;
@@ -536,7 +540,7 @@ async fn move_loop_item_attempt(
         (ring_target, seed_target, assembly_target)
     };
     let Some(mut permit) = permit.take() else {
-        let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
+        let weights = NativeItemWeights(native).for_pickup(&admission.0, fence.game_session_id);
         let reprove = || {
             use crate::durability::DurabilityError;
             let Some(_permit) = admission.spell_lane.try_acquire_unparked() else {
@@ -596,7 +600,7 @@ async fn move_loop_item_attempt(
                 admission.character,
                 admission.holder,
                 fence,
-                &NativeItemWeights(native).for_admission(admission),
+                &NativeItemWeights(native).for_admission(&admission.0),
                 crate::durability::item_loop_move::SeedDropProbe {
                     command: command_ref,
                     item,
@@ -662,7 +666,7 @@ async fn move_loop_item_attempt(
                     admission.holder,
                     fence,
                     command_ref,
-                    &NativeItemWeights(native).for_admission(admission),
+                    &NativeItemWeights(native).for_admission(&admission.0),
                     loop_request.clone(),
                     prepared.target.clone(),
                 )
@@ -690,7 +694,7 @@ async fn move_loop_item_attempt(
                             admission.holder,
                             fence,
                             CommandRef::new(command.game_session_id, command_id),
-                            &NativeItemWeights(native).for_admission(admission),
+                            &NativeItemWeights(native).for_admission(&admission.0),
                             loop_request.clone(),
                             target,
                         )
@@ -700,7 +704,7 @@ async fn move_loop_item_attempt(
             },
         },
     };
-    let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
+    let weights = NativeItemWeights(native).for_pickup(&admission.0, fence.game_session_id);
     if equipped_slot.is_some()
         && let Err(result) = checkpoint_drag_equipment(admission, actor, command, budget).await
     {
@@ -764,7 +768,7 @@ async fn move_loop_item_attempt(
                     admission.holder,
                     fence,
                     command_ref,
-                    &NativeItemWeights(native).for_admission(admission),
+                    &NativeItemWeights(native).for_admission(&admission.0),
                     native,
                     loop_request,
                     target,

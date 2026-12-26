@@ -37,7 +37,7 @@ pub async fn move_map_item(
     source: Option<(
         SourceItemOrigin,
         &std::sync::atomic::AtomicBool,
-        super::super::session_ingress::MapPickupReply,
+        super::super::session_ingress::pending_use::MapPickupReply,
     )>,
 ) -> LoopMoveResult {
     let source_origin = source.map(|(origin, _, _)| origin);
@@ -65,7 +65,11 @@ pub async fn move_map_item(
         );
         let index = pinned_index(&runtime, admission.active_generation);
         let placement_context = runtime.content_pin().frame_binding_digest();
-        let at = super::super::bundle_map_position(&mut runtime, &admission.movement_cells, actor);
+        let at = super::super::bundle_map_position::bundle_map_position(
+            &mut runtime,
+            &admission.movement_cells,
+            actor,
+        );
         (native, index, at, placement_context)
     };
     let Some(native) = native else {
@@ -131,9 +135,9 @@ pub async fn move_map_item(
             mint.command,
             super::super::session_ingress::ItemMutationReceipt::MapPickup {
                 mint: mint.clone(),
-                reply: source
-                    .map(|(_, _, reply)| reply)
-                    .unwrap_or(super::super::session_ingress::MapPickupReply::ItemMove),
+                reply: source.map(|(_, _, reply)| reply).unwrap_or(
+                    super::super::session_ingress::pending_use::MapPickupReply::ItemMove,
+                ),
             },
         );
     }
@@ -229,7 +233,7 @@ pub async fn move_map_item(
     if !pickup::within_reach(door_origin.unwrap_or(player), pos) {
         return LoopMoveResult::TooFar;
     }
-    let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
+    let weights = NativeItemWeights(native).for_pickup(&admission.0, fence.game_session_id);
     if committed_mint.is_none() {
         match admission
             .root
@@ -344,7 +348,7 @@ pub async fn move_map_item(
             )),
             destination,
         };
-        let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
+        let weights = NativeItemWeights(native).for_pickup(&admission.0, fence.game_session_id);
         let current = || proof.current(admission);
         let commit = admission.root.commit_map_item_loop_drop(
             permit,

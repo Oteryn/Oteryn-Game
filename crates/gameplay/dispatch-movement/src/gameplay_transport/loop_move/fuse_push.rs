@@ -84,10 +84,12 @@ pub(super) async fn push(
     }) {
         return refused(LoopMoveRefusal::Rejected);
     }
-    let Some(at) =
-        super::super::bundle_map_position(&mut runtime, &admission.movement_cells, actor)
-            .map(|at| (at.at.x, at.at.y, at.at.floor))
-    else {
+    let Some(at) = super::super::bundle_map_position::bundle_map_position(
+        &mut runtime,
+        &admission.movement_cells,
+        actor,
+    )
+    .map(|at| (at.at.x, at.at.y, at.at.floor)) else {
         return refused(LoopMoveRefusal::Stale);
     };
     let Some((from, _)) = map.facts.movement_item(key) else {
