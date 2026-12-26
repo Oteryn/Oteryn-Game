@@ -51,9 +51,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(room) = self.rooms().gate_ground_item_action() else {
             return Ok(Some(outcome(UseDisposition::NotPossible)));
         };
-        let lantern_key = if source.definition().production_key
-            == super::novelty_item_use::NOVELTY_SOURCES.lantern
-        {
+        let lantern_key = if source.definition().production_key == NOVELTY_SOURCES.lantern {
             let carried = self.use_inventory(fence).await.map_err(|_| ())?;
             carries_lantern_key(&carried)
         } else {

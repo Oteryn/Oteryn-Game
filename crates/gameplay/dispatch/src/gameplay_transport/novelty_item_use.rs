@@ -600,8 +600,8 @@ pub(super) fn lantern_feedback(at: MovementLocalPosition, has_key: bool) -> &'st
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct NoveltySources<'a> {
-    pub(super) lantern: &'a str,
+struct NoveltySources<'a> {
+    lantern: &'a str,
     range: (u16, u16),
     watches: [u16; 3],
     key: &'a str,
@@ -615,7 +615,7 @@ pub(super) struct NoveltySources<'a> {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-pub(super) static NOVELTY_SOURCES: std::sync::LazyLock<NoveltySources<'static>> =
+static NOVELTY_SOURCES: std::sync::LazyLock<NoveltySources<'static>> =
     std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!(
             "../../../../../content/items/watches-and-lantern.json"

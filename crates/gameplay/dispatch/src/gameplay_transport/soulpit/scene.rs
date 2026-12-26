@@ -2,6 +2,7 @@
 use super::super::ComposedFreshAdmission;
 #[cfg(test)]
 use super::runtime::ActivityHandoffScene;
+use crate::domain::soulpit as arena;
 use crate::foundation::GameSessionId;
 #[cfg(test)]
 use crate::foundation::{ExactActorRef, MovementLocalPosition};

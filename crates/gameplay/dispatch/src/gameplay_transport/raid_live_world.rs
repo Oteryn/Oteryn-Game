@@ -449,7 +449,7 @@ fn grimvale_portal_is_open(bundle: &crate::map::boot::BundleMap) -> bool {
                 floor: GRIMVALE.portal.2,
             },
             1,
-            GRIMVALE.closed,
+            u32::from(GRIMVALE.closed),
         )
         .is_some_and(|entry| entry.appearance_id == GRIMVALE.open)
 }
