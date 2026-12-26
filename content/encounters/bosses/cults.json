@@ -1,0 +1,53 @@
+{
+  "stops": [
+    "oteryn:creature.eshtaba_the_conjurer_stop",
+    "oteryn:creature.malkhar_deathbringer_stop",
+    "oteryn:creature.eliz_the_unyielding_stop",
+    "oteryn:creature.mezlon_the_defiler_stop",
+    "oteryn:creature.dorokoll_the_mystic_stop"
+  ],
+  "pillar_of_summoning": [
+    "oteryn:creature.pillar_of_summoning",
+    0
+  ],
+  "pillar_of_death": [
+    "oteryn:creature.pillar_of_death",
+    0
+  ],
+  "pillar_of_protection": [
+    "oteryn:creature.pillar_of_protection",
+    0
+  ],
+  "pillar_of_healing": [
+    "oteryn:creature.pillar_of_healing",
+    0
+  ],
+  "pillar_of_draining": [
+    "oteryn:creature.pillar_of_draining",
+    0
+  ],
+  "eshtaba_the_conjurer": [
+    "oteryn:creature.eshtaba_the_conjurer",
+    1
+  ],
+  "malkhar_deathbringer": [
+    "oteryn:creature.malkhar_deathbringer",
+    2
+  ],
+  "eliz_the_unyielding": [
+    "oteryn:creature.eliz_the_unyielding",
+    4
+  ],
+  "mezlon_the_defiler": [
+    "oteryn:creature.mezlon_the_defiler",
+    8
+  ],
+  "dorokoll_the_mystic": [
+    "oteryn:creature.dorokoll_the_mystic",
+    16
+  ],
+  "essence_of_malice": [
+    "oteryn:creature.essence_of_malice",
+    992
+  ]
+}

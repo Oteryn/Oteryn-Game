@@ -1,0 +1,157 @@
+{
+  "sources": [
+    [
+      "gaz_haragoth",
+      "gaz_haragoth_summon",
+      "Gaz"
+    ],
+    [
+      "glooth_generator",
+      "glooth_generator_summon",
+      "GeneratorRelease"
+    ],
+    [
+      "lady_tenebris",
+      "tenebris_summon",
+      "Tenebris"
+    ],
+    [
+      "mazoran",
+      "mazoran_fire",
+      "Mazoran"
+    ],
+    [
+      "mounted_thorn_knight",
+      "thorn_summon",
+      "Thorn"
+    ],
+    [
+      "plagirath",
+      "plagirath_summon",
+      "Plagirath"
+    ],
+    [
+      "professor_maxxen",
+      "generator",
+      "Maxxen"
+    ],
+    [
+      "razzagorn",
+      "razzagorn_summon",
+      "Razzagorn"
+    ],
+    [
+      "shulgrax",
+      "shulgrax_summon",
+      "Shulgrax"
+    ],
+    [
+      "soulcatcher",
+      "soulcatcher_summon",
+      "Soulcatcher"
+    ],
+    [
+      "the_blazing_time_guardian",
+      "time_guardian_lost_time",
+      "Blazing"
+    ],
+    [
+      "the_destruction",
+      "destruction_summon",
+      "Destruction"
+    ],
+    [
+      "the_freezing_time_guardian",
+      "time_guardian_lost_time",
+      "Freezing"
+    ],
+    [
+      "the_hunger",
+      "hunger_summon",
+      "Hunger"
+    ],
+    [
+      "the_rage",
+      "rage_summon",
+      "Rage"
+    ],
+    [
+      "world_devourer",
+      "devourer_summon",
+      "Devourer"
+    ]
+  ],
+  "devourer": [
+    "greed",
+    "frenzy",
+    "disruption"
+  ],
+  "rage": [
+    "frenzy"
+  ],
+  "hunger": [
+    "greed"
+  ],
+  "destruction": [
+    "disruption"
+  ],
+  "freezing": [
+    "lost_time"
+  ],
+  "blazing": [
+    "time_waster"
+  ],
+  "soulcatcher": [
+    "corrupted_soul"
+  ],
+  "shulgrax": [
+    "sin_devourer",
+    "damned_soul"
+  ],
+  "razzagorn": [
+    "demon"
+  ],
+  "maxxen": [
+    "glooth_generator"
+  ],
+  "plagirath": [
+    "disgusting_ooze"
+  ],
+  "thorn": [
+    "thorn_minion"
+  ],
+  "mazoran": [
+    "rage_of_mazoran"
+  ],
+  "tenebris": [
+    "shadow_fiend"
+  ],
+  "generatorrelease": [
+    "energy_pulse"
+  ],
+  "gaz": [
+    "minion_of_gaz_haragoth"
+  ],
+  "tenebris_room": "tenebris_room",
+  "mazoran_summon_room": "mazoran_summon_room",
+  "plagirath_room": "plagirath_room",
+  "razzagorn_arena": "razzagorn_arena",
+  "shulgrax_arena": "shulgrax_arena",
+  "script_floor_15": "script_floor_15",
+  "release_us": 14000000,
+  "mazoran_us": 3000000,
+  "heart_us": 15000000,
+  "minion_name": "Minion of Gaz'haragoth",
+  "initial_minions": 2,
+  "radius": 25,
+  "chance": 25,
+  "heart_cap": 3,
+  "shulgrax_cap": 8,
+  "landings": 4,
+  "gaz_cap": 7,
+  "mazoran_cap": 4,
+  "plagirath_cap": 4,
+  "mazoran_count": 4,
+  "razzagorn_count": 4,
+  "shulgrax_count": 4
+}

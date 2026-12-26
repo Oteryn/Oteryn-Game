@@ -1,52 +1,69 @@
 //! Crystal 9f5a72c: cults_of_tibia/creaturescripts_destroyed_pillar.lua and
 //! creaturescripts_essence_of_malice.lua. Five independent pillar/guardian branches
 //! join before Essence. Spawn/removal positions remain with the source map hook.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/cults.json",
+    stops: [Key; 5],
+    pillar_of_summoning: (Key,u64),
+    pillar_of_death: (Key,u64),
+    pillar_of_protection: (Key,u64),
+    pillar_of_healing: (Key,u64),
+    pillar_of_draining: (Key,u64),
+    eshtaba_the_conjurer: (Key,u64),
+    malkhar_deathbringer: (Key,u64),
+    eliz_the_unyielding: (Key,u64),
+    mezlon_the_defiler: (Key,u64),
+    dorokoll_the_mystic: (Key,u64),
+    essence_of_malice: (Key,u64),
+}
+
 use super::{Plan, Role};
 
 const ROLES: [Role; 11] = [
     Role {
-        creature: "oteryn:creature.pillar_of_summoning",
-        after: 0,
+        creature: FACTS.pillar_of_summoning.0,
+        after: FACTS.pillar_of_summoning.1,
     },
     Role {
-        creature: "oteryn:creature.pillar_of_death",
-        after: 0,
+        creature: FACTS.pillar_of_death.0,
+        after: FACTS.pillar_of_death.1,
     },
     Role {
-        creature: "oteryn:creature.pillar_of_protection",
-        after: 0,
+        creature: FACTS.pillar_of_protection.0,
+        after: FACTS.pillar_of_protection.1,
     },
     Role {
-        creature: "oteryn:creature.pillar_of_healing",
-        after: 0,
+        creature: FACTS.pillar_of_healing.0,
+        after: FACTS.pillar_of_healing.1,
     },
     Role {
-        creature: "oteryn:creature.pillar_of_draining",
-        after: 0,
+        creature: FACTS.pillar_of_draining.0,
+        after: FACTS.pillar_of_draining.1,
     },
     Role {
-        creature: "oteryn:creature.eshtaba_the_conjurer",
-        after: 1,
+        creature: FACTS.eshtaba_the_conjurer.0,
+        after: FACTS.eshtaba_the_conjurer.1,
     },
     Role {
-        creature: "oteryn:creature.malkhar_deathbringer",
-        after: 2,
+        creature: FACTS.malkhar_deathbringer.0,
+        after: FACTS.malkhar_deathbringer.1,
     },
     Role {
-        creature: "oteryn:creature.eliz_the_unyielding",
-        after: 4,
+        creature: FACTS.eliz_the_unyielding.0,
+        after: FACTS.eliz_the_unyielding.1,
     },
     Role {
-        creature: "oteryn:creature.mezlon_the_defiler",
-        after: 8,
+        creature: FACTS.mezlon_the_defiler.0,
+        after: FACTS.mezlon_the_defiler.1,
     },
     Role {
-        creature: "oteryn:creature.dorokoll_the_mystic",
-        after: 16,
+        creature: FACTS.dorokoll_the_mystic.0,
+        after: FACTS.dorokoll_the_mystic.1,
     },
     Role {
-        creature: "oteryn:creature.essence_of_malice",
-        after: 992,
+        creature: FACTS.essence_of_malice.0,
+        after: FACTS.essence_of_malice.1,
     },
 ];
 pub fn plan() -> Plan {
@@ -61,13 +78,7 @@ use oteryn_gameplay_entities::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 
-const STOPS: [&str; 5] = [
-    "oteryn:creature.eshtaba_the_conjurer_stop",
-    "oteryn:creature.malkhar_deathbringer_stop",
-    "oteryn:creature.eliz_the_unyielding_stop",
-    "oteryn:creature.mezlon_the_defiler_stop",
-    "oteryn:creature.dorokoll_the_mystic_stop",
-];
+const STOPS: [&str; 5] = FACTS.stops;
 
 /// Small source hook on the shared phase owner: destroyed pillars replace the five
 /// stationary guardians; only those five exact replacement deaths release Essence.

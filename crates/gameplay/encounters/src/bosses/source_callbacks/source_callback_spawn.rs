@@ -138,7 +138,7 @@ pub trait SourceSpawnFacts {
         stamp: RuntimeWorkStamp,
     ) -> Option<bool>;
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub enum Kind {
     Gaz,
     GeneratorRelease,
@@ -183,26 +183,75 @@ pub struct SourceCallbackSpawn {
     pub range: u16,
     pub magnitude: Option<crate::content::ProjectV2Magnitude>,
 }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+#[serde(bound(deserialize = "'de: 'static"))]
+struct SpawnsData {
+    sources: [(String, String, Kind); 16],
+    devourer: [SpawnName; 3],
+    rage: [SpawnName; 1],
+    hunger: [SpawnName; 1],
+    destruction: [SpawnName; 1],
+    freezing: [SpawnName; 1],
+    blazing: [SpawnName; 1],
+    soulcatcher: [SpawnName; 1],
+    shulgrax: [SpawnName; 2],
+    razzagorn: [SpawnName; 1],
+    maxxen: [SpawnName; 1],
+    plagirath: [SpawnName; 1],
+    thorn: [SpawnName; 1],
+    mazoran: [SpawnName; 1],
+    tenebris: [SpawnName; 1],
+    generatorrelease: [SpawnName; 1],
+    gaz: [SpawnName; 1],
+    tenebris_room: SpawnName,
+    mazoran_summon_room: SpawnName,
+    plagirath_room: SpawnName,
+    razzagorn_arena: SpawnName,
+    shulgrax_arena: SpawnName,
+    script_floor_15: SpawnName,
+    release_us: u64,
+    mazoran_us: u64,
+    heart_us: u64,
+    minion_name: SpawnName,
+    initial_minions: u32,
+    radius: u32,
+    chance: i64,
+    heart_cap: i64,
+    shulgrax_cap: u32,
+    landings: u64,
+    gaz_cap: u32,
+    mazoran_cap: u32,
+    plagirath_cap: u32,
+    mazoran_count: u32,
+    razzagorn_count: u32,
+    shulgrax_count: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SPAWNS: std::sync::LazyLock<SpawnsData> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/callback-spawns.json"
+    ))
+    .expect("invalid encounters/callback-spawns")
+});
+
+#[test]
+fn spawns_content_loads() {
+    assert!(
+        SPAWNS
+            .sources
+            .iter()
+            .all(|(_, _, k)| !child_names(*k).is_empty())
+    );
+}
+
 fn kind(c: &str, p: &str) -> Option<Kind> {
-    Some(match (c, p) {
-        ("gaz_haragoth", "gaz_haragoth_summon") => Kind::Gaz,
-        ("glooth_generator", "glooth_generator_summon") => Kind::GeneratorRelease,
-        ("lady_tenebris", "tenebris_summon") => Kind::Tenebris,
-        ("mazoran", "mazoran_fire") => Kind::Mazoran,
-        ("mounted_thorn_knight", "thorn_summon") => Kind::Thorn,
-        ("plagirath", "plagirath_summon") => Kind::Plagirath,
-        ("professor_maxxen", "generator") => Kind::Maxxen,
-        ("razzagorn", "razzagorn_summon") => Kind::Razzagorn,
-        ("shulgrax", "shulgrax_summon") => Kind::Shulgrax,
-        ("soulcatcher", "soulcatcher_summon") => Kind::Soulcatcher,
-        ("the_blazing_time_guardian", "time_guardian_lost_time") => Kind::Blazing,
-        ("the_destruction", "destruction_summon") => Kind::Destruction,
-        ("the_freezing_time_guardian", "time_guardian_lost_time") => Kind::Freezing,
-        ("the_hunger", "hunger_summon") => Kind::Hunger,
-        ("the_rage", "rage_summon") => Kind::Rage,
-        ("world_devourer", "devourer_summon") => Kind::Devourer,
-        _ => return None,
-    })
+    SPAWNS
+        .sources
+        .iter()
+        .find_map(|(caster, parent, kind)| (caster == c && parent == p).then_some(*kind))
 }
 pub fn fixture() -> Result<Witness, AttackError> {
     serde_json::from_str(include_str!(
@@ -324,25 +373,7 @@ impl SourceCallbackSpawn {
         let Some(name) = caster.key.strip_prefix("oteryn:creature.") else {
             return Ok(None);
         };
-        if !matches!(
-            name,
-            "gaz_haragoth"
-                | "glooth_generator"
-                | "lady_tenebris"
-                | "mazoran"
-                | "mounted_thorn_knight"
-                | "plagirath"
-                | "professor_maxxen"
-                | "razzagorn"
-                | "shulgrax"
-                | "soulcatcher"
-                | "the_blazing_time_guardian"
-                | "the_destruction"
-                | "the_freezing_time_guardian"
-                | "the_hunger"
-                | "the_rage"
-                | "world_devourer"
-        ) {
+        if !SPAWNS.sources.iter().any(|(caster, _, _)| caster == name) {
             return Ok(None);
         }
         let w = fixture()?;
@@ -609,25 +640,26 @@ pub fn qualified_native_children(d: &ProjectV2Draft) -> Result<Vec<Ref>, AttackE
     }
     Ok(refs.into_iter().collect())
 }
+type SpawnName = &'static str;
 fn child_names(k: Kind) -> &'static [&'static str] {
     match k {
-        Kind::Gaz => &["minion_of_gaz_haragoth"],
-        Kind::GeneratorRelease => &["energy_pulse"],
-        Kind::Tenebris => &["shadow_fiend"],
-        Kind::Mazoran => &["rage_of_mazoran"],
-        Kind::Thorn => &["thorn_minion"],
-        Kind::Plagirath => &["disgusting_ooze"],
-        Kind::Maxxen => &["glooth_generator"],
-        Kind::Razzagorn => &["demon"],
-        Kind::Shulgrax => &["sin_devourer", "damned_soul"],
-        Kind::Soulcatcher => &["corrupted_soul"],
+        Kind::Gaz => &SPAWNS.gaz,
+        Kind::GeneratorRelease => &SPAWNS.generatorrelease,
+        Kind::Tenebris => &SPAWNS.tenebris,
+        Kind::Mazoran => &SPAWNS.mazoran,
+        Kind::Thorn => &SPAWNS.thorn,
+        Kind::Plagirath => &SPAWNS.plagirath,
+        Kind::Maxxen => &SPAWNS.maxxen,
+        Kind::Razzagorn => &SPAWNS.razzagorn,
+        Kind::Shulgrax => &SPAWNS.shulgrax,
+        Kind::Soulcatcher => &SPAWNS.soulcatcher,
         // Crystal 201189f time_guardian_lost_time.lua:8-11 selects by parent.
-        Kind::Blazing => &["time_waster"],
-        Kind::Freezing => &["lost_time"],
-        Kind::Destruction => &["disruption"],
-        Kind::Hunger => &["greed"],
-        Kind::Rage => &["frenzy"],
-        Kind::Devourer => &["greed", "frenzy", "disruption"],
+        Kind::Blazing => &SPAWNS.blazing,
+        Kind::Freezing => &SPAWNS.freezing,
+        Kind::Destruction => &SPAWNS.destruction,
+        Kind::Hunger => &SPAWNS.hunger,
+        Kind::Rage => &SPAWNS.rage,
+        Kind::Devourer => &SPAWNS.devourer,
     }
 }
 
@@ -744,7 +776,7 @@ impl CallbackSpawnOwner {
             pending: Vec::new(),
             memos: Vec::new(),
             next: 1,
-            gaz_minions_now: 2,
+            gaz_minions_now: SPAWNS.initial_minions,
             heart_counts: [0; 4],
             heart_next_allowed: [0; 2],
             speech: Vec::new(),
@@ -839,8 +871,8 @@ impl CallbackSpawnOwner {
         let token = self.next;
         let next = token.checked_add(1).ok_or(AttackError::NumericOverflow)?;
         let delay = match s.kind {
-            Kind::GeneratorRelease => 14_000_000,
-            Kind::Mazoran => 3_000_000,
+            Kind::GeneratorRelease => SPAWNS.release_us,
+            Kind::Mazoran => SPAWNS.mazoran_us,
             _ => 0,
         };
         let due = now
@@ -979,8 +1011,8 @@ impl CallbackSpawnOwner {
                         .map_err(|_| AttackError::StaleTarget)?;
                     if position.context() != center.context()
                         || position.position().floor != center.position().floor
-                        || position.position().x.abs_diff(center.position().x) > 25
-                        || position.position().y.abs_diff(center.position().y) > 25
+                        || position.position().x.abs_diff(center.position().x) > SPAWNS.radius
+                        || position.position().y.abs_diff(center.position().y) > SPAWNS.radius
                     {
                         continue;
                     }
@@ -992,15 +1024,15 @@ impl CallbackSpawnOwner {
                     let policy = r
                         .companion_policy(identity)
                         .map_err(|_| AttackError::MissingCombatFacts)?;
-                    if policy.display_name == "Minion of Gaz'haragoth" {
+                    if policy.display_name == SPAWNS.minion_name {
                         nearby = nearby.checked_add(1).ok_or(AttackError::NumericOverflow)?;
                     }
                 }
-                let count = if nearby >= 7 {
+                let count = if nearby >= SPAWNS.gaz_cap {
                     0
                 } else if nearby < self.gaz_minions_now {
                     self.gaz_minions_now - nearby
-                } else if crate::spell::uniform_draw(draw, 0, 100) < 25 {
+                } else if crate::spell::uniform_draw(draw, 0, 100) < SPAWNS.chance {
                     1
                 } else {
                     0
@@ -1008,62 +1040,85 @@ impl CallbackSpawnOwner {
                 // Source calls newMinion:setSummon(unbound sum), which returns
                 // false. It never binds these children to the caster.
                 requests.push((
-                    "minion_of_gaz_haragoth",
+                    SPAWNS.gaz[0],
                     count,
                     false,
                     SourceSpawnPlacement::Subject,
-                    7,
+                    SPAWNS.gaz_cap,
                 ));
-                if nearby < 7 && nearby >= self.gaz_minions_now && count == 1 {
+                if nearby < SPAWNS.gaz_cap && nearby >= self.gaz_minions_now && count == 1 {
                     // Publish only after all fallible preparation, below.
                     gaz_increment = true;
                 }
             }
-            Kind::GeneratorRelease => {
-                requests.push(("energy_pulse", 1, false, SourceSpawnPlacement::Subject, 16))
-            }
-            Kind::Tenebris => requests.push((
-                "shadow_fiend",
+            Kind::GeneratorRelease => requests.push((
+                SPAWNS.generatorrelease[0],
                 1,
                 false,
-                s.location("tenebris_room", true)?,
+                SourceSpawnPlacement::Subject,
                 16,
             )),
-            Kind::Mazoran if total < 4 => requests.push((
-                "rage_of_mazoran",
-                4,
+            Kind::Tenebris => requests.push((
+                SPAWNS.tenebris[0],
+                1,
+                false,
+                s.location(SPAWNS.tenebris_room, true)?,
+                16,
+            )),
+            Kind::Mazoran if total < SPAWNS.mazoran_cap => requests.push((
+                SPAWNS.mazoran[0],
+                SPAWNS.mazoran_count,
                 true,
-                s.location("mazoran_summon_room", true)?,
+                s.location(SPAWNS.mazoran_summon_room, true)?,
                 16,
             )),
             Kind::Thorn => requests.push((
-                "thorn_minion",
+                SPAWNS.thorn[0],
                 1,
                 false,
                 SourceSpawnPlacement::Offset(3),
                 16,
             )),
-            Kind::Plagirath if total < 4 => requests.push((
-                "disgusting_ooze",
-                4 - total,
+            Kind::Plagirath if total < SPAWNS.plagirath_cap => requests.push((
+                SPAWNS.plagirath[0],
+                SPAWNS.plagirath_cap - total,
                 true,
-                s.location("plagirath_room", true)?,
+                s.location(SPAWNS.plagirath_room, true)?,
                 4,
             )),
             Kind::Maxxen => requests.push((
-                "glooth_generator",
+                SPAWNS.maxxen[0],
                 1,
                 false,
-                s.location(&format!("generator_landing_{}", draw % 4), false)?,
+                s.location(
+                    &format!("generator_landing_{}", draw % SPAWNS.landings),
+                    false,
+                )?,
                 16,
             )),
-            Kind::Razzagorn => {
-                requests.push(("demon", 4, false, s.location("razzagorn_arena", true)?, 16))
-            }
-            Kind::Shulgrax if total < 8 => {
-                let location = s.location("shulgrax_arena", true)?;
-                requests.push(("sin_devourer", 4, true, location.clone(), 16));
-                requests.push(("damned_soul", 4, false, location, 16));
+            Kind::Razzagorn => requests.push((
+                SPAWNS.razzagorn[0],
+                SPAWNS.razzagorn_count,
+                false,
+                s.location(SPAWNS.razzagorn_arena, true)?,
+                16,
+            )),
+            Kind::Shulgrax if total < SPAWNS.shulgrax_cap => {
+                let location = s.location(SPAWNS.shulgrax_arena, true)?;
+                requests.push((
+                    SPAWNS.shulgrax[0],
+                    SPAWNS.shulgrax_count,
+                    true,
+                    location.clone(),
+                    16,
+                ));
+                requests.push((
+                    SPAWNS.shulgrax[1],
+                    SPAWNS.shulgrax_count,
+                    false,
+                    location,
+                    16,
+                ));
             }
             Kind::Soulcatcher => {
                 if r.actor_active_speed_delta(
@@ -1085,7 +1140,7 @@ impl CallbackSpawnOwner {
                     )
                 }) {
                     requests.push((
-                        "corrupted_soul",
+                        SPAWNS.soulcatcher[0],
                         1,
                         false,
                         SourceSpawnPlacement::Relative(0, -1),
@@ -1094,15 +1149,15 @@ impl CallbackSpawnOwner {
                 }
             }
             Kind::Blazing | Kind::Freezing => {
-                let anchor = s.anchor("script_floor_15")?;
+                let anchor = s.anchor(SPAWNS.script_floor_15)?;
                 match reader.source_spawn_anchor_contains(r, actor, &anchor, stamp) {
                     None => return Err(AttackError::MissingCombatFacts),
                     Some(false) => {}
                     Some(true) => {
                         let name = if s.kind == Kind::Blazing {
-                            "time_waster"
+                            SPAWNS.blazing[0]
                         } else {
-                            "lost_time"
+                            SPAWNS.freezing[0]
                         };
                         requests.push((
                             name,
@@ -1117,17 +1172,29 @@ impl CallbackSpawnOwner {
                     }
                 }
             }
-            Kind::Destruction if counter < 3 && available => {
-                requests.push(("disruption", 1, false, SourceSpawnPlacement::Offset(1), 16))
-            }
-            Kind::Hunger if counter < 3 && available => {
-                requests.push(("greed", 1, false, SourceSpawnPlacement::Offset(1), 16))
-            }
-            Kind::Rage if counter < 3 => {
-                requests.push(("frenzy", 1, false, SourceSpawnPlacement::Offset(1), 16))
-            }
-            Kind::Devourer if counter < 3 => requests.push((
-                ["greed", "frenzy", "disruption"][(draw % 3) as usize],
+            Kind::Destruction if counter < SPAWNS.heart_cap && available => requests.push((
+                SPAWNS.destruction[0],
+                1,
+                false,
+                SourceSpawnPlacement::Offset(1),
+                16,
+            )),
+            Kind::Hunger if counter < SPAWNS.heart_cap && available => requests.push((
+                SPAWNS.hunger[0],
+                1,
+                false,
+                SourceSpawnPlacement::Offset(1),
+                16,
+            )),
+            Kind::Rage if counter < SPAWNS.heart_cap => requests.push((
+                SPAWNS.rage[0],
+                1,
+                false,
+                SourceSpawnPlacement::Offset(1),
+                16,
+            )),
+            Kind::Devourer if counter < SPAWNS.heart_cap => requests.push((
+                SPAWNS.devourer[(draw % 3) as usize],
                 1,
                 false,
                 SourceSpawnPlacement::Offset(1),
@@ -1143,7 +1210,7 @@ impl CallbackSpawnOwner {
             let next = if index < 2 {
                 Some(
                     now.get()
-                        .checked_add(15_000_000)
+                        .checked_add(SPAWNS.heart_us)
                         .ok_or(AttackError::NumericOverflow)?,
                 )
             } else {
