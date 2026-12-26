@@ -1,0 +1,27 @@
+{
+  "remorse": "oteryn:item.tibia.i33792",
+  "spite_fire": "oteryn:item.tibia.i33877",
+  "energy": "oteryn:item.tibia.i34005",
+  "weeping": "oteryn:item.tibia.i33876",
+  "dead_aspect": "oteryn:item.tibia.i33949",
+  "remains": "oteryn:item.tibia.i33984",
+  "sorrow": "oteryn:item.tibia.i33793",
+  "essence": "oteryn:item.tibia.i33891",
+  "sanity": "oteryn:item.tibia.i33950",
+  "target": "oteryn:item.tibia.i33890",
+  "encounter": "oteryn:encounter.soul_war_taint_zones",
+  "hatred_forms": [
+    "oteryn:creature.ashes_of_burning_hatred",
+    "oteryn:creature.spark_of_burning_hatred",
+    "oteryn:creature.flame_of_burning_hatred",
+    "oteryn:creature.blaze_of_burning_hatred"
+  ],
+  "bosses": [
+    "oteryn:boss.goshnar_s_malice",
+    "oteryn:boss.goshnar_s_spite",
+    "oteryn:boss.goshnar_s_greed",
+    "oteryn:boss.goshnar_s_hatred",
+    "oteryn:boss.goshnar_s_cruelty",
+    "oteryn:boss.goshnar_s_megalomania"
+  ]
+}

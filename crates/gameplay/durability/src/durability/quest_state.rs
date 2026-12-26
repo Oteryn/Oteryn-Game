@@ -1062,7 +1062,6 @@ pub(super) async fn credit_postman_passage(
         QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
     };
 
-    const QUEST: &str = "oteryn:quest.the_postman_missions_quest";
     let (stage, next_stage) = passage;
     let state = sqlx::query(
         "SELECT q.pinned_content_revision, q.definition_hash
@@ -1072,7 +1071,7 @@ pub(super) async fn credit_postman_passage(
            AND t.track_key = $3 AND t.value = $4",
     )
     .bind(fence.character_id.as_bytes().as_slice())
-    .bind(QUEST)
+    .bind(TRAVEL_STEPS.postman)
     .bind(POSTMAN_TOUR_TRACK)
     .bind(stage)
     .fetch_optional(&mut **tx)
@@ -1085,14 +1084,19 @@ pub(super) async fn credit_postman_passage(
         .try_get::<Vec<u8>, _>("definition_hash")?
         .try_into()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
-    if catalogue.definition_hash(QUEST) != Some(hash)
-        && oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(catalogue, QUEST, &hash).is_none()
+    if catalogue.definition_hash(TRAVEL_STEPS.postman) != Some(hash)
+        && oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
+            catalogue,
+            TRAVEL_STEPS.postman,
+            &hash,
+        )
+        .is_none()
     {
         return Ok(fence.expected_character_revision);
     }
     let transition = QuestTransition {
-        key: "oteryn:quest-transition/postman/complete-tour-passage".into(),
-        quest: QUEST.into(),
+        key: TRAVEL_STEPS.passage.into(),
+        quest: TRAVEL_STEPS.postman.into(),
         effects: vec![QuestEffect {
             track: POSTMAN_TOUR_TRACK.into(),
             from: QuestComparison::Eq(stage),
@@ -1165,3 +1169,32 @@ impl QuestSourceAction {
 #[cfg(test)]
 #[path = "m07_counter_postgres_tests.rs"]
 mod m07_counter_postgres_tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct TravelSteps {
+    pub(in crate::durability) postman: &'static str,
+    pub(in crate::durability) stone_quest: &'static str,
+    pub(in crate::durability) stone_track: &'static str,
+    pub(in crate::durability) stone_enter: &'static str,
+    pub(in crate::durability) stone_return: &'static str,
+    pub(in crate::durability) passage: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static TRAVEL_STEPS: std::sync::LazyLock<TravelSteps> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/quests/travel-steps.json"
+        ))
+        .expect("invalid quests/travel-steps.json")
+    });
+
+#[test]
+fn loads_travel_steps() {
+    assert!(
+        TRAVEL_STEPS.stone_enter != TRAVEL_STEPS.stone_return
+            && TRAVEL_STEPS.postman != TRAVEL_STEPS.stone_quest
+    );
+}

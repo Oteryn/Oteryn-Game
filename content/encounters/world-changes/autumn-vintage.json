@@ -1,0 +1,95 @@
+{
+  "berry_creatures": [
+    "azure_frog",
+    "badger",
+    "bat",
+    "bonelord",
+    "crystal_spider",
+    "deepling_guard",
+    "deepling_scout",
+    "deepling_spellsinger",
+    "deepling_worker",
+    "dire_penguin",
+    "dragon",
+    "dragon_lord",
+    "elder_bonelord",
+    "frost_dragon_hatchling",
+    "frost_dragon",
+    "frost_giant",
+    "frost_giantess",
+    "frost_troll",
+    "ice_witch",
+    "island_troll",
+    "killer_caiman",
+    "lancer_beetle",
+    "lizard_chosen",
+    "lizard_high_guard",
+    "lizard_legionnaire",
+    "mutated_bat",
+    "orchid_frog",
+    "penguin",
+    "polar_bear",
+    "quara_constrictor",
+    "quara_mantassin_scout",
+    "quara_mantassin",
+    "sandcrawler",
+    "squirrel",
+    "terror_bird",
+    "thornback_tortoise",
+    "tortoise",
+    "winter_wolf",
+    "yeti"
+  ],
+  "mould_x": [
+    32573,
+    32575,
+    32577,
+    32579,
+    32585,
+    32587,
+    32589,
+    32591,
+    32593
+  ],
+  "mould_y": 31563,
+  "floor": 8,
+  "vat_x": [
+    32572,
+    32575
+  ],
+  "vat_y": [
+    31565,
+    31569
+  ],
+  "month": 10,
+  "cycles": [
+    [
+      1,
+      7,
+      8
+    ],
+    [
+      17,
+      23,
+      24
+    ]
+  ],
+  "bonus_days": 7,
+  "daily_limit": 10,
+  "admission_berries": 3,
+  "load": 100,
+  "treads": 6,
+  "interruptions": [
+    [
+      2,
+      "Sugar"
+    ],
+    [
+      4,
+      "Water"
+    ]
+  ],
+  "deadline_minutes": 30,
+  "shipments": 40,
+  "restore_percent": 133
+}

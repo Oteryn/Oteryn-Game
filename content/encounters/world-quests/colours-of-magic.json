@@ -33,5 +33,7 @@
     "oteryn:creature.raging_mage",
     "oteryn:creature.warlock",
     "oteryn:creature.witch"
-  ]
+  ],
+  "furb_percent": 30,
+  "feiz_percent": 25
 }

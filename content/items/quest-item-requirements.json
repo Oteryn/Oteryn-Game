@@ -1,0 +1,31 @@
+{
+  "renown": "oteryn:quest-npc/gnomally-renown/confirm",
+  "bones": "oteryn:quest-npc/postman/kevin/bones_complete",
+  "frosty": "oteryn:npc.frosty",
+  "gnomally": "oteryn:npc.gnomally",
+  "completionist": "oteryn:achievement/cave_completionist",
+  "explorer": "oteryn:outfit.cave_explorer",
+  "dragon_corpse": "oteryn:quest.dragon_corpse_quest",
+  "travora": "oteryn:quest.travora_ticket",
+  "ticket_track": "oteryn:quest-progress/travora/ticket_purchased",
+  "ape_city": "oteryn:quest.the_ape_city_quest",
+  "moss_recovery": "oteryn:quest-progress/quest/u7_6/the_ape_city/whisper_moss_recovery",
+  "moss_mission": "oteryn:quest-progress/quest/u7_6/the_ape_city/questline",
+  "token": "oteryn:item.tibia.i16128",
+  "melted_gold": "oteryn:item.tibia.i12804",
+  "timed_reward": "oteryn:item.tibia.i4837",
+  "kit": "oteryn:item.tibia.i23398",
+  "moss": "oteryn:item.tibia.i4827",
+  "helmets": [
+    "oteryn:item.tibia.i5460",
+    "oteryn:item.tibia.i11585",
+    "oteryn:item.tibia.i13995",
+    "oteryn:item.tibia.i14258"
+  ],
+  "premium_routes": [
+    "oteryn:quest.the_explorer_society_quest",
+    "oteryn:quest.forgotten_knowledge_quest"
+  ],
+  "holy_icon": 9388,
+  "renown_limit": 50000
+}

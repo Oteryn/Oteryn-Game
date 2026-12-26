@@ -1,4 +1,5 @@
 //! Native Benevola handover joins the existing Quest receipt, carried custody and World owner.
+use crate::durability::world_event::changes::variants::WORLD_CHANGES;
 use super::*;
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
@@ -34,7 +35,7 @@ pub struct BenevolaHandover {
 }
 impl BenevolaHandover {
     pub(crate) fn valid(&self) -> bool {
-        self.source.position == [32596, 31745, 7]
+        self.source.position == WORLD_CHANGES.benevola_position
             && self.source.npc_generation > 0
             && self.source.catalogue_revision > 0
             && self.source.conversation_revision > 0
@@ -58,7 +59,7 @@ impl BenevolaHandover {
             Vec::new(),
             vec![QuestTransition {
                 key: HANDOVER.into(),
-                quest: "oteryn:quest/worldchange/benevola".into(),
+                quest: WORLD_CHANGES.benevola_quest.into(),
                 effects: Vec::new(),
                 completes: false,
                 experience: None,
@@ -82,7 +83,7 @@ impl DurabilityRoot {
     ) -> Result<QuestTransitionOutcome, CharacterProgressionError> {
         if !handover.valid()
             || !catalogue.transition(HANDOVER).is_some_and(|transition| {
-                transition.quest == "oteryn:quest/worldchange/benevola"
+                transition.quest == WORLD_CHANGES.benevola_quest
                     && transition.effects.is_empty()
                     && !transition.completes
                     && transition.experience.is_none()

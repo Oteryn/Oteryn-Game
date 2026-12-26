@@ -1,4 +1,5 @@
 //! The fenced player item-loss owner can materialize the receipt's corpse in its own transaction.
+use crate::durability::item_mint::DEATH_ITEMS;
 use super::*;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::player_death_items::{PlayerDeathItemError, PlayerDeathItemRequest};
@@ -7,7 +8,6 @@ pub(in crate::durability) const PLAYER_DEATH_MINT_FAMILY: &str = "PlayerDeath";
 pub(in crate::durability) const PLAYER_DEATH_MINT_CAUSE: &str = "player_death_corpse_mint";
 // Dead Human, the existing generic human corpse appearance. Player-specific variant
 // selection and timings require Global evidence.
-const DEAD_HUMAN: &str = "oteryn:item.tibia.i4240";
 
 // Main backpack plus 500 descendants, nine equipment slots, and up to
 // twenty ammunition entries in each of the two hand slots.
@@ -67,7 +67,7 @@ pub(in crate::durability) async fn mint_player_death_corpse(
             cause,
             item: TypedDefinitionRef {
                 family: "Item".into(),
-                production_key: DEAD_HUMAN.into(),
+                production_key: DEATH_ITEMS.dead_human.into(),
                 revision_ref: "definition-r1".into(),
             },
             quantity: 1,

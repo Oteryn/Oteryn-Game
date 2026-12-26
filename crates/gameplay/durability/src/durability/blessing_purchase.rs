@@ -1,4 +1,5 @@
 //! Locked-level blessing quote and held set, consuming the admitted content owner.
+use crate::durability::npc_trade::PURCHASE_RULES;
 use super::DurabilityError;
 use super::npc_purchase::{PurchaseRefusal, PurchaseService};
 use crate::domain::CharacterId;
@@ -13,8 +14,8 @@ pub(super) async fn quote(
     level: u32,
 ) -> Result<Result<(u64, Vec<String>), PurchaseRefusal>, DurabilityError> {
     let catalogue = BlessingCatalogue::load().map_err(|_| DurabilityError::InvalidStoredState)?;
-    if service.key() == "oteryn:service.blessing.henricus" {
-        if npc != "oteryn:npc.henricus"
+    if service.key() == PURCHASE_RULES.henricus_service {
+        if npc != PURCHASE_RULES.henricus
             || !super::quest_state::inquisition_blessing_eligible(connection, character).await?
         {
             return Ok(Err(PurchaseRefusal::NotEligible));
@@ -62,7 +63,7 @@ pub(super) async fn quote(
             .bind(character.as_bytes().as_slice()).fetch_optional(&mut *connection).await?;
         if prepared != Some(true) { return Ok(Err(PurchaseRefusal::NotEligible)); }
     }
-    if service.key() == "oteryn:service.blessing.twist_of_fate" {
+    if service.key() == PURCHASE_RULES.twist_service {
         let eligible: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_blessings WHERE character_id=encode($1,'hex')::uuid AND blessing_key<>'oteryn:blessing.twist_of_fate') OR game_s10_has_carried_amulet(encode($1,'hex')::uuid)")
             .bind(character.as_bytes().as_slice()).fetch_one(&mut *connection).await?;
         if !eligible { return Ok(Err(PurchaseRefusal::NotEligible)); }

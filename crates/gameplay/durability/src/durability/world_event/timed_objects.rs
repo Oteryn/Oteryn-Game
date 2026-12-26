@@ -1,4 +1,5 @@
 //! Shared timers and character participation join the existing reset and quest transactions.
+use crate::durability::account_achievement::EARNED_AWARDS;
 use super::{DurabilityError, WorldId};
 use sha2::{Digest, Sha256};
 use crate::domain::CharacterId;
@@ -147,8 +148,8 @@ pub(crate) async fn admit_lightbearer(
             .chain_update(u32::try_from(index).map_err(|_| DurabilityError::InvalidStoredState)?.to_be_bytes())
             .finalize();
         let keys = [
-            "oteryn:achievement/keeper_of_the_flame",
-            "oteryn:achievement/true_lightbearer",
+            EARNED_AWARDS.basin,
+            EARNED_AWARDS.all_basins,
         ];
         crate::durability::account_achievement::grant_missing(
             tx, character, &keys[..1 + usize::from(all)], "oteryn:lightbearer", &occurrence,

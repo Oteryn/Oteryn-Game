@@ -1,0 +1,16 @@
+{
+  "grants": [
+    [
+      "oteryn:content.mount.antelope",
+      "oteryn:achievement/steppe_elegance"
+    ],
+    [
+      "oteryn:outfit.feral_trapper",
+      "oteryn:achievement/feral_trapper"
+    ],
+    [
+      "oteryn:outfit.falconer",
+      "oteryn:achievement/falconer"
+    ]
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "machines": [
+    [
+      32346,
+      31822,
+      7
+    ],
+    [
+      32346,
+      31823,
+      7
+    ],
+    [
+      32350,
+      32275,
+      7
+    ],
+    [
+      32350,
+      32276,
+      7
+    ],
+    [
+      33251,
+      31802,
+      7
+    ],
+    [
+      33251,
+      31803,
+      7
+    ],
+    [
+      33191,
+      32397,
+      7
+    ],
+    [
+      33191,
+      32398,
+      7
+    ],
+    [
+      32377,
+      32801,
+      7
+    ],
+    [
+      32377,
+      32802,
+      7
+    ]
+  ],
+  "goal": 200,
+  "bakers": [
+    "oteryn:npc.benny_the_baker",
+    "oteryn:npc.biff_the_baker",
+    "oteryn:npc.brian_the_baker",
+    "oteryn:npc.balduin_the_baker",
+    "oteryn:npc.billy_the_baker"
+  ],
+  "substance": "oteryn:item.tibia.i12143",
+  "bite": [
+    12085,
+    12086
+  ],
+  "isle": [
+    12090,
+    12095
+  ],
+  "machine": 8886,
+  "achievement": "oteryn:achievement/i_did_my_part"
+}

@@ -9,18 +9,17 @@ use sqlx::Row;
 pub const NPC: &str = "oteryn:npc.carlos";
 pub const GREETING: &str =
     "oteryn:quest-progress/quest/u8_2/the_beginning_quest/carlos_npc_greet_storage";
-const QUEST: &str = "oteryn:quest.the_beginning_quest";
 const TRANSITION: &str = "oteryn:quest-transition/beginning/carlos-food-sale";
 
 pub fn is_food_sale(request: &NpcTradeRequest) -> bool {
     let item = &request.item.definition;
     request.cause.npc_key == NPC
         && request.cause.side == NpcTradeSide::Sell
-        && request.unit_price == 2
+        && request.unit_price == FOOD_SALE.price
         && request.offer_count == 1
         && item.family == "Item"
         && item.revision_ref == "definition-r1"
-        && matches!(item.production_key.as_str(), "oteryn:item.tibia.i3577" | "oteryn:item.tibia.i3582")
+        && FOOD_SALE.items.contains(&item.production_key.as_str())
 }
 
 /// The trade writer holds the current Character item fence and has persisted the
@@ -39,7 +38,7 @@ pub(in crate::durability) async fn advance(
            AND t.track_key=$3 AND t.value=6 AND s.completed_character_revision IS NULL",
     )
     .bind(character.as_bytes().as_slice())
-    .bind(QUEST)
+    .bind(FOOD_SALE.quest)
     .bind(GREETING)
     .fetch_optional(&mut **tx)
     .await?;
@@ -53,11 +52,11 @@ pub(in crate::durability) async fn advance(
     };
     let transition = QuestTransition {
         key: request.transition_key.clone(),
-        quest: QUEST.to_owned(),
+        quest: FOOD_SALE.quest.to_owned(),
         effects: vec![QuestEffect {
             track: GREETING.to_owned(),
-            from: QuestComparison::Eq(6),
-            effect: QuestEffectKind::Set(7),
+            from: QuestComparison::Eq(FOOD_SALE.before),
+            effect: QuestEffectKind::Set(FOOD_SALE.after),
         }],
         completes: false,
         experience: None,
@@ -70,9 +69,33 @@ pub(in crate::durability) async fn advance(
         transition: &transition,
         pin: &pin,
         hash: hash.as_slice().try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
-        changes: &[QuestTrackChange { track: GREETING.to_owned(), before: 6, after: 7 }],
+        changes: &[QuestTrackChange { track: GREETING.to_owned(), before: FOOD_SALE.before, after: FOOD_SALE.after }],
         binding: &super::request_binding(character, &request),
         state_exists: true,
     }).await?;
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FoodSale {
+    quest: &'static str,
+    before: i64,
+    after: i64,
+    items: [&'static str; 2],
+    price: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static FOOD_SALE: std::sync::LazyLock<FoodSale> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/carlos-food.json"
+    ))
+    .expect("invalid npcs/carlos-food.json")
+});
+
+#[test]
+fn loads_food_sale() {
+    assert!(FOOD_SALE.price > 0 && FOOD_SALE.items[0] != FOOD_SALE.items[1]);
 }

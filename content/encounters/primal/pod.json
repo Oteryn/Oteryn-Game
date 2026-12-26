@@ -1,0 +1,11 @@
+{
+  "boss": "oteryn:creature.the_primal_menace",
+  "item": "oteryn:item.tibia.i39176",
+  "encounter": "oteryn:encounter.the_primal_menace",
+  "west": 33547,
+  "east": 33570,
+  "north": 32749,
+  "south": 32769,
+  "floor": 15,
+  "delay_us": 3000000
+}

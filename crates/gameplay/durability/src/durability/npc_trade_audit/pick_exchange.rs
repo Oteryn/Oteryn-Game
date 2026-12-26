@@ -1,12 +1,13 @@
 //! Closed audit shape for Al Dee; unknown recipes cannot enter this source.
 use super::*;
+use crate::durability::npc_trade::EXCHANGES;
 
 pub(super) fn check(value: &OneItemNpcTradeV1) -> Result<(), AuditError> {
     check_recipe(
         value,
-        "oteryn:npc.al_dee",
-        "oteryn:item.tibia.i3462",
-        "oteryn:item.tibia.i3456",
+        EXCHANGES.al_dee,
+        EXCHANGES.pick_input,
+        EXCHANGES.pick_output,
     )
 }
 

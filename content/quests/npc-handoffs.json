@@ -1,0 +1,21 @@
+{
+  "tereban": "oteryn:npc.tereban",
+  "pemaret": "oteryn:npc.pemaret",
+  "materials": [
+    11545,
+    11546,
+    11547,
+    11548,
+    11549,
+    11550,
+    11551,
+    11552
+  ],
+  "cape": "oteryn:item.tibia.i11701",
+  "fish": "oteryn:item.tibia.i901",
+  "trophy": "oteryn:item.tibia.i902",
+  "track": "oteryn:quest-progress/quest/u7_8/marlin_trophy",
+  "delivery": "oteryn:quest-npc/marlin_trophy_quest/pemaret/deliver",
+  "delivery_xp": 2500,
+  "completion_xp": 8000
+}

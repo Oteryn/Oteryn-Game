@@ -1,0 +1,9 @@
+{
+  "letter": "oteryn:item.tibia.i3505",
+  "stamped_letter": "oteryn:item.tibia.i3506",
+  "parcel": "oteryn:item.tibia.i3503",
+  "stamped_parcel": "oteryn:item.tibia.i3504",
+  "label": "oteryn:item.tibia.i3507",
+  "letter_limit": 1999,
+  "label_limit": 79
+}

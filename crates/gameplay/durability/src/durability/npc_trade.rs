@@ -307,13 +307,49 @@ use oteryn_gameplay_content::content::npc_catalogue::quest_shops::{
     ALBINIUS, BLANK_IMBUEMENT_SCROLL, FORGOTTEN_KNOWLEDGE, HEAVY_OLD_TOME,
 };
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct PurchaseRules {
+    pub(in crate::durability) yasir: &'static str,
+    pub(in crate::durability) chip: &'static str,
+    pub(in crate::durability) chip_event: &'static str,
+    pub(in crate::durability) monk_promoter: &'static str,
+    pub(in crate::durability) phoenix_npc: &'static str,
+    pub(in crate::durability) henricus: &'static str,
+    pub(in crate::durability) henricus_service: &'static str,
+    pub(in crate::durability) twist_service: &'static str,
+    fluid_containers: [&'static str; 7],
+    blank_scroll_price: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static PURCHASE_RULES: std::sync::LazyLock<PurchaseRules> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/services/trade/purchase-rules.json"
+        ))
+        .expect("invalid services/trade/purchase-rules.json")
+    });
+
+#[test]
+fn loads_purchase_rules() {
+    assert!(
+        PURCHASE_RULES.blank_scroll_price > 0
+            && PURCHASE_RULES
+                .fluid_containers
+                .iter()
+                .all(|key| key.starts_with("oteryn:item."))
+    );
+}
+
 fn is_albinius_blank_scroll(request: &NpcTradeRequest) -> bool {
     request.cause.npc_key == ALBINIUS
         && request.cause.side == NpcTradeSide::Buy
         && request.item.definition.production_key == BLANK_IMBUEMENT_SCROLL
         && request.quantity == 1
         && request.offer_count == 1
-        && request.unit_price == 25_000
+        && request.unit_price == PURCHASE_RULES.blank_scroll_price
 }
 
 async fn albinius_blank_scroll_gate(
@@ -369,9 +405,9 @@ fn is_coin(definition: &TypedDefinitionRef) -> bool {
 /// unit of a count-1 SELL offer; its total and units come from the plan (`None` here).
 fn validate(request: &NpcTradeRequest, sell_all: bool) -> Result<Option<(u64, u32)>> {
     if request.cause.side == NpcTradeSide::Exchange {
-        if request.cause.npc_key == obsidian_knife::NPC {
+        if request.cause.npc_key == EXCHANGES.uzgod {
             obsidian_knife::validate(request, sell_all)?;
-        } else if request.cause.npc_key == present_exchange::NPC {
+        } else if request.cause.npc_key == EXCHANGES.seymour {
             present_exchange::validate(request, sell_all)?;
         } else if request.cause.npc_key == sinatuki_exchange::NPC {
             sinatuki_exchange::validate(request, sell_all)?;
@@ -410,16 +446,9 @@ fn validate_sell_bound(
         && (request.fluid_subtype.is_some_and(|s| s > 20)
             || request.offer_count != 1
             || request.item.stack != super::item_transfer::ItemStackClass::NonStackable
-            || !matches!(
-                request.item.definition.production_key.as_str(),
-                "oteryn:item.tibia.i2874"
-                    | "oteryn:item.tibia.i2875"
-                    | "oteryn:item.tibia.i2877"
-                    | "oteryn:item.tibia.i2880"
-                    | "oteryn:item.tibia.i2901"
-                    | "oteryn:item.tibia.i5552"
-                    | "oteryn:item.tibia.i9232"
-            ))
+            || !PURCHASE_RULES
+                .fluid_containers
+                .contains(&request.item.definition.production_key.as_str()))
     {
         return Err(NpcTradeError::InvalidInput);
     }
@@ -578,7 +607,6 @@ fn request_binding(
     digest.finalize().to_vec()
 }
 
-const YASIR: &str = "oteryn:npc.yasir";
 
 fn bind_yasir_position(binding: Vec<u8>, position: Option<(u16, u16, i8)>) -> Vec<u8> {
     let Some((x, y, z)) = position else {
@@ -612,7 +640,7 @@ async fn yasir_permitted(
     npc: &str,
     position: Option<(u16, u16, i8)>,
 ) -> std::result::Result<bool, DurabilityError> {
-    if npc != YASIR {
+    if npc != PURCHASE_RULES.yasir {
         return Ok(true);
     }
     let Some(position) = position else {
@@ -905,7 +933,7 @@ impl DurabilityRoot {
     ) -> Result<NpcTradeOutcome> {
         if request.cause.side != NpcTradeSide::Buy
             || yasir_position.is_some_and(|source| {
-                request.cause.npc_key != YASIR || !(0..=15).contains(&source.2)
+                request.cause.npc_key != PURCHASE_RULES.yasir || !(0..=15).contains(&source.2)
             })
         {
             return Err(NpcTradeError::InvalidInput);
@@ -936,7 +964,7 @@ impl DurabilityRoot {
         source_position: (u16, u16, i8),
         sell_all: bool,
     ) -> Result<NpcTradeOutcome> {
-        if request.cause.npc_key != YASIR || !(0..=15).contains(&source_position.2) {
+        if request.cause.npc_key != PURCHASE_RULES.yasir || !(0..=15).contains(&source_position.2) {
             return Err(NpcTradeError::InvalidInput);
         }
         self.commit_trade(
@@ -994,7 +1022,14 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(NpcTradeError::AuthorityRejected));
                     }
-                    if !yasir_permitted(&mut tx, world_id, YASIR, Some(source_position)).await? {
+                    if !yasir_permitted(
+                        &mut tx,
+                        world_id,
+                        PURCHASE_RULES.yasir,
+                        Some(source_position),
+                    )
+                    .await?
+                    {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
                     // One open source per Character on each account it belongs to: after a
@@ -1010,7 +1045,7 @@ impl DurabilityRoot {
                     grant_missing(
                         &mut tx,
                         fence.character_id,
-                        &npc_trade_achievement::keys(YASIR),
+                        &npc_trade_achievement::keys(PURCHASE_RULES.yasir),
                         npc_trade_achievement::OPEN_SOURCE_KIND,
                         &source,
                     )
@@ -1072,7 +1107,7 @@ impl DurabilityRoot {
             || request.cause.npc_key == yeo::NPC
             || super::house_hireling::npc_identity(&request.cause.npc_key).is_some()
             || yasir_position.is_some_and(|source| {
-                request.cause.npc_key != YASIR || !(0..=15).contains(&source.2)
+                request.cause.npc_key != PURCHASE_RULES.yasir || !(0..=15).contains(&source.2)
             })
         {
             return Err(NpcTradeError::InvalidInput);
@@ -1198,8 +1233,8 @@ impl DurabilityRoot {
                     if !yasir_permitted(&mut tx, world_id, &request.cause.npc_key, yasir_position).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
-                    if request.cause.npc_key == "oteryn:npc.chip"
-                        && !super::world_event::change_active(&mut tx, world_id, "lumberjack").await? {
+                    if request.cause.npc_key == PURCHASE_RULES.chip
+                        && !super::world_event::change_active(&mut tx, world_id, PURCHASE_RULES.chip_event).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
                     // The character fence serializes buyers. Use the existing committed trade
@@ -1319,13 +1354,13 @@ impl DurabilityRoot {
                         }
                     } else { None };
                     if request.cause.side == NpcTradeSide::Exchange && !sinatuki {
-                        let knife = request.cause.npc_key == obsidian_knife::NPC;
+                        let knife = request.cause.npc_key == EXCHANGES.uzgod;
                         if knife && !obsidian_knife::ready(&mut tx, fence.character_id).await? {
                             return Ok(Err(NpcTradeError::RequirementNotMet));
                         }
                         let fits = if knife {
                             pick_exchange::fits(&mut tx, fence, *weights, &[(obsidian_knife::steel(), 1), (obsidian_knife::lance(), 1)], (obsidian_knife::knife(), 1)).await?
-                        } else if request.cause.npc_key == present_exchange::NPC {
+                        } else if request.cause.npc_key == EXCHANGES.seymour {
                             pick_exchange::fits(&mut tx, fence, *weights, &[(present_exchange::input(), 1)], (present_exchange::output(), 1)).await?
                         } else { pick_exchange::fits(&mut tx, fence, *weights, &[(pick_exchange::input(), 1)], (pick_exchange::output(), 1)).await? };
                         if !fits { return Ok(Err(NpcTradeError::DoesNotFit)); }
@@ -1345,8 +1380,8 @@ impl DurabilityRoot {
                         (Some((total, units)), NpcTradeSide::Sell) => plan_sell(&request, total, units, capacity, (&entries, &stock))
                             .map(|plan| (plan, total, units)),
                         (Some(_), NpcTradeSide::Exchange) => {
-                            if request.cause.npc_key == obsidian_knife::NPC { obsidian_knife::plan(&request, capacity, &entries) }
-                            else if request.cause.npc_key == present_exchange::NPC { pick_exchange::plan_with_input(&request, capacity, &entries, present_exchange::input()) }
+                            if request.cause.npc_key == EXCHANGES.uzgod { obsidian_knife::plan(&request, capacity, &entries) }
+                            else if request.cause.npc_key == EXCHANGES.seymour { pick_exchange::plan_with_input(&request, capacity, &entries, present_exchange::input()) }
                             else { pick_exchange::plan(&request, capacity, &entries) }
                         }.map(|plan| (plan, 0, 1)),
                     }};
@@ -1603,9 +1638,9 @@ fn trade_message(
         {
             if let Some(fish) = fish {
                 fish
-            } else if request.cause.npc_key == obsidian_knife::NPC {
+            } else if request.cause.npc_key == EXCHANGES.uzgod {
                 obsidian_knife::input_for(line, &plan.lines)
-            } else if request.cause.npc_key == present_exchange::NPC {
+            } else if request.cause.npc_key == EXCHANGES.seymour {
                 present_exchange::input()
             } else {
                 pick_exchange::input()
@@ -2069,4 +2104,50 @@ impl DurabilityRoot {
                 }).transpose()
             })).await
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Exchanges {
+    pub(super) al_dee: &'static str,
+    pub(super) uzgod: &'static str,
+    pub(super) seymour: &'static str,
+    pub(super) pick_input: &'static str,
+    pub(super) pick_output: &'static str,
+    pub(super) steel: &'static str,
+    pub(super) lance: &'static str,
+    pub(super) knife: &'static str,
+    pub(super) present: &'static str,
+    pub(super) present_reward: &'static str,
+    fish: [&'static str; 2],
+    min_fish: u32,
+    max_fish: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(super) static EXCHANGES: std::sync::LazyLock<Exchanges> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/services/trade/exchanges.json"
+    ))
+    .expect("invalid services/trade/exchanges.json")
+});
+
+#[test]
+fn loads_exchanges() {
+    assert!(
+        EXCHANGES.min_fish > 0
+            && EXCHANGES.min_fish <= EXCHANGES.max_fish
+            && EXCHANGES.fish[0] != EXCHANGES.fish[1]
+    );
+}
+
+fn is_fixed_exchange(npc: &str) -> bool {
+    [
+        EXCHANGES.al_dee,
+        EXCHANGES.seymour,
+        sinatuki_exchange::NPC,
+        EXCHANGES.uzgod,
+    ]
+    .contains(&npc)
 }

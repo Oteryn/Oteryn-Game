@@ -1,0 +1,33 @@
+{
+  "pouch": "oteryn:item.tibia.i23721",
+  "exaltation_chest": "oteryn:item.tibia.i37561",
+  "hireling_lamp": "oteryn:item.tibia.i29432",
+  "coins": [
+    "oteryn:item.tibia.i3031",
+    "oteryn:item.tibia.i3035",
+    "oteryn:item.tibia.i3043"
+  ],
+  "drawers": [
+    "oteryn:item.tibia.i17355",
+    "oteryn:item.tibia.i17356"
+  ],
+  "rat_stages": [
+    "oteryn:item.tibia.i3994",
+    "oteryn:item.tibia.i3995",
+    "oteryn:item.tibia.i3996"
+  ],
+  "converters": [
+    "oteryn:item.tibia.i23722",
+    "oteryn:item.tibia.i25719"
+  ],
+  "flat_crates": [
+    [
+      "oteryn:item.tibia.i2471",
+      15
+    ],
+    [
+      "oteryn:item.tibia.i2523",
+      25
+    ]
+  ]
+}

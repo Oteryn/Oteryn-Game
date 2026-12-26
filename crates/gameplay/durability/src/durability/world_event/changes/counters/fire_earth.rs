@@ -7,6 +7,8 @@
 //! binding, active counter stage, current authority and immutable death receipt.
 //! Achievement catalogue: 62474@845084, staticdata id 256. Dragonling taming is
 //! a separate opportunity and is not granted by this counter.
+use crate::durability::account_achievement::EARNED_AWARDS;
+use crate::durability::world_event::changes::variants::WORLD_CHANGES;
 use crate::durability::{DurabilityError, account_achievement};
 use crate::foundation::CharacterId;
 use sqlx::{Postgres, Transaction};
@@ -23,12 +25,12 @@ pub(super) async fn observe_personal_credit(
     if personal_count == 0 || !(16..=64).contains(&occurrence.len()) {
         return Err(DurabilityError::InvalidStoredState);
     }
-    if personal_count >= 50 {
+    if personal_count >= WORLD_CHANGES.fire_earth_count {
         account_achievement::grant_missing(
             tx,
             crate::domain::CharacterId::from_bytes(*character.as_bytes())
                 .map_err(|_| DurabilityError::InvalidStoredState)?,
-            &["oteryn:achievement/fire_from_the_earth"],
+            &[EARNED_AWARDS.fire_earth],
             "world_change_fire_earth",
             occurrence,
         )

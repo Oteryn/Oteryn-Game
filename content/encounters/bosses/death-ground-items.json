@@ -1,0 +1,14 @@
+{
+  "gaz_minion": "oteryn:creature.minion_of_gaz_haragoth",
+  "soul": "oteryn:creature.corrupted_soul",
+  "gaz_items": [
+    "oteryn:item.tibia.i20121"
+  ],
+  "soul_items": [
+    "oteryn:item.tibia.i23726",
+    "oteryn:item.tibia.i23727",
+    "oteryn:item.tibia.i23728"
+  ],
+  "gaz_us": 60000000,
+  "soul_us": 30000000
+}

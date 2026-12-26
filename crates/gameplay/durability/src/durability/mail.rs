@@ -237,12 +237,13 @@ impl crate::durability::DurabilityRoot {
                 .bind(item.as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
             let Some(row) = row else { return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)); };
             let key: String = row.try_get("definition_production_key")?;
+            use super::mail_text_policy::MAIL_SUPPLIES;
             let (address_text, stamp) = match key.as_str() {
-                "oteryn:item.tibia.i3505" => (row.try_get::<Option<String>,_>("text")?, "oteryn:item.tibia.i3506"),
-                "oteryn:item.tibia.i3503" => {
+                key if key == MAIL_SUPPLIES.letter => (row.try_get::<Option<String>,_>("text")?, MAIL_SUPPLIES.stamped_letter),
+                key if key == MAIL_SUPPLIES.parcel => {
                     let text = sqlx::query_scalar::<_, String>("SELECT t.text FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id) JOIN game_item_texts t USING(item_instance_id) WHERE e.parent_item_instance_id=encode($1,'hex')::uuid AND i.definition_production_key='oteryn:item.tibia.i3507' AND t.text<>'' ORDER BY e.placement_ordinal LIMIT 1")
                         .bind(item.as_slice()).fetch_optional(&mut *tx).await?;
-                    (text, "oteryn:item.tibia.i3504")
+                    (text, MAIL_SUPPLIES.stamped_parcel)
                 }
                 _ => return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)),
             };
@@ -296,7 +297,7 @@ impl crate::durability::DurabilityRoot {
             }
             let hash = hash.finalize().into();
             sqlx::query("SET LOCAL ROLE oteryn_game_runtime").execute(&mut *tx).await?;
-            let outcome=post_mail_item(&mut tx,mail_id,*fence.game_session_id.as_bytes(),command_id,world,*channel_id.as_bytes(),fence.character_id,recipient,item,key == "oteryn:item.tibia.i3503",stamp,&mailbox_placement_key.to_be_bytes(),hash,transaction_id,b"MAIL_POSTED").await?;
+            let outcome=post_mail_item(&mut tx,mail_id,*fence.game_session_id.as_bytes(),command_id,world,*channel_id.as_bytes(),fence.character_id,recipient,item,key == MAIL_SUPPLIES.parcel,stamp,&mailbox_placement_key.to_be_bytes(),hash,transaction_id,b"MAIL_POSTED").await?;
             if let (MailPostOutcome::Posted, Some(wire)) = (outcome, wire) {
                 sqlx::query("INSERT INTO game_mail_direct_post_intents (mail_id, wire_intent) VALUES (encode($1,'hex')::uuid,$2)")
                     .bind(mail_id.as_slice()).bind(wire.as_slice()).execute(&mut *tx).await?;

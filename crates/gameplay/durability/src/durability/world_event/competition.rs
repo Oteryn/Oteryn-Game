@@ -29,9 +29,11 @@ fn winner(standings: &[(i16, i64)]) -> Option<i16> {
 }
 
 async fn current_time(tx: &mut Transaction<'_, Postgres>) -> Result<i64, DurabilityError> {
-    Ok(sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint")
-        .fetch_one(&mut **tx)
-        .await?)
+    Ok(
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint")
+            .fetch_one(&mut **tx)
+            .await?,
+    )
 }
 
 async fn colours_window(
@@ -56,7 +58,11 @@ async fn colours_window(
     .bind(now)
     .fetch_one(&mut **tx)
     .await?;
-    Ok(Window { opens, closes, expires })
+    Ok(Window {
+        opens,
+        closes,
+        expires,
+    })
 }
 
 async fn round_lock(
@@ -161,6 +167,8 @@ struct Catalogue<'a> {
     _source: String,
     #[serde(borrow)]
     feiz_creatures: [&'a str; 32],
+    furb_percent: i64,
+    feiz_percent: i64,
 }
 
 // Malformed embedded data is a build defect.
@@ -177,27 +185,37 @@ fn embedded_rows_preserve_source_invariants() {
     assert!(DATA.feiz_creatures.windows(2).all(|w| w[0] < w[1]));
 }
 
+#[test]
+fn loads_colours_bonuses() {
+    assert!(DATA.furb_percent > 0 && DATA.feiz_percent > 0);
+}
+
 pub(crate) fn colours_xp_percent(winner: Option<i16>, shared: bool, creature: &str) -> i64 {
     match winner {
-        Some(entrant) if entrant == ColoursFaction::Furb as i16 && shared => 30,
+        Some(entrant) if entrant == ColoursFaction::Furb as i16 && shared => DATA.furb_percent,
         Some(entrant)
             if entrant == ColoursFaction::Feiz as i16
                 && DATA.feiz_creatures.binary_search(&creature).is_ok() =>
         {
-            25
+            DATA.feiz_percent
         }
         _ => 0,
     }
 }
 
 impl DurabilityRoot {
-    pub async fn colours_potion_bonus(&self, world: WorldId, at_ms: i64) -> Result<bool, DurabilityError> {
+    pub async fn colours_potion_bonus(
+        &self,
+        world: WorldId,
+        at_ms: i64,
+    ) -> Result<bool, DurabilityError> {
         self.issue_semantic_pass_in_turn()
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let green = colours_winner(&mut tx, world, at_ms).await? == Some(ColoursFaction::Fern as i16);
+                    let green = colours_winner(&mut tx, world, at_ms).await?
+                        == Some(ColoursFaction::Fern as i16);
                     commit_semantic_read(tx, deadline).await?;
                     Ok(green)
                 })
@@ -212,7 +230,11 @@ mod tests {
 
     #[test]
     fn colours_competition_requires_a_unique_leader_and_expires_at_server_save() {
-        let window = Window { opens: 10, closes: 20, expires: 30 };
+        let window = Window {
+            opens: 10,
+            closes: 20,
+            expires: 30,
+        };
         assert!(!window.voting(9));
         assert!(window.voting(10));
         assert!(window.voting(19));
@@ -226,7 +248,10 @@ mod tests {
         assert_eq!(winner(&[(3, 5), (2, 4)]), Some(3));
         assert_eq!(colours_xp_percent(Some(2), true, "oteryn:creature.rat"), 30);
         assert_eq!(colours_xp_percent(Some(2), false, "oteryn:creature.rat"), 0);
-        assert_eq!(colours_xp_percent(Some(3), false, "oteryn:creature.ice_witch"), 25);
+        assert_eq!(
+            colours_xp_percent(Some(3), false, "oteryn:creature.ice_witch"),
+            25
+        );
         assert_eq!(colours_xp_percent(Some(3), true, "oteryn:creature.rat"), 0);
     }
 }
