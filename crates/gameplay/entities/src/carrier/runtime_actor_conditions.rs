@@ -17,6 +17,37 @@ pub use {
     },
 };
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ActorConditionFacts {
+    oppressor_ms: u32,
+    damage_dealt_percent: u8,
+    healing_received_percent: u8,
+    paralysis: &'static str,
+    paralysis_ms: u32,
+    speed_a: i32,
+    speed_b: i32,
+}
+
+// Invalid embedded data must never produce partial rules.
+#[allow(clippy::expect_used)]
+static ACTOR_CONDITIONS: std::sync::LazyLock<ActorConditionFacts> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/combat/actor-conditions.json"
+        ))
+        .expect("invalid combat/actor-conditions")
+    });
+
+#[test]
+fn actor_conditions_loads() {
+    assert!(
+        ACTOR_CONDITIONS.oppressor_ms > 0
+            && ACTOR_CONDITIONS.paralysis_ms > 0
+            && ACTOR_CONDITIONS.speed_a < 0
+    );
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct ActorConditionState {
     store: ConditionStore<ExactActorRef>,
@@ -299,20 +330,27 @@ impl ChannelActorCarrier {
         let mut successor = lifecycle.conditions.clone();
         successor.store.expire_non_ticking(now);
         for definition in definitions {
-            let valid = matches!(
-                definition.values(),
+            let facts = &*ACTOR_CONDITIONS;
+            let valid = match definition.values() {
                 ConditionValues::TimedStatus {
                     kind: StatusKind::Rooted | StatusKind::Feared,
-                    duration_ms: 3000,
-                } | ConditionValues::Gate {
-                    gate: oteryn_gameplay_domain::domain::condition::ConditionGate::Powerless,
-                    duration_ms: 3000,
-                } | ConditionValues::IntenseHex {
-                    duration_ms: 3000,
-                    damage_dealt_percent: 50,
-                    healing_received_percent: 50,
+                    duration_ms,
                 }
-            );
+                | ConditionValues::Gate {
+                    gate: oteryn_gameplay_domain::domain::condition::ConditionGate::Powerless,
+                    duration_ms,
+                } => duration_ms == facts.oppressor_ms,
+                ConditionValues::IntenseHex {
+                    duration_ms,
+                    damage_dealt_percent,
+                    healing_received_percent,
+                } => {
+                    duration_ms == facts.oppressor_ms
+                        && damage_dealt_percent == facts.damage_dealt_percent
+                        && healing_received_percent == facts.healing_received_percent
+                }
+                _ => false,
+            };
             if !valid {
                 return Err(CarrierError::InvalidCommitBinding);
             }
@@ -408,17 +446,17 @@ impl ChannelRuntimeV1 {
         }
         let now = batch.now_us.ok_or(ConditionOwnerError::TimeMismatch)?;
         let definition = ConditionDefinition::new(
-            "oteryn:charm.paralysis",
+            ACTOR_CONDITIONS.paralysis,
             1,
             ConditionValues::Speed {
                 paralysis: true,
                 range: SpeedRange {
-                    a_min: -1000,
-                    a_max: -1000,
-                    b_min: 0,
-                    b_max: 0,
+                    a_min: ACTOR_CONDITIONS.speed_a,
+                    a_max: ACTOR_CONDITIONS.speed_a,
+                    b_min: ACTOR_CONDITIONS.speed_b,
+                    b_max: ACTOR_CONDITIONS.speed_b,
                 },
-                duration_ms: 10_000,
+                duration_ms: ACTOR_CONDITIONS.paralysis_ms,
             },
         )
         .ok_or(ConditionOwnerError::FactsMismatch)?;

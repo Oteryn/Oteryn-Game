@@ -4,6 +4,35 @@ use super::*;
 pub use oteryn_gameplay_content::content::creature_policy::*;
 use oteryn_gameplay_foundation::foundation::condition::ConditionStore;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SoulWarForms {
+    megalomania: [&'static str; 3],
+    lesser: &'static str,
+    greater: &'static str,
+    splinter_health: i64,
+    burning_health: i64,
+    burning_speed: i32,
+}
+
+// Invalid embedded data must never produce partial rules.
+#[allow(clippy::expect_used)]
+static SOUL_WAR_FORMS: std::sync::LazyLock<SoulWarForms> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/bosses/soul-war-transformations.json"
+    ))
+    .expect("invalid encounters/bosses/soul-war-transformations")
+});
+
+#[test]
+fn soul_war_forms_loads() {
+    assert!(
+        SOUL_WAR_FORMS.lesser != SOUL_WAR_FORMS.greater
+            && SOUL_WAR_FORMS.splinter_health > 0
+            && SOUL_WAR_FORMS.burning_health > 0
+    );
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompanionMaster {
     pub actor: ExactActorRef,
@@ -223,14 +252,7 @@ impl ChannelRuntimeV1 {
         expected: &CompanionSnapshot,
         new_definition_key: &str,
     ) -> Result<PreparedCreatureProfileTransformation, CarrierError> {
-        let megalomania = |key: &str| {
-            matches!(
-                key,
-                "oteryn:creature.goshnar_s_megalomania_purple"
-                    | "oteryn:creature.goshnar_s_megalomania_green"
-                    | "oteryn:creature.goshnar_s_megalomania_blue"
-            )
-        };
+        let megalomania = |key: &str| SOUL_WAR_FORMS.megalomania.contains(&key);
         if !matches!(
             self.binding.runtime_scope,
             RuntimeScopeRefV1::Instance { .. }
@@ -273,8 +295,8 @@ impl ChannelRuntimeV1 {
     ) -> Result<PreparedCreatureProfileTransformation, CarrierError> {
         let mut prepared =
             self.prepare_creature_profile_transformation(expected, new_definition_key)?;
-        if prepared.resulting.maximum_health != 15_000
-            || prepared.resulting.state.policy.base_speed != 0
+        if prepared.resulting.maximum_health != SOUL_WAR_FORMS.burning_health
+            || prepared.resulting.state.policy.base_speed != SOUL_WAR_FORMS.burning_speed
         {
             return Err(CarrierError::CreatureTargetMismatch);
         }
@@ -290,9 +312,9 @@ impl ChannelRuntimeV1 {
         expected: &CompanionSnapshot,
         due_us: u64,
     ) -> Result<PreparedCreatureProfileTransformation, CarrierError> {
-        if expected.state.policy.definition_key != "oteryn:creature.lesser_splinter_of_madness"
+        if expected.state.policy.definition_key != SOUL_WAR_FORMS.lesser
             || expected.state.master.is_some()
-            || expected.maximum_health != 4000
+            || expected.maximum_health != SOUL_WAR_FORMS.splinter_health
             || self.soul_war_splinter_due_us(expected.actor)? != Some(due_us)
         {
             return Err(CarrierError::PlanConflict);
@@ -300,14 +322,14 @@ impl ChannelRuntimeV1 {
         let restored = self.prepare_restored_splinter_death(expected, due_us)?;
         let mut prepared = self.prepare_creature_profile_transformation_inner(
             expected,
-            "oteryn:creature.greater_splinter_of_madness",
+            SOUL_WAR_FORMS.greater,
             true,
             None,
         )?;
-        if prepared.resulting.maximum_health != 4000 {
+        if prepared.resulting.maximum_health != SOUL_WAR_FORMS.splinter_health {
             return Err(CarrierError::CreatureTargetMismatch);
         }
-        prepared.resulting.health = 4000;
+        prepared.resulting.health = SOUL_WAR_FORMS.splinter_health;
         prepared.resulting.state.creation_speed_delta = 0;
         prepared.replacement.creation_speed_delta = 0;
         prepared.splinter_due_us = Some(due_us);

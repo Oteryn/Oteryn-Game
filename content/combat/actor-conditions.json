@@ -1,0 +1,9 @@
+{
+  "oppressor_ms": 3000,
+  "damage_dealt_percent": 50,
+  "healing_received_percent": 50,
+  "paralysis": "oteryn:charm.paralysis",
+  "paralysis_ms": 10000,
+  "speed_a": -1000,
+  "speed_b": 0
+}
