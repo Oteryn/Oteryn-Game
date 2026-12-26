@@ -890,6 +890,9 @@ pub struct Encounter {
     pub skirmish: Option<Skirmish>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sequence: Option<EncounterSequence>,
+    /// The words to a player who tries to enter while the room is taken.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -3121,6 +3124,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
         });
         if sequence_invalid
             || foreign_podzilla
+            || encounter.busy.as_deref().is_some_and(|words| !super::boss_room::text(words))
             || matches!(encounter.phase, Some(EncounterPhase::RoomDeaths {
             timeout_ms, after_kill_ms, exit, ..
         }) if !(1..=3_600_000).contains(&timeout_ms) || after_kill_ms > timeout_ms || !pos(exit) || in_room(exit)

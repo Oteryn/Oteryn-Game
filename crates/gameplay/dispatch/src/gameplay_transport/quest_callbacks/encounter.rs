@@ -23,6 +23,7 @@ mod fight_item;
 mod mimar;
 mod mimar_souls;
 mod moonsnow;
+mod occupied;
 pub(super) mod thalassara_access;
 mod timira_waves;
 
@@ -864,6 +865,52 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         reason = "one owner turn binds party, native carrier, map and exact lever revision"
     )]
     pub(super) fn execute_quest_encounter(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        map: &BundleMap,
+        callback: &Callback,
+        key: u64,
+        expected_revision: u64,
+        after: EntryFacts,
+        preflight: bool,
+        cause: QuestCause,
+        reservation: Option<&mut personal_encounter::Reservation<'_>>,
+        projection: Option<&QuestCallbackProjection>,
+    ) -> UseDisposition {
+        let entered = self.enter_quest_encounter(
+            runtime,
+            states,
+            actor,
+            session,
+            map,
+            callback,
+            key,
+            expected_revision,
+            after,
+            preflight,
+            cause,
+            reservation,
+            projection,
+        );
+        if entered == UseDisposition::Occupied
+            && let Some(words) = occupied::words(callback, |creature| {
+                let policy = runtime.companion_policy(creature).ok()?;
+                Some(policy.display_name.to_string())
+            })
+        {
+            self.states.chat.push_quest_feedback(session, &words);
+        }
+        entered
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one owner turn binds party, native carrier, map and exact lever revision"
+    )]
+    fn enter_quest_encounter(
         &self,
         runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,

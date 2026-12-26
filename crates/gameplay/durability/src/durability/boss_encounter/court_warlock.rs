@@ -92,7 +92,8 @@ impl SourceBossLever {
         self.boss()
     }
 
-    pub(super) fn creature(self) -> &'static str {
+    /// The creature that `BossLever` names to the players.
+    pub fn creature(self) -> &'static str {
         match self {
             Self::CourtWarlock => "oteryn:creature.court_warlock",
             Self::Cradle => "oteryn:creature.the_monster",
