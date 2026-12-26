@@ -7,12 +7,14 @@ use oteryn_gameplay_domain::domain::item_definition::TypedDefinitionRef;
 const RUST_REMOVER: &str = "oteryn:item.tibia.i9016";
 const LOTTERY_TICKET: &str = "oteryn:item.tibia.i5957";
 
+type RustOutcomes = (u32, Vec<(u32, u32)>);
+
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Catalogue<'a> {
     #[serde(rename = "source")]
     _source: &'a str,
-    rust: Vec<(u32, Vec<(u32, u32)>)>,
+    rust: Vec<RustOutcomes>,
     demonic_blood: [u32; 2],
 }
 
@@ -115,6 +117,26 @@ fn rust_outcome(outcomes: &[(u32, u32)], draw: u64) -> Option<u32> {
 }
 
 #[cfg(test)]
+#[test]
+fn rust_catalogue_invariants() {
+    assert_eq!(
+        CATALOGUE
+            .rust
+            .iter()
+            .map(|r| r.0)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        9
+    );
+    assert!(
+        CATALOGUE
+            .rust
+            .iter()
+            .all(|(_, v)| v.windows(2).all(|w| w[0].1 > w[1].1))
+    );
+}
+
+#[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
@@ -171,24 +193,4 @@ mod tests {
         assert_eq!(select(0), Some(3358));
         assert_eq!(select(9_999_u64 << 48), None);
     }
-}
-
-#[cfg(test)]
-#[test]
-fn rust_catalogue_invariants() {
-    assert_eq!(
-        CATALOGUE
-            .rust
-            .iter()
-            .map(|r| r.0)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        9
-    );
-    assert!(
-        CATALOGUE
-            .rust
-            .iter()
-            .all(|(_, v)| v.windows(2).all(|w| w[0].1 > w[1].1))
-    );
 }

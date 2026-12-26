@@ -25,7 +25,6 @@ fn stag_catalogue_invariants() {
     assert_eq!(
         DATA.blocks
             .iter()
-            .map(|r| r)
             .collect::<std::collections::BTreeSet<_>>()
             .len(),
         15

@@ -3364,7 +3364,7 @@ pub mod tests {
         use crate::map::door::DoorUse;
         use crate::map::view::MapFacts;
         let mut mismatches = Vec::new();
-        for &(locked, closed, open) in crate::map::door_registry::key_doors() {
+        for &(locked, closed, open) in crate::map::door_registry::KEY_DOORS {
             let open_key = format!("oteryn:item.tibia.i{open}");
             let (bytes, load) = bundle_with_items(&open_key, "item:coin");
             let world = boot(

@@ -771,6 +771,17 @@ fn deterministic_draw(
 }
 
 #[cfg(test)]
+#[test]
+fn surprise_bag_catalogue_invariants() {
+    fn distinct<T: Ord>(rows: &[T]) -> usize {
+        rows.iter().collect::<std::collections::BTreeSet<_>>().len()
+    }
+
+    assert_eq!(distinct(&CATALOGUE.bags), 2);
+    assert_eq!(distinct(&CATALOGUE.tables), 8);
+}
+
+#[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
@@ -2567,27 +2578,4 @@ mod admitted_loot_tests {
         assert!(failures.is_empty(), "{}", failures.join("\n"));
         Ok(())
     }
-}
-
-#[cfg(test)]
-#[test]
-fn surprise_bag_catalogue_invariants() {
-    assert_eq!(
-        CATALOGUE
-            .bags
-            .iter()
-            .map(|r| r)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        2
-    );
-    assert_eq!(
-        CATALOGUE
-            .tables
-            .iter()
-            .map(|r| r)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        8
-    );
 }

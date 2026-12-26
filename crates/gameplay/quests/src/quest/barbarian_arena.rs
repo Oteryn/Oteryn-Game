@@ -14,6 +14,9 @@ crate::quest::const_facts::facts!(include_str!("../../../../../content/quests/ba
     scrapper: [Key;10],
     warlord: [Key;10],
     protected_items: [u16;5],
+    remove_item: u16,
+    portal_item: u16,
+    portal_action: u16,
     pits: [[[i32;3];5];10],
 );
 const _: &str = DATA.source;
@@ -208,9 +211,9 @@ pub fn death_plan(
         next_pit: pit.0 + 1,
         opening: pillar_present.then_some(PitOpening {
             position: pit.layout().pillar,
-            remove_item: 1841,
-            portal_item: 5022,
-            portal_action: 25200,
+            remove_item: DATA.remove_item,
+            portal_item: DATA.portal_item,
+            portal_action: DATA.portal_action,
         }),
         speech: "Victory! Head through the new teleporter into the next room.",
     })
@@ -219,44 +222,13 @@ pub fn death_plan(
 #[cfg(test)]
 #[test]
 fn arena_catalogue_invariants() {
-    assert_eq!(
-        DATA.greenhorn
-            .iter()
-            .map(|r| r)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        10
-    );
-    assert_eq!(
-        DATA.scrapper
-            .iter()
-            .map(|r| r)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        10
-    );
-    assert_eq!(
-        DATA.warlord
-            .iter()
-            .map(|r| r)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        10
-    );
-    assert_eq!(
-        DATA.protected_items
-            .iter()
-            .map(|r| r)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        5
-    );
-    assert_eq!(
-        DATA.pits
-            .iter()
-            .map(|r| r)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        10
-    );
+    fn distinct<T: Ord>(rows: &[T]) -> usize {
+        rows.iter().collect::<std::collections::BTreeSet<_>>().len()
+    }
+
+    assert_eq!(distinct(&DATA.greenhorn), 10);
+    assert_eq!(distinct(&DATA.scrapper), 10);
+    assert_eq!(distinct(&DATA.warlord), 10);
+    assert_eq!(distinct(&DATA.protected_items), 5);
+    assert_eq!(distinct(&DATA.pits), 10);
 }

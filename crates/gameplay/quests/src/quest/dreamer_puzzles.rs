@@ -67,7 +67,6 @@ fn dreamer_catalogue_invariants() {
     assert_eq!(
         DATA.wall_controls
             .iter()
-            .map(|r| r)
             .collect::<std::collections::BTreeSet<_>>()
             .len(),
         4

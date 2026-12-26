@@ -5,13 +5,15 @@
 /// (Tibia item id, quantity, durable equipment slot or zero for a backpack entry).
 pub type StartingItem = (u32, u32, u8);
 
+type Departure<'a> = (u16, &'a str, (i32, i32, i16));
+
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Catalogue<'a> {
     #[serde(rename = "source")]
     _source: &'a str,
     loadouts: Vec<(&'a str, Vec<StartingItem>)>,
-    departures: Vec<(u16, &'a str, (i32, i32, i16))>,
+    departures: Vec<Departure<'a>>,
     prohibited: Vec<u32>,
 }
 
@@ -69,7 +71,6 @@ fn loadout_catalogue_invariants() {
         CATALOGUE
             .prohibited
             .iter()
-            .map(|r| r)
             .collect::<std::collections::BTreeSet<_>>()
             .len(),
         17

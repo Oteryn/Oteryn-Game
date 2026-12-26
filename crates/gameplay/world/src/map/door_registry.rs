@@ -27,7 +27,6 @@ struct Catalogue<'a> {
     #[serde(rename = "source")]
     _source: &'a str,
     door_pairs: Vec<(u32, u32)>,
-    key_doors: Vec<(u32, u32, u32)>,
     level_doors: Vec<(u32, u32)>,
     quest_doors: Vec<(u32, u32)>,
     startup_solid: Vec<u16>,
@@ -42,27 +41,102 @@ static CATALOGUE: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock:
         .expect("invalid embedded doors catalogue")
 });
 
+// Crystal 201189f8 data/libs/tables/doors.lua:8-82. Keep the explicit triples: several families
+// have nonconsecutive ids, and some locked ids also appear in the legacy plain registry.
+pub(super) const KEY_DOORS: &[(u32, u32, u32)] = &[
+    (1628, 1629, 1630),
+    (1631, 1632, 1633),
+    (1650, 1651, 1652),
+    (1653, 1654, 1655),
+    (1668, 1669, 1670),
+    (1671, 1672, 1673),
+    (1682, 1683, 1684),
+    (1691, 1692, 1693),
+    (4912, 5007, 4911),
+    (4913, 5006, 4914),
+    (5097, 5098, 5099),
+    (5106, 5107, 5108),
+    (5115, 5116, 5117),
+    (5124, 5125, 5126),
+    (5133, 5134, 5135),
+    (5136, 5137, 5138),
+    (5139, 5140, 5141),
+    (5142, 5143, 5144),
+    (5277, 5278, 5279),
+    (5280, 5281, 5282),
+    (5732, 5733, 5734),
+    (5735, 5736, 5737),
+    (6191, 6192, 6193),
+    (6194, 6195, 6196),
+    (6248, 6249, 6250),
+    (6251, 6252, 6253),
+    (6799, 6795, 6796),
+    (6801, 6797, 6798),
+    (6891, 6892, 6893),
+    (6900, 6901, 6902),
+    (7033, 7034, 7035),
+    (7042, 7043, 7044),
+    (7711, 7712, 7713),
+    (7714, 7715, 7716),
+    (8249, 8250, 8251),
+    (8252, 8253, 8254),
+    (8351, 8352, 8353),
+    (8354, 8355, 8356),
+    (9351, 9352, 9353),
+    (9354, 9355, 9356),
+    (9551, 9552, 9553),
+    (9560, 9561, 9562),
+    (9858, 9859, 9860),
+    (9867, 9868, 9869),
+    (11136, 11137, 11138),
+    (11143, 11144, 11145),
+    (11232, 11233, 11234),
+    (11241, 11242, 11243),
+    (13135, 13136, 13137),
+    (17560, 17561, 17562),
+    (17569, 17570, 17571),
+    (17700, 17701, 17702),
+    (17709, 17710, 17711),
+    (17993, 17994, 17995),
+    (18002, 18003, 18004),
+    (20444, 20443, 20445),
+    (20453, 20452, 20454),
+    (23873, 23874, 23877),
+    (23875, 23876, 23878),
+    (28364, 28365, 28368),
+    (28366, 28367, 28369),
+    (30772, 30773, 30776),
+    (30774, 30775, 30777),
+    (33633, 33632, 33636),
+    (33635, 33634, 33637),
+    (37982, 37981, 37985),
+    (37984, 37983, 37986),
+    (39935, 39934, 39938),
+    (39937, 39936, 39939),
+    (44914, 44913, 44917),
+    (44916, 44915, 44918),
+    (49731, 49732, 49735),
+    (49733, 49734, 49736),
+];
+
 /// Locked and unlocked closed appearances for a key door's authored appearance.
 pub(super) fn key_closed_forms(appearance: u32) -> Option<(u32, u32)> {
-    CATALOGUE.key_doors.iter().find_map(|&(locked, closed, _)| {
+    KEY_DOORS.iter().find_map(|&(locked, closed, _)| {
         (appearance == locked || appearance == closed).then_some((closed, locked))
     })
 }
 
 /// The open appearance and initial lock predicate of a source locked/closed key door.
 pub(super) fn key_door_of(appearance: u32) -> Option<(u32, bool)> {
-    CATALOGUE
-        .key_doors
-        .iter()
-        .find_map(|&(locked, closed, open)| {
-            if appearance == locked {
-                Some((open, true))
-            } else if appearance == closed {
-                Some((open, false))
-            } else {
-                None
-            }
-        })
+    KEY_DOORS.iter().find_map(|&(locked, closed, open)| {
+        if appearance == locked {
+            Some((open, true))
+        } else if appearance == closed {
+            Some((open, false))
+        } else {
+            None
+        }
+    })
 }
 
 /// The open appearance of a Global level door. Its placed action id is `1000 + level`.
@@ -128,8 +202,7 @@ pub(super) fn closed_of(open_id: u32) -> Option<u32> {
     level_door_pair(open_id, true)
         .or_else(|| quest_door_pair(open_id, true))
         .or_else(|| {
-            CATALOGUE
-                .key_doors
+            KEY_DOORS
                 .iter()
                 .find_map(|&(_, closed, open)| (open == open_id).then_some(closed))
         })
@@ -137,8 +210,22 @@ pub(super) fn closed_of(open_id: u32) -> Option<u32> {
 }
 
 #[cfg(test)]
-pub(super) fn key_doors() -> &'static [(u32, u32, u32)] {
-    &CATALOGUE.key_doors
+#[test]
+fn door_catalogue_invariants() {
+    assert_eq!(CATALOGUE.door_pairs.len(), 206);
+    assert_eq!(KEY_DOORS.len(), 73);
+    assert_eq!(CATALOGUE.level_doors.len(), 51);
+    assert_eq!(CATALOGUE.quest_doors.len(), 63);
+    assert_eq!(CATALOGUE.startup_solid.len(), 23);
+    assert_eq!(CATALOGUE.startup_open.len(), 15);
+    assert_eq!(CATALOGUE.sight_open.len(), 11);
+    assert!(CATALOGUE.door_pairs.windows(2).all(|w| w[0] < w[1]));
+    assert!(KEY_DOORS.windows(2).all(|w| w[0] < w[1]));
+    assert!(CATALOGUE.level_doors.windows(2).all(|w| w[0] < w[1]));
+    assert!(CATALOGUE.quest_doors.windows(2).all(|w| w[0] < w[1]));
+    assert!(CATALOGUE.startup_solid.windows(2).all(|w| w[0] < w[1]));
+    assert!(CATALOGUE.startup_open.windows(2).all(|w| w[0] < w[1]));
+    assert!(CATALOGUE.sight_open.windows(2).all(|w| w[0] < w[1]));
 }
 
 #[cfg(test)]
@@ -155,7 +242,7 @@ mod tests {
     #[test]
     fn key_door_predicates_cover_every_source_triple() {
         let mut appearances = std::collections::BTreeSet::new();
-        for &(locked, closed, open) in &CATALOGUE.key_doors {
+        for &(locked, closed, open) in KEY_DOORS {
             assert!(appearances.insert(locked));
             assert!(appearances.insert(closed));
             assert_eq!(key_door_of(locked), Some((open, true)));
@@ -229,23 +316,4 @@ mod tests {
             assert_eq!(closed_collision(appearance), (true, false));
         }
     }
-}
-
-#[cfg(test)]
-#[test]
-fn door_catalogue_invariants() {
-    assert_eq!(CATALOGUE.door_pairs.len(), 206);
-    assert_eq!(CATALOGUE.key_doors.len(), 73);
-    assert_eq!(CATALOGUE.level_doors.len(), 51);
-    assert_eq!(CATALOGUE.quest_doors.len(), 63);
-    assert_eq!(CATALOGUE.startup_solid.len(), 23);
-    assert_eq!(CATALOGUE.startup_open.len(), 15);
-    assert_eq!(CATALOGUE.sight_open.len(), 11);
-    assert!(CATALOGUE.door_pairs.windows(2).all(|w| w[0] < w[1]));
-    assert!(CATALOGUE.key_doors.windows(2).all(|w| w[0] < w[1]));
-    assert!(CATALOGUE.level_doors.windows(2).all(|w| w[0] < w[1]));
-    assert!(CATALOGUE.quest_doors.windows(2).all(|w| w[0] < w[1]));
-    assert!(CATALOGUE.startup_solid.windows(2).all(|w| w[0] < w[1]));
-    assert!(CATALOGUE.startup_open.windows(2).all(|w| w[0] < w[1]));
-    assert!(CATALOGUE.sight_open.windows(2).all(|w| w[0] < w[1]));
 }

@@ -236,6 +236,29 @@ pub fn voice_mage(draw: u64) -> VoiceSpawn {
 }
 
 #[cfg(test)]
+#[test]
+fn terrain_tool_catalogue_invariants() {
+    assert_eq!(CATALOGUE.tools.len(), 16);
+    assert_eq!(CATALOGUE.multitools.len(), 3);
+    assert_eq!(CATALOGUE.bindings.len(), 27);
+    assert_eq!(CATALOGUE.voice_servant_homes.len(), 25);
+    assert_eq!(CATALOGUE.voice_mage_homes.len(), 3);
+    assert_eq!(CATALOGUE.servants.len(), 3);
+    assert!(
+        CATALOGUE
+            .tools
+            .iter()
+            .enumerate()
+            .all(|(i, (key, _))| CATALOGUE.tools[..i].iter().all(|(other, _)| other != key))
+    );
+    assert!(CATALOGUE.bindings.iter().enumerate().all(|(i, b)| {
+        CATALOGUE.bindings[..i]
+            .iter()
+            .all(|a| (a.tool, a.target, a.required_action) != (b.tool, b.target, b.required_action))
+    }));
+}
+
+#[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
@@ -511,27 +534,4 @@ mod tests {
             ("oteryn:creature.mad_mage", VOICE_MAGE_HOMES[2])
         );
     }
-}
-
-#[cfg(test)]
-#[test]
-fn terrain_tool_catalogue_invariants() {
-    assert_eq!(CATALOGUE.tools.len(), 16);
-    assert_eq!(CATALOGUE.multitools.len(), 3);
-    assert_eq!(CATALOGUE.bindings.len(), 27);
-    assert_eq!(CATALOGUE.voice_servant_homes.len(), 25);
-    assert_eq!(CATALOGUE.voice_mage_homes.len(), 3);
-    assert_eq!(CATALOGUE.servants.len(), 3);
-    assert!(
-        CATALOGUE
-            .tools
-            .iter()
-            .enumerate()
-            .all(|(i, (key, _))| CATALOGUE.tools[..i].iter().all(|(other, _)| other != key))
-    );
-    assert!(CATALOGUE.bindings.iter().enumerate().all(|(i, b)| {
-        CATALOGUE.bindings[..i]
-            .iter()
-            .all(|a| (a.tool, a.target, a.required_action) != (b.tool, b.target, b.required_action))
-    }));
 }

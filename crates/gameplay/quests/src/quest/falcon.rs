@@ -68,6 +68,27 @@ pub fn draw_index(entropy: &[u8; 32]) -> usize {
 }
 
 #[cfg(test)]
+#[test]
+fn falcon_catalogue_invariants() {
+    assert_eq!(
+        DATA.chests
+            .iter()
+            .map(|r| r.1)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        6
+    );
+    assert_eq!(
+        DATA.rewards
+            .iter()
+            .map(|r| r.0)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        7
+    );
+}
+
+#[cfg(test)]
 mod tests {
     #[test]
     fn repeat_opens_at_exactly_twenty_four_hours() {
@@ -108,25 +129,4 @@ mod tests {
             ]
         );
     }
-}
-
-#[cfg(test)]
-#[test]
-fn falcon_catalogue_invariants() {
-    assert_eq!(
-        DATA.chests
-            .iter()
-            .map(|r| r.1)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        6
-    );
-    assert_eq!(
-        DATA.rewards
-            .iter()
-            .map(|r| r.0)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        7
-    );
 }

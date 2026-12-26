@@ -231,6 +231,17 @@ pub fn imbuement_recipe(family: u8, tier: u8) -> Option<&'static ImbuementRecipe
 }
 
 #[cfg(test)]
+#[test]
+fn scroll_catalogue_invariants() {
+    assert_eq!(IMBUEMENT_SCROLLS.len(), 48);
+    assert!(
+        IMBUEMENT_SCROLLS
+            .windows(2)
+            .all(|w| (w[0].family, w[0].tier) < (w[1].family, w[1].tier))
+    );
+}
+
+#[cfg(test)]
 #[path = "imbuement_tests.rs"]
 mod tests;
 
@@ -242,15 +253,4 @@ pub const fn imbuement_category_group(category: u8) -> u8 {
         25 => 12,
         other => other,
     }
-}
-
-#[cfg(test)]
-#[test]
-fn scroll_catalogue_invariants() {
-    assert_eq!(IMBUEMENT_SCROLLS.len(), 48);
-    assert!(
-        IMBUEMENT_SCROLLS
-            .windows(2)
-            .all(|w| (w[0].family, w[0].tier) < (w[1].family, w[1].tier))
-    );
 }

@@ -113,6 +113,19 @@ pub fn callbacks(source: &[Callback]) -> Result<Vec<Callback>, String> {
 }
 
 #[cfg(test)]
+#[test]
+fn deepling_catalogue_invariants() {
+    assert_eq!(
+        BINDINGS
+            .iter()
+            .map(|b| b.position)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        3
+    );
+}
+
+#[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used)]
     use super::*;
@@ -177,17 +190,4 @@ mod tests {
             ]
         );
     }
-}
-
-#[cfg(test)]
-#[test]
-fn deepling_catalogue_invariants() {
-    assert_eq!(
-        BINDINGS
-            .iter()
-            .map(|b| b.position)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        3
-    );
 }

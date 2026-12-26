@@ -150,6 +150,14 @@ pub fn plan_repair(
 }
 
 #[cfg(test)]
+#[test]
+fn muck_catalogue_invariants() {
+    assert_eq!(CATALOGUE.muck.len(), 9);
+    assert_eq!(CATALOGUE.tools.len(), 3);
+    assert!(CATALOGUE.muck.windows(2).all(|w| w[0].0 < w[1].0));
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -227,12 +235,4 @@ mod tests {
             assert!(!is_quest_recipe_target(&format!("oteryn:item.tibia.i{id}")));
         }
     }
-}
-
-#[cfg(test)]
-#[test]
-fn muck_catalogue_invariants() {
-    assert_eq!(CATALOGUE.muck.len(), 9);
-    assert_eq!(CATALOGUE.tools.len(), 3);
-    assert!(CATALOGUE.muck.windows(2).all(|w| w[0].0 < w[1].0));
 }

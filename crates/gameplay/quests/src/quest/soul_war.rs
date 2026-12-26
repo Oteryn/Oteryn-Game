@@ -253,37 +253,20 @@ pub fn failure_pair(draw: u64) -> u8 {
 pub const FINAL_REWARD_ITEM_IDS: [u32; 18] = DATA.final_reward_item_ids;
 
 #[cfg(test)]
+#[test]
+fn soul_war_catalogue_invariants() {
+    fn distinct<T: Ord>(rows: &[T]) -> usize {
+        rows.iter().collect::<std::collections::BTreeSet<_>>().len()
+    }
+
+    assert_eq!(distinct(&DATA.final_reward_item_ids), 18);
+    assert_eq!(distinct(&DATA.bosses), 7);
+    assert_eq!(distinct(&DATA.taint_creatures), 28);
+}
+
+#[cfg(test)]
 #[path = "soul_war_tests.rs"]
 mod tests;
 
 #[path = "soul_war/source_items.rs"]
 pub mod source_items;
-
-#[cfg(test)]
-#[test]
-fn soul_war_catalogue_invariants() {
-    assert_eq!(
-        DATA.final_reward_item_ids
-            .iter()
-            .map(|r| r)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        18
-    );
-    assert_eq!(
-        DATA.bosses
-            .iter()
-            .map(|r| r)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        7
-    );
-    assert_eq!(
-        DATA.taint_creatures
-            .iter()
-            .map(|r| r)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        28
-    );
-}

@@ -643,10 +643,6 @@ pub(super) fn plan_kit(
 }
 
 #[cfg(test)]
-#[path = "item_uses_tests.rs"]
-mod tests;
-
-#[cfg(test)]
 #[test]
 fn novelty_catalogue_invariants() {
     assert_eq!(CATALOGUE.kits.len(), 12);
@@ -666,3 +662,7 @@ fn novelty_catalogue_invariants() {
     );
     assert!(CATALOGUE.kits.windows(2).all(|w| w[0].0 < w[1].0));
 }
+
+#[cfg(test)]
+#[path = "item_uses_tests.rs"]
+mod tests;

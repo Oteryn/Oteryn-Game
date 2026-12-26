@@ -519,6 +519,43 @@ pub fn is_water(production_key: &str) -> bool {
 }
 
 #[cfg(test)]
+#[test]
+fn fishing_catalogue_invariants() {
+    fn distinct<T: Ord>(rows: &[T]) -> usize {
+        rows.iter().collect::<std::collections::BTreeSet<_>>().len()
+    }
+
+    assert_eq!(CATALOGUE.mechanical_fishing_water.len(), 13);
+    assert_eq!(CATALOGUE.mechanical_fishing_spent_water.len(), 13);
+    assert_eq!(CATALOGUE.water.len(), 27);
+    assert_eq!(CATALOGUE.ordinary_water.len(), 3);
+    assert_eq!(CATALOGUE.skinning.len(), 55);
+    assert_eq!(CATALOGUE.dirty_loot.len(), 10);
+    assert_eq!(CATALOGUE.ice_loot.len(), 4);
+    assert_eq!(CATALOGUE.sewer_loot.len(), 2);
+    assert_eq!(CATALOGUE.marble.len(), 3);
+    assert_eq!(CATALOGUE.mechanical_corpse.len(), 6);
+    assert_eq!(CATALOGUE.rare.len(), 4);
+    assert_eq!(CATALOGUE.uncommon.len(), 5);
+    assert_eq!(CATALOGUE.common.len(), 6);
+    assert_eq!(CATALOGUE.trash.len(), 5);
+    assert_eq!(CATALOGUE.inscriptions.len(), 3);
+    assert_eq!(distinct(&CATALOGUE.mechanical_fishing_water), 13);
+    assert_eq!(distinct(&CATALOGUE.mechanical_fishing_spent_water), 13);
+    assert_eq!(distinct(&CATALOGUE.water), 27);
+    assert!(WATER.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(
+        CATALOGUE
+            .skinning
+            .iter()
+            .map(|r| (r.0, r.1))
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        55
+    );
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1100,61 +1137,4 @@ pub fn authored_desert_catch(
         return None;
     }
     mode.catch(target, loot)
-}
-
-#[cfg(test)]
-#[test]
-fn fishing_catalogue_invariants() {
-    assert_eq!(CATALOGUE.mechanical_fishing_water.len(), 13);
-    assert_eq!(CATALOGUE.mechanical_fishing_spent_water.len(), 13);
-    assert_eq!(CATALOGUE.water.len(), 27);
-    assert_eq!(CATALOGUE.ordinary_water.len(), 3);
-    assert_eq!(CATALOGUE.skinning.len(), 55);
-    assert_eq!(CATALOGUE.dirty_loot.len(), 10);
-    assert_eq!(CATALOGUE.ice_loot.len(), 4);
-    assert_eq!(CATALOGUE.sewer_loot.len(), 2);
-    assert_eq!(CATALOGUE.marble.len(), 3);
-    assert_eq!(CATALOGUE.mechanical_corpse.len(), 6);
-    assert_eq!(CATALOGUE.rare.len(), 4);
-    assert_eq!(CATALOGUE.uncommon.len(), 5);
-    assert_eq!(CATALOGUE.common.len(), 6);
-    assert_eq!(CATALOGUE.trash.len(), 5);
-    assert_eq!(CATALOGUE.inscriptions.len(), 3);
-    assert_eq!(
-        CATALOGUE
-            .mechanical_fishing_water
-            .iter()
-            .map(|r| r)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        13
-    );
-    assert_eq!(
-        CATALOGUE
-            .mechanical_fishing_spent_water
-            .iter()
-            .map(|r| r)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        13
-    );
-    assert_eq!(
-        CATALOGUE
-            .water
-            .iter()
-            .map(|r| r)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        27
-    );
-    assert!(WATER.windows(2).all(|w| w[0] < w[1]));
-    assert_eq!(
-        CATALOGUE
-            .skinning
-            .iter()
-            .map(|r| (r.0, r.1))
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        55
-    );
 }
