@@ -5,7 +5,7 @@
 use super::grave_danger::{Hit, mix, relocate, transform};
 use super::stage::{Cue, Player, SAY, Stage, YELL};
 use super::*;
-use crate::foundation::{CommandRef, RewardDamageShare};
+use crate::foundation::{CommandId, CommandRef, RewardDamageShare};
 use crate::player_lethal::PlayerHitKind;
 use oteryn_gameplay_entities::carrier::OwnerDamageCommand;
 use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;
@@ -35,6 +35,15 @@ const MAX_STRUCK: u64 = 64;
 
 type Feedback = Vec<(GameSessionId, &'static str)>;
 
+/// What a boss cooldown is owed for. A generation and a command may have the same number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum ChargeSource {
+    /// The boss with this actor generation died.
+    Kill(u64),
+    /// The quest script that this command started. No reward waits for it.
+    Script(CommandId),
+}
+
 /// The cooldown one player owes for a boss that died.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::gameplay_transport) struct KillCharge {
@@ -44,8 +53,8 @@ pub(in crate::gameplay_transport) struct KillCharge {
     pub(in crate::gameplay_transport) cooldown_s: u32,
     /// The new cooldown takes the place of the one that the entry paid.
     pub(in crate::gameplay_transport) replaces: bool,
-    /// The generation of the boss actor, which names this one death.
-    pub(in crate::gameplay_transport) death: u64,
+    /// Names this one charge, together with the boss and the session.
+    pub(in crate::gameplay_transport) source: ChargeSource,
 }
 
 /// A player on an open door, until the player's own turn read the cooldown.
@@ -498,7 +507,7 @@ impl RoomFight {
                 creature: interned(&fight.boss),
                 cooldown_s,
                 replaces: self.room.kill_cooldown_s.is_some(),
-                death: target.actor_local_generation(),
+                source: ChargeSource::Kill(target.actor_local_generation()),
             })
             .collect()
     }
@@ -3148,7 +3157,7 @@ impl Registry {
                 charges
                     .values()
                     .flatten()
-                    .filter(|charge| charge.death == death)
+                    .filter(|charge| charge.source == ChargeSource::Kill(death))
                     .cloned()
                     .collect()
             },

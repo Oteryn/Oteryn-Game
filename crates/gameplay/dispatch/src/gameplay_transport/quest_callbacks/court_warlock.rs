@@ -5,7 +5,7 @@ use crate::durability::{
     DurabilityError,
     boss_encounter::{SourceBossAdmission, SourceBossLever, SourceBossReservation, SourceRoom},
 };
-use crate::gameplay_transport::encounter_phases::{DoorCall, KillCharge, Registry};
+use crate::gameplay_transport::encounter_phases::{ChargeSource, DoorCall, KillCharge, Registry};
 use oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding;
 use oteryn_gameplay_quests::quest::world_callbacks::{
     Encounter, EncounterPhase,
@@ -1151,11 +1151,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let session = charge.session;
         // Without a fence the session no longer owns its character; nothing can be charged.
         if let Some(fence) = self.debt_fence(session).await? {
+            // The number of a boss and the number of a command may be equal.
+            let (kind, number) = match charge.source {
+                ChargeSource::Kill(boss) => ("boss-room-kill", boss),
+                ChargeSource::Script(command) => ("quest-script-cooldown", command.get()),
+            };
             let admission = SourceBossReservation {
                 id: super::super::npc_trade_command::derived(
-                    format!("boss-room-kill:{}", charge.boss).as_bytes(),
+                    format!("{kind}:{}", charge.boss).as_bytes(),
                     session,
-                    charge.death,
+                    number,
                 ),
                 lever: SourceBossLever::Room(SourceRoom {
                     boss: charge.boss,
@@ -1213,6 +1218,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: GameSessionId,
     ) -> Result<Option<CurrentCharacterItemFence>, DurabilityError> {
+        let owner = self.debt_owner(session).await?;
+        Ok(owner.map(|fence| fence.item_fence()))
+    }
+
+    /// [`Self::debt_fence`] with the revision of the character.
+    pub(super) async fn debt_owner(
+        &self,
+        session: GameSessionId,
+    ) -> Result<Option<CurrentCharacterGameplayFence>, DurabilityError> {
         let read = super::super::AdmissionRetryBudget::for_command(self.root)
             .retry_preflight("boss_debt_fence", || {
                 self.root
@@ -1220,7 +1234,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await;
         match read {
-            Ok(fence) => Ok(fence.map(|fence| fence.item_fence())),
+            Ok(fence) => Ok(fence),
             Err(DurabilityError::CommitRejected | DurabilityError::InvalidStoredState) => Ok(None),
             Err(error) => Err(error),
         }

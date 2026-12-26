@@ -19,7 +19,9 @@ use std::sync::Mutex;
 
 mod boss_room;
 use boss_room::RoomFight;
-pub(super) use boss_room::{Aim, DoorCall, ItemAnswer, ItemOffer, KillCharge, LostItem};
+pub(super) use boss_room::{
+    Aim, ChargeSource, DoorCall, ItemAnswer, ItemOffer, KillCharge, LostItem,
+};
 mod crackler_vortex;
 use crackler_vortex::CracklerRoom;
 mod cradle;

@@ -6,7 +6,7 @@ use super::*;
 use crate::durability::equipment_policy_abi::EquipmentPolicyLookup as _;
 use crate::durability::worn_item_exchange::{WornItemExchange, WornItemExchanged};
 use crate::gameplay_transport::channel_journal::Unsaved;
-use crate::gameplay_transport::item_move::{LoopMove, LoopMoveResult, LoopTarget};
+use crate::gameplay_transport::item_move::{LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget};
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::loop_move::move_loop_item_with_house_capacity;
 use crate::gameplay_transport::owner_copy::Part;
@@ -90,7 +90,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(WornItemExchanged::NotWorn) => return true,
             Ok(WornItemExchanged::Refused) => {
                 super::super::operator_event("event=quest_script_exchange_refused reason=fence");
-                return true;
+                // The next try reads the fence again, or finds that the session has ended.
+                return false;
             }
             Err(error) => {
                 super::super::operator_event(&format!(
@@ -113,11 +114,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: CommandRef,
         items: &'static [String],
     ) -> bool {
-        let Some(worn) = self.states.owner_copies.worn(session) else {
+        // The rows are older than the gear until its save.
+        if self.states.owes_worn(session) {
+            return false;
+        }
+        let Some(worn) = self.worn_equipment(actor, session).await else {
             return false;
         };
         let Some((item, slot)) = worn
-            .equipment()
             .items
             .iter()
             .find(|item| items.contains(&item.definition.production_key))
@@ -171,6 +175,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.states.tutorial_sessions.inventory_changed(session);
                 true
             }
+            // The player or the item changed meanwhile, so the next try looks again.
+            LoopMoveResult::Refused(LoopMoveRefusal::Stale | LoopMoveRefusal::Rejected) => false,
             LoopMoveResult::Refused(_) | LoopMoveResult::TooFar => true,
             // The receipt of the same command tells the next try what this one did.
             LoopMoveResult::Busy

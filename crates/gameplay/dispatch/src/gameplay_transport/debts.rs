@@ -1,6 +1,6 @@
 //! What players and fights still owe when the Channel stops: used weapon charges, taken fight
-//! items, the cooldowns of dead bosses and paid door entries. Such a debt lives in memory only
-//! while somebody will settle it, so the planned stop settles all of them.
+//! items, the cooldowns of dead bosses, paid door entries and what quest scripts owe. Such a debt
+//! lives in memory only while somebody will settle it, so the planned stop settles all of them.
 use super::ComposedFreshAdmission;
 use super::last_position::LastPositionFlush;
 use super::operator_event;
@@ -48,12 +48,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         for session in callers {
             Box::pin(self.end_door_calls(session)).await;
         }
+        for session in self.script_debtors() {
+            Box::pin(self.settle_script_debts(session, true)).await;
+        }
         charges.saturating_add(self.open_debts().await)
     }
 
     async fn open_debts(&self) -> usize {
         let states = self.states.spell_states.lock().await;
-        states.encounter_phases.open_debts()
+        states.encounter_phases.open_debts() + self.open_script_debts()
     }
 
     /// Settle every debt of the Channel and of its Instances before a planned stop. It runs

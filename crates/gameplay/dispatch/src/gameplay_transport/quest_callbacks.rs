@@ -75,6 +75,7 @@ mod scene_actors;
 mod scene_items;
 mod scheduler;
 pub(super) mod script_actors;
+mod script_debts;
 mod script_players;
 mod scripts;
 mod serpentine_lever;
@@ -1762,7 +1763,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn settle_paid_quest_callbacks(&self, session: GameSessionId) -> bool {
-        if !self.settle_kill_charges(session).await {
+        if !self.settle_kill_charges(session).await
+            || !Box::pin(self.settle_script_debts(session, false)).await
+        {
             return false;
         }
         if self.has_pending_paid_quest_callback(session) {

@@ -113,13 +113,10 @@ fn a_waiting_step_and_a_credit_give_the_next_wake() -> TestResult {
         actor: first.actor,
         session: first.session.ok_or("session")?,
         command: first.command().ok_or("command")?,
-        tries: 1,
         due_us: 700,
     };
-    assert!(scripts.owe(owed.clone()));
+    scripts.debts.owe(owed);
     assert_eq!(scripts.next_due_us(), Some(700));
-    while scripts.owe(owed.clone()) {}
-    assert_eq!(scripts.owed.len(), MAX_OWED);
     Ok(())
 }
 

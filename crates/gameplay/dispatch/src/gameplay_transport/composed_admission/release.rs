@@ -403,6 +403,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             return ReleaseAttempt::Retry("release_boss_cooldowns");
         }
+        // The same for what a quest script owes since then.
+        if !Box::pin(self.settle_script_debts(session, true)).await {
+            kill_acknowledgement
+                .settle(self, ReleaseEnd::Retryable)
+                .await;
+            return ReleaseAttempt::Retry("release_quest_script_debts");
+        }
         // Once a clean end is committed or its write is in doubt, this
         // token belongs to terminal completion. Its actor must not resume.
         use actor_spell::FamiliarLogoutSave::{CheckoutBusy, Saved, Unknown};

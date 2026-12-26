@@ -2,17 +2,17 @@
 //!
 //! Locks and waiting steps are Channel memory. A restart drops both, and the map comes back as its
 //! file shows it, so a change that a later step would have undone is gone as well. Nothing that a
-//! player keeps waits here except a due credit, which is tried again while the Channel runs.
+//! player keeps waits here except what a script owes, which `script_debts` settles.
 use super::script_actors::{
     Killer, chosen, creature_event, facing, first_health, heal_creature, move_creature, roll,
     send_back,
 };
+use super::script_debts::{Debt, Owed, ScriptDebts};
 use super::script_players::{carried_keys, held};
 use super::*;
 use crate::content::{LogicalCell, QualifiedNativeEntryRoom};
-use crate::durability::quest_state::SourceStepOccurrence;
 use crate::gameplay_transport::attack::in_protection_zone_rule;
-use crate::gameplay_transport::encounter_phases::KillCharge;
+use crate::gameplay_transport::encounter_phases::{ChargeSource, KillCharge};
 use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
 use crate::map::facts::TimedSwapTile;
 use oteryn_gameplay_quests::quest::quest_scripts::{
@@ -25,11 +25,7 @@ use std::sync::Arc;
 
 const MAX_LOCKS: usize = 4_096;
 const MAX_RUNNING: usize = 1_024;
-const MAX_OWED: usize = 1_024;
 const MAX_PASSED: usize = 4_096;
-/// A credit that meets a busy Character or holder is tried again this often.
-const CREDIT_TRIES: u8 = 30;
-const SECOND_US: u64 = 1_000_000;
 
 /// Who started a script, and where.
 #[derive(Clone, Debug)]
@@ -118,30 +114,6 @@ struct Running {
     due_us: u64,
 }
 
-/// What a script owes a player.
-#[derive(Clone, Debug)]
-enum Debt {
-    Credit {
-        callback: String,
-        /// The player has to wear one of these, or nothing is asked.
-        wearing: &'static [String],
-    },
-    /// The first of these worn items becomes the second.
-    Exchange(&'static str, &'static str),
-    /// One of these worn items falls to the ground.
-    Drop(&'static [String]),
-}
-
-#[derive(Clone)]
-struct Owed {
-    debt: Debt,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    command: CommandRef,
-    tries: u8,
-    due_us: u64,
-}
-
 /// The conditions of this command hold, so its repeat is not asked again.
 struct Passed {
     command: CommandRef,
@@ -154,9 +126,8 @@ struct Passed {
 pub(super) struct Scripts {
     locks: BTreeMap<LockKey, u64>,
     running: Vec<Running>,
-    owed: BTreeMap<u64, Owed>,
+    pub(super) debts: ScriptDebts,
     passed: BTreeMap<GameSessionId, Passed>,
-    next: u64,
     /// When each repeated script runs next, in the order of the rows.
     repeats: Vec<u64>,
     /// The hits that each `on.hurt` script knows of each creature.
@@ -273,19 +244,10 @@ impl Scripts {
         due
     }
 
-    fn owe(&mut self, owed: Owed) -> bool {
-        if self.owed.len() >= MAX_OWED {
-            return false;
-        }
-        self.next = self.next.wrapping_add(1);
-        self.owed.insert(self.next, owed);
-        true
-    }
-
     fn next_due_us(&self) -> Option<u64> {
         let running = self.running.iter().map(|running| running.due_us);
         running
-            .chain(self.owed.values().map(|owed| owed.due_us))
+            .chain(self.debts.next_due_us())
             .chain(self.repeats.iter().copied())
             .chain((self.look_due_us != 0).then_some(self.look_due_us))
             .min()
@@ -1157,7 +1119,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if !wearing.is_empty() && wears == Some(false) {
                         continue;
                     }
-                    let kept = scripts.owe(Owed {
+                    scripts.debts.owe(Owed {
                         debt: Debt::Credit {
                             callback: callback.clone(),
                             // Only what was not known is asked again at the payment.
@@ -1170,12 +1132,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         actor,
                         session,
                         command: turn.command_for(session),
-                        tries: CREDIT_TRIES,
                         due_us: now,
                     });
-                    if !kept {
-                        super::super::operator_event("event=quest_script_credit_lost reason=full");
-                    }
                 }
                 states.owner_wake.notify_one();
             }
@@ -1197,7 +1155,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         creature: interned(creature),
                         cooldown_s: *for_s,
                         replaces: true,
-                        death: turn.id.get(),
+                        source: ChargeSource::Script(turn.id),
                     });
                 }
                 states.owner_wake.notify_one();
@@ -1396,22 +1354,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .scripts
                 .lock()
                 .is_ok_and(|mut scripts| {
-                    scripts.owe(Owed {
+                    scripts.debts.owe(Owed {
                         debt,
                         actor,
                         session,
                         command: CommandRef::new(session, id),
-                        tries: CREDIT_TRIES,
                         due_us: self.owner_now().get(),
-                    })
+                    });
+                    true
                 })
         });
         if !kept {
-            super::super::operator_event("event=quest_script_items_lost reason=full");
+            super::super::operator_event("event=quest_script_items_lost reason=command");
         }
     }
 
-    /// Called by the source owner cycle, bounded by the waiting scripts and credits.
+    /// Called by the source owner cycle, bounded by the waiting scripts and the debts of one pass.
     pub(super) async fn run_due_scripts(&self) {
         self.report_missing_rows();
         self.run_hurt_scripts().await;
@@ -1419,18 +1377,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.run_creature_scripts().await;
         self.run_repeated_scripts().await;
         let now = self.owner_now().get();
-        let (steps, credits) = {
-            let Ok(scripts) = self.states.quest_callbacks.scripts.lock() else {
-                return;
-            };
-            let credits = scripts
-                .owed
-                .iter()
-                .filter(|(_, owed)| owed.due_us <= now)
-                .map(|(id, owed)| (*id, owed.clone()))
-                .collect::<Vec<_>>();
-            (scripts.has_due(now), credits)
-        };
+        let steps = self
+            .states
+            .quest_callbacks
+            .scripts
+            .lock()
+            .is_ok_and(|scripts| scripts.has_due(now));
         if steps && let Some(map) = self.bundle_map() {
             let (mut runtime, mut states) = self.lock_callback_guards().await;
             let due = self
@@ -1444,75 +1396,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.play((&mut runtime, &mut states), map, running);
             }
         }
-        for (id, owed) in credits {
-            let player = (owed.actor, owed.session);
-            let done = match &owed.debt {
-                Debt::Credit { callback, wearing } => {
-                    self.pay_script_credit(&owed, callback, wearing).await
-                }
-                Debt::Exchange(from, to) => {
-                    self.exchange_worn(player, owed.command, (*from, *to)).await
-                }
-                Debt::Drop(items) => self.drop_worn(player, owed.command, *items).await,
-            };
-            let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() else {
-                return;
-            };
-            if !done && owed.tries == 0 {
-                super::super::operator_event("event=quest_script_debt_lost reason=tries");
-            }
-            if done || owed.tries == 0 {
-                scripts.owed.remove(&id);
-            } else if let Some(owed) = scripts.owed.get_mut(&id) {
-                owed.tries -= 1;
-                owed.due_us = now.saturating_add(SECOND_US);
-            }
-        }
-    }
-
-    /// The player's own fenced transaction. A repeat for the same trigger writes nothing.
-    async fn pay_script_credit(&self, owed: &Owed, key: &str, wearing: &[String]) -> bool {
-        let Some(callback) = self
-            .callback_content()
-            .iter()
-            .find(|callback| callback.key == key)
-        else {
-            super::super::operator_event("event=quest_script_credit_lost reason=row");
-            return true;
-        };
-        if !self.meets_storage(callback, owed.session) {
-            return true;
-        }
-        if !wearing.is_empty() {
-            let Some(worn) = self.worn_equipment(owed.actor, owed.session).await else {
-                return false;
-            };
-            let wears = worn
-                .items
-                .iter()
-                .any(|item| wearing.contains(&item.definition.production_key));
-            if !wears {
-                return true;
-            }
-        }
-        let fence = match self.current_quest_fence_durable(owed.session).await {
-            Ok(Some(fence)) => fence,
-            Ok(None) => return true,
-            Err(_) => return false,
-        };
-        let Some(slot) = self.revision_sequencer.try_acquire(fence.character_id) else {
-            return false;
-        };
-        let occurrence = SourceStepOccurrence::nearby_use(owed.command, key);
-        if !self.credit_player(callback, fence, slot, occurrence).await {
-            return false;
-        }
-        if let Some(message) = &callback.success_message {
-            self.states.chat.push_quest_feedback(owed.session, message);
-        }
-        self.run_credited_scripts((owed.actor, owed.session), owed.command, key)
-            .await;
-        true
+        self.pay_due_script_debts().await;
     }
 }
 
