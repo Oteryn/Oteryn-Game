@@ -41,7 +41,7 @@ const FOCUS_MS: u64 = 6_000;
 fn native_challenge_retargets_eligible_monsters_and_charges_once_across_reconnect() -> TestResult {
     run_case(
         "native_challenge_retargets_eligible_monsters_and_charges_once_across_reconnect",
-        "knight",
+        "elite_knight",
     )
 }
 
@@ -50,6 +50,14 @@ fn druid_challenge_is_unavailable_without_spending_or_retargeting() -> TestResul
     run_case(
         "druid_challenge_is_unavailable_without_spending_or_retargeting",
         "druid",
+    )
+}
+
+#[test]
+fn unpromoted_knight_challenge_is_unavailable_without_spending_or_retargeting() -> TestResult {
+    run_case(
+        "unpromoted_knight_challenge_is_unavailable_without_spending_or_retargeting",
+        "knight",
     )
 }
 
@@ -207,6 +215,20 @@ async fn scenario(h: &Harness, vocation: &str) -> TestResult {
     owner.drain_monster_melee().await;
     assert_eq!(target(&owner, near).await?, (Some(other), 0));
 
+    let spell = (1..=u32::try_from(native.spell_book().source_len())?)
+        .filter_map(NonZeroU32::new)
+        .find(|i| {
+            native
+                .spell_book()
+                .indexed(*i)
+                .is_some_and(|s| s.key == "candidate:spell/challenge")
+        })
+        .ok_or("native Challenge slot")?;
+    let level = native.spell_book().indexed(spell).ok_or("Challenge")?.level;
+    let mut admitted = deps.admitted;
+    owner.admit_progression_session(&mut admitted).await;
+    super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, level)
+        .await?;
     let formula = native.training_formula().ok_or("training formula")?;
     let default = DurableBuildState::default();
     let build = convert_vocation(formula, &default, vocation).map_err(debug)?;
@@ -255,27 +277,18 @@ async fn scenario(h: &Harness, vocation: &str) -> TestResult {
         .bind(pin.identity().client_artifact_digest().as_slice())
         .bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
 
-    let spell = (1..=u32::try_from(native.spell_book().source_len())?)
-        .filter_map(NonZeroU32::new)
-        .find(|i| {
-            native
-                .spell_book()
-                .indexed(*i)
-                .is_some_and(|s| s.key == "candidate:spell/challenge")
-        })
-        .ok_or("native Challenge slot")?;
     let intent = SpellCastIntent {
         spell,
         target: SpellTarget::None,
         aim_at_target: false,
     };
     let before = mana(&owner, actor, session).await?;
-    if vocation == "druid" {
+    if matches!(vocation, "druid" | "knight") {
         super::maintain_ready(owner.root).await?;
         let refused = owner
             .cast_spell_completion(actor, session, 1, intent)
             .await
-            .ok_or("druid Challenge result")?;
+            .ok_or("refused Challenge result")?;
         assert_eq!(refused.disposition, SpellCastDisposition::NotAvailable);
         assert_eq!(mana(&owner, actor, session).await?, before);
         assert_eq!(target(&owner, near).await?, (Some(other), 0));
@@ -373,7 +386,6 @@ async fn scenario(h: &Harness, vocation: &str) -> TestResult {
         summon
     };
 
-    let mut admitted = deps.admitted;
     let current =
         crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
             .current_session_at(session)

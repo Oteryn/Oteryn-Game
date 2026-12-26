@@ -2,6 +2,23 @@
 use super::{Callback, NativeRule, Position, Trigger};
 use crate::quest::{QuestTrackChange, cults_of_tibia as cults, unnatural_selection as dance};
 
+crate::quest::const_profile::profile! { "native.json";
+    STATUE_PREFIX: &'static str = statue_prefix: text,
+    SONG_PREFIX: &'static str = song_prefix: text,
+    NEST_PREFIX: &'static str = nest_prefix: text,
+    NEST_PROGRESS: &'static str = nest_progress: text,
+    SONG_WAIT: i64 = song_wait: number,
+    NEST_BEFORE: i64 = nest_before: number,
+    NEST_AFTER: i64 = nest_after: number,
+    SYMBOL_ACTION: u16 = symbol_action: word,
+    SYMBOL_LIMIT: i64 = symbol_limit: number,
+    SYMBOL_TARGET: i64 = symbol_target: number,
+    MISSION_LIMIT: i64 = mission_limit: number,
+    QUESTLINE_LIMIT: i64 = questline_limit: number,
+    WATER_EFFECT_POSITION: Position = water_effect_position: position,
+    WATER_EFFECT: u16 = water_effect: word,
+}
+
 pub(super) fn valid_native_callback(callback: &Callback, rule: NativeRule) -> bool {
     if let NativeRule::LionTrial { trial } = rule {
         return super::super::lions_rock::callbacks().get(usize::from(trial)) == Some(callback);
@@ -16,14 +33,14 @@ pub(super) fn valid_native_callback(callback: &Callback, rule: NativeRule) -> bo
         NativeRule::LionTrial { .. } => return false,
         NativeRule::BarbarianMead => (
             Trigger::Use,
-            (32201, 31154, -7),
+            crate::quest::barbarian_mead::NATIVE.position,
             None,
             &crate::quest::barbarian_mead::RANGES,
             crate::quest::barbarian_mead::SOURCE,
         ),
         NativeRule::SeaSerpentTelescope => (
             Trigger::Use,
-            (31942, 31045, -2),
+            crate::quest::sea_serpent::TELESCOPE.position,
             None,
             &crate::quest::sea_serpent::RANGES,
             crate::quest::sea_serpent::SOURCE,
@@ -34,9 +51,17 @@ pub(super) fn valid_native_callback(callback: &Callback, rule: NativeRule) -> bo
             };
             (
                 Trigger::Use,
-                position,
-                Some(5535),
-                &[(0, 7), (0, i64::from(i32::MAX)), (0, i64::from(i32::MAX))],
+                Position {
+                    x: position.0,
+                    y: position.1,
+                    floor: position.2,
+                },
+                Some(SYMBOL_ACTION),
+                &[
+                    (0, SYMBOL_LIMIT),
+                    (0, i64::from(i32::MAX)),
+                    (0, i64::from(i32::MAX)),
+                ],
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_cult_symbol.lua:",
             )
         }
@@ -52,9 +77,17 @@ pub(super) fn valid_native_callback(callback: &Callback, rule: NativeRule) -> bo
             // entry into the tile; it never guesses an absent UID or modifies map data.
             (
                 Trigger::StepIn,
-                position,
+                Position {
+                    x: position.0,
+                    y: position.1,
+                    floor: position.2,
+                },
                 None,
-                &[(1, 16), (-1, 3), (-1, 15)],
+                &[
+                    (1, dance::SEQUENCE.len() as i64),
+                    (-1, MISSION_LIMIT),
+                    (-1, QUESTLINE_LIMIT),
+                ],
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/unnatural_selection/movements_mission3_dance_dance_evolution.lua:",
             )
         }
@@ -74,11 +107,7 @@ pub(super) fn valid_native_callback(callback: &Callback, rule: NativeRule) -> bo
             }
         && callback.trigger == trigger
         && callback.selector.position
-            == (rule != NativeRule::SeaSerpentTelescope).then_some(Position {
-                x: position.0,
-                y: position.1,
-                floor: position.2,
-            })
+            == (rule != NativeRule::SeaSerpentTelescope).then_some(position)
         && callback.selector.position_aliases.is_empty()
         && callback.selector.action == action
         && callback.selector.ordinal.is_none()
@@ -142,12 +171,8 @@ impl Callback {
         {
             // Crystal actions_bait.lua:73, CONST_ME_WATERCREATURE.
             return Some(super::CallbackEffect {
-                position: Position {
-                    x: 31933,
-                    y: 31037,
-                    floor: -7,
-                },
-                effect: 34,
+                position: WATER_EFFECT_POSITION,
+                effect: WATER_EFFECT,
             });
         }
         None
@@ -161,15 +186,10 @@ impl Callback {
         {
             return Some(&clock.empty_message);
         }
-        if self
-            .key
-            .starts_with("oteryn:quest-callback/qc-twenty-miles-statue-")
-            && changes.iter().any(|change| {
-                change
-                    .track
-                    .starts_with("oteryn:quest-progress/qc/twenty_miles/song")
-                    && change.after == 0
-            })
+        if self.key.starts_with(STATUE_PREFIX)
+            && changes
+                .iter()
+                .any(|change| change.track.starts_with(SONG_PREFIX) && change.after == SONG_WAIT)
         {
             return Some("Return later. The statue has nothing to say yet.");
         }
@@ -184,11 +204,11 @@ impl Callback {
                 if count.after <= count.before {
                     return None;
                 }
-                if count.after < 10 {
+                if count.after < SYMBOL_TARGET {
                     Some(
                         "Your body reacts to this strange green substance as you reach out to touch it. You feel an urge for more of this energy.",
                     )
-                } else if count.after == 10 {
+                } else if count.after == SYMBOL_TARGET {
                     Some(
                         "You gathered an impressive amount of power from simply touching the strange green symbols of the Barkless. But how...?",
                     )
@@ -205,7 +225,12 @@ impl Callback {
                     Some("You did it wrong. now you have to start again.")
                 } else if (step.before, step.after) == (1, 2) {
                     Some("Dance for the mighty Krunus!")
-                } else if (step.before, step.after) == (16, 17) {
+                } else if (step.before, step.after)
+                    == (
+                        dance::SEQUENCE.len() as i64,
+                        dance::SEQUENCE.len() as i64 + 1,
+                    )
+                {
                     Some("Krunus should be pleased.")
                 } else {
                     None
@@ -214,10 +239,10 @@ impl Callback {
             Some(NativeRule::IceSealPaint { .. } | NativeRule::CitadelCrystals { .. }) => None,
             Some(NativeRule::MakeBelieveGong { interaction }) => interaction.message(changes),
             Some(NativeRule::SoulWarRemorse | NativeRule::SoulWarEnergy) => None,
-            None if self.key.starts_with("oteryn:quest-callback/spike/nest-")
+            None if self.key.starts_with(NEST_PREFIX)
                 && changes.iter().any(|change| {
-                    change.track == "oteryn:quest-progress/spike/nests/progress"
-                        && (change.before, change.after) == (5, 6)
+                    change.track == NEST_PROGRESS
+                        && (change.before, change.after) == (NEST_BEFORE, NEST_AFTER)
                 }) =>
             {
                 Some("You have destroyed a monster nest. Report back to Gnombold.")

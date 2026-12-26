@@ -1,0 +1,2643 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_ice_enter_32706",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32706,
+          "y": 31440,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 6700,
+        "native": {
+          "position": {
+            "x": 32706,
+            "y": 31440,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 6700
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:1-101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1328-1340"
+      ],
+      "success_message": "As you enter the icy cavern, you feel an unnatural frostiness. The ice cold air stings in your face. Survive and prove worthy.",
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32705,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32706,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32707,
+            "y": 31441,
+            "floor": -8
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_ice_enter_32707",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32707,
+          "y": 31440,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 6699,
+        "native": {
+          "position": {
+            "x": 32707,
+            "y": 31440,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 6699
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:1-101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1328-1340"
+      ],
+      "success_message": "As you enter the icy cavern, you feel an unnatural frostiness. The ice cold air stings in your face. Survive and prove worthy.",
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32706,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32707,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32708,
+            "y": 31441,
+            "floor": -8
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_ice_enter_32708",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32708,
+          "y": 31440,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 10119,
+        "native": {
+          "position": {
+            "x": 32708,
+            "y": 31440,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 10119
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:1-101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1328-1340"
+      ],
+      "success_message": "As you enter the icy cavern, you feel an unnatural frostiness. The ice cold air stings in your face. Survive and prove worthy.",
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32707,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32708,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32709,
+            "y": 31441,
+            "floor": -8
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_ice_enter_32709",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32709,
+          "y": 31440,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 351,
+        "native": {
+          "position": {
+            "x": 32709,
+            "y": 31440,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 351
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:1-101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1328-1340"
+      ],
+      "success_message": "As you enter the icy cavern, you feel an unnatural frostiness. The ice cold air stings in your face. Survive and prove worthy.",
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32708,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32709,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32710,
+            "y": 31441,
+            "floor": -8
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_ice_enter_32710",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32710,
+          "y": 31440,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 354,
+        "native": {
+          "position": {
+            "x": 32710,
+            "y": 31440,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 354
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:1-101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1328-1340"
+      ],
+      "success_message": "As you enter the icy cavern, you feel an unnatural frostiness. The ice cold air stings in your face. Survive and prove worthy.",
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32709,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32710,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32711,
+            "y": 31441,
+            "floor": -8
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_ice_wash",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32698,
+          "y": 31405,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25751,
+        "native": {
+          "position": {
+            "x": 32698,
+            "y": 31405,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 25751
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/ice",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:1-101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1328-1340"
+      ],
+      "requires_world_admission": true,
+      "success_message": "You are now washed and ready to purify yourself in the chambers of purification.",
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/ice_washed_at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_object_32740",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32740,
+            "y": 31494,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 25685
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/mission",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/boss_access_door",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_last_object.lua:1-33",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1369-1375"
+      ],
+      "requires_world_admission": true,
+      "success_message": "The cult object just lies there quietly. The dangerous area around it has been all but dissolved. As you reach out to touch the cult object, a surge of energy burst from the skull. You banished its power.",
+      "effects": [
+        {
+          "position": {
+            "x": 32731,
+            "y": 31531,
+            "floor": -9
+          },
+          "effect": 49
+        },
+        {
+          "position": {
+            "x": 32739,
+            "y": 31489,
+            "floor": -9
+          },
+          "effect": 49
+        },
+        {
+          "position": {
+            "x": 32739,
+            "y": 31507,
+            "floor": -9
+          },
+          "effect": 49
+        },
+        {
+          "position": {
+            "x": 32761,
+            "y": 31518,
+            "floor": -9
+          },
+          "effect": 49
+        },
+        {
+          "position": {
+            "x": 32720,
+            "y": 31545,
+            "floor": -8
+          },
+          "effect": 49
+        },
+        {
+          "position": {
+            "x": 32745,
+            "y": 31423,
+            "floor": -8
+          },
+          "effect": 49
+        },
+        {
+          "position": {
+            "x": 32742,
+            "y": 31410,
+            "floor": -8
+          },
+          "effect": 49
+        },
+        {
+          "position": {
+            "x": 32685,
+            "y": 31430,
+            "floor": -8
+          },
+          "effect": 49
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_object_32741",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32741,
+            "y": 31494,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 25686
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/mission",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/boss_access_door",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_last_object.lua:1-33",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1369-1375"
+      ],
+      "requires_world_admission": true,
+      "success_message": "The cult object just lies there quietly. The dangerous area around it has been all but dissolved. As you reach out to touch the cult object, a surge of energy burst from the skull. You banished its power.",
+      "effects": [
+        {
+          "position": {
+            "x": 32731,
+            "y": 31531,
+            "floor": -9
+          },
+          "effect": 49
+        },
+        {
+          "position": {
+            "x": 32739,
+            "y": 31489,
+            "floor": -9
+          },
+          "effect": 49
+        },
+        {
+          "position": {
+            "x": 32739,
+            "y": 31507,
+            "floor": -9
+          },
+          "effect": 49
+        },
+        {
+          "position": {
+            "x": 32761,
+            "y": 31518,
+            "floor": -9
+          },
+          "effect": 49
+        },
+        {
+          "position": {
+            "x": 32720,
+            "y": 31545,
+            "floor": -8
+          },
+          "effect": 49
+        },
+        {
+          "position": {
+            "x": 32745,
+            "y": 31423,
+            "floor": -8
+          },
+          "effect": 49
+        },
+        {
+          "position": {
+            "x": 32742,
+            "y": 31410,
+            "floor": -8
+          },
+          "effect": 49
+        },
+        {
+          "position": {
+            "x": 32685,
+            "y": 31430,
+            "floor": -8
+          },
+          "effect": 49
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_sulphur_enter",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32693,
+          "y": 31479,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 4406,
+        "native": {
+          "position": {
+            "x": 32693,
+            "y": 31479,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 4406
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1300-1308"
+      ],
+      "success_message": "As you enter the sulphur pits, you feel the dry, burning vapours of the sulphur all around you. Prove worthy, survive the acid.",
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32693,
+            "y": 31478,
+            "floor": -8
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_sulphur_exit_31443",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 32717,
+          "y": 31443,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25740,
+        "native": {
+          "position": {
+            "x": 32717,
+            "y": 31443,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 25740
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": -1,
+          "maximum": 2,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1309-1317"
+      ],
+      "success_message": "You are not ready yet.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur": -1
+      },
+      "teleport": {
+        "x": 32718,
+        "y": 31444,
+        "floor": -8
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_sulphur_exit_31444",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 32717,
+          "y": 31444,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25740,
+        "native": {
+          "position": {
+            "x": 32717,
+            "y": 31444,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 25740
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": -1,
+          "maximum": 2,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1309-1317"
+      ],
+      "success_message": "You are not ready yet.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur": -1
+      },
+      "teleport": {
+        "x": 32718,
+        "y": 31444,
+        "floor": -8
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_sulphur_exit_31445",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 32717,
+          "y": 31445,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25740,
+        "native": {
+          "position": {
+            "x": 32717,
+            "y": 31445,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 25740
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": -1,
+          "maximum": 2,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1309-1317"
+      ],
+      "success_message": "You are not ready yet.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur": -1
+      },
+      "teleport": {
+        "x": 32718,
+        "y": 31444,
+        "floor": -8
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_sulphur_finish",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32664,
+          "y": 31504,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 15468,
+        "native": {
+          "position": {
+            "x": 32664,
+            "y": 31504,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 15468
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/mission",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1300-1308"
+      ],
+      "requires_world_admission": true,
+      "success_message": "You are now ready to prove your worth. Take heart and cross the threshold of sulphur.",
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur_washed_at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 60
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_sulphur_wash",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32680,
+          "y": 31485,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25738,
+        "native": {
+          "position": {
+            "x": 32680,
+            "y": 31485,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 25738
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1300-1308"
+      ],
+      "requires_world_admission": true,
+      "success_message": "Embrace the stigma of vanity. The sulphur does not burn your skin anymore. You passed the trial.",
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur_washed_at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_tar_enter",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32748,
+          "y": 31489,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 1857,
+        "native": {
+          "position": {
+            "x": 32748,
+            "y": 31489,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 1857
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1318-1327"
+      ],
+      "success_message": "As you enter the tar pits, you feel the heat around you rising dramatically. Survive the heat long enough to prove worthy.",
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32748,
+            "y": 31488,
+            "floor": -8
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_tar_finish",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32746,
+          "y": 31469,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 15468,
+        "native": {
+          "position": {
+            "x": 32746,
+            "y": 31469,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 15468
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1318-1327"
+      ],
+      "requires_world_admission": true,
+      "success_message": "Your body reacts to this strange green substance as you reach out to touch it. You feel an urge for more of this energy.",
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar_washed_at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 60
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_tar_wash",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32750,
+          "y": 31508,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25738,
+        "native": {
+          "position": {
+            "x": 32750,
+            "y": 31508,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 25738
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1318-1327"
+      ],
+      "requires_world_admission": true,
+      "success_message": "Embrace the stigma of bad fortune. The tar does not feel so hot anymore. You passed the tar trial.",
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar_washed_at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_threshold_32682",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32682,
+          "y": 31412,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 15468,
+        "native": {
+          "position": {
+            "x": 32682,
+            "y": 31412,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 15468
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/ice",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/death",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/mission",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/access_door",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice_death.lua:1-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1341-1350",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:35-50"
+      ],
+      "requires_world_admission": true,
+      "success_message": "The cold has all but disappeared from your body and you're getting warmer. You need to renew all preparations for purification.",
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/ice_washed_at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 60
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_threshold_32683",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32683,
+          "y": 31412,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 4735,
+        "native": {
+          "position": {
+            "x": 32683,
+            "y": 31412,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 4735
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/ice",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/death",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/mission",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/access_door",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice_death.lua:1-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1341-1350",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:35-50"
+      ],
+      "requires_world_admission": true,
+      "success_message": "The cold has all but disappeared from your body and you're getting warmer. You need to renew all preparations for purification.",
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/ice_washed_at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 60
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/barkless_threshold_32684",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32684,
+          "y": 31412,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 799,
+        "native": {
+          "position": {
+            "x": 32684,
+            "y": 31412,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 799
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/ice",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/death",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/mission",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/access_door",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice_death.lua:1-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1341-1350",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:35-50"
+      ],
+      "requires_world_admission": true,
+      "success_message": "The cold has all but disappeared from your body and you're getting warmer. You need to renew all preparations for purification.",
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/ice_washed_at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 60
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/carlin_torch_32395",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32395,
+          "y": 31808,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 2930,
+        "native": {
+          "position": {
+            "x": 32395,
+            "y": 31808,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 2930
+        }
+      },
+      "reversible": false,
+      "passages": [
+        {
+          "position": {
+            "x": 32396,
+            "y": 31806,
+            "floor": -8
+          },
+          "appearance": 1295
+        }
+      ],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_torch.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1293-1299"
+      ],
+      "success_message": "You hear a loud grinding sound not very far from you. something very heavy seems to have moved.",
+      "effects": {
+        "passages_reset_after_ms": 300000,
+        "magic": {
+          "position": {
+            "x": 32396,
+            "y": 31806,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/carlin_torch_32400",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32400,
+          "y": 31793,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 2930,
+        "native": {
+          "position": {
+            "x": 32400,
+            "y": 31793,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 2930
+        }
+      },
+      "reversible": false,
+      "passages": [
+        {
+          "position": {
+            "x": 32396,
+            "y": 31806,
+            "floor": -8
+          },
+          "appearance": 1295
+        }
+      ],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_torch.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1293-1299"
+      ],
+      "success_message": "You hear a loud grinding sound not very far from you. something very heavy seems to have moved.",
+      "effects": {
+        "passages_reset_after_ms": 300000,
+        "magic": {
+          "position": {
+            "x": 32396,
+            "y": 31806,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32327_31692",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32327,
+          "y": 31692,
+          "floor": -9
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32327,
+            "y": 31692,
+            "floor": -9
+          },
+          "ordinal": 3,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/decaying",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "With you being the vessel binding the power of whitered souls, you step through the magic barrier.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/decaying": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32327,
+            "y": 31692,
+            "floor": -9
+          },
+          "effect": 12
+        }
+      },
+      "failure_message": "The combined powers of decaying souls roaming these halls may help breach this barrier, it needs but a vessel to bind them."
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32328_31692",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32328,
+          "y": 31692,
+          "floor": -9
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32328,
+            "y": 31692,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/decaying",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "With you being the vessel binding the power of whitered souls, you step through the magic barrier.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/decaying": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32328,
+            "y": 31692,
+            "floor": -9
+          },
+          "effect": 12
+        }
+      },
+      "failure_message": "The combined powers of decaying souls roaming these halls may help breach this barrier, it needs but a vessel to bind them."
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32329_31692",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32329,
+          "y": 31692,
+          "floor": -9
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32329,
+            "y": 31692,
+            "floor": -9
+          },
+          "ordinal": 4,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "As you cross the threshold in to the inner sanctuary of the cult of the Misguided, you feel an eerie presence all around you.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32329,
+            "y": 31692,
+            "floor": -9
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32350_31657",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32350,
+          "y": 31657,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32350,
+            "y": 31657,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/vaporized",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "With you being the vessel binding the power of whitered souls, you step through the magic barrier.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/vaporized": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32350,
+            "y": 31657,
+            "floor": -8
+          },
+          "effect": 12
+        }
+      },
+      "failure_message": "The combined powers of decaying souls roaming these halls may help breach this barrier, it needs but a vessel to bind them."
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32351_31657",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32351,
+          "y": 31657,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32351,
+            "y": 31657,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/vaporized",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "With you being the vessel binding the power of whitered souls, you step through the magic barrier.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/vaporized": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32351,
+            "y": 31657,
+            "floor": -8
+          },
+          "effect": 12
+        }
+      },
+      "failure_message": "The combined powers of decaying souls roaming these halls may help breach this barrier, it needs but a vessel to bind them."
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32352_31657",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32352,
+          "y": 31657,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32352,
+            "y": 31657,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/vaporized",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "With you being the vessel binding the power of whitered souls, you step through the magic barrier.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/vaporized": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32352,
+            "y": 31657,
+            "floor": -8
+          },
+          "effect": 12
+        }
+      },
+      "failure_message": "The combined powers of decaying souls roaming these halls may help breach this barrier, it needs but a vessel to bind them."
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32353_31657",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32353,
+          "y": 31657,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32353,
+            "y": 31657,
+            "floor": -8
+          },
+          "ordinal": 3,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "As you cross the threshold in to the inner sanctuary of the cult of the Misguided, you feel an eerie presence all around you.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32353,
+            "y": 31657,
+            "floor": -8
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32528_32468",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32528,
+          "y": 32468,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32528,
+            "y": 32468,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "As you cross the threshold in to the inner sanctuary of the cult of the Misguided, you feel an eerie presence all around you.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32528,
+            "y": 32468,
+            "floor": -10
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32529_32468",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32529,
+          "y": 32468,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32529,
+            "y": 32468,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "As you cross the threshold in to the inner sanctuary of the cult of the Misguided, you feel an eerie presence all around you.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32529,
+            "y": 32468,
+            "floor": -10
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32530_32468",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32530,
+          "y": 32468,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32530,
+            "y": 32468,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "As you cross the threshold in to the inner sanctuary of the cult of the Misguided, you feel an eerie presence all around you.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32530,
+            "y": 32468,
+            "floor": -10
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32531_32468",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32531,
+          "y": 32468,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32531,
+            "y": 32468,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "As you cross the threshold in to the inner sanctuary of the cult of the Misguided, you feel an eerie presence all around you.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32531,
+            "y": 32468,
+            "floor": -10
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32532_32468",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32532,
+          "y": 32468,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32532,
+            "y": 32468,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "As you cross the threshold in to the inner sanctuary of the cult of the Misguided, you feel an eerie presence all around you.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32532,
+            "y": 32468,
+            "floor": -10
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32533_32468",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32533,
+          "y": 32468,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32533,
+            "y": 32468,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "As you cross the threshold in to the inner sanctuary of the cult of the Misguided, you feel an eerie presence all around you.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32533,
+            "y": 32468,
+            "floor": -10
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32534_32468",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32534,
+          "y": 32468,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32534,
+            "y": 32468,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "As you cross the threshold in to the inner sanctuary of the cult of the Misguided, you feel an eerie presence all around you.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32534,
+            "y": 32468,
+            "floor": -10
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32535_32468",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32535,
+          "y": 32468,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32535,
+            "y": 32468,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "As you cross the threshold in to the inner sanctuary of the cult of the Misguided, you feel an eerie presence all around you.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32535,
+            "y": 32468,
+            "floor": -10
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32536_32468",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32536,
+          "y": 32468,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32536,
+            "y": 32468,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "As you cross the threshold in to the inner sanctuary of the cult of the Misguided, you feel an eerie presence all around you.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32536,
+            "y": 32468,
+            "floor": -10
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32537_32468",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32537,
+          "y": 32468,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32537,
+            "y": 32468,
+            "floor": -10
+          },
+          "ordinal": 3,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "As you cross the threshold in to the inner sanctuary of the cult of the Misguided, you feel an eerie presence all around you.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32537,
+            "y": 32468,
+            "floor": -10
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32538_32468",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32538,
+          "y": 32468,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32538,
+            "y": 32468,
+            "floor": -10
+          },
+          "ordinal": 3,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "As you cross the threshold in to the inner sanctuary of the cult of the Misguided, you feel an eerie presence all around you.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32538,
+            "y": 32468,
+            "floor": -10
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/fence_32539_32468",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32539,
+          "y": 32468,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 25726,
+        "native": {
+          "position": {
+            "x": 32539,
+            "y": 32468,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 25726
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420"
+      ],
+      "success_message": "As you cross the threshold in to the inner sanctuary of the cult of the Misguided, you feel an eerie presence all around you.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms": 0
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32539,
+            "y": 32468,
+            "floor": -10
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/find_oasis_32264",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33479,
+          "y": 32264,
+          "floor": -10
+        },
+        "position_aliases": [
+          {
+            "x": 33479,
+            "y": 32265,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32266,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32267,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32268,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32269,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32270,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32271,
+            "floor": -10
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/life/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_check_oasis.lua:3-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1392-1396",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:269-309"
+      ],
+      "success_message": "You have found a lovely oasis with green fauna and juicy fruit. You didn't expect that.",
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/find_oasis_32272",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33479,
+          "y": 32272,
+          "floor": -10
+        },
+        "position_aliases": [
+          {
+            "x": 33479,
+            "y": 32273,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32274,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32275,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32276,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32277,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32278,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32279,
+            "floor": -10
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/life/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_check_oasis.lua:3-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1392-1396",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:269-309"
+      ],
+      "success_message": "You have found a lovely oasis with green fauna and juicy fruit. You didn't expect that.",
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/find_oasis_32280",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33479,
+          "y": 32280,
+          "floor": -10
+        },
+        "position_aliases": [
+          {
+            "x": 33479,
+            "y": 32281,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32282,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32283,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32284,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32285,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32286,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32287,
+            "floor": -10
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/life/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_check_oasis.lua:3-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1392-1396",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:269-309"
+      ],
+      "success_message": "You have found a lovely oasis with green fauna and juicy fruit. You didn't expect that.",
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/find_oasis_32288",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33479,
+          "y": 32288,
+          "floor": -10
+        },
+        "position_aliases": [
+          {
+            "x": 33479,
+            "y": 32289,
+            "floor": -10
+          },
+          {
+            "x": 33479,
+            "y": 32290,
+            "floor": -10
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/life/mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_check_oasis.lua:3-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1392-1396",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:269-309"
+      ],
+      "success_message": "You have found a lovely oasis with green fauna and juicy fruit. You didn't expect that.",
+      "requires_world_admission": true
+    }
+  ]
+}

@@ -4,7 +4,7 @@
     {
       "key": "oteryn:quest.black_knight_quest",
       "title": "Black Knight Quest",
-      "kind": "reward_only",
+      "kind": "storyline",
       "replaces_source": true,
       "start": {
         "track": "oteryn:quest-progress/m01c-black-knight-route",

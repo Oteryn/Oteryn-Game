@@ -262,8 +262,14 @@ def refresh_bestiary_inventory(root: Path) -> None:
         ("apps/game-server/src/qualification/client_phases/full_row_w22b.rs", 1),
         ("crates/gameplay/content/src/content/creature_reward.rs", 1),
         ("crates/gameplay/dispatch/src/gameplay_transport/charm_progression.rs", 2),
-        ("crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/echo_warden.rs", 1),
-        ("crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/character_title_sources_fixtures.rs", 1),
+        (
+            "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/echo_warden.rs",
+            1,
+        ),
+        (
+            "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/character_title_sources_fixtures.rs",
+            1,
+        ),
         ("crates/gameplay/durability/src/durability/bestiary_progress.rs", 1),
         ("crates/gameplay/durability/src/durability/character_title/completion.rs", 1),
         ("crates/gameplay/durability/src/durability/charm_state.rs", 1),
@@ -464,9 +470,9 @@ def apply_verified_loot_corpses(definitions, root):
     for number, expected in roots.items():
         definition = by_key[f"oteryn:item.tibia.i{number}"]
         attributes = grizzly.source.attrs(nodes[number])
-        if tuple(attributes[field] for field in ("containersize", "duration", "decayto")) != tuple(
-            map(str, expected)
-        ):
+        if tuple(
+            attributes[field] for field in ("containersize", "duration", "decayto")
+        ) != tuple(map(str, expected)):
             raise ValueError(f"VERIFIED_LOOT_CORPSE_DONOR_MISMATCH:{number}")
         world = worlds[number]
         if (
@@ -477,11 +483,15 @@ def apply_verified_loot_corpses(definitions, root):
         ):
             raise ValueError(f"VERIFIED_LOOT_CORPSE_WORLD_OBJECT:{number}")
         capacity, duration, decay_to = expected
-        observed = corpse_definition(definition, capacity, duration * 1000, decay_to, False)
+        observed = corpse_definition(
+            definition, capacity, duration * 1000, decay_to, False
+        )
         groups = ("physical", "stack", "container", "temporal")
         semantics = definition.setdefault("semantics", observed["semantics"])
         if definition["stack_class"] not in ("Unknown", "NonStackable") or any(
-            grizzly.known_conflict(semantics.get(group, grizzly.source.U), observed["semantics"][group])
+            grizzly.known_conflict(
+                semantics.get(group, grizzly.source.U), observed["semantics"][group]
+            )
             for group in groups
         ):
             raise ValueError(f"VERIFIED_LOOT_CORPSE_KNOWN_FACT_CONFLICT:{number}")
@@ -644,6 +654,12 @@ def materialize_item_tree(
     from w4_content import extend_corpses
 
     extend_corpses(ROOT, item_records)
+    from client_item_admissions import extend_records as extend_client_items
+
+    extend_client_items(item_records, ROOT, capture)
+    from market_ware_item_profiles import extend_definitions as extend_market_wares
+
+    extend_market_wares(ROOT, item_records, authoring_by_target, capture)
     from lower_global_item_admissions import apply_admissions as apply_global_admissions
 
     if unlowered_candidates is not None:

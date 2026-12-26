@@ -6,7 +6,8 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[3]
-TARGET = ROOT / 'crates/gameplay/quests/src/quest/reward_callbacks.rs'
+RULES = ROOT / 'crates/gameplay/quests/src/quest/reward_callbacks.rs'
+TARGET = ROOT / 'crates/gameplay/quests/src/quest/reward_callbacks_tests.rs'
 OUTFIT = 'oteryn:quest.outfit_and_addon_quests'
 PINS = ROOT / 'content/quests/published-pins'
 
@@ -63,7 +64,7 @@ def main():
     keys = [match[2] for match in pattern.finditer(baseline)]
     outfit_pins = re.findall(
         r'const OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN: [^\n]+::hash\(\s*b"([0-9a-f]{64})"',
-        source,
+        RULES.read_text(),
     )
     if not keys or OUTFIT in keys or len(set(keys)) != len(keys) or len(outfit_pins) != 1:
         raise ValueError('missing or ambiguous reward hash baseline declarations')

@@ -718,6 +718,13 @@
                 "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
                 "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
               ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/bag",
+                  "minimum": 1,
+                  "maximum": 1
+                }
+              ],
               "storage": [
                 {
                   "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",

@@ -5,7 +5,11 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-pub const TRANSITION_PREFIX: &str = "oteryn:quest-transition/ground-add/";
+crate::quest::native_facts::objects::facts!("world-callbacks-ground-add.json",
+    transition_prefix: &'static str => text,
+);
+
+pub const TRANSITION_PREFIX: &str = FACTS.transition_prefix;
 
 const MAX_ITEMS: usize = 256;
 const MAX_AREA_CELLS: usize = 128;
@@ -258,5 +262,4 @@ pub fn moves_from(position: Position) -> bool {
 }
 
 #[cfg(test)]
-#[path = "ground_add_tests.rs"]
-mod tests;
+include!("ground_add_tests.rs");

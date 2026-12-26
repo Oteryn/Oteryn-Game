@@ -1,11 +1,50 @@
 //! The selected finite programme observes successful source actions under the same lock.
 //! Source tasks, repeat limits, Premium/rank gates and boss visits retain their owner.
 use super::*;
+use crate::quest::rule_bindings::GRIZZLY;
 
-pub const PHASE: &str = "oteryn:quest-progress/chosen/killing_in_the_name_of/phase";
-pub const COUNT: &str = "oteryn:quest-progress/chosen/killing_in_the_name_of/count";
-pub const REPORTED: &str = "oteryn:quest-progress/chosen/killing_in_the_name_of/reported";
+pub const PHASE: &str = GRIZZLY.phase;
+pub const COUNT: &str = GRIZZLY.count;
+pub const REPORTED: &str = GRIZZLY.reported;
 pub const TRACKS: [&str; 3] = [PHASE, COUNT, REPORTED];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Hunt {
+    phase: i64,
+    task: u8,
+    boss: u8,
+    promotion: bool,
+}
+
+// Each hunt occupies three consecutive phases: kills, boss death and report.
+// The source catalogue already owns the task quotas.
+fn hunts() -> Result<&'static [Hunt; 3], GrizzlyRefusal> {
+    static HUNTS: OnceLock<Result<[Hunt; 3], GrizzlyRefusal>> = OnceLock::new();
+    HUNTS
+        .get_or_init(|| {
+            let hunts: [Hunt; 3] = serde_json::from_str(include_str!(
+                "../../../../../../content/quests/grizzly-campaign.json"
+            ))
+            .map_err(|_| GrizzlyRefusal::InvalidCatalogue)?;
+            let mut tasks = std::collections::BTreeSet::new();
+            let mut bosses = std::collections::BTreeSet::new();
+            for (i, hunt) in hunts.iter().enumerate() {
+                if hunt.phase != 1 + 3 * i as i64
+                    || !tasks.insert(hunt.task)
+                    || !bosses.insert(hunt.boss)
+                    || task(hunt.task)
+                        .is_none_or(|row| !(1..=GRIZZLY.max_count).contains(&row.required))
+                    || boss(hunt.boss).is_none()
+                {
+                    return Err(GrizzlyRefusal::InvalidCatalogue);
+                }
+            }
+            Ok(hunts)
+        })
+        .as_ref()
+        .map_err(|e| *e)
+}
 
 pub(super) fn observe(
     state: &GrizzlyState,
@@ -14,7 +53,10 @@ pub(super) fn observe(
 ) -> Result<(), GrizzlyRefusal> {
     let read = |key: &str| state.get(key).copied().unwrap_or(0);
     let (mut phase, mut count, mut reported) = (read(PHASE), read(COUNT), read(REPORTED));
-    if !(0..=11).contains(&phase) || !(0..=650).contains(&count) || !(0..=1).contains(&reported) {
+    if !(0..=GRIZZLY.max_phase).contains(&phase)
+        || !(0..=GRIZZLY.max_count).contains(&count)
+        || !(0..=1).contains(&reported)
+    {
         return Err(GrizzlyRefusal::OutOfRange);
     }
     let source_after = |id| {
@@ -25,48 +67,47 @@ pub(super) fn observe(
             .find(|c| c.track == key)
             .map_or_else(|| storage_value(state, id), |c| c.after)
     };
-    match (phase, action) {
-        (0, GrizzlyAction::Join | GrizzlyAction::StartTask(1)) => phase = 1,
-        (1 | 4 | 7, GrizzlyAction::KillCreature { task_id, .. })
-            if matches!((phase, task_id), (1, 1) | (4, 4) | (7, 32)) =>
-        {
-            count = count.checked_add(1).ok_or(GrizzlyRefusal::OutOfRange)?;
-            let required = match phase {
-                1 => 300,
-                4 => 150,
-                _ => 650,
-            };
-            if count == required {
-                phase += 1;
-            } else if count > required {
-                return Err(GrizzlyRefusal::OutOfRange);
+    let hunts = hunts()?;
+    if phase == 0
+        && (matches!(action, GrizzlyAction::Join)
+            || matches!(action,GrizzlyAction::StartTask(id) if *id == hunts[0].task))
+    {
+        phase = hunts[0].phase;
+    } else if let Some(hunt) = hunts
+        .iter()
+        .find(|hunt| (hunt.phase..hunt.phase + 3).contains(&phase))
+    {
+        match (phase - hunt.phase, action) {
+            (0, GrizzlyAction::KillCreature { task_id, .. }) if *task_id == hunt.task => {
+                count = count.checked_add(1).ok_or(GrizzlyRefusal::OutOfRange)?;
+                let required = task(hunt.task)
+                    .ok_or(GrizzlyRefusal::InvalidCatalogue)?
+                    .required;
+                if count == required {
+                    phase += 1;
+                } else if count > required {
+                    return Err(GrizzlyRefusal::OutOfRange);
+                }
             }
-        }
-        (2, GrizzlyAction::BossKill { boss_id: 1, .. }) => phase = 3,
-        (3, GrizzlyAction::ReportBoss(1))
-            if source_after(boss(1).ok_or(GrizzlyRefusal::InvalidBoss)?.storage) == 3 =>
-        {
-            phase = 4
-        }
-        (5, GrizzlyAction::BossKill { boss_id: 3, .. }) => phase = 6,
-        (6, GrizzlyAction::ReportBoss(3))
-            if source_after(boss(3).ok_or(GrizzlyRefusal::InvalidBoss)?.storage) == 3 =>
-        {
-            reported = 1;
-            if source_after(PROMOTION_STORAGE) >= 0 {
-                phase = 7;
+            (1, GrizzlyAction::BossKill { boss_id, .. }) if *boss_id == hunt.boss => phase += 1,
+            (2, GrizzlyAction::ReportBoss(id))
+                if *id == hunt.boss
+                    && source_after(boss(*id).ok_or(GrizzlyRefusal::InvalidBoss)?.storage)
+                        == GRIZZLY.boss_reported =>
+            {
+                if hunt.promotion && source_after(PROMOTION_STORAGE) < 0 {
+                    reported = 1;
+                } else {
+                    phase += 1;
+                }
             }
+            (2, GrizzlyAction::Promote)
+                if hunt.promotion && reported == 1 && source_after(PROMOTION_STORAGE) >= 0 =>
+            {
+                phase += 1
+            }
+            _ => {}
         }
-        (6, GrizzlyAction::Promote) if reported == 1 && source_after(PROMOTION_STORAGE) >= 0 => {
-            phase = 7
-        }
-        (8, GrizzlyAction::BossKill { boss_id: 19, .. }) => phase = 9,
-        (9, GrizzlyAction::ReportBoss(19))
-            if source_after(boss(19).ok_or(GrizzlyRefusal::InvalidBoss)?.storage) == 3 =>
-        {
-            phase = 10
-        }
-        _ => {}
     }
     if phase != read(PHASE) {
         count = 0;

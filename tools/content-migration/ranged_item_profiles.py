@@ -24,7 +24,9 @@ SOURCE_SHA256 = "1cf2992cdd7cc5b97bcf930b8c89676ec1627170008e995fd2576110e26022f
 CRYSTAL_SOURCE = "content/items/ranged-crystal-source.xml"
 CRYSTAL_REVISION = "201189f871d23597b82caf88fd611454a2ddefb8"
 CRYSTAL_XML_SHA256 = "8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
-CRYSTAL_EXCERPT_SHA256 = "d5e3165bd44a8bc20b51bf896fc4b3b50c77b5d5eb2988eca56159d872a45d41"
+CRYSTAL_EXCERPT_SHA256 = (
+    "d5e3165bd44a8bc20b51bf896fc4b3b50c77b5d5eb2988eca56159d872a45d41"
+)
 # The qualified Arbaziloth policy owns this Crystal launcher; the sealed Global
 # attack owner must not replace it (crystal_equipment_slice_4).
 ARBAZILOTH_CRYSTAL_LAUNCHERS = frozenset({"oteryn:item.tibia.i49522"})
@@ -85,11 +87,14 @@ def build(raw):
             and node.get("value") == "missile"
             for node in script
         )
-        if not any(
-            node.get("key", "").lower() == "weapontype"
-            and node.get("value") in {"distance", "ammunition", "wand"}
-            for node in nodes
-        ) and not missile:
+        if (
+            not any(
+                node.get("key", "").lower() == "weapontype"
+                and node.get("value") in {"distance", "ammunition", "wand"}
+                for node in nodes
+            )
+            and not missile
+        ):
             continue
         top = attributes(
             nodes,
@@ -311,6 +316,7 @@ def apply_native(root, generated, *, retained_keys=()):
 
 def outputs(root=ROOT, *, source_root=None):
     from import_cyclopedia_global import attack_fields, launcher_fields, load_capture
+    from item_detail_source_facts import GLOBAL_WEAPON_RANGES
 
     profiles, held, counts = source_profiles(source_root or root)
     capture = load_capture(source_root or root)
@@ -332,7 +338,10 @@ def outputs(root=ROOT, *, source_root=None):
                     if attack and not attack_fields(attack)
                     else None
                 )
-                records.append(profile_record(row, profiles[item_id], captured))
+                record = profile_record(row, profiles[item_id], captured)
+                if item_id in GLOBAL_WEAPON_RANGES:
+                    record["profile"]["range_cells"] = GLOBAL_WEAPON_RANGES[item_id]
+                records.append(record)
         result[path.relative_to(root).as_posix()] = encode(document)
     result[RANGED_PROFILES] = encode(
         {

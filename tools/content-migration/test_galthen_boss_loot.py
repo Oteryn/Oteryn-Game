@@ -7,8 +7,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import galthen_boss_loot as producer
+import native_item_consumer_facts
 from item_detail_source_facts import WEIGHT_FACTS
 from ranged_item_profiles import RANGED_PROFILES
+from srx1_profile_updates import compact_item_record
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -105,6 +107,9 @@ class GalthenBossLootTests(unittest.TestCase):
                     physical["weight"], {"state": "KNOWN", "value": source_weight}
                 )
                 physical["weight"] = {"state": "KNOWN", "value": weights[identifier]}
+        # Registration completes Market facts (95ea18cbc, f4406f7e7) before
+        # omitting decoder defaults in the compact provider (49a088f95).
+        market = native_item_consumer_facts.market_facts(ROOT)
         for row in packet["records"]:
             detail = details.get(row["production_binding"]["external_id"], {})
             if "forge" in detail:
@@ -114,7 +119,8 @@ class GalthenBossLootTests(unittest.TestCase):
             key = row["production_definition"]["production_key"]
             if key in ranged:
                 row["authoring"]["ranged"] = ranged[key]
-            self.assertEqual(actual.get(key), row)
+            native_item_consumer_facts.complete_marketability([row], market)
+            self.assertEqual(actual.get(key), compact_item_record(row))
 
     def test_known_policy_is_never_replaced(self):
         packet = json.loads((ROOT / producer.PATH).read_bytes())

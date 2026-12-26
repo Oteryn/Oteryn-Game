@@ -1,58 +1,69 @@
 //! Retained Crystal 9f5a72c bindings for immutable historical tool receipts.
 //! Fresh painting belongs to `ice_islands_seals` and its three-distinct-target rule.
 use super::world_callbacks::{Callback, Position};
-pub const PREFIX: &str = "oteryn:quest-callback/engitem-ice-seal-";
-pub const QUESTLINE: &str = "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline";
-pub const PAINT: &str = "oteryn:quest-progress/quest/u8_0/the_ice_islands/paint_seal";
-pub const MISSION: &str = "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission04";
-pub const SEALS: [Position; 3] = [
-    Position {
-        x: 32380,
-        y: 31157,
-        floor: -7,
-    },
-    Position {
-        x: 32380,
-        y: 31158,
-        floor: -7,
-    },
-    Position {
-        x: 32381,
-        y: 31158,
-        floor: -7,
-    },
-];
+crate::quest::native_facts::objects::facts!("ice-seal-paint.json",
+    prefix: &'static str => text,
+    questline: &'static str => text,
+    paint: &'static str => text,
+    mission: &'static str => text,
+    seals: [Position; 3] => positions,
+    quest: &'static str => text,
+    item: &'static str => text,
+    speech: &'static str => text,
+    sources: [&'static str; 2] => texts,
+    ordinal: u8 => u8,
+    count: u16 => u16,
+    effect: u16 => u16,
+    appearance: u16 => u16,
+    transform: u16 => u16,
+    reset_ms: u32 => u32,
+    questline_start: i64 => i64,
+    questline_end: i64 => i64,
+    mission_start: i64 => i64,
+    mission_end: i64 => i64,
+    phases: u8 => u8,
+);
+
+const _: () = assert!(FACTS.phases > 0 && FACTS.phases <= 10 && SEALS.len() <= 10);
+
+pub const PREFIX: &str = FACTS.prefix;
+pub const QUESTLINE: &str = FACTS.questline;
+pub const PAINT: &str = FACTS.paint;
+pub const MISSION: &str = FACTS.mission;
+pub const SEALS: [Position; 3] = FACTS.seals;
 
 /// Keep old receipt identities without exposing their repeatable counter as a
 /// fresh alternative to the current distinct-target owner.
 pub fn historical_only(key: &str) -> bool {
-    key.strip_prefix(PREFIX).is_some_and(|suffix| {
-        matches!(
-            suffix,
-            "0-0" | "0-1" | "0-2" | "1-0" | "1-1" | "1-2" | "2-0" | "2-1" | "2-2"
-        )
-    })
+    let Some((site, phase)) = key
+        .strip_prefix(PREFIX)
+        .and_then(|suffix| suffix.split_once('-'))
+    else {
+        return false;
+    };
+    matches!((site.as_bytes(), phase.as_bytes()), ([s @ b'0'..=b'9'], [p @ b'0'..=b'9'])
+        if usize::from(*s - b'0') < SEALS.len() && *p - b'0' < FACTS.phases)
 }
 
 pub fn callbacks() -> Result<Vec<Callback>, String> {
     let mut result = Vec::new();
     for (site, position) in SEALS.into_iter().enumerate() {
-        for phase in 0..3 {
-            let last = phase == 2;
+        for phase in 0..FACTS.phases {
+            let last = phase + 1 == FACTS.phases;
+            let phase = i64::from(phase);
             let value = serde_json::json!({"schema":1,"callbacks":[{
-                "key":format!("{PREFIX}{site}-{phase}"),"quest":"oteryn:quest.the_ice_islands_quest","trigger":"use",
-                "selector":{"native":{"position":position,"ordinal":2,"appearance":7178},"position":position,"unique":null,"action":null,"appearance":7178},
+                "key":format!("{PREFIX}{site}-{phase}"),"quest":FACTS.quest,"trigger":"use",
+                "selector":{"native":{"position":position,"ordinal":FACTS.ordinal,"appearance":FACTS.appearance},"position":position,"unique":null,"action":null,"appearance":FACTS.appearance},
                 "requires_world_admission":true,"lever":null,"reversible":false,"passages":[],"teleport":null,
                 "storage":[
-                    {"track":QUESTLINE,"minimum":8,"maximum":8,"set":if last {9}else{8},"preserve":!last},
-                    {"track":MISSION,"minimum":1,"maximum":1,"set":if last {2}else{1},"preserve":!last},
+                    {"track":QUESTLINE,"minimum":FACTS.questline_start,"maximum":FACTS.questline_start,"set":if last {FACTS.questline_end}else{FACTS.questline_start},"preserve":!last},
+                    {"track":MISSION,"minimum":FACTS.mission_start,"maximum":FACTS.mission_start,"set":if last {FACTS.mission_end}else{FACTS.mission_start},"preserve":!last},
                     {"track":PAINT,"minimum":phase-1,"maximum":phase-1,"set":phase}
                 ],
-                "offerings":[],"item_on_target":{"item":"oteryn:item.tibia.i7253","count":1,"replacement":null,"target_replacement":null,"reusable":!last,"selected_instance":true},
-                "effects":{"transform":7252,"reset_after_ms":30000,"player_speech":"You painted a baby seal.","magic":{"position":position,"effect":9}},
+                "offerings":[],"item_on_target":{"item":FACTS.item,"count":FACTS.count,"replacement":null,"target_replacement":null,"reusable":!last,"selected_instance":true},
+                "effects":{"transform":FACTS.transform,"reset_after_ms":FACTS.reset_ms,"player_speech":FACTS.speech,"magic":{"position":position,"effect":FACTS.effect}},
                 "return_on_failure":false,"failure_message":null,"success_message":null,
-                "sources":["crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/the_ice_islands_quest/actions_paint.lua:9-31",
-                    "canary:04b83b512114bfd888000d6e1433ed8ecaec7c5b:src/utils/utils_definitions.hpp:CONST_ME_GREEN_RINGS=9"]
+                "sources":FACTS.sources
             }]});
             result.extend(super::world_callbacks::parse(&value.to_string())?);
         }

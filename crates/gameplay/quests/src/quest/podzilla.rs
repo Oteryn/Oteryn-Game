@@ -1,19 +1,30 @@
 //! Podzilla adapter for the shared timed encounter interaction owner.
 use super::world_callbacks::{EncounterPhase, Position};
 
-pub const QUEST: &str = "oteryn:quest.authored.podzilla_quest";
-pub const TRACK: &str = "oteryn:quest-progress/podzilla/journey";
-pub const ROOTS: &str = "oteryn:quest-callback/podzilla/roots-entry";
-pub const COIN_TOSS: &str = "oteryn:quest-callback/podzilla/coin-toss-entry";
-pub const ROOTKRAKEN: &str = "oteryn:quest-callback/podzilla/rootkraken-entry";
-pub const ROOTKRAKEN_ACTOR: &str = "oteryn:creature.the_rootkraken";
-pub const MARROW: &str = "oteryn:creature.doctor_marrow";
+use crate::quest::mechanic_facts::facts;
+
+facts!(
+    "../../../../../content/quests/mechanic-facts/podzilla.json",
+    pub QUEST: str = quest,
+    pub TRACK: str = track,
+    pub ROOTS: str = roots,
+    pub COIN_TOSS: str = coin_toss,
+    pub ROOTKRAKEN: str = rootkraken,
+    pub ROOTKRAKEN_ACTOR: str = rootkraken_actor,
+    pub MARROW: str = marrow,
+    ROOTS_STAGE: i64 = roots_stage,
+    ROOTS_ROOM: position = roots_room,
+    COIN_TOSS_STAGE: i64 = coin_toss_stage,
+    COIN_TOSS_ROOM: position = coin_toss_room,
+    ROOTKRAKEN_STAGE: i64 = rootkraken_stage,
+    ROOTKRAKEN_ROOM: position = rootkraken_room,
+);
 
 pub fn room(phase: &EncounterPhase) -> Option<(i64, Position)> {
-    let (stage, x, y, floor) = match phase {
-        EncounterPhase::PodzillaRoots => (6, 33847, 32060, -8),
-        EncounterPhase::PodzillaCoinToss => (12, 33847, 31987, -10),
-        EncounterPhase::PodzillaRootkraken => (13, 33854, 31983, -11),
+    let (stage, (x, y, floor)) = match phase {
+        EncounterPhase::PodzillaRoots => (ROOTS_STAGE, ROOTS_ROOM),
+        EncounterPhase::PodzillaCoinToss => (COIN_TOSS_STAGE, COIN_TOSS_ROOM),
+        EncounterPhase::PodzillaRootkraken => (ROOTKRAKEN_STAGE, ROOTKRAKEN_ROOM),
         _ => return None,
     };
     Some((stage, Position { x, y, floor }))
@@ -31,6 +42,7 @@ pub const fn entry(phase: &EncounterPhase) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::quest::mechanic_facts::expected;
     use crate::quest::{loader::load_embedded_quest_state, native_kills, reward_callbacks};
 
     #[test]
@@ -71,11 +83,8 @@ mod tests {
             assert_eq!(encounter.minimum_level, 300);
             assert!(!encounter.monsters.is_empty());
         }
-        let death = native_kills::counter_for(
-            catalogue,
-            "oteryn:quest-transition/native-kills/podzilla-rootkraken",
-        )
-        .ok_or("Rootkraken death owner")?;
+        let death = native_kills::counter_for(catalogue, expected::PODZILLA_ROOTKRAKEN)
+            .ok_or("Rootkraken death owner")?;
         assert_eq!(death.creature, ROOTKRAKEN_ACTOR);
         assert_eq!(death.encounter_source, Some(ROOTKRAKEN));
         let claim = reward_callbacks::offered_for(catalogue)?

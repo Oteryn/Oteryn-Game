@@ -1,7 +1,5 @@
 //! Shared private fixture mechanics for the real PARTY-XP PostgreSQL dispatch cases.
 
-use super::*;
-
 pub(super) async fn join_two<A: std::future::Future, B: std::future::Future>(
     a: A,
     b: B,

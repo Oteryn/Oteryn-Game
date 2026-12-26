@@ -224,25 +224,52 @@ const MAILBOX_KEYS: [&str; 6] = [
 // Tibia Fandom /wiki/Mailbox, Royal Mailboxes (locked). The World placement
 // regions identify the mailbox tiles at the listed pins and landmarks.
 // Ordinary boxes share the same appearances, so access is a placement property.
-const ROYAL_MAILBOX_TILES: [(u16, u16, i8); 17] = [
-    (31921, 32651, -8),  // Talahu teleportation hub
-    (32008, 32862, -5),  // Nargor
-    (32386, 32950, -7),  // Laguna Islands
-    (32423, 32095, -15), // Mintwallin
-    (32448, 31964, -10), // Kazordoon Mine Hub
-    (32454, 31975, -10), // Kazordoon Mine Hub
-    (32459, 31964, -10), // Kazordoon Mine Hub
-    (32524, 32025, -13), // Robson's Isle
-    (32535, 31969, -7),  // Kazordoon surface
-    (32615, 31434, -7),  // Mistrock
-    (32970, 31778, -7),  // Orc Fortress
-    (32995, 32446, -7),  // Drefia north beach
-    (33075, 31212, -7),  // Razachai magistracy
-    (33083, 32184, -8),  // Shadowthorn, north of the floor descent
-    (33200, 31064, -9),  // Zao Rebel Camp
-    (33271, 31656, -8),  // Cyclopolis
-    (33307, 32292, -7),  // Minotaur Pyramid
-];
+const ROYAL_MAILBOX_JSON: &str = include_str!("../../../../../content/quests/royal-mailboxes.json");
+
+#[derive(serde::Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
+#[serde(deny_unknown_fields)]
+struct RoyalMailboxes {
+    schema: u8,
+    tiles: Vec<RoyalMailbox>,
+}
+
+#[derive(serde::Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
+#[serde(deny_unknown_fields)]
+struct RoyalMailbox {
+    x: u16,
+    y: u16,
+    floor: i8,
+    landmark: String,
+}
+
+fn parse_royal_mailboxes(text: &str) -> Result<RoyalMailboxes, String> {
+    let doc: RoyalMailboxes = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if doc.schema != 1 || doc.tiles.is_empty() {
+        return Err("invalid royal mailbox catalogue".into());
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for tile in &doc.tiles {
+        if !(-15..=0).contains(&tile.floor)
+            || tile.landmark.trim().is_empty()
+            || !seen.insert((tile.x, tile.y, tile.floor))
+        {
+            return Err(format!(
+                "invalid or duplicate royal mailbox at {}",
+                tile.landmark
+            ));
+        }
+    }
+    Ok(doc)
+}
+
+fn royal_mailboxes() -> Result<&'static RoyalMailboxes, &'static String> {
+    static BOXES: std::sync::OnceLock<Result<RoyalMailboxes, String>> = std::sync::OnceLock::new();
+    BOXES
+        .get_or_init(|| parse_royal_mailboxes(ROYAL_MAILBOX_JSON))
+        .as_ref()
+}
 
 #[cfg(test)]
 tokio::task_local! {
@@ -329,17 +356,23 @@ async fn mailbox_target(
         && (i64::from(at.at.y) - i64::from(pos.y)).abs() <= 1
         && mailbox_ordinals(at.map, index, pos).contains(&ordinal)
     {
-        Some(reachable_mailbox(pos, placement_key))
+        reachable_mailbox(pos, placement_key)
     } else {
         Some(MailPostTarget::ReplayOnly(placement_key))
     }
 }
 
-fn reachable_mailbox(pos: TilePos, key: u64) -> MailPostTarget {
-    if ROYAL_MAILBOX_TILES.contains(&(pos.x, pos.y, pos.floor)) {
-        MailPostTarget::Royal(key)
+fn reachable_mailbox(pos: TilePos, key: u64) -> Option<MailPostTarget> {
+    // Never treat a locked mailbox as ordinary if its catalogue is invalid.
+    let boxes = royal_mailboxes().ok()?;
+    if boxes
+        .tiles
+        .iter()
+        .any(|tile| (tile.x, tile.y, tile.floor) == (pos.x, pos.y, pos.floor))
+    {
+        Some(MailPostTarget::Royal(key))
     } else {
-        MailPostTarget::Reachable(key)
+        Some(MailPostTarget::Reachable(key))
     }
 }
 
@@ -352,7 +385,7 @@ pub(super) fn mailbox_at(
 ) -> Option<MailPostTarget> {
     let ordinal = mailbox_ordinals(map, index, pos).pop()?;
     let key = crate::map::view::placement_key(pos, ordinal)?;
-    Some(reachable_mailbox(pos, key))
+    reachable_mailbox(pos, key)
 }
 
 /// The ordinals of `pos`'s unhidden top-level base entries whose admitted definition is a
@@ -430,6 +463,39 @@ fn wire_post_outcome(outcome: MailPostOutcome) -> MailOutcome {
 mod tests {
     use super::*;
     use oteryn_protocol_oteryn::mail::{MailWireError, encode_intent};
+
+    // SHA-256 of the ordered table at 55bc1012, encoded as compact schema 1 JSON.
+    #[test]
+    fn royal_mailboxes_match_original_table() -> Result<(), String> {
+        use sha2::{Digest, Sha256};
+        let data = royal_mailboxes().map_err(Clone::clone)?;
+        assert_eq!(data.tiles.len(), 17);
+        let bytes = serde_json::to_vec(data).map_err(|e| e.to_string())?;
+        assert_eq!(
+            Sha256::digest(bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>(),
+            "b3fe9f897a4a919d4f39f96cf85a0fa0f63e0f1cfa8e8ea0e244b1027ae760fe"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_duplicate_mailbox_positions_and_invalid_tiles() -> Result<(), serde_json::Error> {
+        let original: serde_json::Value = serde_json::from_str(ROYAL_MAILBOX_JSON)?;
+        let mut doc = original.clone();
+        doc["tiles"][1] = original["tiles"][0].clone();
+        doc["tiles"][1]["landmark"] = original["tiles"][1]["landmark"].clone();
+        assert!(parse_royal_mailboxes(&doc.to_string()).is_err());
+        let mut doc = original.clone();
+        doc["tiles"][0]["floor"] = 1.into();
+        assert!(parse_royal_mailboxes(&doc.to_string()).is_err());
+        let mut doc = original;
+        doc["tiles"][0]["extra"] = true.into();
+        assert!(parse_royal_mailboxes(&doc.to_string()).is_err());
+        Ok(())
+    }
 
     struct Owner(Vec<String>);
     impl MailCommandOwner for Owner {

@@ -83,8 +83,7 @@
       "quest": "oteryn:quest.too_hot_to_handle_quest",
       "npc": "oteryn:npc.brodraem_orcbeard",
       "keywords": [
-        "hi",
-        "report"
+        "hi"
       ],
       "topic": 0,
       "next_topic": 0,

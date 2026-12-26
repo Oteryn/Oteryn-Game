@@ -38,12 +38,47 @@ fn lion_objects(group: LionGroup) -> impl Iterator<Item = &'static LionObject> {
         .filter(move |object| object.group == group)
 }
 
-pub const UNEASY_CRYSTAL: &str = "oteryn:quest-callback/uneasy-alliance-crystal";
+use crate::quest::mechanic_facts::facts;
+
+facts!(
+    "../../../../../content/quests/mechanic-facts/source-world-objects.json",
+    pub UNEASY_CRYSTAL: str = uneasy_crystal,
+    UNEASY_QUEST: str = uneasy_quest,
+    UNEASY_TRACK: str = uneasy_track,
+    LIONS_QUEST: str = lions_quest,
+    SCROLL: str = scroll,
+    LIONS_TRACK: str = lions_track,
+    FLOWER: str = flower,
+    TALES_START: str = tales_start,
+    AMPHORA_PREFIX: str = amphora_prefix,
+    FLOWER_PREFIX: str = flower_prefix,
+    CRYSTAL_POSITION: position = crystal_position,
+    AMPHORA_POSITION: position = amphora_position,
+    CRYSTAL_USED: u16 = crystal_used,
+    CRYSTAL_RESET_MS: u32 = crystal_reset_ms,
+    CRYSTAL: u16 = crystal,
+    CRYSTAL_ACTION: u16 = crystal_action,
+    REGROWTH_READY: u16 = regrowth_ready,
+    AMPHORA: u16 = amphora,
+    SHARDS: u16 = shards,
+    AMPHORA_RESET_MS: u32 = amphora_reset_ms,
+    FLOWER_PICKED: u16 = flower_picked,
+    FLOWER_RESET_MS: u32 = flower_reset_ms,
+    CRYSTAL_ORDINAL: u8 = crystal_ordinal,
+    CRYSTAL_STAGE: i64 = crystal_stage,
+    CRYSTAL_NEXT: i64 = crystal_next,
+    AMPHORA_STAGE: i64 = amphora_stage,
+    AMPHORA_NEXT: i64 = amphora_next,
+    FLOWER_STAGE: i64 = flower_stage,
+    REWARD_COUNT: u16 = reward_count,
+    AMPHORA_MESSAGE: str = amphora_message,
+    FLOWER_MESSAGE: str = flower_message,
+);
 
 pub(crate) fn uneasy_crystal() -> Callback {
     let mut effects = CallbackEffectSet::default();
-    effects.transform = Some(10187);
-    effects.reset_after_ms = Some(10_000);
+    effects.transform = Some(CRYSTAL_USED);
+    effects.reset_after_ms = Some(CRYSTAL_RESET_MS);
     Callback {
         step_requirements: None,
         use_range: 1,
@@ -65,21 +100,21 @@ pub(crate) fn uneasy_crystal() -> Callback {
         opening_only: false,
         requires_world_admission: false,
         key: UNEASY_CRYSTAL.into(),
-        quest: "oteryn:quest.an_uneasy_alliance_quest".into(),
+        quest: UNEASY_QUEST.into(),
         trigger: Trigger::Use,
         selector: Selector { target_definition: None,
         position_aliases: Vec::new(),
         ordinal: None,
             // The retained B3 counterpart has no legacy action attribute.
             native: Some(NativeSelector {
-                position: Position { x: 33155, y: 31297, floor: -3 },
-                ordinal: 2,
-                appearance: 10186,
+                position: Position { x: CRYSTAL_POSITION.0, y: CRYSTAL_POSITION.1, floor: CRYSTAL_POSITION.2 },
+                ordinal: CRYSTAL_ORDINAL,
+                appearance: CRYSTAL,
             }),
             position: None,
             unique: None,
-            action: Some(40030),
-            appearance: Some(10186),
+            action: Some(CRYSTAL_ACTION),
+            appearance: Some(CRYSTAL),
         },
         lever: None,
         reversible: false,
@@ -92,10 +127,10 @@ pub(crate) fn uneasy_crystal() -> Callback {
         set_if: None,
         add: None,
         read_only: false,
-            track: "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline".into(),
-            minimum: 3,
-            maximum: 3,
-            set: 4,
+            track: UNEASY_TRACK.into(),
+            minimum: CRYSTAL_STAGE,
+            maximum: CRYSTAL_STAGE,
+            set: CRYSTAL_NEXT,
             preserve: false,
             increment: false,
             at_least: false,
@@ -119,7 +154,7 @@ pub(crate) fn uneasy_crystal() -> Callback {
 /// Source readiness is re-proven by the Channel owner immediately before projection.
 pub fn source_is_ready(callback: &Callback, appearance: u16) -> bool {
     if callback.has_fenced_regrowth_reward() {
-        return appearance == 21388;
+        return appearance == REGROWTH_READY;
     }
     // Crystal 201189f movement_fire_bug_teleport.lua:9-14 for the Dreamer's Challenge entry.
     (mechanic_tables::get()
@@ -157,8 +192,8 @@ pub(crate) fn lions_amphora() -> Vec<Callback> {
         .enumerate().map(|(index, object)| {
             let LionObject { position, ordinal, appearance, .. } = *object;
             let mut callback = uneasy_crystal();
-            callback.key = format!("oteryn:quest-callback/m44-lions-amphora-{index}");
-            callback.quest = "oteryn:quest.tibia_tales".into();
+            callback.key = format!("{AMPHORA_PREFIX}{index}");
+            callback.quest = LIONS_QUEST.into();
             callback.trigger = Trigger::StepIn;
             callback.requires_world_admission = true;
             callback.selector = Selector { target_definition: None,
@@ -169,22 +204,22 @@ pub(crate) fn lions_amphora() -> Vec<Callback> {
             };
             callback.effects = CallbackEffectSet::default();
             callback.effects.target_transform = Some(TargetTransform {
-                position: Position { x: 33119, y: 32247, floor: -9 }, from: 21945, to: 21946, reset_after_ms: 15_000,
+                position: Position { x: AMPHORA_POSITION.0, y: AMPHORA_POSITION.1, floor: AMPHORA_POSITION.2 }, from: AMPHORA, to: SHARDS, reset_after_ms: AMPHORA_RESET_MS,
             });
             callback.effects.item_reward = Some(ItemReward {
         key_number: None,
         backpack_outputs: Vec::new(),
-                premium: false, item: "oteryn:item.tibia.i21467".into(), count: 1,
+                premium: false, item: SCROLL.into(), count: REWARD_COUNT,
                 contents: Vec::new(), text: None, additional: Vec::new(),
             });
             callback.storage = vec![Storage {
                 add: None,
                 read_only: false,
                 set_if: None,
-                track: "oteryn:quest-progress/quest/u10_70/lions_rock/questline".into(),
-                minimum: 4, maximum: 4, set: 5, preserve: false, increment: false, at_least: false,
+                track: LIONS_TRACK.into(),
+                minimum: AMPHORA_STAGE, maximum: AMPHORA_STAGE, set: AMPHORA_NEXT, preserve: false, increment: false, at_least: false,
             }];
-            callback.success_message = Some("As you pass incautiously, the ancient amphora crumbles to shards and dust. Amidst the debris you discover an old scroll.".into());
+            callback.success_message = Some(AMPHORA_MESSAGE.into());
             callback.sources = vec!["crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/lions_rock/movements_lions_rock.lua:54-108".into()];
             callback
         }).collect()
@@ -199,8 +234,8 @@ pub(crate) fn lions_flowers() -> Vec<Callback> {
     lion_objects(LionGroup::Flower).enumerate().map(|(index, object)| {
         let LionObject { position, ordinal, appearance, .. } = *object;
         let mut callback = uneasy_crystal();
-        callback.key = format!("oteryn:quest-callback/m44-lions-flower-{index}");
-        callback.quest = "oteryn:quest.tibia_tales".into();
+        callback.key = format!("{FLOWER_PREFIX}{index}");
+        callback.quest = LIONS_QUEST.into();
         callback.requires_world_admission = true;
         callback.selector = Selector { target_definition: None,
         position_aliases: Vec::new(),
@@ -209,25 +244,25 @@ pub(crate) fn lions_flowers() -> Vec<Callback> {
             position: None, unique: None, action: None, appearance: Some(appearance),
         };
         callback.effects = CallbackEffectSet::default();
-        callback.effects.transform = Some(21935);
-        callback.effects.reset_after_ms = Some(60_000);
+        callback.effects.transform = Some(FLOWER_PICKED);
+        callback.effects.reset_after_ms = Some(FLOWER_RESET_MS);
         callback.effects.item_reward = Some(ItemReward {
         key_number: None,
         backpack_outputs: Vec::new(), premium: false,
-            item: "oteryn:item.tibia.i21389".into(), count: 1, contents: Vec::new(),
+            item: FLOWER.into(), count: REWARD_COUNT, contents: Vec::new(),
             text: None, additional: Vec::new(),
         });
         callback.storage = [
-            ("oteryn:quest-progress/quest/u10_70/lions_rock/questline", i64::from(i32::MAX)),
-            ("oteryn:quest-progress/quest/u8_1/tibia_tales/default_start", 1),
+            (LIONS_TRACK, i64::from(i32::MAX)),
+            (TALES_START, FLOWER_STAGE),
         ].into_iter().map(|(track,maximum)| Storage {
             add: None,
             read_only: false,
             set_if: None,
-            track: track.into(), minimum: 0, maximum, set: 1,
+            track: track.into(), minimum: 0, maximum, set: FLOWER_STAGE,
             preserve: false, increment: false, at_least: true,
         }).collect();
-        callback.success_message = Some("You picked a beautiful lion's mane flower.".into());
+        callback.success_message = Some(FLOWER_MESSAGE.into());
         callback.sources = vec!["crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/lions_rock/actions_lions_rock.lua:86-104".into()];
         callback
     }).collect()

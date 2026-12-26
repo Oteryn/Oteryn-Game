@@ -1,0 +1,2817 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/bloom",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32737,
+            "y": 32116,
+            "floor": -10
+          },
+          "appearance": 6180,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/bird_counter",
+          "minimum": 3,
+          "maximum": 2147483647,
+          "set": 3,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Seems that you don't make grow enough trees or not free the parrots.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:1-200",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:375-412",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:436-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "timed_swap": {
+          "swap": "forgotten-knowledge/tree",
+          "duration_ms": 60000,
+          "refuse_while_open": true,
+          "tiles": [
+            {
+              "position": {
+                "x": 32732,
+                "y": 32113,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15104
+              ]
+            },
+            {
+              "position": {
+                "x": 32732,
+                "y": 32114,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15095
+              ]
+            },
+            {
+              "position": {
+                "x": 32732,
+                "y": 32115,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15355
+              ]
+            },
+            {
+              "position": {
+                "x": 32733,
+                "y": 32111,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15104
+              ]
+            },
+            {
+              "position": {
+                "x": 32733,
+                "y": 32112,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15095
+              ]
+            },
+            {
+              "position": {
+                "x": 32733,
+                "y": 32113,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15101
+              ]
+            },
+            {
+              "position": {
+                "x": 32733,
+                "y": 32114,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                957
+              ]
+            },
+            {
+              "position": {
+                "x": 32733,
+                "y": 32115,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15102
+              ]
+            },
+            {
+              "position": {
+                "x": 32733,
+                "y": 32116,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15355
+              ]
+            },
+            {
+              "position": {
+                "x": 32734,
+                "y": 32110,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15104
+              ]
+            },
+            {
+              "position": {
+                "x": 32734,
+                "y": 32111,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15101
+              ]
+            },
+            {
+              "position": {
+                "x": 32734,
+                "y": 32112,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                21935,
+                1855,
+                1855
+              ]
+            },
+            {
+              "position": {
+                "x": 32734,
+                "y": 32113,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                3626
+              ]
+            },
+            {
+              "position": {
+                "x": 32734,
+                "y": 32114,
+                "floor": -11
+              },
+              "items": [
+                4515
+              ]
+            },
+            {
+              "position": {
+                "x": 32734,
+                "y": 32115,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32734,
+                "y": 32116,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15102
+              ]
+            },
+            {
+              "position": {
+                "x": 32734,
+                "y": 32117,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15095
+              ]
+            },
+            {
+              "position": {
+                "x": 32734,
+                "y": 32118,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15355,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32735,
+                "y": 32110,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15268
+              ]
+            },
+            {
+              "position": {
+                "x": 32735,
+                "y": 32111,
+                "floor": -11
+              },
+              "items": [
+                4515
+              ]
+            },
+            {
+              "position": {
+                "x": 32735,
+                "y": 32112,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                3616,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32735,
+                "y": 32113,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15076,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32735,
+                "y": 32114,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15060,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32735,
+                "y": 32115,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                3619
+              ]
+            },
+            {
+              "position": {
+                "x": 32735,
+                "y": 32116,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32735,
+                "y": 32117,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                3621
+              ]
+            },
+            {
+              "position": {
+                "x": 32735,
+                "y": 32118,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15102
+              ]
+            },
+            {
+              "position": {
+                "x": 32735,
+                "y": 32119,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15355,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32736,
+                "y": 32108,
+                "floor": -11
+              },
+              "items": [
+                4515
+              ]
+            },
+            {
+              "position": {
+                "x": 32736,
+                "y": 32109,
+                "floor": -11
+              },
+              "items": [
+                15104
+              ]
+            },
+            {
+              "position": {
+                "x": 32736,
+                "y": 32110,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15101
+              ]
+            },
+            {
+              "position": {
+                "x": 32736,
+                "y": 32111,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32736,
+                "y": 32112,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15076,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32736,
+                "y": 32113,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15392
+              ]
+            },
+            {
+              "position": {
+                "x": 32736,
+                "y": 32115,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15267,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32736,
+                "y": 32116,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15060,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32736,
+                "y": 32117,
+                "floor": -10
+              },
+              "items": [
+                11108,
+                775
+              ]
+            },
+            {
+              "position": {
+                "x": 32736,
+                "y": 32117,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15060,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32736,
+                "y": 32118,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15060,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32736,
+                "y": 32119,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15392,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32737,
+                "y": 32108,
+                "floor": -11
+              },
+              "items": [
+                4515
+              ]
+            },
+            {
+              "position": {
+                "x": 32737,
+                "y": 32109,
+                "floor": -11
+              },
+              "items": [
+                15267
+              ]
+            },
+            {
+              "position": {
+                "x": 32737,
+                "y": 32110,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15103
+              ]
+            },
+            {
+              "position": {
+                "x": 32737,
+                "y": 32111,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32737,
+                "y": 32112,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15069,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32737,
+                "y": 32114,
+                "floor": -10
+              },
+              "items": [
+                6154,
+                3617
+              ]
+            },
+            {
+              "position": {
+                "x": 32737,
+                "y": 32119,
+                "floor": -11
+              },
+              "items": [
+                15347,
+                15069
+              ]
+            },
+            {
+              "position": {
+                "x": 32738,
+                "y": 32110,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15268
+              ]
+            },
+            {
+              "position": {
+                "x": 32738,
+                "y": 32111,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                3625
+              ]
+            },
+            {
+              "position": {
+                "x": 32738,
+                "y": 32112,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15102
+              ]
+            },
+            {
+              "position": {
+                "x": 32738,
+                "y": 32113,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15355
+              ]
+            },
+            {
+              "position": {
+                "x": 32738,
+                "y": 32115,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                6149
+              ]
+            },
+            {
+              "position": {
+                "x": 32738,
+                "y": 32116,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15095
+              ]
+            },
+            {
+              "position": {
+                "x": 32738,
+                "y": 32117,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15095
+              ]
+            },
+            {
+              "position": {
+                "x": 32738,
+                "y": 32118,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15095
+              ]
+            },
+            {
+              "position": {
+                "x": 32738,
+                "y": 32119,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15355,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32739,
+                "y": 32110,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15267
+              ]
+            },
+            {
+              "position": {
+                "x": 32739,
+                "y": 32111,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15103
+              ]
+            },
+            {
+              "position": {
+                "x": 32739,
+                "y": 32112,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32739,
+                "y": 32113,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15102
+              ]
+            },
+            {
+              "position": {
+                "x": 32739,
+                "y": 32114,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15095
+              ]
+            },
+            {
+              "position": {
+                "x": 32739,
+                "y": 32115,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15101,
+                6179
+              ]
+            },
+            {
+              "position": {
+                "x": 32739,
+                "y": 32116,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                21935,
+                6180
+              ]
+            },
+            {
+              "position": {
+                "x": 32739,
+                "y": 32117,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32739,
+                "y": 32118,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                3622
+              ]
+            },
+            {
+              "position": {
+                "x": 32739,
+                "y": 32119,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15069,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32740,
+                "y": 32111,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15267
+              ]
+            },
+            {
+              "position": {
+                "x": 32740,
+                "y": 32112,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15103
+              ]
+            },
+            {
+              "position": {
+                "x": 32740,
+                "y": 32113,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32740,
+                "y": 32114,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                3617
+              ]
+            },
+            {
+              "position": {
+                "x": 32740,
+                "y": 32115,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32740,
+                "y": 32116,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32740,
+                "y": 32117,
+                "floor": -11
+              },
+              "items": [
+                4515
+              ]
+            },
+            {
+              "position": {
+                "x": 32740,
+                "y": 32118,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15076,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32740,
+                "y": 32119,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15392,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32741,
+                "y": 32112,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15267
+              ]
+            },
+            {
+              "position": {
+                "x": 32741,
+                "y": 32113,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15103
+              ]
+            },
+            {
+              "position": {
+                "x": 32741,
+                "y": 32114,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32741,
+                "y": 32115,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32741,
+                "y": 32116,
+                "floor": -11
+              },
+              "items": [
+                4515
+              ]
+            },
+            {
+              "position": {
+                "x": 32741,
+                "y": 32117,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15076,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32741,
+                "y": 32118,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15392,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32742,
+                "y": 32113,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15267,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32742,
+                "y": 32114,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15060,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32742,
+                "y": 32115,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15103
+              ]
+            },
+            {
+              "position": {
+                "x": 32742,
+                "y": 32116,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15076,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32742,
+                "y": 32117,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15392,
+                21935
+              ]
+            },
+            {
+              "position": {
+                "x": 32743,
+                "y": 32115,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15267
+              ]
+            },
+            {
+              "position": {
+                "x": 32743,
+                "y": 32116,
+                "floor": -11
+              },
+              "items": [
+                4515,
+                15392,
+                21935
+              ]
+            }
+          ]
+        },
+        "eject_players": {
+          "minimum": {
+            "x": 32736,
+            "y": 32117,
+            "floor": -10
+          },
+          "maximum": {
+            "x": 32736,
+            "y": 32117,
+            "floor": -10
+          },
+          "destination": {
+            "x": 32737,
+            "y": 32117,
+            "floor": -10
+          }
+        }
+      },
+      "success_message": "Suddenly the area brightens and everything around you starts to bloom and thrive with life and colour.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0,
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/bird_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/cave-5",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33334,
+          "y": 31150,
+          "floor": -5
+        },
+        "appearance": 23735
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33515,
+        "y": 31103,
+        "floor": -8
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_cave_entrance.lua:3-20"
+      ],
+      "facing": 2
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/cave-8",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33515,
+          "y": 31102,
+          "floor": -8
+        },
+        "appearance": 23735
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33334,
+        "y": 31151,
+        "floor": -5
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_cave_entrance.lua:3-20"
+      ],
+      "facing": 2
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/fount-fill-25135",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32615,
+            "y": 32266,
+            "floor": -7
+          },
+          "appearance": 25135,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_fount.lua:2-13"
+      ],
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "A phial of fresh pond water. It looks crystal clear and sparkles a little.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/fount-fill-25136",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32616,
+            "y": 32266,
+            "floor": -7
+          },
+          "appearance": 25136,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_fount.lua:2-13"
+      ],
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "A phial of fresh pond water. It looks crystal clear and sparkles a little.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/fount-fill-25137",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32616,
+            "y": 32267,
+            "floor": -7
+          },
+          "appearance": 25137,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_fount.lua:2-13"
+      ],
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "A phial of fresh pond water. It looks crystal clear and sparkles a little.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/fount-fill-25138",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32615,
+            "y": 32267,
+            "floor": -7
+          },
+          "appearance": 25138,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_fount.lua:2-13"
+      ],
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "A phial of fresh pond water. It looks crystal clear and sparkles a little.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/fount-step-25135",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32615,
+          "y": 32266,
+          "floor": -7
+        },
+        "appearance": 25135
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32722,
+        "y": 32242,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_fount.lua:3-21"
+      ],
+      "failure_teleport": {
+        "x": 32614,
+        "y": 32269,
+        "floor": -7
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/fount-step-25136",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32616,
+          "y": 32266,
+          "floor": -7
+        },
+        "appearance": 25136
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32722,
+        "y": 32242,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_fount.lua:3-21"
+      ],
+      "failure_teleport": {
+        "x": 32614,
+        "y": 32269,
+        "floor": -7
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/fount-step-25137",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32616,
+          "y": 32267,
+          "floor": -7
+        },
+        "appearance": 25137
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32722,
+        "y": 32242,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_fount.lua:3-21"
+      ],
+      "failure_teleport": {
+        "x": 32614,
+        "y": 32269,
+        "floor": -7
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/fount-step-25138",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32615,
+          "y": 32267,
+          "floor": -7
+        },
+        "appearance": 25138
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32722,
+        "y": 32242,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_fount.lua:3-21"
+      ],
+      "failure_teleport": {
+        "x": 32614,
+        "y": 32269,
+        "floor": -7
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/phial": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/lava",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33396,
+          "y": 31129,
+          "floor": -9
+        },
+        "appearance": 1949
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33411,
+        "y": 31082,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You haven't permission to use this teleport.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_lava_teleport.lua:1-38",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:137-142"
+      ],
+      "failure_teleport": {
+        "x": 33396,
+        "y": 31127,
+        "floor": -9
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/lava-silus",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33396,
+          "y": 31129,
+          "floor": -9
+        },
+        "appearance": 1949
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33411,
+        "y": 31082,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/forgotten/father",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You haven't permission to use this teleport.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_lava_teleport.lua:1-38",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:137-142",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_strange_chalice.lua:106-113",
+        "content/quests/npc-callbacks/questpc7-programmes.json:1868-1888"
+      ],
+      "failure_teleport": {
+        "x": 33396,
+        "y": 31127,
+        "floor": -9
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-death-entry",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32325,
+          "y": 32087,
+          "floor": -7
+        },
+        "appearance": 25047
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32807,
+        "y": 31657,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_death",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:2-11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:53-58"
+      ],
+      "failure_teleport": {
+        "x": 32325,
+        "y": 32089,
+        "floor": -7
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_death": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-death-return",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32805,
+          "y": 31657,
+          "floor": -8
+        },
+        "appearance": 25048
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32325,
+        "y": 32089,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_death",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:2-11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:95-100"
+      ],
+      "failure_teleport": {
+        "x": 32805,
+        "y": 31659,
+        "floor": -8
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_death": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-earth-entry",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32331,
+          "y": 32087,
+          "floor": -7
+        },
+        "appearance": 25049
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32637,
+        "y": 32256,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_earth",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:22-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:65-70"
+      ],
+      "failure_teleport": {
+        "x": 32331,
+        "y": 32089,
+        "floor": -7
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_earth": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-earth-return",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32637,
+          "y": 32255,
+          "floor": -7
+        },
+        "appearance": 25050
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32331,
+        "y": 32089,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_earth",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:22-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:107-112"
+      ],
+      "failure_teleport": {
+        "x": 32637,
+        "y": 32257,
+        "floor": -7
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_earth": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-fire-entry",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32334,
+          "y": 32087,
+          "floor": -7
+        },
+        "appearance": 25053
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33341,
+        "y": 31168,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_fire",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:32-41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:71-76"
+      ],
+      "failure_teleport": {
+        "x": 32334,
+        "y": 32089,
+        "floor": -7
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_fire": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-fire-return",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33341,
+          "y": 31167,
+          "floor": -7
+        },
+        "appearance": 25054
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32334,
+        "y": 32089,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_fire",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:32-41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:113-118"
+      ],
+      "failure_teleport": {
+        "x": 33341,
+        "y": 31169,
+        "floor": -7
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_fire": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-golden-entry",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32340,
+          "y": 32087,
+          "floor": -7
+        },
+        "appearance": 25055
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32780,
+        "y": 32686,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_golden",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:52-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:83-88"
+      ],
+      "failure_teleport": {
+        "x": 32340,
+        "y": 32089,
+        "floor": -7
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_golden": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-golden-return",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32780,
+          "y": 32684,
+          "floor": -14
+        },
+        "appearance": 25056
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32340,
+        "y": 32089,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_golden",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:52-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:125-130"
+      ],
+      "failure_teleport": {
+        "x": 32780,
+        "y": 32686,
+        "floor": -14
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_golden": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-ice-entry",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32337,
+          "y": 32087,
+          "floor": -7
+        },
+        "appearance": 25057
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32207,
+        "y": 31036,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_ice",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:42-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:77-82"
+      ],
+      "failure_teleport": {
+        "x": 32337,
+        "y": 32089,
+        "floor": -7
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_ice": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-ice-return",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32205,
+          "y": 31036,
+          "floor": -10
+        },
+        "appearance": 25058
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32337,
+        "y": 32089,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_ice",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:42-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:119-124"
+      ],
+      "failure_teleport": {
+        "x": 32205,
+        "y": 31038,
+        "floor": -10
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_ice": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-entry",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32332,
+          "y": 32094,
+          "floor": -7
+        },
+        "appearance": 10840
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32907,
+        "y": 32848,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/horror_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/time_guardian_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:62-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:89-94"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-reentry-lady-tenebris",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32332,
+          "y": 32094,
+          "floor": -7
+        },
+        "appearance": 10840
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32907,
+        "y": 32848,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:62-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:89-94",
+        "content/quests/missions/quest-state.json:1#forgotten_knowledge_quest"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-reentry-lloyd",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32332,
+          "y": 32094,
+          "floor": -7
+        },
+        "appearance": 10840
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32907,
+        "y": 32848,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:62-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:89-94",
+        "content/quests/missions/quest-state.json:1#forgotten_knowledge_quest"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-reentry-thorn-knight",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32332,
+          "y": 32094,
+          "floor": -7
+        },
+        "appearance": 10840
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32907,
+        "y": 32848,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:62-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:89-94",
+        "content/quests/missions/quest-state.json:1#forgotten_knowledge_quest"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-reentry-dragonking",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32332,
+          "y": 32094,
+          "floor": -7
+        },
+        "appearance": 10840
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32907,
+        "y": 32848,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:62-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:89-94",
+        "content/quests/missions/quest-state.json:1#forgotten_knowledge_quest"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-reentry-horror",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32332,
+          "y": 32094,
+          "floor": -7
+        },
+        "appearance": 10840
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32907,
+        "y": 32848,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/horror_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:62-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:89-94",
+        "content/quests/missions/quest-state.json:1#forgotten_knowledge_quest"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-reentry-time-guardian",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32332,
+          "y": 32094,
+          "floor": -7
+        },
+        "appearance": 10840
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32907,
+        "y": 32848,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/horror_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/time_guardian_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:62-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:89-94",
+        "content/quests/missions/quest-state.json:1#forgotten_knowledge_quest"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-return",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32906,
+          "y": 32846,
+          "floor": -13
+        },
+        "appearance": 10842
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32332,
+        "y": 32092,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:62-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:131-136"
+      ],
+      "failure_teleport": {
+        "x": 32906,
+        "y": 32848,
+        "floor": -13
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-violet-entry",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32328,
+          "y": 32087,
+          "floor": -7
+        },
+        "appearance": 25051
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32786,
+        "y": 32820,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_violet",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:12-21",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:59-64"
+      ],
+      "failure_teleport": {
+        "x": 32328,
+        "y": 32089,
+        "floor": -7
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_violet": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-violet-return",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32786,
+          "y": 32818,
+          "floor": -13
+        },
+        "appearance": 25052
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32328,
+        "y": 32089,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_violet",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:12-21",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:101-106"
+      ],
+      "failure_teleport": {
+        "x": 32786,
+        "y": 32820,
+        "floor": -13
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_violet": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/tree",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32736,
+          "y": 32117,
+          "floor": -10
+        },
+        "appearance": 15040
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32720,
+        "y": 32927,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/bird_counter",
+          "minimum": 3,
+          "maximum": 2147483647,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't help in anything to enter here",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:470-491",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_teleport_tree.lua:3-24"
+      ],
+      "effects": {
+        "requires_swap": "forgotten-knowledge/tree"
+      },
+      "failure_teleport": {
+        "x": 32737,
+        "y": 32117,
+        "floor": -10
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0,
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/bird_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/wall-entry",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32891,
+            "y": 31619,
+            "floor": -10
+          },
+          "appearance": 1503,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32924,
+        "y": 31637,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/forgotten-knowledge/old-silver-key",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "You don't have the fitting key.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_secret_wall.lua:7-19",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2006-2009"
+      ],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i23738",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i23733",
+          "count": 1
+        }
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/forgotten-knowledge/old-silver-key": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/wall-exit",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32924,
+            "y": 31636,
+            "floor": -14
+          },
+          "appearance": 1503,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32891,
+        "y": 31620,
+        "floor": -10
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_secret_wall.lua:2-6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2010-2013"
+      ]
+    }
+  ]
+}

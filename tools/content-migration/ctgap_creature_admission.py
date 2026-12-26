@@ -126,6 +126,10 @@ def stage(root, *, expected_digest=None):
             if not entries:
                 del creature['loot']
                 del monster['loot']
+            else:
+                # CTRAIN2 residuals use zero for unknown rates. Keep the named
+                # table even when no roll qualifies (the major anomalies).
+                entries[:] = [e for e in entries if e["probability_percent"]]
         cohort.stage_dependencies(bundle['dependencies'], str(path))
         cohort.stage_monster(monster, str(path), {
             'source_key': SOURCE,

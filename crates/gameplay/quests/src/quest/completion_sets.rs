@@ -12,6 +12,15 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 
+facts! {
+    "../../../../../content/quests/native-facts/completion-sets.json",
+    CHEST_SUFFIX: text,
+    CLAIM_SUFFIX: text,
+    CLAIM_PREFIX: text,
+    UNCLAIMED: i64,
+    CLAIMED: i64,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CompletionSet {
@@ -83,7 +92,7 @@ impl QuestStateCatalogue {
         };
         rule.groups
             .iter()
-            .filter(|group| group.iter().all(|key| value(key) < 1))
+            .filter(|group| group.iter().all(|key| value(key) < CLAIMED))
             .flatten()
             .filter_map(|key| {
                 members.iter().find_map(|member| {
@@ -119,9 +128,9 @@ impl QuestStateCatalogue {
         let historical_chest = |key: &str| {
             historical.iter().any(|track| {
                 track
-                    .strip_prefix("oteryn:quest-progress/")
-                    .and_then(|marker| marker.strip_suffix("/claimed"))
-                    .is_some_and(|marker| key == format!("oteryn:quest-transition/{marker}/chest"))
+                    .strip_prefix(const_profile::PROGRESS_PREFIX)
+                    .and_then(|marker| marker.strip_suffix(CLAIM_SUFFIX))
+                    .is_some_and(|marker| key == chest_transition(marker))
             })
         };
         self.completion_sets.get(&transition.quest).map_or(
@@ -151,7 +160,7 @@ impl QuestStateCatalogue {
                     && rule.groups.iter().all(|group| {
                         group
                             .iter()
-                            .any(|key| value(key) >= 1 || historical.contains(&key.as_str()))
+                            .any(|key| value(key) >= CLAIMED || historical.contains(&key.as_str()))
                     })
             },
         )
@@ -259,7 +268,7 @@ fn parse_entries(
                     .groups
                     .iter()
                     .flatten()
-                    .any(|marker| *key == format!("oteryn:quest-transition/{marker}/chest")))
+                    .any(|marker| *key == chest_transition(marker)))
             && !events.insert(key.clone())
         {
             return Err(named("duplicate completion event"));
@@ -269,10 +278,10 @@ fn parse_entries(
                 return Err(named("completion group bounds"));
             }
             for marker in group {
-                if !super::valid_quest_key(&format!("oteryn:quest-progress/{marker}/claimed"))
+                if !super::valid_quest_key(&claim_track(marker))
                     || !seen.insert(marker.clone())
                     || !claims.insert(marker.replace('/', "."))
-                    || !events.insert(format!("oteryn:quest-transition/{marker}/chest"))
+                    || !events.insert(chest_transition(marker))
                 {
                     return Err(named("invalid or duplicate completion member"));
                 }
@@ -296,6 +305,14 @@ fn declarations() -> Result<&'static BTreeMap<String, CompletionSet>, String> {
         .as_ref()
         .map_err(Clone::clone)
 }
+fn chest_transition(marker: &str) -> String {
+    format!("{TRANSITION_PREFIX}{marker}{CHEST_SUFFIX}")
+}
+
+fn claim_track(marker: &str) -> String {
+    format!("{}{marker}{CLAIM_SUFFIX}", const_profile::PROGRESS_PREFIX)
+}
+
 fn member_transition(
     quest: &str,
     marker: &str,
@@ -303,7 +320,7 @@ fn member_transition(
 ) -> Result<QuestTransition, String> {
     let effect = if rule.mint_only {
         QuestEffectKind::SetWithBinding {
-            value: 1,
+            value: CLAIMED,
             binding: Sha256::new()
                 .chain_update(b"oteryn:mint-completion-member/v1")
                 .chain_update(
@@ -313,14 +330,14 @@ fn member_transition(
                 .into(),
         }
     } else {
-        QuestEffectKind::Set(1)
+        QuestEffectKind::Set(CLAIMED)
     };
     Ok(QuestTransition {
-        key: format!("oteryn:quest-transition/{marker}/chest"),
+        key: chest_transition(marker),
         quest: quest.into(),
         effects: vec![QuestEffect {
-            track: format!("oteryn:quest-progress/{marker}/claimed"),
-            from: QuestComparison::Eq(0),
+            track: claim_track(marker),
+            from: QuestComparison::Eq(UNCLAIMED),
             effect,
         }],
         completes: false,
@@ -342,7 +359,7 @@ fn mint_members() -> Result<&'static [MintMember], String> {
                 if rule.mint_only {
                     for marker in rule.groups.iter().flatten() {
                         members.push(MintMember {
-                            claim: format!("oteryn:reward-claim.{}", marker.replace('/', ".")),
+                            claim: format!("{CLAIM_PREFIX}{}", marker.replace('/', ".")),
                             transition: member_transition(quest, marker, rule)?,
                         });
                     }
@@ -420,15 +437,16 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
                     .iter()
                     .any(|binding| binding.quest == *quest)
             });
-            let owns_finish =
-                finish.transition.as_deref().is_none_or(|key| {
-                    base.transition(key)
-                        .is_some_and(|transition| transition.quest == *quest)
-                        || (declaration.mint_only
-                            && declaration.groups.iter().flatten().any(|marker| {
-                                key == format!("oteryn:quest-transition/{marker}/chest")
-                            }))
-                });
+            let owns_finish = finish.transition.as_deref().is_none_or(|key| {
+                base.transition(key)
+                    .is_some_and(|transition| transition.quest == *quest)
+                    || (declaration.mint_only
+                        && declaration
+                            .groups
+                            .iter()
+                            .flatten()
+                            .any(|marker| key == chest_transition(marker)))
+            });
             if !owns_finish
                 || finish.minimum_tracks.iter().any(|(key, minimum)| {
                     base.track(key).map_or_else(
@@ -464,13 +482,13 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
                 if !seen.insert(marker.clone()) {
                     return Err("duplicate completion claim".into());
                 }
-                let key = format!("oteryn:quest-progress/{marker}/claimed");
+                let key = claim_track(marker);
                 tracks.push(QuestTrack {
                     key: key.clone(),
                     quest: quest.clone(),
-                    initial: 0,
-                    min: 0,
-                    max: 1,
+                    initial: UNCLAIMED,
+                    min: UNCLAIMED,
+                    max: CLAIMED,
                 });
                 transitions.push(member_transition(quest, marker, declaration)?);
                 keys.push(key);
@@ -514,36 +532,79 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
     Ok(catalogue)
 }
 
+// These snapshots select how to reconstruct old saves. They are deliberately
+// separate from CompletionSet, whose serialized bytes enter the published hash.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Predecessors<'a> {
+    draconia: &'a str,
+    doors: [(u16, u16); 2],
+    depth: u8,
+    previous_depth: u8,
+    ordinal: u8,
+    key_number: u16,
+    alawar: &'a str,
+    #[serde(borrow)]
+    transitions: [&'a str; 3],
+    koshei: &'a str,
+    paradox: &'a str,
+    reward_prefix: &'a str,
+    story_tracks: usize,
+}
+
+fn predecessors() -> Result<Predecessors<'static>, String> {
+    let prior: Predecessors = serde_json::from_str(include_str!(
+        "../../../../../content/quests/claim-set-predecessors.json"
+    ))
+    .map_err(|e| e.to_string())?;
+    let mut seen = BTreeSet::new();
+    if prior.doors[0] == prior.doors[1]
+        || prior.story_tracks == 0
+        || prior.reward_prefix.is_empty()
+        || [prior.draconia, prior.alawar, prior.koshei, prior.paradox]
+            .into_iter()
+            .chain(prior.transitions)
+            .any(|key| !super::valid_quest_key(key) || !seen.insert(key))
+    {
+        return Err("invalid or duplicate claim-set predecessor".into());
+    }
+    Ok(prior)
+}
+
 // The two corrected door placements changed their transition binding digests.
 // Reconstruct the saved completion-set hash using the old depth byte.
 fn retain_draconia_predecessor(
     catalogue: &mut QuestStateCatalogue,
     rules: &BTreeMap<String, CompletionSet>,
 ) -> Result<(), String> {
-    const QUEST: &str = "oteryn:quest.draconia_quest";
+    let prior = predecessors()?;
+    let quest = prior.draconia;
     let Some(binding) = catalogue.authored_bindings().and_then(|bindings| {
         bindings
             .quests
             .iter()
-            .find(|binding| binding.quest == QUEST)
+            .find(|binding| binding.quest == quest)
     }) else {
         return Ok(());
     };
     let mut transitions: BTreeMap<_, _> = catalogue
         .transitions
         .iter()
-        .filter(|(_, transition)| transition.quest == QUEST)
+        .filter(|(_, transition)| transition.quest == quest)
         .map(|(key, transition)| (key.clone(), transition.clone()))
         .collect();
-    for (x, y) in [(32675_u64, 31649_u64), (32676, 31671)] {
-        let placement = (x << 32) | (y << 16) | (10 << 8) | 1;
+    for (x, y) in prior.doors {
+        let (x, y) = (u64::from(x), u64::from(y));
+        let placement =
+            (x << 32) | (y << 16) | (u64::from(prior.depth) << 8) | u64::from(prior.ordinal);
         let Some((door, completes)) =
             binding
                 .stages
                 .iter()
                 .find_map(|stage| match &stage.trigger {
                     authored_bindings::Trigger::DoorUse { usage }
-                        if usage.native_placement_key == placement && usage.key_number == 3012 =>
+                        if usage.native_placement_key == placement
+                            && usage.key_number == prior.key_number =>
                     {
                         Some((usage, stage.completes))
                     }
@@ -553,13 +614,16 @@ fn retain_draconia_predecessor(
             return Ok(());
         };
         let mut previous = door.clone();
-        previous.native_placement_key = (x << 32) | (y << 16) | (246 << 8) | 1;
-        transitions.insert(previous.key.clone(), previous.transition(QUEST, completes)?);
+        previous.native_placement_key = (x << 32)
+            | (y << 16)
+            | (u64::from(prior.previous_depth) << 8)
+            | u64::from(prior.ordinal);
+        transitions.insert(previous.key.clone(), previous.transition(quest, completes)?);
     }
-    let rule = rules.get(QUEST).ok_or("Draconia completion rule")?;
+    let rule = rules.get(quest).ok_or("Draconia completion rule")?;
     let hash = Sha256::new()
         .chain_update(super::definition_hash(
-            QUEST,
+            quest,
             &catalogue.tracks,
             &transitions,
         ))
@@ -568,7 +632,7 @@ fn retain_draconia_predecessor(
         .into();
     catalogue
         .predecessors
-        .entry(QUEST.into())
+        .entry(quest.into())
         .or_default()
         .push(NpcDefinitionPredecessor {
             hash,
@@ -641,25 +705,22 @@ fn retain_alawar_predecessor(
     catalogue: &mut QuestStateCatalogue,
     rules: &BTreeMap<String, CompletionSet>,
 ) -> Result<(), String> {
-    const QUEST: &str = "oteryn:quest.alawar_s_vault_quest";
-    let Some(rule) = rules.get(QUEST).filter(|rule| rule.finish.is_some()) else {
+    let prior = predecessors()?;
+    let quest = prior.alawar;
+    let Some(rule) = rules.get(quest).filter(|rule| rule.finish.is_some()) else {
         return Ok(());
     };
     let mut transitions = BTreeMap::new();
     let mut tracks = BTreeMap::new();
-    for key in [
-        "oteryn:quest-callback/m01b/alawar-s-vault/s1/entry",
-        "oteryn:quest-transition/kv/alawars_vault1/chest",
-        "oteryn:quest-transition/kv/alawars_vault2/chest",
-    ] {
+    for key in prior.transitions {
         let transition = catalogue
             .transition(key)
-            .filter(|t| t.quest == QUEST)
+            .filter(|t| t.quest == quest)
             .ok_or("Alawar predecessor transition")?;
         for effect in &transition.effects {
             let track = catalogue
                 .track(&effect.track)
-                .filter(|t| t.quest == QUEST)
+                .filter(|t| t.quest == quest)
                 .ok_or("Alawar predecessor track")?;
             tracks.insert(track.key.clone(), track.clone());
         }
@@ -670,13 +731,13 @@ fn retain_alawar_predecessor(
         ..rule.clone()
     };
     let hash = Sha256::new()
-        .chain_update(super::definition_hash(QUEST, &tracks, &transitions))
+        .chain_update(super::definition_hash(quest, &tracks, &transitions))
         .chain_update(serde_json::to_vec(&original_rule).map_err(|error| error.to_string())?)
         .finalize()
         .into();
     catalogue
         .predecessors
-        .entry(QUEST.into())
+        .entry(quest.into())
         .or_default()
         .push(super::NpcDefinitionPredecessor {
             hash,
@@ -689,10 +750,9 @@ pub(super) fn journey_predecessors(
     catalogue: &QuestStateCatalogue,
     bindings: &super::authored_bindings::Bindings,
 ) -> Result<BTreeMap<String, super::NpcDefinitionPredecessor>, String> {
-    const KOSHEI: &str = "oteryn:quest.koshei_the_deathless_quest";
-    const PARADOX: &str = "oteryn:quest.the_paradox_tower_quest";
+    let prior = predecessors()?;
     let mut predecessors = BTreeMap::new();
-    for quest in [KOSHEI, PARADOX] {
+    for quest in [prior.koshei, prior.paradox] {
         if !bindings.quests.iter().any(|binding| binding.quest == quest) {
             continue;
         }
@@ -708,7 +768,7 @@ pub(super) fn journey_predecessors(
             .filter(|(_, transition)| transition.quest == quest)
             .map(|(key, transition)| (key.clone(), transition.clone()))
             .collect();
-        let hash = if quest == KOSHEI {
+        let hash = if quest == prior.koshei {
             // Before the tomb journey, the two independent chest tracks already
             // belonged to the published definition.
             let declaration = declarations()?.get(quest).ok_or("Koshei completion rule")?;
@@ -721,9 +781,9 @@ pub(super) fn journey_predecessors(
                     QuestTrack {
                         key: key.clone(),
                         quest: quest.into(),
-                        initial: 0,
-                        min: 0,
-                        max: 1,
+                        initial: UNCLAIMED,
+                        min: UNCLAIMED,
+                        max: CLAIMED,
                     },
                 );
                 transitions.insert(transition.key.clone(), transition);
@@ -740,11 +800,10 @@ pub(super) fn journey_predecessors(
             for mut callback in super::reward_callbacks::load()?
                 .into_iter()
                 .filter(|callback| {
-                    callback.quest == quest
-                        && callback.key.starts_with("oteryn:quest-reward/l6-paradox-")
+                    callback.quest == quest && callback.key.starts_with(prior.reward_prefix)
                 })
             {
-                callback.storage.truncate(1);
+                callback.storage.truncate(prior.story_tracks);
                 let transition = super::reward_callbacks::primary_transition(&callback)?;
                 transitions.insert(transition.key.clone(), transition);
             }
@@ -786,11 +845,11 @@ impl QuestStateCatalogue {
             .flatten()
             .filter_map(|track| {
                 let source = track
-                    .strip_prefix("oteryn:quest-progress/")?
-                    .strip_suffix("/claimed")?;
+                    .strip_prefix(const_profile::PROGRESS_PREFIX)?
+                    .strip_suffix(CLAIM_SUFFIX)?;
                 Some((
                     track.as_str(),
-                    format!("oteryn:reward-claim.{}", source.replace('/', ".")),
+                    format!("{CLAIM_PREFIX}{}", source.replace('/', ".")),
                 ))
             })
     }
@@ -822,584 +881,10 @@ mod r4a5_claim_sets;
 mod declared_last_step_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn alternative_claim_group_accepts_either_member() -> Result<(), String> {
-        let lowered = super::super::loader::load_embedded_quest_state("content-1")
-            .map_err(|e| format!("{e:?}"))?;
-        let mut catalogue = lowered.catalogue().clone();
-        let quest = "oteryn:quest.bear_room_quest";
-        let keys: Vec<_> = catalogue
-            .completion_tracks(quest)
-            .map(str::to_owned)
-            .collect();
-        catalogue.completion_sets.insert(
-            quest.into(),
-            CompletionSet {
-                mint_only: false,
-                finish: None,
-                required_progress: BTreeMap::new(),
-                groups: vec![
-                    vec![keys[0].clone(), keys[1].clone()],
-                    vec![keys[2].clone()],
-                ],
-            },
-        );
-        let transition = catalogue
-            .transition("oteryn:quest-transition/kv/bear_chest3/chest")
-            .ok_or("claim")?;
-        for alternative in &keys[..2] {
-            let stored = BTreeMap::from([(alternative.clone(), 1)]);
-            let changes = catalogue
-                .evaluate(transition, &stored, 0)
-                .map_err(|e| format!("{e:?}"))?;
-            assert!(catalogue.completes_after_claim_sets(transition, &stored, &changes));
-        }
-        assert!(!catalogue.completes_after_claim_sets(transition, &BTreeMap::new(), &[]));
-        Ok(())
-    }
-
-    #[test]
-    fn black_knight_requires_personal_kill_even_after_both_claims() -> Result<(), String> {
-        let lowered = super::super::loader::load_embedded_quest_state("content-1")
-            .map_err(|e| format!("{e:?}"))?;
-        let catalogue = lowered.catalogue();
-        let death = catalogue
-            .transition("oteryn:quest-death/black-knight")
-            .ok_or("Black Knight death transition")?;
-        let mut stored = BTreeMap::from([
-            ("oteryn:quest-progress/kv/blackknight1/claimed".into(), 1),
-            ("oteryn:quest-progress/kv/blackknight2/claimed".into(), 1),
-            ("oteryn:quest-progress/black-knight/chamber".into(), 1),
-        ]);
-        let chest = catalogue
-            .transition("oteryn:quest-transition/kv/blackknight2/chest")
-            .ok_or("Black Knight chest transition")?;
-        assert!(!catalogue.completes_after_claim_sets(chest, &stored, &[]));
-        let changes = catalogue
-            .evaluate(death, &stored, 0)
-            .map_err(|e| format!("{e:?}"))?;
-        assert!(catalogue.completes_after_claim_sets(death, &stored, &changes));
-        stored.remove("oteryn:quest-progress/kv/blackknight1/claimed");
-        assert!(!catalogue.completes_after_claim_sets(death, &stored, &changes));
-        Ok(())
-    }
-
-    // A once-claim minted before its set existed carries no obligation, so its
-    // claim track stays 0 and the chest refuses a second USE.
-    #[test]
-    fn claims_minted_before_their_set_still_complete_it() -> Result<(), String> {
-        let lowered = super::super::loader::load_embedded_quest_state("content-1")
-            .map_err(|e| format!("{e:?}"))?;
-        let catalogue = lowered.catalogue();
-        let other_interaction = |quest: &str| {
-            catalogue
-                .transitions
-                .values()
-                .find(|t| t.quest == quest && !t.key.ends_with("/chest"))
-                .ok_or(format!("{quest} interaction"))
-        };
-
-        // Strong Potions finishes only on the bag's chest transition.
-        let quest = "oteryn:quest.strong_potions_quest";
-        let bag = "oteryn:quest-progress/quest/u8_1/strong_potions/reward/claimed";
-        let discovered = BTreeMap::from([(
-            "oteryn:quest-progress/authored/strong-potions/stage".to_owned(),
-            2,
-        )]);
-        let interaction = other_interaction(quest)?;
-        assert!(!catalogue.completes_after_claim_sets(interaction, &discovered, &[]));
-        assert_eq!(
-            catalogue.unsatisfied_mint_claims(interaction, &discovered, &[], false),
-            [("oteryn:reward-claim.quest.u8_1.strong_potions.reward", bag)]
-        );
-        // Once completed, a re-step of the discovery tile (stage 2) asks for no
-        // historical claim, so it never completes the quest again.
-        assert!(
-            catalogue
-                .unsatisfied_mint_claims(interaction, &discovered, &[], true)
-                .is_empty()
-        );
-        assert!(catalogue.completes_after_claim_sets_with(interaction, &discovered, &[], &[bag]));
-        assert!(!catalogue.completes_after_claim_sets_with(
-            interaction,
-            &BTreeMap::new(),
-            &[],
-            &[bag]
-        ));
-
-        // Steel Helmet: one historical chest still needs the other three.
-        let quest = "oteryn:quest.steel_helmet_quest";
-        let chest = |n: u8| format!("oteryn:quest-progress/kv/steelhelmet{n}/claimed");
-        let fourth = chest(4);
-        let mut stored = BTreeMap::from([(
-            "oteryn:quest-progress/authored/steel-helmet/stage".to_owned(),
-            2,
-        )]);
-        for n in 1..=3 {
-            stored.insert(chest(n), 1);
-        }
-        let interaction = other_interaction(quest)?;
-        assert!(!catalogue.completes_after_claim_sets(interaction, &stored, &[]));
-        assert_eq!(
-            catalogue.unsatisfied_mint_claims(interaction, &stored, &[], false),
-            [("oteryn:reward-claim.kv.steelhelmet4", fourth.as_str())]
-        );
-        assert!(
-            catalogue
-                .unsatisfied_mint_claims(interaction, &stored, &[], true)
-                .is_empty()
-        );
-        assert!(catalogue.completes_after_claim_sets_with(interaction, &stored, &[], &[&fourth]));
-        stored.remove(&chest(3));
-        assert!(!catalogue.completes_after_claim_sets_with(interaction, &stored, &[], &[&fourth]));
-
-        // Berserker Treasure: the historical pearls still need six kills.
-        let death = catalogue
-            .transition("oteryn:quest-death/berserker-treasure")
-            .ok_or("Berserker death transition")?;
-        let pearls =
-            "oteryn:quest-progress/quest/u6_4/berserker_treasure/rewards/white_pearls/claimed";
-        let kills = "oteryn:quest-progress/berserker-treasure/kills";
-        for (count, completes) in [(6, true), (5, false)] {
-            let stored = BTreeMap::from([(kills.to_owned(), count)]);
-            assert!(!catalogue.completes_after_claim_sets(death, &stored, &[]));
-            assert_eq!(
-                catalogue.completes_after_claim_sets_with(death, &stored, &[], &[pearls]),
-                completes,
-                "{count} kills"
-            );
-        }
-        // A claimed track leaves nothing for the store to prove.
-        let claimed = BTreeMap::from([(pearls.to_owned(), 1)]);
-        assert!(
-            catalogue
-                .unsatisfied_mint_claims(death, &claimed, &[], false)
-                .is_empty()
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn minotaur_leather_requires_its_mint_receipt() -> Result<(), String> {
-        let claim = "oteryn:reward-claim.kv.minotaurleatherquest";
-        let transition = "oteryn:quest-transition/kv/minotaurleatherquest/chest";
-        assert_eq!(mint_transition_for_claim(claim)?, Some(transition));
-        assert_eq!(required_mint_claim(transition)?, Some(claim));
-        Ok(())
-    }
-
-    #[test]
-    fn every_declared_set_requires_all_groups_in_any_order() -> Result<(), String> {
-        let lowered = super::super::loader::load_embedded_quest_state("content-1")
-            .map_err(|e| format!("{e:?}"))?;
-        let catalogue = lowered.catalogue();
-        // Devil Helmet and Dragon Corpse add two source claim sets; the q115 train 2
-        // Panpipe quest adds its one-group `kv/panpipe` set; Minotaur Leather adds
-        // its mint-only `kv/minotaurleatherquest` set.
-        let shared = parse(SHARED_CLAIM_SETS)?;
-        assert_eq!(shared.len(), 38);
-        assert_eq!(catalogue.completion_sets.len(), declarations()?.len());
-        for quest in shared.keys() {
-            // `declared_last_step_completes_with_or_without_the_chests` covers this quest.
-            if quest == super::declared_last_step_tests::STORY_COMPLETED {
-                continue;
-            }
-            let rule = &catalogue.completion_sets[quest];
-            if quest == "oteryn:quest.fanfare_quest" {
-                // Crystal chest.lua:1680-1687: the access key is not final loot.
-                assert_eq!(
-                    rule.groups,
-                    vec![vec!["oteryn:quest-progress/kv/fanfare/claimed".to_owned()]]
-                );
-            } else if quest == "oteryn:quest.sanctuary_of_the_lizard_god" {
-                // TibiaWiki: the Legion Helmet chest is the quest's only reward.
-                assert_eq!(
-                    rule.groups,
-                    vec![vec![
-                        "oteryn:quest-progress/kv/legiondawnport/claimed".to_owned()
-                    ]]
-                );
-            } else if quest == "oteryn:quest.dragon_corpse_quest" {
-                assert!(rule.mint_only);
-                assert_eq!(
-                    rule.groups,
-                    vec![vec![
-                        "oteryn:quest-progress/kv/dragoncorpse/claimed".to_owned()
-                    ]]
-                );
-            } else if quest == "oteryn:quest.strong_potions_quest" {
-                assert!(rule.mint_only);
-                assert_eq!(
-                    rule.groups,
-                    vec![vec![
-                        "oteryn:quest-progress/quest/u8_1/strong_potions/reward/claimed".to_owned()
-                    ]]
-                );
-            } else if quest == "oteryn:quest.panpipe_quest" {
-                // q115 train 2: the lake panpipes are the quest's only once-claim.
-                assert!(rule.mint_only);
-                assert_eq!(
-                    rule.groups,
-                    vec![vec!["oteryn:quest-progress/kv/panpipe/claimed".to_owned()]]
-                );
-            } else if quest == "oteryn:quest.minotaur_leather_quest" {
-                // The Minotaur Leather chest is the quest's only once-claim.
-                assert!(rule.mint_only);
-                assert_eq!(
-                    rule.groups,
-                    vec![vec![
-                        "oteryn:quest-progress/kv/minotaurleatherquest/claimed".to_owned()
-                    ]]
-                );
-            } else if quest == "oteryn:quest.berserker_treasure_quest" {
-                assert!(rule.mint_only);
-                assert_eq!(
-                    rule.groups,
-                    vec![vec!["oteryn:quest-progress/quest/u6_4/berserker_treasure/rewards/white_pearls/claimed".to_owned()]]
-                );
-                let death = catalogue
-                    .transition("oteryn:quest-death/berserker-treasure")
-                    .ok_or("death")?;
-                let mut stored = BTreeMap::from([(rule.groups[0][0].clone(), 1)]);
-                assert!(!catalogue.completes_after_claim_sets(death, &stored, &[]));
-                stored.extend(rule.required_progress.clone());
-                assert!(catalogue.completes_after_claim_sets(death, &stored, &[]));
-            } else if !rule.required_progress.is_empty()
-                && quest != "oteryn:quest.black_knight_quest"
-            {
-                assert!(rule.mint_only, "{quest}: native mint owns the claim");
-                let groups = if quest == "oteryn:quest.wedding_ring_quest" {
-                    2
-                } else {
-                    1
-                };
-                assert_eq!(rule.groups.len(), groups);
-            } else {
-                assert!(
-                    rule.groups.len() >= 2,
-                    "{quest}: independent treasure claims"
-                );
-            }
-            // Exercise every group as the first and the last claim. Each group is
-            // independently necessary.
-            for shift in 0..rule.groups.len() {
-                for reverse in [false, true] {
-                    let mut stored = rule.required_progress.clone();
-                    let mut last_claim = None;
-                    for index in 0..rule.groups.len() {
-                        let position = if reverse {
-                            (shift + rule.groups.len() - index) % rule.groups.len()
-                        } else {
-                            (shift + index) % rule.groups.len()
-                        };
-                        let track = &rule.groups[position][0];
-                        let marker = track
-                            .strip_prefix("oteryn:quest-progress/")
-                            .and_then(|key| key.strip_suffix("/claimed"))
-                            .ok_or("claim track")?;
-                        let key = format!("oteryn:quest-transition/{marker}/chest");
-                        let transition = catalogue.transition(&key).ok_or("claim transition")?;
-                        last_claim = Some(transition);
-                        assert_eq!(&transition.quest, quest);
-                        let changes = catalogue
-                            .evaluate(transition, &stored, 0)
-                            .map_err(|e| format!("{e:?}"))?;
-                        assert_eq!(
-                            catalogue.completes_after_claim_sets(transition, &stored, &changes),
-                            rule.finish.is_none() && index + 1 == rule.groups.len(),
-                            "{quest}: {key}"
-                        );
-                        for progress in rule.required_progress.keys() {
-                            let mut missing = stored.clone();
-                            missing.remove(progress);
-                            assert!(
-                                !catalogue
-                                    .completes_after_claim_sets(transition, &missing, &changes),
-                                "{quest}: {progress} is independently required"
-                            );
-                        }
-                        for change in changes {
-                            stored.insert(change.track, change.after);
-                        }
-                    }
-                    if let Some(finish) = &rule.finish {
-                        let transition = match finish.transition.as_deref() {
-                            Some(key) => catalogue.transition(key),
-                            None => last_claim,
-                        }
-                        .ok_or("finish")?;
-                        assert!(!catalogue.completes_after_claim_sets(transition, &stored, &[]));
-                        stored.extend(finish.minimum_tracks.clone());
-                        assert!(catalogue.completes_after_claim_sets(transition, &stored, &[]));
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn historical_mint_tracks_name_only_progress_gated_mint_claims() -> Result<(), String> {
-        let catalogue = super::super::loader::load_embedded_quest_state("content-1")
-            .map_err(|e| format!("{e:?}"))?;
-        let catalogue = catalogue.catalogue();
-        let tracks: Vec<_> = catalogue
-            .historical_mint_tracks("oteryn:quest.skeleton_decoration_quest")
-            .collect();
-        assert_eq!(
-            tracks,
-            vec![(
-                "oteryn:quest-progress/quest/u8_0/shardsof_ancient_winters/tyrsung/claimed",
-                "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.tyrsung".to_owned(),
-            )]
-        );
-        // A mint-only set without required progress keeps its ordinary claim path.
-        assert_eq!(
-            catalogue
-                .historical_mint_tracks("oteryn:quest.panpipe_quest")
-                .count(),
-            0
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn unordered_claims_complete_only_after_all_groups() -> Result<(), String> {
-        let catalogue = super::super::loader::load_embedded_quest_state("content-1")
-            .map_err(|e| format!("{e:?}"))?;
-        let catalogue = catalogue.catalogue();
-        let mut stored = BTreeMap::new();
-        for (index, marker) in ["bear_chest3", "bear_chest1", "bear_chest2"]
-            .iter()
-            .enumerate()
-        {
-            let key = format!("oteryn:quest-transition/kv/{marker}/chest");
-            let transition = catalogue
-                .transition(&key)
-                .ok_or("missing Bear Room claim binding")?;
-            let changes = catalogue
-                .evaluate(transition, &stored, 0)
-                .map_err(|e| format!("{e:?}"))?;
-            assert_eq!(
-                catalogue.completes_after_claim_sets(transition, &stored, &changes),
-                index == 2
-            );
-            for change in changes {
-                stored.insert(change.track, change.after);
-            }
-        }
-        Ok(())
-    }
-}
+mod tests;
 
 #[cfg(test)]
-mod journey_predecessor_tests {
-    use crate::quest::{authored_bindings::Bindings, loader, npc_rules, reward_callbacks};
-    use std::collections::BTreeMap;
-
-    #[test]
-    fn cael_and_eleonore_predecessors_resume_the_authored_routes() -> Result<(), String> {
-        let empty = Bindings::parse_documents(&[])?;
-        let previous = loader::load_embedded_quest_state_with_bindings("content-1", &empty)
-            .map_err(|error| format!("{error:?}"))?;
-        let active =
-            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
-        let active = active.catalogue();
-        for (quest, transition, saved, now) in [
-            (
-                "oteryn:quest.the_new_frontier_quest",
-                "oteryn:quest-reward/l2-cael-tome-2",
-                "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
-                72_000,
-            ),
-            (
-                "oteryn:quest.the_shattered_isles_quest",
-                "oteryn:quest-callback/authored-shattered-isles-ring",
-                "oteryn:quest-progress/quest/u7_8/the_shattered_isles/the_governor_daughter",
-                0,
-            ),
-        ] {
-            let pin = previous.catalogue().definition_hash(quest).ok_or(quest)?;
-            assert_ne!(active.definition_hash(quest), Some(pin));
-            let mut progress = npc_rules::legacy_defaults(active, quest, &pin)
-                .ok_or_else(|| format!("published pin for {quest}"))?
-                .clone();
-            progress.insert(saved.to_owned(), 1);
-            let transition = active.transition(transition).ok_or(transition)?;
-            if now != 0 {
-                assert!(matches!(
-                    active.evaluate(transition, &progress, now - 1),
-                    Err(crate::quest::QuestRefusal::TomeDeliveryCooldown)
-                ));
-            }
-            let changes = active
-                .evaluate(transition, &progress, now)
-                .map_err(|error| format!("{quest}: {error:?}"))?;
-            assert!(
-                changes
-                    .iter()
-                    .any(|change| change.track == saved && change.after == 2)
-            );
-            assert!(npc_rules::legacy_defaults(active, quest, &[0; 32]).is_none());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn ape_city_restores_amphorae_and_refreshes_an_expired_window() -> Result<(), String> {
-        let active =
-            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
-        let active = active.catalogue();
-        let prefix = "oteryn:quest-progress/chosen/ape-city/";
-        let window = format!("{prefix}amphora-window");
-        for number in 1..=4 {
-            let key = format!("oteryn:quest-callback/authored-ape-city-amphora-{number}");
-            let callback = active
-                .authored_bindings()
-                .ok_or("authored quests")?
-                .world_callbacks()
-                .find(|callback| callback.key == key)
-                .ok_or_else(|| key.clone())?;
-            assert_eq!(callback.effects.reset_after_ms, Some(300_000));
-            assert_eq!(callback.effects.transform, Some(4996));
-            let transition = active.transition(&key).ok_or(key)?;
-            let saved = BTreeMap::from([
-                (format!("{prefix}stage"), 11),
-                (format!("{prefix}amphora-{number}"), 1),
-                (window.clone(), 1000),
-            ]);
-            let updated = active
-                .evaluate(transition, &saved, 1301)
-                .map_err(|error| format!("retry: {error:?}"))?;
-            assert!(
-                updated
-                    .iter()
-                    .any(|change| change.track == window && change.after == 1301)
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn koshei_tomb_admits_a_character_with_the_pre_journey_quest_pin() -> Result<(), String> {
-        let empty = Bindings::parse_documents(&[])?;
-        let previous = loader::load_embedded_quest_state_with_bindings("content-1", &empty)
-            .map_err(|error| format!("{error:?}"))?;
-        let active =
-            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
-        let quest = "oteryn:quest.koshei_the_deathless_quest";
-        let pin = previous
-            .catalogue()
-            .definition_hash(quest)
-            .ok_or("old Koshei pin")?;
-        let catalogue = active.catalogue();
-        assert_ne!(catalogue.definition_hash(quest), Some(pin));
-        let published = super::super::published_quest_pins::hash(
-            b"1a1c543dbe511c3a5654d1385956224b7323243ace53fa5eb142e676361fc420",
-        );
-        for predecessor in [pin, published] {
-            assert_eq!(
-                npc_rules::legacy_defaults(catalogue, quest, &predecessor),
-                Some(&BTreeMap::new())
-            );
-        }
-        let transition = catalogue
-            .transition("oteryn:quest-callback/koshei/tomb-entry")
-            .ok_or("tomb entry")?;
-        let stored = BTreeMap::from([
-            (
-                "oteryn:quest-progress/chosen-source/koshei_the_deathless_quest/s1".into(),
-                4,
-            ),
-            ("oteryn:quest-progress/qnpcfx/koshei/amulet".into(), 2),
-        ]);
-        assert!(catalogue.evaluate(transition, &stored, 0).is_ok());
-        Ok(())
-    }
-
-    #[test]
-    fn riddler_source_program_is_admitted_with_the_authored_paradox_route() -> Result<(), String> {
-        let active =
-            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
-        let source = npc_rules::NpcRuleCatalog::runtime().map_err(|error| error.to_string())?;
-        assert!(
-            source
-                .admitted_for_npc("oteryn:npc.riddler", active.catalogue())
-                .map_err(|error| error.to_string())?
-                .is_some()
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn paradox_story_resumes_when_the_saved_character_has_no_hugo_mirror() -> Result<(), String> {
-        let active =
-            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
-        let catalogue = active.catalogue();
-        let callbacks = reward_callbacks::load()?;
-        let story = "oteryn:quest-progress/l6/paradox/story";
-        let hugo = "oteryn:quest-progress/quest/u7_24/the_paradox_tower/the_feared_hugo";
-        for (npc, stage) in [("zoltan", 1), ("padreia", 2), ("lubo", 3)] {
-            let key = format!("oteryn:quest-reward/l6-paradox-{npc}");
-            let callback = callbacks
-                .iter()
-                .find(|callback| callback.key == key)
-                .ok_or("story NPC")?;
-            let transition = catalogue
-                .transition(&callback.key)
-                .ok_or("story transition")?;
-            let stored = BTreeMap::from([(story.into(), stage)]);
-            let changes = catalogue
-                .evaluate(transition, &stored, 0)
-                .map_err(|error| format!("{error:?}"))?;
-            assert!(
-                changes
-                    .iter()
-                    .any(|change| change.track == hugo && change.after == stage + 1)
-            );
-        }
-        Ok(())
-    }
-}
+mod journey_predecessor_tests;
 
 #[cfg(test)]
-mod mint_authority_tests {
-    use super::*;
-    #[test]
-    fn engclaim_m35_completion_document_refuses_missing_duplicate_and_unknown_members() {
-        for text in [
-            r#"{"oteryn:quest.test":{"groups":[],"mint_only":true}}"#,
-            r#"{"oteryn:quest.test":{"groups":[[]],"mint_only":true}}"#,
-            r#"{"oteryn:quest.test":{"groups":[["kv/a"],["kv/a"]],"mint_only":true}}"#,
-            r#"{"oteryn:quest.test":{"groups":[["kv/a.b"],["kv/a/b"]],"mint_only":true}}"#,
-            r#"{"oteryn:quest.test":{"groups":[["kv/a"]],"invented_grant":true}}"#,
-            r#"{"oteryn:quest.test":{"groups":[["bad marker"]],"mint_only":true}}"#,
-        ] {
-            assert!(parse(text).is_err(), "{text}");
-        }
-    }
-    #[test]
-    fn engclaim_m35_required_members_are_bound_without_changing_legacy_encoding()
-    -> Result<(), String> {
-        let mut rule = CompletionSet {
-            groups: vec![vec!["kv/a".into()], vec!["kv/b".into()]],
-            mint_only: false,
-            finish: None,
-            required_progress: BTreeMap::new(),
-        };
-        assert_eq!(
-            serde_json::to_string(&rule).map_err(|e| e.to_string())?,
-            r#"{"groups":[["kv/a"],["kv/b"]]}"#
-        );
-        rule.mint_only = true;
-        let original = member_transition("oteryn:quest.test", "kv/a", &rule)?;
-        rule.groups[1].push("kv/c".into());
-        assert_ne!(
-            member_transition("oteryn:quest.test", "kv/a", &rule)?,
-            original
-        );
-        Ok(())
-    }
-}
+mod mint_authority_tests;

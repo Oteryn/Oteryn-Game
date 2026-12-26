@@ -47,8 +47,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(0, "NODE_BOOT_C17D_CLIENT_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let mut caster = full_e2ef5::challenge_caster(clients, world, &metadata.npcs, 0xd5).await?;
+    if full_e2ef5::current_vocation(&mut caster).await? != crate::spell::Vocation::EliteKnight {
+        return Err("Challenge caster is not an Elite Knight".into());
+    }
     let mut victim = connect_character(clients, 0xd4, 1).await?;
-    let mut caster = connect_character(clients, 0xd5, 0).await?;
     travel_to_spawn(&mut victim, world, &metadata.spawns, "oteryn:creature.rat").await?;
     let victim_at = tile(victim.world_spatial().actor_position)?;
     let path = town_action_route_avoiding(world, tile(caster.world_spatial().actor_position)?, |at| {

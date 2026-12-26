@@ -1,0 +1,203 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.cults_of_tibia_quest",
+  "scope": {
+    "note": "The imported Jamesfrancis counter starts at zero. His access door opens with the explicit zero assignment, distinguishing an accepted task from absent donor storage."
+  },
+  "tracks": [],
+  "rules": [
+    {
+      "creature": "oteryn:creature.minotaur_cult_follower",
+      "transition": "oteryn:quest-transition/cults_of_tibia/minotaur_cult_follower",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/minotaurs/access_door",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          },
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/minotaurs/jamesfrancis_task",
+          "default": 0,
+          "from": {
+            "kind": "between",
+            "value": 0,
+            "maximum": 49
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "top_damage_party": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/minotaurs/access_door"
+      ],
+      "creature_aliases": [
+        "oteryn:creature.minotaur_cult_prophet",
+        "oteryn:creature.minotaur_cult_zealot"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_minotaur_task_count.lua:1-12",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jamesfrancis.lua:107-109",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/humanoids/minotaur_cult_follower.lua:17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/humanoids/minotaur_cult_prophet.lua:17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/humanoids/minotaur_cult_zealot.lua:17"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.misguided_shadow",
+      "transition": "oteryn:quest-transition/cults_of_tibia/misguided_shadow",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/mission",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 3
+          },
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/exorcisms",
+          "default": 0,
+          "from": {
+            "kind": "between",
+            "value": 0,
+            "maximum": 4
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "top_damage_party": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/mission"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_glowing_rubbish_amulet.lua:3-19",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/misguided_shadow.lua:36"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.ravenous_hunger",
+      "transition": "oteryn:quest-transition/cults_of_tibia/ravenous_hunger",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/mission",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 6
+          },
+          "set": 6
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "requires_damage": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:2",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:13-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:46-50"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_false_god",
+      "transition": "oteryn:quest-transition/cults_of_tibia/the_false_god",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/minotaurs/mission",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 4
+          },
+          "set": 4
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "requires_damage": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:13-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:46-50"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_souldespoiler",
+      "transition": "oteryn:quest-transition/cults_of_tibia/the_souldespoiler",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/mission",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 4
+          },
+          "set": 4
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "requires_damage": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:13-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:46-50"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_source_of_corruption",
+      "transition": "oteryn:quest-transition/cults_of_tibia/the_source_of_corruption",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/final_boss/mission",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 2
+          },
+          "set": 2
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "requires_damage": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:13-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:46-50"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_unarmored_voidborn",
+      "transition": "oteryn:quest-transition/cults_of_tibia/the_unarmored_voidborn",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/orcs/mission",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 2
+          },
+          "set": 2
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "requires_damage": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:13-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:46-50"
+      ]
+    }
+  ]
+}

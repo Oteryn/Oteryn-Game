@@ -74,6 +74,36 @@
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_cursed_crystal/actions_Misc.lua:36-40"
   },
   {
+    "key": "oteryn:quest-craft/dream-courts/enchanted-bottle",
+    "ingredients": [
+      30004,
+      30003
+    ],
+    "outputs": [
+      [
+        30006,
+        1
+      ]
+    ],
+    "ordered": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_magical_paint.lua:1-14,44-45"
+  },
+  {
+    "key": "oteryn:quest-craft/dream-courts/magical-paint",
+    "ingredients": [
+      30005,
+      30006
+    ],
+    "outputs": [
+      [
+        29994,
+        1
+      ]
+    ],
+    "ordered": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_magical_paint.lua:1-5,16-20,44-45"
+  },
+  {
     "key": "oteryn:quest-craft/rottin-wood/lucky-charm",
     "ingredients": [
       12171,
@@ -87,6 +117,21 @@
     ],
     "ordered": true,
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/lucky_charm.lua:3-21"
+  },
+  {
+    "key": "oteryn:quest-craft/secret-library/bony-rod",
+    "ingredients": [
+      28709,
+      27847
+    ],
+    "outputs": [
+      [
+        28708,
+        1
+      ]
+    ],
+    "ordered": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/bursting_at_the_seams_museum/actions_bony_rod.lua:6-12,28-29"
   },
   {
     "key": "oteryn:quest-craft/within-the-tides/beautiful-ice-flowers",

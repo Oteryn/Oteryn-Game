@@ -412,6 +412,57 @@ impl Table {
 }
 
 impl Row {
+    // Claim definitions across files, never references such as a gate's counter recipe.
+    fn claim_keys(&self, seen: &mut BTreeSet<String>) -> Result<(), String> {
+        let mut claim = |key: &str| {
+            if seen.insert(key.to_owned()) {
+                Ok(())
+            } else {
+                Err(format!("duplicate mechanic key {key}"))
+            }
+        };
+        match self {
+            Self::CarriedStep(row) => claim(row.key),
+            Self::CreatureStep(row) => claim(&row.key),
+            Self::FireFeatheredOrb(row) => claim(row.key),
+            Self::GroundAdd(row) => claim(&row.key),
+            Self::HarmWard(row) => claim(&row.key),
+            Self::LightVessel(row) => {
+                claim(row.empty)?;
+                claim(row.filled)?;
+                row.fillings
+                    .iter()
+                    .try_for_each(|filling| claim(filling.callback))
+            }
+            Self::LionTrial(row) => claim(row.key),
+            Self::OverlordAltar(row) => claim(row.key),
+            Self::QuestScript(row) => claim(&row.key),
+            Self::ReadyObject(row) => claim(row.callback),
+            Self::RottenEssence(row) => {
+                claim(row.item)?;
+                claim(row.track)?;
+                claim(row.transition)
+            }
+            Self::RottenFlame(row) => claim(row.key),
+            Self::SharedGate(row) => claim(row.key),
+            Self::SharedSwitch(row) => claim(row.key),
+            Self::Stagger(row) => claim(&row.key),
+            Self::StepHazard(row) => claim(&row.key),
+            Self::TimedToggle(row) => claim(&row.key),
+            Self::UseStart(row) => claim(&row.key),
+            // These rows belong to a callback another table defines.
+            Self::CallbackGate(_)
+            | Self::CallbackPermit(_)
+            | Self::EntryCooldown(_)
+            | Self::LiveTarget(_)
+            | Self::SidePassage(_) => Ok(()),
+            Self::KeyList(_)
+            | Self::KosheiStatue(_)
+            | Self::LionObject(_)
+            | Self::RottinWall(_) => Ok(()),
+        }
+    }
+
     fn check_keys(&self) -> Result<(), String> {
         const CALLBACK: &str = "quest-callback/";
         const ITEM: &str = "item.tibia.i";
@@ -505,14 +556,15 @@ fn check_key(key: &str, family: &str) -> Result<(), String> {
 
 fn parse(documents: &[(&str, &str)]) -> Result<Table, String> {
     let mut table = Table::empty();
+    let mut seen = BTreeSet::new();
     for document in documents {
         let rows = parse_rows::<Row>(std::slice::from_ref(document))?;
         for (number, (name, mut row)) in rows.into_iter().enumerate() {
             if let Row::QuestScript(script) = &mut row {
                 script.file = name.to_owned();
             }
-            table
-                .insert(row)
+            row.claim_keys(&mut seen)
+                .and_then(|()| table.insert(row))
                 .map_err(|error| format!("{name}: {error} at row {}", number + 1))?;
         }
     }

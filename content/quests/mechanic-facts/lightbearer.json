@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "event": "lightbearer",
+  "quest": "oteryn:quest.authored.the_lightbearer",
+  "track": "oteryn:quest-progress/lightbearer/mission",
+  "basins": 10,
+  "prefix": "oteryn:quest-callback/lightbearer/"
+}
