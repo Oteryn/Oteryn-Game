@@ -10,7 +10,6 @@ mod megalomania;
 
 pub const GREED: &str = "oteryn:creature.goshnar_s_greed";
 pub const MALICE: &str = "oteryn:creature.goshnar_s_malice";
-const HATRED: &str = "oteryn:creature.goshnar_s_hatred";
 const CRUELTY: &str = "oteryn:creature.goshnar_s_cruelty";
 const MEGALOMANIA_PURPLE: &str = "oteryn:creature.goshnar_s_megalomania_purple";
 const MEGALOMANIA_GREEN: &str = "oteryn:creature.goshnar_s_megalomania_green";
@@ -40,45 +39,64 @@ pub struct SoulWarSpawnSource {
     map: [u8; 32],
     family: &'static str,
 }
-fn soul_war_child_allowed(parent: &str, child: &str) -> bool {
-    match parent {
-        GREED => matches!(
-            child,
-            "oteryn:creature.greedbeast"
-                | "oteryn:creature.soulsnatcher"
-                | "oteryn:creature.weak_soul"
-                | "oteryn:creature.strong_soul"
-                | "oteryn:creature.powerful_soul"
-                | "oteryn:creature.soul_sphere"
-        ),
-        MALICE => child == "oteryn:creature.soul_cage",
-        HATRED => child == "oteryn:creature.ashes_of_burning_hatred",
-        CRUELTY => child == "oteryn:creature.a_greedy_eye",
-        // mechanics.lua930 uses default createMonster placement for this
-        // delayed onDeath continuation. Lever force placement is separate.
-        MEGALOMANIA_PURPLE | MEGALOMANIA_GREEN | MEGALOMANIA_BLUE => {
-            child == "oteryn:creature.aspect_of_power"
-        }
-        _ => false,
-    }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SoulWarSpawns {
+    children: std::collections::BTreeMap<String, Vec<String>>,
+    forced: Vec<String>,
+    lever_parent: String,
+    lever_child: String,
+    lever_position: (i32, i32, i16),
+    immunities: Vec<String>,
 }
 
-fn source_damage_immunities() -> Vec<String> {
-    [
-        "physical",
-        "fire",
-        "earth",
-        "energy",
-        "ice",
-        "holy",
-        "death",
-        "life_drain",
-        "mana_drain",
-        "drown",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect()
+static SOUL_WAR_SPAWNS: std::sync::LazyLock<Result<SoulWarSpawns, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/encounters/soul-war-spawns.json"
+        ))
+    });
+
+#[test]
+fn soul_war_spawns_loads() -> Result<(), &'static serde_json::Error> {
+    let data = SOUL_WAR_SPAWNS.as_ref()?;
+    assert!(soul_war_child_allowed(
+        &data.lever_parent,
+        &data.lever_child
+    ));
+    assert!(data.forced.iter().all(|key| {
+        data.children
+            .values()
+            .any(|children| children.contains(key))
+    }));
+    Ok(())
+}
+
+fn soul_war_child_allowed(parent: &str, child: &str) -> bool {
+    SOUL_WAR_SPAWNS.as_ref().is_ok_and(|data| {
+        data.children
+            .get(parent)
+            .is_some_and(|children| children.iter().any(|key| key == child))
+    })
+}
+
+fn forced_child(child: &str, lever: Option<(&str, MovementLocalPosition)>) -> bool {
+    SOUL_WAR_SPAWNS.as_ref().is_ok_and(|data| {
+        data.forced.iter().any(|key| key == child)
+            || lever.is_some_and(|(parent, at)| {
+                parent == data.lever_parent
+                    && child == data.lever_child
+                    && (at.x, at.y, at.floor) == data.lever_position
+            })
+    })
+}
+
+fn source_damage_immunities() -> Result<Vec<String>, CarrierError> {
+    SOUL_WAR_SPAWNS
+        .as_ref()
+        .map(|data| data.immunities.clone())
+        .map_err(|_| CarrierError::CreatureTargetMismatch)
 }
 
 impl ChannelRuntimeV1 {
@@ -88,7 +106,7 @@ impl ChannelRuntimeV1 {
     ) -> Result<usize, CarrierError> {
         self.validate_companion_snapshot(expected)?;
         if expected.state.master.is_some()
-            || expected.state.policy.definition_key != "oteryn:creature.goshnar_s_cruelty"
+            || expected.state.policy.definition_key != CRUELTY
             || !self
                 .soul_war_health_callback(expected.actor)?
                 .is_some_and(|policy| policy.is_cruelty())
@@ -264,7 +282,7 @@ impl ChannelRuntimeV1 {
             return Ok(false);
         }
         let mut expected = base.as_ref().clone();
-        expected.damage_immunities = source_damage_immunities();
+        expected.damage_immunities = source_damage_immunities()?;
         Ok(&expected == current.state.policy.as_ref())
     }
     /// Borrow-only defense view of the independently current native actor.
@@ -364,20 +382,7 @@ impl ChannelRuntimeV1 {
             &revision,
             self.content_pin().server_artifact_digest(),
             at,
-            matches!(
-                child,
-                "oteryn:creature.soul_sphere"
-                    | "oteryn:creature.soul_cage"
-                    | "oteryn:creature.ashes_of_burning_hatred"
-                    | "oteryn:creature.a_greedy_eye"
-            ) || (snapshot.state.policy.definition_key == MEGALOMANIA_PURPLE
-                && child == "oteryn:creature.aspect_of_power"
-                && at
-                    == (MovementLocalPosition {
-                        x: 33710,
-                        y: 31635,
-                        floor: 14,
-                    })),
+            forced_child(child, Some((&snapshot.state.policy.definition_key, at))),
             map_admits,
         )
     }
@@ -390,16 +395,15 @@ impl ChannelRuntimeV1 {
     ) -> Result<SoulWarSpawnSource, CarrierError> {
         self.require_soul_war_scope()?;
         let snapshot = self.companion_snapshot(parent)?;
-        let family = match snapshot.state.policy.definition_key.as_str() {
-            GREED => GREED,
-            MALICE => MALICE,
-            HATRED => HATRED,
-            CRUELTY => CRUELTY,
-            MEGALOMANIA_PURPLE => MEGALOMANIA_PURPLE,
-            MEGALOMANIA_GREEN => MEGALOMANIA_GREEN,
-            MEGALOMANIA_BLUE => MEGALOMANIA_BLUE,
-            _ => return Err(CarrierError::CreatureTargetMismatch),
-        };
+        let family = SOUL_WAR_SPAWNS
+            .as_ref()
+            .ok()
+            .and_then(|data| {
+                data.children
+                    .get_key_value(&snapshot.state.policy.definition_key)
+            })
+            .map(|(key, _)| key.as_str())
+            .ok_or(CarrierError::CreatureTargetMismatch)?;
         if snapshot.state.master.is_some() || self.native_summon_master(parent).is_some() {
             return Err(CarrierError::CreatureTargetMismatch);
         }
@@ -450,13 +454,7 @@ impl ChannelRuntimeV1 {
             &revision,
             source.content,
             at,
-            matches!(
-                child,
-                "oteryn:creature.soul_sphere"
-                    | "oteryn:creature.soul_cage"
-                    | "oteryn:creature.ashes_of_burning_hatred"
-                    | "oteryn:creature.a_greedy_eye"
-            ),
+            forced_child(child, None),
             map_admits,
         )
     }
@@ -509,7 +507,7 @@ impl ChannelRuntimeV1 {
                 let base = self.companion_policy(&next.policy.definition_key)?;
                 let policy = Arc::make_mut(&mut next.policy);
                 policy.damage_immunities = if immune {
-                    source_damage_immunities()
+                    source_damage_immunities()?
                 } else {
                     base.damage_immunities.clone()
                 };
