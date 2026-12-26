@@ -1,0 +1,189 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/fa/flute-wall",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/bone-flute",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute_wall.lua:2-15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3451-3454"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/fa/spirit-animal",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-85"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/ferumbras-mazarius/essence",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "keywords": [
+        "demonic essence",
+        "demonic essences",
+        "essence"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you have 30 demonic essences to offer to the demonic messenger?"
+      ],
+      "failure_reply": [
+        "You already have access to the Abodes of Torment."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:94-96"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ferumbras-mazarius/exchange",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/tarbaz_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i6499",
+          "count": 30
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i22182",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take this teleportation rod. Use it on each part of the Godbreaker to send it to me."
+      ],
+      "failure_reply": [
+        "You need 30 demonic essences for the exchange."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:97-108",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_quest.lua:243-250",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_quest.lua:831-837",
+        "tools/content-schema/world-authoring/samples/quest-door-bindings.json:4185-4235",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:1-31"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ferumbras-mazarius/mission",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I need 30 {demonic essences} to secure your passage."
+      ],
+      "failure_reply": [
+        "You already have access to the Abodes of Torment."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:92-93"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ferumbras-mazarius/short",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "keywords": [
+        "short"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ferumbras is close to becoming a god. Will you retrieve the parts of the Godbreaker?"
+      ],
+      "failure_reply": [
+        "You already have access to the Abodes of Torment."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:86-91"
+      ]
+    }
+  ]
+}
