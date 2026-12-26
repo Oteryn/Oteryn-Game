@@ -2102,31 +2102,26 @@ fn tick_library(
     };
     let map = index.map();
     let census = runtime.positioned_melee_player_rows()?;
-    let mut room_players = census
+    let room_players: Vec<_> = census
         .iter()
         .filter(|(_, at, session)| {
             session.is_some() && super::quest_callbacks::room_contains(room, at.position())
         })
-        .peekable();
-    let done = room_players.peek().is_none() || fight.exit_due(runtime, now_us, expired)?;
-    let expired_portal_return = fight.expired_portal_return(now_us);
-    if done || expired_portal_return.is_some() {
+        .collect();
+    let done = room_players.is_empty() || fight.exit_due(runtime, now_us, expired)?;
+    let standing: Vec<_> = room_players
+        .iter()
+        .map(|(actor, at, _)| (*actor, at.position()))
+        .collect();
+    let returning = fight.returning_visitors(&standing, now_us);
+    if done || returning.is_some() {
         let closed = crate::map::floor::BundleDoors(&map.facts);
         let mut proofs = Vec::new();
-        for &(actor, at, session) in room_players {
-            let destination = if done {
-                fight.exit_position()
-            } else if let Some((side, center)) = expired_portal_return {
-                let pos = at.position();
-                if pos.floor != side.floor
-                    || pos.x.abs_diff(side.x) > 3
-                    || pos.y.abs_diff(side.y) > 3
-                {
-                    continue;
-                }
-                center
-            } else {
-                continue;
+        for &&(actor, at, session) in &room_players {
+            let destination = match &returning {
+                _ if done => fight.exit_position(),
+                Some((visitors, center)) if visitors.contains(&actor) => *center,
+                _ => continue,
             };
             proofs.push(
                 crate::map::floor::prepare_quest_encounter_ejection(
@@ -2144,10 +2139,13 @@ fn tick_library(
         if !proofs.is_empty() {
             runtime.commit_quest_relocation(proofs, || true)?;
         }
-        if !map.facts.project_encounter_portal(key, None) {
-            return Err(CarrierError::PlanConflict);
+        if let Some((visitors, _)) = &returning {
+            fight.visitors_returned(visitors);
         }
         if done {
+            if !map.facts.project_encounter_portal(key, None) {
+                return Err(CarrierError::PlanConflict);
+            }
             fight.retire(runtime)?;
             return Ok(false);
         }
@@ -2176,7 +2174,7 @@ fn tick_library(
     {
         map.facts.emit_movement_speech(line);
     }
-    if let Some((from, to, until)) = fight.portal(now_us) {
+    if fight.owns_portal() {
         let tile = |p: MovementLocalPosition| -> Result<TilePos, CarrierError> {
             Ok(TilePos {
                 x: u16::try_from(p.x).map_err(|_| CarrierError::PlanConflict)?,
@@ -2184,11 +2182,16 @@ fn tick_library(
                 floor: i8::try_from(-p.floor).map_err(|_| CarrierError::PlanConflict)?,
             })
         };
-        if !placement(cells, runtime, to)
-            || !map
-                .facts
-                .project_encounter_portal(key, Some((tile(from)?, tile(to)?, 1949, until)))
-        {
+        // The first free chamber with room to stand; with none, the portal leads nowhere.
+        let endpoints = match fight.portal(now_us) {
+            Some((from, until, chambers)) => chambers
+                .into_iter()
+                .find(|to| placement(cells, runtime, *to))
+                .map(|to| Ok::<_, CarrierError>((tile(from)?, tile(to)?, 1949, until)))
+                .transpose()?,
+            None => None,
+        };
+        if !map.facts.project_encounter_portal(key, endpoints) {
             return Err(CarrierError::PlanConflict);
         }
     }

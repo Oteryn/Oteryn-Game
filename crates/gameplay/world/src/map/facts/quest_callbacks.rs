@@ -1895,7 +1895,9 @@ impl BundleFacts {
             return false;
         };
         let Some((from, to, appearance, expires)) = endpoints else {
-            Arc::make_mut(&mut state).remove_portals(owner);
+            if state.portals.values().any(|portal| portal.owner == owner) {
+                Arc::make_mut(&mut state).remove_portals(owner);
+            }
             return true;
         };
         if state
