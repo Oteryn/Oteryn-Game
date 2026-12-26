@@ -3097,3 +3097,114 @@ mod dawnport_native_npc_choice;
 
 #[cfg(test)]
 mod first_vocation_vitals_fixture;
+
+// Borrow the embedded text and split templates once. Values supplied by the
+// rule are written verbatim, even if a player name contains braces.
+pub(super) mod dialogue {
+    use std::fmt::{Display, Write};
+
+    pub struct Template<const N: usize> {
+        parts: [&'static str; N],
+        tail: &'static str,
+    }
+
+    impl<const N: usize> Template<N> {
+        fn parse(mut text: &'static str, slots: [&str; N]) -> Option<Self> {
+            let mut parts = [""; N];
+            for (part, slot) in parts.iter_mut().zip(slots) {
+                let (before, after) = text.split_once(slot)?;
+                if before.contains(['{', '}']) {
+                    return None;
+                }
+                *part = before;
+                text = after;
+            }
+            (!text.contains(['{', '}'])).then_some(Self { parts, tail: text })
+        }
+
+        pub fn render(&self, values: [&dyn Display; N]) -> String {
+            let mut line = String::with_capacity(
+                self.tail.len() + self.parts.iter().map(|part| part.len()).sum::<usize>() + 16,
+            );
+            for (part, value) in self.parts.iter().zip(values) {
+                line.push_str(part);
+                let _ = write!(line, "{value}");
+            }
+            line.push_str(self.tail);
+            line
+        }
+    }
+
+    // Each section has a closed set of required lines and ordered format slots.
+    macro_rules! catalogue {
+        ($name:ident, $path:literal, [$($line:ident),* $(,)?], {
+            $($key:ident: $count:literal => $slots:expr),* $(,)?
+        }) => {
+            pub mod $name {
+                use std::sync::LazyLock;
+
+                #[derive(serde::Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Source<'a> {
+                    $($line: &'a str,)*
+                    $($key: &'a str,)*
+                }
+
+                pub struct Lines {
+                    $(pub $line: &'static str,)*
+                    $(pub $key: super::Template<$count>,)*
+                }
+
+                fn parse(json: &'static str) -> Option<Lines> {
+                    if !json.trim_start().starts_with('{') {
+                        return None;
+                    }
+                    let source: Source<'static> = serde_json::from_str(json).ok()?;
+                    for line in [$(source.$line,)*] {
+                        if line.trim().is_empty() || line.contains(['{', '}']) {
+                            return None;
+                        }
+                    }
+                    Some(Lines {
+                        $($line: source.$line,)*
+                        $($key: super::Template::parse(source.$key, $slots)?,)*
+                    })
+                }
+
+                #[allow(clippy::expect_used, reason = "invalid embedded dialogue is a build defect")]
+                pub static TEXT: LazyLock<Lines> = LazyLock::new(|| {
+                    parse(include_str!($path)).expect(concat!("invalid dialogue in ", $path))
+                });
+
+                #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+                #[test]
+                fn embedded_lines_load() {
+                    LazyLock::force(&TEXT);
+                }
+            }
+        };
+    }
+
+    catalogue!(grizzly, "../../../../../content/npcs/grizzly-dialogue.json", [
+        decline, started, cancelled, joined, choose_first, campaign_claimed, campaign, member,
+        campaign_ready, welcome, join_offer, member_rank, huntsman, ranger, big_game_hunter,
+        trophy_hunter, elite_hunter, unranked, no_tasks, promoted, promotion_denied, special,
+        not_started, join_required, unavailable, no_report, promotion_required, help, premium,
+        level, rank, limit, repeats, accepted, incomplete, boss_points, active, refused,
+        reward_waiting,
+    ], {
+        cancel_menu: 1 => ["{}"],
+        points: 2 => ["{}", "{rank}"],
+        progress: 3 => ["{}", "{}", "{}"],
+        cancel_warning: 1 => ["{}"],
+        cancel_confirm: 1 => ["{}"],
+        kills: 3 => ["{}", "{}", "{}"],
+        hunt: 2 => ["{}", "{}"],
+        defeated: 1 => ["{}"],
+        bosses: 2 => ["{points}", "{bosses}"],
+        completed: 1 => ["{}"],
+        full: 1 => ["{}"],
+        available: 1 => ["{tasks}"],
+        assigned: 1 => ["{}"],
+    });
+}
