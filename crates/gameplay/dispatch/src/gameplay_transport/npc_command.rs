@@ -33,6 +33,7 @@ use crate::durability::bank::BankCoinFacts;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
 use host::ChatRuntime;
 
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::bank_coin_definitions;
 pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpdate};
 
 pub(super) fn travel_failure_kind(
@@ -2729,30 +2730,6 @@ fn retained_bank_key(
         fence,
         crate::foundation::CommandRef::new(command.game_session_id, id),
     )))
-}
-
-pub(in crate::gameplay_transport) fn bank_coin_definitions(
-    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
-    runtime: &ChannelRuntimeV1,
-) -> Option<(
-    crate::durability::item_mint::TypedDefinitionRef,
-    crate::durability::item_mint::TypedDefinitionRef,
-    crate::durability::item_mint::TypedDefinitionRef,
-)> {
-    use crate::domain::currency::{COIN_DEFINITION_FAMILY, Coin};
-    let index = host::pinned_index(runtime, admission.active_generation)?;
-    let coin = |coin: Coin| {
-        Some(crate::durability::item_mint::TypedDefinitionRef {
-            family: COIN_DEFINITION_FAMILY.into(),
-            production_key: coin.production_key().into(),
-            revision_ref: index.revision(coin.production_key())?.into(),
-        })
-    };
-    Some((
-        coin(Coin::Gold)?,
-        coin(Coin::Platinum)?,
-        coin(Coin::Crystal)?,
-    ))
 }
 
 pub(in crate::gameplay_transport) fn bank_request(

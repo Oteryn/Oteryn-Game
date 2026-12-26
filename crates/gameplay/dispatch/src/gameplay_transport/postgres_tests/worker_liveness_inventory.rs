@@ -303,7 +303,7 @@ const INVENTORY: &[Worker] = &[
         name: "Channel save worker",
         owner: "run",
         source: "crates/gameplay/dispatch-core/src/gameplay_transport/channel_journal/saver.rs",
-        line: 149,
+        line: 156,
         case: None,
         finding: "",
     },
