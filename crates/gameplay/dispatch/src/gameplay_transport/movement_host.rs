@@ -19,6 +19,7 @@ use super::owner_copy::OwnerCopies;
 use super::paced_movement::MovementWitness;
 use super::paced_movement::{PendingStepPublication, StepPublication};
 use super::quest_callbacks::CallbackPortals;
+use super::timed_item_clock::ClockCheckpointError;
 use super::wire_position::WirePositionFrame;
 use super::world_spatial::StepDirection;
 use crate::content::PlacementRef;
@@ -29,8 +30,10 @@ use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::CheckoutResult;
 use crate::durability::DurabilityError;
-use crate::durability::character_equipment::{EquipmentSnapshot, MovementEquipmentSnapshot};
+use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::imbuement::ImbuementElapsed;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::map_item_mint::MapItemMintError;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{CheckoutOutcome, HolderBusy, IssuedSemanticPass};
@@ -190,10 +193,6 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn player_trade_transitioning(&self, session: GameSessionId) -> bool {
         self.states.player_trades.transitioning(session)
-    }
-
-    async fn read_current_equipment(&self, session: GameSessionId) -> Option<EquipmentSnapshot> {
-        super::equipment_move::read_current_equipment(self, session).await
     }
 
     async fn reconcile_tutorial_position_durable(
@@ -756,5 +755,41 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         position: MovementLocalPosition,
     ) -> Option<WorldSpatialObservation> {
         ComposedFreshAdmission::wire_observation(self, runtime, position)
+    }
+
+    async fn checkpoint_equipment_clock(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+    ) -> Result<(), ClockCheckpointError> {
+        ComposedFreshAdmission::checkpoint_equipment_clock(self, actor, session, force).await
+    }
+
+    fn commit_moved_imbuements(&self, session: GameSessionId, removed: &[[u8; 16]]) {
+        ComposedFreshAdmission::commit_moved_imbuements(self, session, removed);
+    }
+
+    fn equipment_move_imbuement_debits(
+        &self,
+        session: GameSessionId,
+        removed: &[[u8; 16]],
+    ) -> Vec<ImbuementElapsed> {
+        ComposedFreshAdmission::equipment_move_imbuement_debits(self, session, removed)
+    }
+
+    async fn refresh_clock_equipment_effects(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        fence: CurrentCharacterItemFence,
+        house: bool,
+    ) -> Result<bool, ClockCheckpointError> {
+        ComposedFreshAdmission::refresh_clock_equipment_effects(self, actor, session, fence, house)
+            .await
+    }
+
+    async fn task_board_lane_after_kills(&self) -> CheckoutOutcome<Option<SpellLanePermit>> {
+        ComposedFreshAdmission::task_board_lane_after_kills(self).await
     }
 }

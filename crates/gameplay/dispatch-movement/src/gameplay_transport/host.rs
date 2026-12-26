@@ -9,8 +9,9 @@ use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::CheckoutResult;
 use crate::durability::DurabilityError;
-use crate::durability::character_equipment::{EquipmentSnapshot, MovementEquipmentSnapshot};
+use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::imbuement::ImbuementElapsed;
 use crate::durability::map_item_mint::MapItemMintError;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{CheckoutOutcome, HolderBusy, IssuedSemanticPass};
@@ -43,6 +44,12 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{command_refused, flag_checkout, park_command, transient_preparation};
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::fixture_checkout;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::{ReceiptOutcome, ReceiptReadFailure, record_committed, record_unresolved};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::native_for_move;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{Trap, transform_trap, trap};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::monsters::settle_authored_monster_puzzles;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_actors::note_creature_step;
@@ -146,11 +153,6 @@ pub trait MovementHost: Sync {
     fn owner_now(&self) -> SemanticTimeMicros;
     fn player_trade_open(&self, session: GameSessionId) -> bool;
     fn player_trade_transitioning(&self, session: GameSessionId) -> bool;
-    /// The worn equipment as the stored rows show it.
-    fn read_current_equipment(
-        &self,
-        session: GameSessionId,
-    ) -> impl Future<Output = Option<EquipmentSnapshot>>;
     fn reconcile_tutorial_position_durable(
         &self,
         fence: CurrentCharacterGameplayFence,
@@ -475,4 +477,26 @@ pub trait MovementHost: Sync {
         runtime: &ChannelRuntimeV1,
         position: MovementLocalPosition,
     ) -> Option<WorldSpatialObservation>;
+    fn checkpoint_equipment_clock(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+    ) -> impl Future<Output = Result<(), ClockCheckpointError>>;
+    fn commit_moved_imbuements(&self, session: GameSessionId, removed: &[[u8; 16]]);
+    fn equipment_move_imbuement_debits(
+        &self,
+        session: GameSessionId,
+        removed: &[[u8; 16]],
+    ) -> Vec<ImbuementElapsed>;
+    fn refresh_clock_equipment_effects(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        fence: CurrentCharacterItemFence,
+        house: bool,
+    ) -> impl Future<Output = Result<bool, ClockCheckpointError>>;
+    fn task_board_lane_after_kills(
+        &self,
+    ) -> impl Future<Output = CheckoutOutcome<Option<SpellLanePermit>>>;
 }

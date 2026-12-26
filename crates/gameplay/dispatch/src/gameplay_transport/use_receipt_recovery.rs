@@ -22,9 +22,7 @@ mod house_guild_command;
 pub(super) use house_guild_command::HouseGuildCommandReceipt;
 
 #[cfg(test)]
-tokio::task_local! {
-    pub(super) static MOVE_RECOVERY_TERMINAL_BUSY: std::cell::Cell<Option<super::HolderBusy>>;
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::use_receipt_recovery::MOVE_RECOVERY_TERMINAL_BUSY;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn settle_pending_world_use_before_release(

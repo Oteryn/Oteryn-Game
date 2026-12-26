@@ -50,7 +50,8 @@ fn house_move_checkout_and_receipt_failures_have_distinct_exits() {
     assert!(retry.contains("write.is_not_issued()"));
     assert!(retry.contains("ItemMutationReceipt::UnissuedMove"));
 
-    let equipment = include_str!("equipment_move.rs");
+    let equipment =
+        include_str!("../../../dispatch-movement/src/gameplay_transport/equipment_move.rs");
     let (_, busy) = equipment
         .split_once("super::CheckoutOutcome::Busy(_) if house =>")
         .unwrap_or_default();
@@ -253,7 +254,10 @@ const FIFO_CONSUMERS: &[(&str, &str)] = &[
         "connection/routing/item_move.rs",
         include_str!("connection/routing/item_move.rs"),
     ),
-    ("equipment_move.rs", include_str!("equipment_move.rs")),
+    (
+        "equipment_move.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/equipment_move.rs"),
+    ),
     (
         "loop_move/house_container.rs",
         include_str!("loop_move/house_container.rs"),

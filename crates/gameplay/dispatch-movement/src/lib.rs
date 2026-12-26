@@ -6,6 +6,7 @@
 
 pub mod gameplay_transport;
 
+use oteryn_gameplay_combat::player_lethal;
 use oteryn_gameplay_content::content;
 use oteryn_gameplay_domain::domain;
 use oteryn_gameplay_durability::durability;
