@@ -4,6 +4,7 @@
 //! data-global/scripts/quests/unnatural_selection/movements_mission3_dance_dance_evolution.lua:55-60;
 //! data/scripts/lib/register_achievements.lua:60.
 
+use crate::durability::account_achievement::EARNED_AWARDS;
 use super::DurabilityError;
 use super::account_achievement::{
     AchievementCatalogueLookup, AchievementGrantRequest, AchievementSourceEvent,
@@ -16,7 +17,6 @@ use oteryn_gameplay_quests::quest::{
     world_callbacks::{Callback, NativeRule},
 };
 
-const ACHIEVEMENT: &str = "oteryn:achievement/talented_dancer";
 
 fn is_dance(callback: &Callback) -> bool {
     callback.quest == unnatural_selection::QUEST
@@ -38,7 +38,7 @@ pub(super) fn prepare(
     )
     .map_err(|_| DurabilityError::InvalidStoredState)?;
     let entry = entries
-        .get(ACHIEVEMENT)
+        .get(EARNED_AWARDS.dance)
         .ok_or(DurabilityError::InvalidStoredState)?;
     let catalogue = if entry.retired {
         AchievementCatalogueLookup::Retired
@@ -48,7 +48,7 @@ pub(super) fn prepare(
         }
     };
     Ok(Some(AchievementGrantRequest {
-        achievement_key: ACHIEVEMENT.into(),
+        achievement_key: EARNED_AWARDS.dance.into(),
         catalogue,
         source: AchievementSourceEvent {
             kind: "oteryn:quest-unnatural-dance".into(),
@@ -165,7 +165,7 @@ mod tests {
             &oteryn_gameplay_progression::achievement_catalogue::SHARDS,
         )
         .map_err(|error| format!("{error:?}"))?;
-        let entry = entries.get(ACHIEVEMENT).ok_or("Talented Dancer missing")?;
+        let entry = entries.get(EARNED_AWARDS.dance).ok_or("Talented Dancer missing")?;
         assert_eq!(entry.name, "Talented Dancer");
         assert!(!entry.retired);
         Ok(())

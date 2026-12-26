@@ -2,6 +2,7 @@
 //! docs/reference/content-prep/arena-rules-content-1/admission-evidence/
 //! tibiadrome-reference-evidence.json:10-852. Crystal 201189f and Canary
 //! 47dfd51 contain no Drome lifecycle. Choices below fill only those missing owners.
+use crate::durability::account_achievement::EARNED_AWARDS;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence,
@@ -630,7 +631,7 @@ async fn grant_cosmetic(
         super::account_achievement::grant_missing(
             tx,
             fence.character_id,
-            &["oteryn:achievement/phantastic"],
+            &[EARNED_AWARDS.phant],
             "oteryn:tibiadrome-shop",
             &id,
         )

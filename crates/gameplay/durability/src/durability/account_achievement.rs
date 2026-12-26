@@ -1146,3 +1146,30 @@ static DEATH_AWARDS: std::sync::LazyLock<DeathAwards> = std::sync::LazyLock::new
 fn loads_death_awards() {
     assert!(DEATH_AWARDS.creatures.iter().all(|key| key.starts_with("oteryn:creature.")));
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct EarnedAwards {
+    pub(in crate::durability) monk: &'static str,
+    pub(in crate::durability) lost_palace: &'static str,
+    pub(in crate::durability) wrath: &'static str,
+    pub(in crate::durability) dance: &'static str,
+    pub(in crate::durability) thornfire: &'static str,
+    pub(in crate::durability) taming: &'static str,
+    pub(in crate::durability) basin: &'static str,
+    pub(in crate::durability) all_basins: &'static str,
+    pub(in crate::durability) fire_earth: &'static str,
+    pub(in crate::durability) phant: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static EARNED_AWARDS: std::sync::LazyLock<EarnedAwards> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/quests/earned-achievements.json"))
+        .expect("invalid quests/earned-achievements.json")
+});
+
+#[test]
+fn loads_earned_awards() {
+    assert!(EARNED_AWARDS.basin != EARNED_AWARDS.all_basins);
+}

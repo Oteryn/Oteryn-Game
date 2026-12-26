@@ -8,15 +8,24 @@ use oteryn_gameplay_quests::quest::reward_callbacks::PROVENANCE;
 use sqlx::types::Uuid;
 
 // These existing earned mappings each cover both Discoverer appearances (1094/1095).
-const DISCOVERER: [&str; 3] = [
-    "oteryn:outfit.discoverer/quest-grant/0",
-    "oteryn:outfit.discoverer/quest-grant/1",
-    "oteryn:outfit.discoverer/quest-grant/2",
-];
-const ACHIEVEMENTS: [&str; 2] = [
-    "oteryn:achievement/widely_travelled",
-    "oteryn:achievement/measuring_the_world",
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'static"))]
+struct Milestones {
+    outfits: [&'static str; 3],
+    achievements: [&'static str; 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static MILESTONES: std::sync::LazyLock<Milestones> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/cyclopedia/discovery-milestones.json"))
+        .expect("invalid cyclopedia/discovery-milestones.json")
+});
+
+#[test]
+fn loads_milestones() {
+    assert!(MILESTONES.achievements.iter().all(|key| key.starts_with("oteryn:achievement/")));
+}
 
 pub(super) async fn reconcile(
     tx: &mut Type2Transaction<'_>,
@@ -37,8 +46,8 @@ pub(super) async fn reconcile(
          WHERE c.character_id=$1",
     )
     .bind(character)
-    .bind(DISCOVERER.as_slice())
-    .bind(ACHIEVEMENTS.as_slice())
+    .bind(MILESTONES.outfits.as_slice())
+    .bind(MILESTONES.achievements.as_slice())
     .fetch_optional(&mut ***tx)
     .await?;
     let Some((text, account, outfits, achievements)) = row else {
@@ -54,10 +63,10 @@ pub(super) async fn reconcile(
     let all = mains.is_complete();
     let outfit_count = 1 + usize::from(halfway) + usize::from(all);
     let achievement_count = 1 + usize::from(all);
-    if DISCOVERER[..outfit_count]
+    if MILESTONES.outfits[..outfit_count]
         .iter()
         .all(|key| outfits.iter().any(|outfit| outfit == key))
-        && ACHIEVEMENTS[..achievement_count]
+        && MILESTONES.achievements[..achievement_count]
             .iter()
             .all(|key| achievements.iter().any(|achievement| achievement == key))
     {
@@ -81,13 +90,13 @@ pub(super) async fn reconcile(
     .bind(PROVENANCE)
     .bind(character)
     .bind(event)
-    .bind(&DISCOVERER[..outfit_count])
+    .bind(&MILESTONES.outfits[..outfit_count])
     .execute(&mut ***tx)
     .await?;
     grant_missing(
         tx,
         fence.character_id,
-        &ACHIEVEMENTS[..achievement_count],
+        &MILESTONES.achievements[..achievement_count],
         "oteryn:cyclopedia-discovery",
         &request.occurrence,
     )

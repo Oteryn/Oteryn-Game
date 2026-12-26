@@ -1,4 +1,5 @@
 //! Settle the two personal palace milestones in either completion order.
+use crate::durability::account_achievement::EARNED_AWARDS;
 use super::{CharacterId, DurabilityError};
 
 pub(super) const REPORT: &str = "oteryn:quest-npc/lost-brother/tarun/report";
@@ -24,7 +25,7 @@ pub(super) async fn earn(
         super::super::account_achievement::grant_missing(
             tx,
             character,
-            &["oteryn:achievement/lost_palace_raider"],
+            &[EARNED_AWARDS.lost_palace],
             "oteryn:lost-palace-raider",
             &event,
         )

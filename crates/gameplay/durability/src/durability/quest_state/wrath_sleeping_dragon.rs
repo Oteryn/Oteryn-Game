@@ -1,5 +1,6 @@
 //! Crystal 201189f a_sleeping_dragon.lua:185-198: Wayfarer and the two
 //! quest stores are one completion, never separate best-effort rewards.
+use crate::durability::account_achievement::EARNED_AWARDS;
 use super::super::DurabilityError;
 use super::super::account_achievement::{
     AchievementCatalogueLookup, AchievementGrantRequest, AchievementSourceEvent,
@@ -18,7 +19,7 @@ pub(super) fn prepare(
     if !matches!(request.cause, QuestCause::Command(_)) {
         return Err(DurabilityError::InvalidStoredState);
     }
-    let key = "oteryn:achievement/wayfarer";
+    let key = EARNED_AWARDS.wrath;
     let entries = oteryn_gameplay_progression::achievement_catalogue::parse_shards(
         &oteryn_gameplay_progression::achievement_catalogue::SHARDS,
     )

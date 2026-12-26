@@ -229,12 +229,12 @@ impl<'a> QuestOutfitGrant<'a> {
     fn key(self) -> &'a str {
         match self {
             Self::EncounterBase(key) => key,
-            Self::AncientAucarSecondAddon => "oteryn:outfit.ancient_aucar/quest-grant/2",
-            Self::FiendSlayer => "oteryn:outfit.fiend_slayer/quest-grant/0",
-            Self::FormalDress => "oteryn:outfit.formal_dress/quest-grant/0",
-            Self::Revenant => "oteryn:appearance-grant/quest/soul-war/revenant-base",
+            Self::AncientAucarSecondAddon => OUTFIT_GRANTS.aucar,
+            Self::FiendSlayer => OUTFIT_GRANTS.fiend_slayer,
+            Self::FormalDress => OUTFIT_GRANTS.formal_dress,
+            Self::Revenant => OUTFIT_GRANTS.revenant,
             Self::DecayingDefender => {
-                "oteryn:appearance-grant/quest/rotten-blood/decaying-defender-base"
+                OUTFIT_GRANTS.defender
             }
         }
     }
@@ -394,4 +394,26 @@ mod tests {
         assert!(identity(character(1)?, &[1; 256], QuestOutfitGrant::Revenant.key()).is_ok());
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OutfitGrants {
+    aucar: &'static str,
+    fiend_slayer: &'static str,
+    formal_dress: &'static str,
+    revenant: &'static str,
+    defender: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static OUTFIT_GRANTS: std::sync::LazyLock<OutfitGrants> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/cosmetics/quest-grants.json"))
+        .expect("invalid cosmetics/quest-grants.json")
+});
+
+#[test]
+fn loads_outfit_grants() {
+    assert!(OUTFIT_GRANTS.revenant != OUTFIT_GRANTS.defender);
 }

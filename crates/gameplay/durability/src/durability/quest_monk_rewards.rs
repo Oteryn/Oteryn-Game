@@ -1,4 +1,5 @@
 //! Shrine reward composition. Quest owns entitlement, MINT owns item delivery.
+use crate::durability::account_achievement::EARNED_AWARDS;
 use super::account_achievement::{
     AchievementCatalogueLookup, AchievementGrantRequest, AchievementSourceEvent,
     FencedGrantingCharacter, record_achievement_grant,
@@ -21,7 +22,7 @@ pub(super) fn prepare(
     {
         return Ok(None);
     }
-    let key = "oteryn:achievement/hope_of_the_merudri";
+    let key = EARNED_AWARDS.monk;
     let entries = oteryn_gameplay_progression::achievement_catalogue::parse_shards(
         &oteryn_gameplay_progression::achievement_catalogue::SHARDS,
     )

@@ -1,4 +1,5 @@
 //! Shared World credit joins the ordinary carried-craft and terrain transaction.
+use crate::durability::account_achievement::EARNED_AWARDS;
 use super::*;
 use oteryn_gameplay_world_change::phase;
 
@@ -90,7 +91,7 @@ pub(super) async fn record_extinction(
     .fetch_one(&mut ***tx).await?;
     if release && progress >= i64::from(phase::FIREFIGHTER_GOAL) {
         super::super::account_achievement::grant_missing(
-            tx, fence.character_id, &["oteryn:achievement/firefighter"],
+            tx, fence.character_id, &[EARNED_AWARDS.thornfire],
             "thornfire_extinguish", &super::super::item_mint::uuid_text(event)?,
         ).await?;
     }
