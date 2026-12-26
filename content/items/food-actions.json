@@ -1,0 +1,14 @@
+{
+  "units": {
+    "oteryn:item.tibia.i15795": 0,
+    "oteryn:item.tibia.i48255": 125,
+    "oteryn:item.tibia.i48508": 125,
+    "oteryn:item.tibia.i48256": 605,
+    "oteryn:item.tibia.i48273": 185,
+    "oteryn:item.tibia.i48509": 120,
+    "oteryn:item.tibia.i48511": 120,
+    "oteryn:item.tibia.i48544": 124
+  },
+  "empty_speech": "Phew!",
+  "speech": "Yum."
+}

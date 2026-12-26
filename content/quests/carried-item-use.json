@@ -1,0 +1,35 @@
+{
+  "reload": [
+    16255,
+    16257
+  ],
+  "recover": [
+    27655,
+    27657
+  ],
+  "repair": "oteryn:item.tibia.i15703",
+  "matchmaker": "oteryn:item.tibia.i15801",
+  "damaged": [
+    15796,
+    15712
+  ],
+  "repair_stage": 1,
+  "repair_limit": 5,
+  "match_stage": 1,
+  "matched": 1,
+  "repair_message": "This is no damaged crystal!",
+  "match_message": "This is not the crystal you're looking for!",
+  "horns": [
+    "oteryn:item.tibia.i7140",
+    "oteryn:item.tibia.i7141"
+  ],
+  "hotkeys": [
+    "oteryn:item.tibia.i19205",
+    "oteryn:item.tibia.i22865"
+  ],
+  "mission_crystal_keeper": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_crystal_keeper",
+  "repaired_crystal_count": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/repaired_crystal_count",
+  "mission_matchmaker": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_matchmaker",
+  "matchmaker_status": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/matchmaker_status",
+  "matchmaker_id_needed": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/matchmaker_id_needed"
+}

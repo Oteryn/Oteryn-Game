@@ -2,6 +2,76 @@
 pub(super) mod capture_commit;
 pub(super) mod quest_targets;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToolBindings {
+    #[serde(rename = "capture")]
+    _capture: serde::de::IgnoredAny,
+    corpse_tool: String,
+    #[serde(rename = "night_message")]
+    _night_message: serde::de::IgnoredAny,
+    #[serde(rename = "tracking")]
+    _tracking: serde::de::IgnoredAny,
+    thermometer: String,
+    #[serde(rename = "melted")]
+    _melted: serde::de::IgnoredAny,
+    #[serde(rename = "report")]
+    _report: serde::de::IgnoredAny,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static TOOLS: std::sync::LazyLock<ToolBindings> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/tool-bindings.json"
+    ))
+    .expect("invalid embedded quests/tool-bindings.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_tools() {
+    assert!(!TOOLS.corpse_tool.is_empty() && !TOOLS.thermometer.is_empty());
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CarriedItemUse {
+    reload: [u64; 2],
+    recover: [u64; 2],
+    repair: String,
+    matchmaker: String,
+    damaged: [u16; 2],
+    repair_stage: i64,
+    repair_limit: i64,
+    match_stage: i64,
+    matched: i64,
+    repair_message: String,
+    match_message: String,
+    horns: [String; 2],
+    hotkeys: [String; 2],
+    mission_crystal_keeper: String,
+    repaired_crystal_count: String,
+    mission_matchmaker: String,
+    matchmaker_status: String,
+    matchmaker_id_needed: String,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static CARRIED: std::sync::LazyLock<CarriedItemUse> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/carried-item-use.json"
+    ))
+    .expect("invalid embedded quests/carried-item-use.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_carried() {
+    assert!(CARRIED.reload[0] <= CARRIED.reload[1] && CARRIED.recover[0] <= CARRIED.recover[1]);
+}
+
 use super::ComposedFreshAdmission;
 use super::channel_journal::Corpses;
 use super::connection::{UseCommand, UseOutcome};
@@ -285,7 +355,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Source cosmetic effects remain on the player even when the acquisition
         // item lies on Ground; only its custody proof changes.
-        if matches!(rule.item_id, 27655..=27657) {
+        if (CARRIED.recover[0]..=CARRIED.recover[1]).contains(&u64::from(rule.item_id)) {
             self.schedule_quest_refresh(command.game_session_id);
         }
         let receipt = if let Some(ground) = ground.as_ref() {
@@ -370,20 +440,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if (receipt.fresh || original_pending)
             && receipt.disposition == UseDisposition::Committed
             && receipt.effects["cosmetic"]["consumed"].as_bool() == Some(true)
-            && matches!(
-                receipt.effects["cosmetic"]["source_item_id"].as_u64(),
-                Some(16255..=16257)
-            )
+            && receipt.effects["cosmetic"]["source_item_id"]
+                .as_u64()
+                .is_some_and(|id| (CARRIED.reload[0]..=CARRIED.reload[1]).contains(&id))
         {
             self.reload_quest_copy(request.command.game_session_id())
                 .await;
         }
         if receipt.disposition == UseDisposition::Committed
             && receipt.effects["cosmetic"]["consumed"].as_bool() == Some(true)
-            && matches!(
-                receipt.effects["cosmetic"]["source_item_id"].as_u64(),
-                Some(27655..=27657)
-            )
+            && receipt.effects["cosmetic"]["source_item_id"]
+                .as_u64()
+                .is_some_and(|id| (CARRIED.recover[0]..=CARRIED.recover[1]).contains(&id))
         {
             self.recover_quest_session(request.command.game_session_id())
                 .await;
@@ -552,8 +620,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         };
-        let repair = tool == "oteryn:item.tibia.i15703";
-        if repair && matches!(appearance, 15796 | 15712) {
+        let repair = tool == CARRIED.repair;
+        if repair && CARRIED.damaged.contains(&appearance) {
             return Ok(None);
         }
         let fence = command.item_fence.ok_or(())?;
@@ -563,25 +631,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|_| ())?;
         let catalogue = self.quest_catalogue.as_deref().ok_or(())?;
-        let progress = |name: &str| {
-            let key = format!("oteryn:quest-progress/quest/u9_60/bigfoots_burden/{name}");
+        let progress = |key: &str| {
             snapshot
                 .tracks()
-                .get(&key)
+                .get(key)
                 .copied()
-                .or_else(|| catalogue.track(&key).map(|t| t.initial))
+                .or_else(|| catalogue.track(key).map(|t| t.initial))
         };
         let message = if repair
-            && progress("mission_crystal_keeper") == Some(1)
-            && progress("repaired_crystal_count").is_some_and(|count| count < 5)
+            && progress(&CARRIED.mission_crystal_keeper) == Some(CARRIED.repair_stage)
+            && progress(&CARRIED.repaired_crystal_count)
+                .is_some_and(|count| count < CARRIED.repair_limit)
         {
-            "This is no damaged crystal!"
+            &CARRIED.repair_message
         } else if !repair
-            && progress("mission_matchmaker") == Some(1)
-            && progress("matchmaker_status").is_some_and(|status| status != 1)
-            && progress("matchmaker_id_needed").is_some_and(|id| id != i64::from(appearance))
+            && progress(&CARRIED.mission_matchmaker) == Some(CARRIED.match_stage)
+            && progress(&CARRIED.matchmaker_status).is_some_and(|status| status != CARRIED.matched)
+            && progress(&CARRIED.matchmaker_id_needed).is_some_and(|id| id != i64::from(appearance))
         {
-            "This is not the crystal you're looking for!"
+            &CARRIED.match_message
         } else {
             return Ok(None);
         };
@@ -721,17 +789,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
             .chain(inventory.equipment.iter().filter(|item| {
                 intent.use_with_map_item.is_some()
-                    && item.definition.production_key == "oteryn:item.tibia.i7532"
+                    && item.definition.production_key == TOOLS.corpse_tool
             }))
             .find(|item| item.item_instance_id == source)
         else {
             return Ok(None);
         };
         let tool = item.definition.production_key.as_str();
-        if matches!(
-            tool,
-            "oteryn:item.tibia.i15703" | "oteryn:item.tibia.i15801"
-        ) && let Some(used_on) = &intent.use_with_map_item
+        if (tool == CARRIED.repair || tool == CARRIED.matchmaker)
+            && let Some(used_on) = &intent.use_with_map_item
             && let Some(disposition) = self
                 .bigfoot_tool_feedback(request, tool, views, used_on, target, inventory)
                 .await?
@@ -748,12 +814,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         }
         let source = item.item_instance_id;
-        if disguise_only
-            && matches!(
-                item.definition.production_key.as_str(),
-                "oteryn:item.tibia.i7140" | "oteryn:item.tibia.i7141"
-            )
-        {
+        if disguise_only && CARRIED.horns.contains(&item.definition.production_key) {
             use crate::map::view::{MapFacts, placement_key};
             use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 
@@ -810,12 +871,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 intent.target,
                 oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(_)
             )
-            && matches!(
-                item.definition.production_key.as_str(),
-                "oteryn:item.tibia.i19205"
-                    | "oteryn:item.tibia.i19206"
-                    | "oteryn:item.tibia.i22865"
-            )
+            && (tool == TOOLS.thermometer
+                || CARRIED.hotkeys.contains(&item.definition.production_key))
         {
             return Box::pin(self.use_carried_quest_item(
                 actor,
