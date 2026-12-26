@@ -165823,8 +165823,8 @@
       "slot_source": "primary_client",
       "binding_status": "CLIENT_AND_CANONICAL_NAME",
       "identity_evidence": {
-        "canonical_path": "content/items/definitions/items-34000-34241.json",
-        "canonical_definition_sha256": "667b20ebe12bc7e744cad02f28b2910f242b12756510362c33c4c53b1d2857ad",
+        "canonical_path": "content/items/definitions/items-34000-34242.json",
+        "canonical_definition_sha256": "220c71413ff10bc65b618890808228dde8357d72206698cbde6181840c918a03",
         "canonical_name": "sailor's backpack"
       },
       "allowed_types": {
