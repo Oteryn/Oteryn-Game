@@ -54,7 +54,7 @@ pub(in crate::durability) fn check(value: &OneItemTimedRepairV1) -> Result<(), A
         || row_before.charges.is_some()
         || row_before.remaining_ms.is_some()
         || row_after.charges.is_some()
-        || row_after.remaining_ms != Some(14_400_000)
+        || row_after.remaining_ms != Some(super::purchase_cause::PRICES.repair_ms)
     {
         return Err(AuditError::InvalidInput);
     }
@@ -75,4 +75,9 @@ pub(super) fn check_usage(usage: &TransactionResourceUsage) -> Result<(), AuditE
         return Err(AuditError::CapacityExceeded);
     }
     Ok(())
+}
+
+pub(in crate::durability) fn repair_terms() -> (&'static str, &'static str, u64, u64) {
+    let prices = &super::purchase_cause::PRICES;
+    (prices.broken, prices.repaired, prices.repair_ms, prices.repair)
 }

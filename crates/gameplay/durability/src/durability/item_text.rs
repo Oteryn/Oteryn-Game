@@ -257,12 +257,9 @@ fn qualified_text<'a>(
     policy: &MailTextPolicy,
     request: &'a ItemTextWriteRequest,
 ) -> Result<&'a str> {
-    let mail_limit_matches = match policy.definition.production_key.as_str() {
-        "oteryn:item.tibia.i3505" => policy.max_text_length == 1_999,
-        "oteryn:item.tibia.i3507" => policy.max_text_length == 79,
-        "oteryn:item.tibia.i3506" => false,
-        _ => true,
-    };
+    let mail_limit_matches = super::mail_text_policy::mail_limit_matches(
+        &policy.definition.production_key, policy.max_text_length,
+    );
     if policy.definition != request.definition
         || !mail_limit_matches
         || !(1..=4_000).contains(&policy.max_text_length)

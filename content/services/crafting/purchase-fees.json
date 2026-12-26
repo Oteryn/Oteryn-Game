@@ -82,5 +82,6 @@
       30,
       "oteryn:item.tibia.i46626"
     ]
-  ]
+  ],
+  "repair_ms": 14400000
 }

@@ -12,6 +12,40 @@ use crate::durability::item_text::{ItemTextWriteError, MailTextPolicy};
 
 type Result<T> = std::result::Result<T, ItemTextWriteError>;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MailSupplies {
+    pub(super) letter: &'static str,
+    pub(super) stamped_letter: &'static str,
+    pub(super) parcel: &'static str,
+    pub(super) stamped_parcel: &'static str,
+    label: &'static str,
+    letter_limit: u32,
+    label_limit: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(super) static MAIL_SUPPLIES: std::sync::LazyLock<MailSupplies> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/items/mail-supplies.json"))
+        .expect("invalid items/mail-supplies.json")
+});
+
+#[test]
+fn loads_mail_supplies() {
+    assert!((1..=4_000).contains(&MAIL_SUPPLIES.letter_limit) && (1..=4_000).contains(&MAIL_SUPPLIES.label_limit));
+}
+
+pub(super) fn mail_limit_matches(key: &str, maximum: u32) -> bool {
+    if key == MAIL_SUPPLIES.letter {
+        maximum == MAIL_SUPPLIES.letter_limit
+    } else if key == MAIL_SUPPLIES.label {
+        maximum == MAIL_SUPPLIES.label_limit
+    } else {
+        key != MAIL_SUPPLIES.stamped_letter
+    }
+}
+
 pub trait NativeGameplayMailTextPolicyExt {
     fn mail_text_policy(&self, definition: &TypedDefinitionRef) -> Result<MailTextPolicy>;
 }
@@ -79,12 +113,7 @@ fn qualified_profile(
         return Err(ItemTextWriteError::NotWritable);
     };
     // MAIL keeps its accepted limits even if a mismatched content profile is supplied.
-    let mail_limit_matches = match requested.production_key.as_str() {
-        "oteryn:item.tibia.i3505" => maximum == 1_999,
-        "oteryn:item.tibia.i3507" => maximum == 79,
-        "oteryn:item.tibia.i3506" => false, // stamped letter
-        _ => true,
-    };
+    let mail_limit_matches = mail_limit_matches(&requested.production_key, maximum);
     if definition.family != "Item"
         || definition.family != requested.family
         || definition.production_key != requested.production_key
@@ -103,7 +132,7 @@ fn qualified_profile(
                     && text.max_text_length == ReferenceItemField::Known(maximum)
                     && (matches!(text.write_once_target, ReferenceItemField::NotApplicable)
                         || matches!(&text.write_once_target, ReferenceItemField::Known(target)
-                            if !matches!(requested.production_key.as_str(), "oteryn:item.tibia.i3505" | "oteryn:item.tibia.i3507")
+                            if ![MAIL_SUPPLIES.letter, MAIL_SUPPLIES.label].contains(&requested.production_key.as_str())
                                 && target.key != requested.production_key && !target.key.is_empty() && !target.revision.is_empty()))
         )
     {

@@ -237,12 +237,13 @@ impl crate::durability::DurabilityRoot {
                 .bind(item.as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
             let Some(row) = row else { return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)); };
             let key: String = row.try_get("definition_production_key")?;
+            use super::mail_text_policy::MAIL_SUPPLIES;
             let (address_text, stamp) = match key.as_str() {
-                "oteryn:item.tibia.i3505" => (row.try_get::<Option<String>,_>("text")?, "oteryn:item.tibia.i3506"),
-                "oteryn:item.tibia.i3503" => {
+                key if key == MAIL_SUPPLIES.letter => (row.try_get::<Option<String>,_>("text")?, MAIL_SUPPLIES.stamped_letter),
+                key if key == MAIL_SUPPLIES.parcel => {
                     let text = sqlx::query_scalar::<_, String>("SELECT t.text FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id) JOIN game_item_texts t USING(item_instance_id) WHERE e.parent_item_instance_id=encode($1,'hex')::uuid AND i.definition_production_key='oteryn:item.tibia.i3507' AND t.text<>'' ORDER BY e.placement_ordinal LIMIT 1")
                         .bind(item.as_slice()).fetch_optional(&mut *tx).await?;
-                    (text, "oteryn:item.tibia.i3504")
+                    (text, MAIL_SUPPLIES.stamped_parcel)
                 }
                 _ => return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)),
             };

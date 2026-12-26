@@ -190,7 +190,8 @@ pub(super) struct PurchaseFees {
     pub(super) grade_up: [u64; 5],
     pub(super) reshape: [u64; 3],
     talisman: u64,
-    repair: u64,
+    pub(super) repair: u64,
+    pub(super) repair_ms: u64,
     pub(super) broken: &'static str,
     pub(super) repaired: &'static str,
     // Selector, price index, fragment count and fragment item.

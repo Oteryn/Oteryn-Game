@@ -23,10 +23,11 @@ pub(super) async fn apply(
     let Some(full) = target.full else {
         return Err(TimedWriteError::InvalidInput);
     };
-    if request.definition.definition.production_key != "oteryn:item.tibia.i6530"
-        || target.definition.production_key != "oteryn:item.tibia.i6529"
+    let (broken, repaired, lifetime, price) = crate::durability::item_fee_burn_audit::repair_cause::repair_terms();
+    if request.definition.definition.production_key != broken
+        || target.definition.production_key != repaired
         || full.charges().is_some()
-        || full.remaining_ms() != Some(14_400_000)
+        || full.remaining_ms() != Some(lifetime)
     {
         return Err(TimedWriteError::InvalidInput);
     }
@@ -128,7 +129,7 @@ pub(super) async fn apply(
             occurrence: request.transaction_id,
             repair: Box::new(audit),
         },
-        fee_gold_units: 10_000,
+        fee_gold_units: price,
         transaction_id: request.transaction_id,
         event_id: request.event_id,
         occurred_at_unix_ms: request.occurred_at_unix_ms,
@@ -166,6 +167,6 @@ pub(super) async fn apply(
         charges: None,
         remaining_ms: full.remaining_ms(),
         retired: false,
-        fee_gold: 10_000,
+        fee_gold: price,
     })
 }
