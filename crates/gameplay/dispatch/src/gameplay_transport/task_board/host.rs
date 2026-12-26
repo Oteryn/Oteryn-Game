@@ -47,7 +47,6 @@ pub(in crate::gameplay_transport) use super::super::npc_command::bank_coin_defin
 pub(in crate::gameplay_transport) use super::super::npc_trade_command::{derived, unix_ms_now};
 pub(in crate::gameplay_transport) use super::super::owner_copy::{Part, Whose};
 pub(in crate::gameplay_transport) use super::super::paced_movement::underwater_drown::underwater;
-pub(in crate::gameplay_transport) use super::super::proficiency_checkpoint::ProficiencyCheckpoint;
 pub(in crate::gameplay_transport) use super::super::pvp_live::pz_blocked;
 pub(in crate::gameplay_transport) use super::super::quest_callbacks::step_command;
 pub(in crate::gameplay_transport) use super::super::quest_stage_events::commit_keys;

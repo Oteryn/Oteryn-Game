@@ -1,13 +1,20 @@
 //! The background task that saves the list. Each stream has one save at a time, the same one again
 //! until its result is known. With one write connection there is one stream; with more, saves that
 //! share no owner are on their way at once ([`List::cut`]).
-use super::list::{List, Settled};
-use super::{ChannelJournal, Kinds, new_id};
+
+use super::ChannelJournal;
+use super::Kinds;
+use super::list::List;
+use super::list::Settled;
+use super::new_id;
 use crate::domain::CharacterId;
-use crate::durability::channel_batch::{
-    ChannelSave, ChannelStore, OpenFailure, SAVE_STREAMS, SaveRefusalReason,
-};
-use crate::durability::character_revision_sequencer::{CharacterRevisionSequencer, RevisionSlot};
+use crate::durability::channel_batch::ChannelSave;
+use crate::durability::channel_batch::ChannelStore;
+use crate::durability::channel_batch::OpenFailure;
+use crate::durability::channel_batch::SAVE_STREAMS;
+use crate::durability::channel_batch::SaveRefusalReason;
+use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
+use crate::durability::character_revision_sequencer::RevisionSlot;
 use oteryn_foundation::CancellationToken;
 use std::collections::BTreeSet;
 use std::pin::Pin;

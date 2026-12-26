@@ -27,6 +27,10 @@ use oteryn_simulation_determinism::{
 };
 use sha2::{Digest, Sha256};
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::{
+    ConsumableReceipt, DrinkCondition, DrinkEffect, Effect, RetainedConsumable,
+};
+
 use super::ComposedFreshAdmission;
 use super::actor_spell::ChannelSpellStates;
 use super::connection::{EarnedNotice, UseCommand, UseOutcome};
@@ -54,10 +58,9 @@ use crate::durability::item_use::{
     ItemUseError, ItemUseFlaskPlan, ItemUseInventory, ItemUseKind, ItemUseOutcome, ItemUseRequest,
 };
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::foundation::{
-    ApplicationFacts, CommandId, CommandRef, ConditionDefinition, ConditionSourceKind,
-    DamageSchedule,
-};
+#[cfg(test)]
+use crate::foundation::DamageSchedule;
+use crate::foundation::{ApplicationFacts, CommandId, CommandRef, ConditionSourceKind};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1};
 use crate::interaction_chest_use::entry_chest;
 use crate::spell::Vocation;
@@ -463,19 +466,6 @@ pub(super) fn hireling_refusal(
         .map(|(_, result)| result)
 }
 
-/// What a known commit applies.
-#[derive(Clone)]
-pub(super) enum Effect {
-    Food {
-        seconds: u16,
-        speech: Option<&'static str>,
-    },
-    Potion {
-        restores: Vec<ReferencePotionRestore>,
-        percent: u64,
-    },
-}
-
 /// Crystal 201189f8, data/scripts/actions/items/foods.lua:101,127-133,144-154.
 /// These actions use the donor's food units (12 seconds each) and eat speech.
 fn crystal_food(definition: &TypedDefinitionRef) -> Option<Effect> {
@@ -498,38 +488,9 @@ fn crystal_food(definition: &TypedDefinitionRef) -> Option<Effect> {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct DrinkEffect {
-    restore: Option<ReferencePotionRestore>,
-    condition: Option<DrinkCondition>,
-}
-
-#[derive(Debug, Clone)]
-enum DrinkCondition {
-    Drunk,
-    Poison { dawnport: bool },
-}
-
-#[derive(Debug, Clone)]
 struct RetainedStaminaExtension {
     request: ItemUseRequest,
     wire: Vec<u8>,
-}
-
-pub(super) struct RetainedConsumable {
-    pub(super) fence: CurrentCharacterItemFence,
-    pub(super) receipt: ConsumableReceipt,
-}
-
-pub(super) enum ConsumableReceipt {
-    Fluid(ItemFluidRequest, Option<DrinkEffect>),
-    WealthDuplex(ItemUseRequest),
-    KooldownAid,
-    ItemUse(ItemUseRequest, Option<Effect>, bool),
-    ConditionPotion,
-    RottenEssence(
-        crate::durability::character_progression::CurrentCharacterGameplayFence,
-        crate::durability::quest_state::rotten_essence::RottenEssenceUse,
-    ),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -2798,45 +2759,6 @@ fn drink_effect(fluid: u8, dawnport: bool) -> DrinkEffect {
             6 => Some(DrinkCondition::Poison { dawnport }),
             _ => None,
         },
-    }
-}
-
-impl DrinkCondition {
-    fn definition(&self, health: u32) -> Option<ConditionDefinition> {
-        match self {
-            Self::Drunk => ConditionDefinition::new(
-                "crystal:fluid.drunk",
-                1,
-                crate::domain::condition::ConditionValues::TimedStatus {
-                    kind: crate::domain::condition::StatusKind::Drunk,
-                    duration_ms: 60_000,
-                },
-            ),
-            // Crystal 201189f8 data-global/scripts/actions/other/fluids.lua:48-87.
-            Self::Poison { dawnport } => {
-                let maximum = if *dawnport {
-                    health.checked_sub(10)?.min(120)
-                } else {
-                    120
-                };
-                if maximum == 0 {
-                    return None;
-                }
-                let initial = if maximum < 15 { maximum.isqrt() } else { 5 };
-                ConditionDefinition::new_damage_schedule(
-                    "crystal:fluid.poison",
-                    1,
-                    crate::domain::condition::DotElement::Poison,
-                    DamageSchedule::Decreasing {
-                        minimum: 50.min(maximum),
-                        maximum,
-                        initial: Some(initial),
-                        interval_ms: 4_000,
-                        delayed: true,
-                    },
-                )
-            }
-        }
     }
 }
 

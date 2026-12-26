@@ -8,7 +8,7 @@ checkpoint native source publication	crates/gameplay/durability/src/durability/n
 departed activity ground	crates/gameplay/dispatch/src/gameplay_transport/activity_departed.rs:210	Needs two departed Instances with independently verified Ground custody.
 departed activity participants	crates/gameplay/dispatch/src/gameplay_transport/activity_departed.rs:57	Needs two departed Instances with retained participant return proofs.
 drain due	crates/gameplay/durability/src/durability/item_loop_move/floor_transform/expiry.rs:8	Needs two due floor transforms with distinct custody and retirement evidence.
-drain elemental altar boss unit	crates/gameplay/dispatch/src/gameplay_transport/loop_move/elemental_arrival.rs:49	Needs two authorized altar realizations and visible boss spawn results.
+drain elemental altar boss unit	crates/gameplay/dispatch/src/gameplay_transport/loop_move/elemental_arrival.rs:20	Needs two authorized altar realizations and visible boss spawn results.
 drain native activity attempts	crates/gameplay/dispatch/src/gameplay_transport/native_activity/replay.rs:107	Needs two native attempts with independently controlled admission receipts.
 drain source house dispositions	crates/gameplay/dispatch/src/gameplay_transport/house_move_out.rs:116	Needs two House disposition records and separate custody receipts.
 drain source party deadlines bounded	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:361	Needs two due parties and observable expiry under refusal.

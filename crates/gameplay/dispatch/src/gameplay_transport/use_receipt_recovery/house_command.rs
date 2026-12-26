@@ -1,34 +1,21 @@
 //! Receipt-only settlement for legacy House routes with opaque live failures.
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::use_receipt_recovery::house_command::HouseCommandReceipt;
+
 use super::*;
 use crate::durability::{
     house_hireling::{HirelingLampInput, HirelingReturnInput},
     house_sale::HouseSaleError,
-    item_text::{FrozenItemTextWriteBinding, ItemTextWriteError},
+    item_text::ItemTextWriteError,
     item_transfer::CurrentCharacterItemFence,
     npc_trade::NpcTradeError,
 };
 use oteryn_protocol_oteryn::{
     hireling::{self, management},
-    house_sale::HouseSaleRequest,
     mail::MailOutcome,
-    npc_service::{NpcIntentDisposition, NpcTradeIntent, encode_npc_intent_result},
+    npc_service::{NpcIntentDisposition, encode_npc_intent_result},
     npc_shop::{NpcShopResult, encode_npc_shop_result},
     stash::{StashReply, encode_stash_reply},
 };
-
-pub(in crate::gameplay_transport) enum HouseCommandReceipt {
-    Sale(HouseSaleRequest),
-    Management(management::Request),
-    Hireling(hireling::Request),
-    Mail(FrozenItemTextWriteBinding),
-    HirelingFood([u8; 32]),
-    HirelingPackage([u8; 32]),
-    HirelingReturnLamp([u8; 16]),
-    Bank,
-    NpcTrade(NpcTradeIntent, super::super::npc_trade_command::Mode),
-    Stash(oteryn_protocol_oteryn::stash::StashIntent, Vec<u8>),
-    StashRow(Vec<u8>),
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) fn mark_house_command(

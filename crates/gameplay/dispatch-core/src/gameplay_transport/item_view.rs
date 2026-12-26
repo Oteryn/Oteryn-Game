@@ -149,7 +149,7 @@ pub struct ItemViewContinuity {
 }
 
 impl ItemViewContinuity {
-    pub(super) fn plain_use_binding(self, command_id: u64, handle: ItemHandle) -> Option<[u8; 16]> {
+    pub fn plain_use_binding(self, command_id: u64, handle: ItemHandle) -> Option<[u8; 16]> {
         let (original_command, original_handle, instance) = self.last_plain_use?;
         (original_command == command_id && original_handle == handle).then_some(instance)
     }
@@ -235,9 +235,9 @@ pub struct SessionItemView {
     /// These are historical selection data; writing must revalidate under its own lane.
     pub depot_items: Vec<(u64, [u8; 16])>,
     /// Capability 510: scope of the last page's opaque withdrawal ordinals.
-    pub(super) depot_selection: Option<(u16, u8, u32)>,
+    pub depot_selection: Option<(u16, u8, u32)>,
     /// A move reused a displayed ordinal. Only an explicit browse starts a fresh selection.
-    pub(super) depot_withdraw_needs_browse: bool,
+    pub depot_withdraw_needs_browse: bool,
 }
 
 impl SessionItemView {
@@ -272,7 +272,7 @@ impl SessionItemView {
 
     /// Reserve display ordinals from the session's non-reusing handle counter.
     /// They never enter the generic item-handle lookup table.
-    pub(super) fn reserve_depot_ordinals(&mut self, entries: usize) -> Option<u64> {
+    pub fn reserve_depot_ordinals(&mut self, entries: usize) -> Option<u64> {
         self.table.reserve_ordinals(entries)
     }
 
@@ -580,12 +580,12 @@ impl SessionItemView {
         self.corpse_refresh_pending = self.open.is_some();
     }
 
-    pub(super) fn npc_purchase_attribution_full(&self) -> bool {
+    pub fn npc_purchase_attribution_full(&self) -> bool {
         self.pending_npc_purchase_command_ids.len()
             >= oteryn_protocol_oteryn::MAX_NPC_PURCHASE_COMMAND_IDS
     }
 
-    pub(super) fn record_npc_purchase(&mut self, command_id: u64) {
+    pub fn record_npc_purchase(&mut self, command_id: u64) {
         self.pending_npc_purchase_command_ids.push(command_id);
     }
 
