@@ -18,3 +18,4 @@ use oteryn_gameplay_social::achievement_catalogue;
 use oteryn_gameplay_social::premium;
 use oteryn_gameplay_spell::spell;
 use oteryn_gameplay_world::map;
+use oteryn_gameplay_world::world_runtime;
