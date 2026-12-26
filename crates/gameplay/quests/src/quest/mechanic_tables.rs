@@ -1,10 +1,11 @@
 //! The rows that the native quest mechanics read, from
 //! `content/quests/mechanic-tables/r4_<name>.json`. Each mechanic keeps its rules in its own module.
 use super::{
-    KEY_PREFIX, carried_step, creature_steps, elemental_arrival, elemental_spheres,
-    fire_feathered_native, harm_wards, koshei_amulet, lions_rock, live_targets, quest_scripts,
-    rotten_blood, rottin_walls, shared_switches, side_passages, source_world_objects, staggers,
-    step_hazards, threatened_dreams, use_starts, valid_quest_key, world_callbacks::ground_add,
+    KEY_PREFIX, callback_gates, callback_permits, carried_step, creature_steps, elemental_arrival,
+    elemental_spheres, fire_feathered_native, harm_wards, koshei_amulet, lions_rock, live_targets,
+    quest_scripts, rotten_blood, rottin_walls, shared_switches, side_passages,
+    source_world_objects, staggers, step_hazards, threatened_dreams, use_starts, valid_quest_key,
+    world_callbacks::ground_add,
 };
 use crate::r4_entries::{R4_MECHANIC_TABLES, parse_rows};
 use serde::{Deserialize, Deserializer};
@@ -83,6 +84,8 @@ struct KeyList {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Row {
+    CallbackGate(callback_gates::CallbackGate),
+    CallbackPermit(callback_permits::CallbackPermit),
     CarriedStep(carried_step::Recipe),
     CreatureStep(creature_steps::CreatureStep),
     FireFeatheredOrb(fire_feathered_native::Orb),
@@ -113,6 +116,8 @@ enum Row {
 pub(super) struct Table {
     pub(super) altar_recipes: Vec<elemental_arrival::Recipe>,
     pub(super) altar_rules: Vec<elemental_spheres::SummonRule>,
+    pub(super) callback_gates: Vec<callback_gates::CallbackGate>,
+    pub(super) callback_permits: Vec<callback_permits::CallbackPermit>,
     pub(super) carried_steps: Vec<carried_step::Recipe>,
     pub(super) creature_steps: Vec<creature_steps::CreatureStep>,
     pub(super) fire_feathered_orbs: Vec<fire_feathered_native::Orb>,
@@ -143,6 +148,8 @@ impl Table {
         Self {
             altar_recipes: Vec::new(),
             altar_rules: Vec::new(),
+            callback_gates: Vec::new(),
+            callback_permits: Vec::new(),
             carried_steps: Vec::new(),
             creature_steps: Vec::new(),
             fire_feathered_orbs: Vec::new(),
@@ -180,6 +187,28 @@ impl Table {
     fn insert(&mut self, row: Row) -> Result<(), String> {
         row.check_keys()?;
         match row {
+            Row::CallbackGate(row) => {
+                row.check()?;
+                if self
+                    .callback_gates
+                    .iter()
+                    .any(|known| known.callback == row.callback)
+                {
+                    return Err(format!("duplicate callback {}", row.callback));
+                }
+                self.callback_gates.push(row);
+            }
+            Row::CallbackPermit(row) => {
+                row.check()?;
+                if self
+                    .callback_permits
+                    .iter()
+                    .any(|known| known.callback == row.callback)
+                {
+                    return Err(format!("duplicate callback {}", row.callback));
+                }
+                self.callback_permits.push(row);
+            }
             Row::CarriedStep(row) => self.carried_steps.push(row),
             Row::CreatureStep(row) => {
                 row.check()?;
@@ -323,8 +352,9 @@ impl Table {
     }
 
     /// A mechanic that addresses its rows by number needs exactly that many, and every kind but
-    /// `creature_step`, `ground_add`, `harm_ward`, `live_target`, `quest_script`, `side_passage`,
-    /// `stagger`, `step_hazard`, `timed_toggle` and `use_start` and every list needs a row.
+    /// `callback_gate`, `callback_permit`, `creature_step`, `ground_add`, `harm_ward`,
+    /// `live_target`, `quest_script`, `side_passage`, `stagger`, `step_hazard`, `timed_toggle` and
+    /// `use_start` and every list needs a row.
     fn check_complete(&self) -> Result<(), String> {
         for (kind, rows, wanted) in [
             (
@@ -373,6 +403,8 @@ impl Row {
         const ITEM: &str = "item.tibia.i";
         const PROGRESS: &str = "quest-progress/";
         match self {
+            Self::CallbackGate(row) => check_key(row.callback, CALLBACK),
+            Self::CallbackPermit(row) => check_key(row.callback, CALLBACK),
             Self::CarriedStep(row) => check_all([(row.key, CALLBACK), (row.item, ITEM)]),
             Self::CreatureStep(row) => check_all([
                 (row.key.as_str(), "creature-step/"),

@@ -335,6 +335,21 @@ impl LibraryEncounter {
         fight.answer(runtime, player, words)
     }
 
+    /// Whether the desk would release the boss for this player of the fight now.
+    pub fn desk_waits(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        player: ExactActorRef,
+        session: GameSessionId,
+        position: MovementLocalPosition,
+    ) -> bool {
+        self.phase.current(runtime).is_ok()
+            && self.phase.participants.contains(&(player, session))
+            && runtime.player_control_facts(player, session).is_ok()
+            && position == FormFight::desk()
+            && matches!(&self.mechanic, Mechanic::Forms(fight) if fight.waits_for_desk())
+    }
+
     pub fn unleash_desk(
         &mut self,
         runtime: &ChannelRuntimeV1,
@@ -342,11 +357,7 @@ impl LibraryEncounter {
         session: GameSessionId,
         position: MovementLocalPosition,
     ) -> bool {
-        if self.phase.current(runtime).is_err()
-            || !self.phase.participants.contains(&(player, session))
-            || runtime.player_control_facts(player, session).is_err()
-            || position != FormFight::desk()
-        {
+        if !self.desk_waits(runtime, player, session, position) {
             return false;
         }
         let Mechanic::Forms(fight) = &mut self.mechanic else {

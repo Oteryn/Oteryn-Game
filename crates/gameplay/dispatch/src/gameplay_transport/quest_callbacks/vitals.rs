@@ -8,7 +8,9 @@ use oteryn_gameplay_domain::domain::condition::DotElement;
 use oteryn_gameplay_foundation::foundation::condition::{
     ApplicationFacts, ConditionDefinition, DamageSchedule,
 };
-use oteryn_gameplay_quests::quest::step_hazards::{self, StepArming, StepHazard, StepPoison};
+use oteryn_gameplay_quests::quest::step_hazards::{
+    self, StepArming, StepHazard, StepOutfit, StepPoison,
+};
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
@@ -230,6 +232,14 @@ fn strike(
                 map.facts.emit_movement_effect(at, effect);
             }
         }
+        if let Some(outfit) = &hazard.outfit
+            && dress(states, runtime, (actor, session), outfit, movement)
+        {
+            struck = true;
+            if let Some(effect) = outfit.effect {
+                map.facts.emit_movement_effect(at, effect);
+            }
+        }
         for position in hazard.leaves.iter().flat_map(|leaves| &leaves.positions) {
             let left = hazard.leaves.as_ref().map_or(0, |leaves| leaves.appearance);
             struck |= map
@@ -238,6 +248,29 @@ fn strike(
         }
     }
     struck
+}
+
+/// Gives one player another look for a while, as a costume does; an earlier look is replaced.
+fn dress(
+    states: &mut ChannelSpellStates,
+    runtime: &ChannelRuntimeV1,
+    (actor, session): (ExactActorRef, GameSessionId),
+    outfit: &StepOutfit,
+    now_us: u64,
+) -> bool {
+    if states.is_dead(actor) {
+        return false;
+    }
+    let next = states.get(runtime, actor, session).and_then(|state| {
+        crate::spell::actor_conditions::stage_item_costume(
+            state,
+            outfit.look_type.into(),
+            outfit.duration_ms,
+            now_us / 1_000,
+        )
+        .ok()
+    });
+    next.is_some_and(|next| states.commit(runtime, actor, session, next))
 }
 
 /// Counts the ground, the objects and the creatures of the arming tile. Items that a player
@@ -565,6 +598,59 @@ mod tests {
         let after = read(&states)?;
         assert_eq!(before.1, None);
         assert_eq!(after, (before.0, Some("environment.step_poison".into())));
+        Ok(())
+    }
+
+    /// Crystal movements_mazzinor.lua:1-15: look 1065 for thirty seconds and no hit.
+    #[test]
+    fn a_vortex_changes_the_look_for_its_time() -> TestResult<()> {
+        let world = door_world()?;
+        let mut world_id = [1; 16];
+        (world_id[6], world_id[8]) = (0x70, 0x80);
+        let room = crate::content::qualify_native_entry_room(WorldId::decode(&world_id)?)?;
+        let cells = world.movement_cells(room.movement_cells())?;
+        let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
+            return Err("bundle cells".into());
+        };
+        let (runtime, actor, session) = runtime_with_player(0x76);
+        let mut states = ChannelSpellStates::default();
+        let health = states
+            .initialize(
+                &runtime,
+                actor,
+                session,
+                FACTS,
+                (0, 0),
+                SemanticTimeMicros::from_micros(0),
+            )
+            .ok_or("player")?
+            .health;
+        let vortex = serde_json::from_value::<StepHazard>(serde_json::json!({
+            "key": "oteryn:step-hazard/vortex", "appearance": 28673,
+            "outfit": {"look_type": 1065, "duration_ms": 30_000, "effect": 12},
+            "sources": ["fixture"]
+        }))?;
+        let at = TilePos {
+            x: 1,
+            y: 1,
+            floor: -7,
+        };
+        let player = (actor, session);
+        assert!(strike(
+            &mut states,
+            index.map(),
+            &runtime,
+            player,
+            at,
+            &[&vortex],
+            1_000_000,
+        ));
+        let after = states.get(&runtime, actor, session).ok_or("player")?;
+        assert_eq!(after.health, health);
+        let look = |now| after.owned_conditions().outfit_at(now);
+        assert_eq!(look(1_000_000), Some(1065));
+        assert_eq!(look(30_999_999), Some(1065));
+        assert_eq!(look(31_000_000), None);
         Ok(())
     }
 

@@ -1808,6 +1808,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
     }
     let mut keys = BTreeSet::new();
     validate_definition_targets(callbacks)?;
+    super::callback_gates::check_registry(callbacks)?;
     super::live_targets::check_registry(callbacks)?;
     endurance::check_registry(callbacks)?;
     target_range::check_registry(callbacks)?;
@@ -2057,7 +2058,8 @@ fn validate_document(
                 let dangerous_depths = gnome_chart
                     || cartography
                     || super::threatened_dreams::retains_panpipes(callback)
-                    || super::threatened_dreams::fills_light_vessel(callback);
+                    || super::threatened_dreams::fills_light_vessel(callback)
+                    || super::callback_permits::area_tool(callback);
                 callback.trigger != Trigger::Use
                     || callback.actor_kind != ActorKind::Player
                     || !callback.requires_world_admission

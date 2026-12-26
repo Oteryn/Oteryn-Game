@@ -7,6 +7,7 @@ use super::{
 mod admission;
 mod amphoras;
 mod annihilator;
+mod callback_gates;
 mod clear_area;
 mod committed_copy;
 use committed_copy::requires_encounter_copy;
@@ -2356,6 +2357,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if selected_tool.is_none()
             && (resolved.pos.x, resolved.pos.y, resolved.pos.floor) == (32743, 32689, -10)
+            && !callback_gates::replaces_bare_desk()
             && map
                 .overlay
                 .base()
@@ -2965,12 +2967,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Do not refuse here: exact historical receipts remain replayable.
             let _ = self.session_premium_gate(command.game_session_id).await;
         }
+        let player = (actor, command.game_session_id);
+        let at = Position {
+            x: resolved.pos.x,
+            y: resolved.pos.y,
+            floor: resolved.pos.floor,
+        };
+        if !self.gate_admits(callback, player, at).await {
+            return Some(UseOutcome::rejected());
+        }
         let script_turn = CommandId::new(command.command_id).ok().map(|id| {
-            let at = Position {
-                x: resolved.pos.x,
-                y: resolved.pos.y,
-                floor: resolved.pos.floor,
-            };
             let command = CommandRef::new(command.game_session_id, id);
             scripts::Turn::of_player(actor, command, at)
         });
@@ -3361,6 +3367,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             self.light_fuse(callback, actor, command);
             live_targets::show_effect(map, callback, resolved.pos);
+            self.settle_gate(callback, player, at).await;
         }
         if let Some(turn) = &script_turn {
             Box::pin(self.settle_scripts(&callback.key, turn, result)).await;
