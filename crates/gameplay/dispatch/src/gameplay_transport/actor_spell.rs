@@ -109,22 +109,24 @@ pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::{
     cast_in_channel, condition_gated_cast, observe_vitals,
 };
 
-/// Whether a fresh cast must stop at the Channel owner's gates: a staff mute, a chat mute or a
-/// condition gate. A cast asks before it starts, and again once it holds the guards after its
-/// reads, because each of the three may begin while the guards are free.
 pub(super) fn fresh_cast_stopped(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
-    (actor, session): (ExactActorRef, GameSessionId),
+    arg3: (ExactActorRef, GameSessionId),
     intent: &SpellCastIntent,
     staff_mute_end: u64,
     now: SemanticTimeMicros,
 ) -> bool {
-    super::staff::staff_mute_end_is_active(staff_mute_end)
-        || owner.states.chat.muted_cast(session, now).is_some()
-        || condition_gated_cast(runtime, states, owner.spells, actor, session, intent, now)
-            .is_some()
+    oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::fresh_cast_stopped(
+        &owner.combat(),
+        runtime,
+        states,
+        arg3,
+        intent,
+        staff_mute_end,
+        now,
+    )
 }
 
 #[cfg(any(test, feature = "test-support"))]

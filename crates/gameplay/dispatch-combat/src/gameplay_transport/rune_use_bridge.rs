@@ -4,6 +4,7 @@ use crate::durability::DurabilityError;
 use crate::durability::item_transfer::ItemTransferError;
 use crate::durability::item_use::ItemUseError;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
+use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 use crate::spell::SpellDefinition;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{EarnedNotice, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::rune_use_bridge::LegacyRuneUse;
@@ -14,6 +15,7 @@ use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget, Spe
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+use std::num::NonZeroU32;
 pub mod replay;
 
 /// More columns and rows than the view rule of [`super::attack::sees`] reaches.
@@ -394,5 +396,94 @@ pub fn spell_disposition(disposition: SpellCastDisposition) -> UseDisposition {
         SpellCastDisposition::TargetRequired => UseDisposition::NoTarget,
         SpellCastDisposition::TargetIllegal => UseDisposition::TargetIllegal,
         SpellCastDisposition::Rejected => UseDisposition::Rejected,
+    }
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    /// Source targets retain their wire coordinates for replay and enter the
+    /// physical frame in [`target`]. Other Bundles retain legacy receipt binding.
+    pub fn with_runtime_floor(&self, mut intent: UseIntent) -> UseIntent {
+        if !self
+            .host
+            .effective_rooms()
+            .gate_wire_position()
+            .is_some_and(|room| room.pinned_activity_source_room().is_some())
+            && let Some(position) = &mut intent.use_with_position
+        {
+            position.floor = self.host.runtime_floor(position.floor);
+        }
+        intent
+    }
+
+    /// The number of a rune spell on the wire.
+    pub fn rune_index(&self, spell: &SpellDefinition) -> Option<NonZeroU32> {
+        self.spells
+            .spells
+            .iter()
+            .position(|s| s.key == spell.key)
+            .and_then(|i| u32::try_from(i).ok()?.checked_add(1))
+            .and_then(NonZeroU32::new)
+    }
+
+    pub fn rune_target(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates,
+        actor: ExactActorRef,
+        spell: &SpellDefinition,
+        intent: UseIntent,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    ) -> Result<(SpellTarget, LegacyRuneUse), RuneTargetRefusal> {
+        let frame = self
+            .host
+            .wire_position_frame(runtime)
+            .ok_or(UseDisposition::Rejected)?;
+        let now = self.host.owner_now();
+        let staff_access = self.states.staff_world.group(actor) >= 4;
+        target(runtime, actor, spell, intent, fence, frame, |target| {
+            !states.player_hidden_from(runtime, actor, target, now)
+                && (target == actor
+                    || staff_access
+                    || (!runtime
+                        .actor_staff_visibility(target)
+                        .is_ok_and(|flags| flags.0)
+                        && states.native_actor_invisible(runtime, target, None, now) != Some(true)))
+        })
+    }
+
+    pub fn reprove_player_rune_tile(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates,
+        actor: ExactActorRef,
+        spell: &SpellDefinition,
+        legacy: &LegacyRuneUse,
+    ) -> Result<(), UseDisposition> {
+        if legacy.original.use_with.is_none()
+            && legacy.original.use_with_position.is_some()
+            && (selects_player_for_damage(spell) || player_support_rune(spell))
+        {
+            if !states.current_cooldown_transport(
+                actor,
+                legacy.fence.game_session_id,
+                legacy.fence.connection_generation.get(),
+            ) {
+                return Err(UseDisposition::Rejected);
+            }
+            let (_, current) = self
+                .rune_target(
+                    runtime,
+                    states,
+                    actor,
+                    spell,
+                    legacy.original.clone(),
+                    legacy.fence,
+                )
+                .map_err(|refusal| refusal.disposition)?;
+            if current.creature != legacy.creature {
+                return Err(UseDisposition::TargetIllegal);
+            }
+        }
+        Ok(())
     }
 }

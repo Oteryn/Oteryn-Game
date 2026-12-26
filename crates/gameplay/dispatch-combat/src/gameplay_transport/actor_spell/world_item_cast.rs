@@ -11,9 +11,11 @@ use crate::durability::spell_items_abi::{
     SpellGroundTarget, SpellItemOperation, SpellItemTransactionRequest,
 };
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::actor_spell::native_combat_cast::NativeCastDispatch;
 use crate::gameplay_transport::actor_spell::native_combat_cast::{ParkedMarker, ParkedMarkerKind};
 use crate::gameplay_transport::actor_spell::owner_commit::stage_player_batch;
 use crate::gameplay_transport::actor_spell::world_item_cast::grant_reads::GrantReads;
+use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 use crate::spell::cast::{OwnerCastRefusal, prepare_native_owner_cast_with_caster};
 use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::spell::harmony::HarmonyMultiplier;
@@ -654,5 +656,63 @@ pub fn restore_parked_world_items(
         kind: ParkedMarkerKind::WorldItem,
         actor,
         session,
+    }
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    /// Background recovery consumes only the privately retained original
+    /// occurrence. It cannot allocate a new grant when no pending source exists.
+    /// The lane comes first, so an attempt parked in `unresolved` is resolved before the marker
+    /// is read.
+    pub async fn reconcile_pending_world_items<
+        A: crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner + Sync,
+    >(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        access: &A,
+    ) -> NativeCastDispatch {
+        let Some(mut permit) = self.host.optional_spell_lane_permit().await else {
+            return NativeCastDispatch::Pending;
+        };
+        let original = {
+            let states = self.states.spell_states.lock().await;
+            states
+                .pending_world_items
+                .iter()
+                .find(|p| p.is_for(actor, session))
+                .map(|p| (p.intent, p.command.command_id().get()))
+        };
+        let Some((intent, command)) = original else {
+            return NativeCastDispatch::NotApplicable;
+        };
+        self.host
+            .cast_world_items_inner(
+                actor,
+                session,
+                command,
+                &intent,
+                access,
+                true,
+                Some(&mut permit),
+            )
+            .await
+    }
+
+    /// Only this Item lane returns NotApplicable. A missing wire Item-instance
+    /// handle remains unavailable; it is never supplied by target position.
+    pub async fn cast_world_items<
+        A: crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner + Sync,
+    >(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        intent: &SpellCastIntent,
+        access: &A,
+    ) -> NativeCastDispatch {
+        self.host
+            .cast_world_items_inner(actor, session, command_id, intent, access, false, None)
+            .await
     }
 }

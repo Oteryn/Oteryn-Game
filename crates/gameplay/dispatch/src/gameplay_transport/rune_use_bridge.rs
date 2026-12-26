@@ -22,9 +22,6 @@ use super::item_view::{ItemKey, SessionItemView};
 use super::world_spatial::SessionVisibility;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use crate::spell::SpellDefinition;
-use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::{
-    player_support_rune, selects_player_for_damage,
-};
 #[cfg(test)]
 use oteryn_protocol_oteryn::actor_spell::SpellTargetPosition;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
@@ -265,28 +262,12 @@ fn shown(intent: &UseIntent, visibility: Option<&SessionVisibility>) -> bool {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Source targets retain their wire coordinates for replay and enter the
-    /// physical frame in [`target`]. Other Bundles retain legacy receipt binding.
-    fn with_runtime_floor(&self, mut intent: UseIntent) -> UseIntent {
-        if !self
-            .effective_rooms()
-            .gate_wire_position()
-            .is_some_and(|room| room.pinned_activity_source_room().is_some())
-            && let Some(position) = &mut intent.use_with_position
-        {
-            position.floor = self.runtime_floor(position.floor);
-        }
-        intent
+    fn with_runtime_floor(&self, intent: UseIntent) -> UseIntent {
+        self.combat().with_runtime_floor(intent)
     }
 
-    /// The number of a rune spell on the wire.
     fn rune_index(&self, spell: &SpellDefinition) -> Option<NonZeroU32> {
-        self.spells
-            .spells
-            .iter()
-            .position(|s| s.key == spell.key)
-            .and_then(|i| u32::try_from(i).ok()?.checked_add(1))
-            .and_then(NonZeroU32::new)
+        self.combat().rune_index(spell)
     }
 
     fn rune_target(
@@ -298,20 +279,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: UseIntent,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     ) -> Result<(SpellTarget, LegacyRuneUse), RuneTargetRefusal> {
-        let frame = self
-            .wire_position_frame(runtime)
-            .ok_or(UseDisposition::Rejected)?;
-        let now = self.owner_now();
-        let staff_access = self.states.staff_world.group(actor) >= 4;
-        target(runtime, actor, spell, intent, fence, frame, |target| {
-            !states.player_hidden_from(runtime, actor, target, now)
-                && (target == actor
-                    || staff_access
-                    || (!runtime
-                        .actor_staff_visibility(target)
-                        .is_ok_and(|flags| flags.0)
-                        && states.native_actor_invisible(runtime, target, None, now) != Some(true)))
-        })
+        self.combat()
+            .rune_target(runtime, states, actor, spell, intent, fence)
     }
 
     pub(in crate::gameplay_transport) fn reprove_player_rune_tile(
@@ -322,32 +291,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         spell: &SpellDefinition,
         legacy: &LegacyRuneUse,
     ) -> Result<(), UseDisposition> {
-        if legacy.original.use_with.is_none()
-            && legacy.original.use_with_position.is_some()
-            && (selects_player_for_damage(spell) || player_support_rune(spell))
-        {
-            if !states.current_cooldown_transport(
-                actor,
-                legacy.fence.game_session_id,
-                legacy.fence.connection_generation.get(),
-            ) {
-                return Err(UseDisposition::Rejected);
-            }
-            let (_, current) = self
-                .rune_target(
-                    runtime,
-                    states,
-                    actor,
-                    spell,
-                    legacy.original.clone(),
-                    legacy.fence,
-                )
-                .map_err(|refusal| refusal.disposition)?;
-            if current.creature != legacy.creature {
-                return Err(UseDisposition::TargetIllegal);
-            }
-        }
-        Ok(())
+        self.combat()
+            .reprove_player_rune_tile(runtime, states, actor, spell, legacy)
     }
 
     pub(super) async fn use_legacy_rune(

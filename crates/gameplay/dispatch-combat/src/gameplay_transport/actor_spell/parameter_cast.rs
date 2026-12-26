@@ -16,6 +16,7 @@ use crate::gameplay_transport::actor_spell::native_combat_cast::{
     NativeCastDispatch, ParkedMarker, ParkedMarkerKind,
 };
 use crate::gameplay_transport::actor_spell::owner_commit::stage_player_batch;
+use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 use crate::spell::cast::prepare_native_callback_owner_cast_with_caster;
 use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::spell::harmony::HarmonyMultiplier;
@@ -946,4 +947,151 @@ pub enum ParameterCastPass<'a> {
         contended: &'a mut bool,
     },
     Retained(&'a mut SpellLanePermit),
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    /// The lane comes first, so an attempt parked in `unresolved` is resolved before the marker
+    /// is read.
+    pub async fn reconcile_pending_parameters_for_control_loss<
+        A: crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner + Sync,
+    >(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        access: &A,
+    ) -> Option<ParameterCastDispatch> {
+        let Some(mut permit) = self.host.optional_spell_lane_permit().await else {
+            return self
+                .states
+                .spell_states
+                .lock()
+                .await
+                .has_pending_parameters(actor, session)
+                .then(|| ParameterCastDispatch::bare(NativeCastDispatch::Pending));
+        };
+        let original = {
+            let states = self.states.spell_states.lock().await;
+            states
+                .pending_parameters
+                .iter()
+                .find(|p| p.is_for(actor, session))
+                .map(|p| (p.command.command_id().get(), p.intent.clone()))
+        };
+        let (command, intent) = original?;
+        let result = self
+            .host
+            .cast_parameters_inner(
+                actor,
+                session,
+                command,
+                &intent,
+                access,
+                ParameterCastPass::Retained(&mut permit),
+            )
+            .await;
+        if self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .has_pending_parameters(actor, session)
+        {
+            Some(ParameterCastDispatch::bare(NativeCastDispatch::Pending))
+        } else {
+            Some(result)
+        }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn cast_parameters<
+        A: crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner + Sync,
+    >(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        intent: &ParameterSpellCastIntent,
+        access: &A,
+    ) -> ParameterCastDispatch {
+        self.cast_parameters_at(actor, session, command_id, intent, access, None)
+            .await
+    }
+
+    /// Called by V2, speech and the action bar through the common dispatcher.
+    /// The internal parameter intent never reinterprets the accepted v1 command.
+    pub async fn cast_parameters_at<
+        A: crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner + Sync,
+    >(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        intent: &ParameterSpellCastIntent,
+        access: &A,
+        fiend_origin: Option<crate::foundation::MovementPositionSnapshot>,
+    ) -> ParameterCastDispatch {
+        use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
+        let find_fiend = self
+            .spells
+            .indexed(intent.intent.spell)
+            .is_some_and(is_find_fiend);
+        // The client does not send a refused cast again, so a cast that contention refused
+        // before it started is repeated within one command window. Find Fiend reads more and
+        // keeps the longer recovery window.
+        let retry = if find_fiend {
+            AdmissionRetryBudget::for_root(&session, self.root)
+        } else {
+            AdmissionRetryBudget::for_command(self.root)
+        };
+        // Keep the original caster binding across retries. The existing
+        // retained attempt or receipt takes precedence over a new occurrence.
+        let mut connection = None;
+        #[cfg(any(test, feature = "test-support"))]
+        let mut retry_barrier = FIND_FIEND_RETRY_BARRIER
+            .try_with(std::sync::Arc::clone)
+            .ok();
+        loop {
+            let mut contended = false;
+            // A holder refusal that a later attempt recovered from must not park, and so
+            // repeat, the finished command.
+            let (dispatch, flagged) =
+                oteryn_gameplay_dispatch_core::gameplay_transport::observe_parking(Box::pin(
+                    self.host.cast_parameters_inner(
+                        actor,
+                        session,
+                        command_id,
+                        intent,
+                        access,
+                        ParameterCastPass::Foreground {
+                            connection: &mut connection,
+                            fiend_origin,
+                            contended: &mut contended,
+                        },
+                    ),
+                ))
+                .await;
+            let repeats =
+                contended || (find_fiend && matches!(dispatch.cast, NativeCastDispatch::Pending));
+            if !repeats {
+                if let Some(busy) = flagged {
+                    oteryn_gameplay_dispatch_core::gameplay_transport::flag_busy(busy);
+                }
+                return dispatch;
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(barrier) = retry_barrier.take() {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+            }
+            if !retry
+                .retries_unavailable(oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal::Unavailable)
+                .await
+            {
+                if let Some(busy) = flagged {
+                    oteryn_gameplay_dispatch_core::gameplay_transport::flag_busy(busy);
+                }
+                return dispatch;
+            }
+        }
+    }
 }
