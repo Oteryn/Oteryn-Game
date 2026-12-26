@@ -33,6 +33,13 @@ oteryn_gameplay_world::map::content_constants! {
     rewar_post_radius: u32,
     king_post_radius: u32,
     death_at_radius: u32,
+    shard_radius: i32,
+    blood_cap: usize,
+    blood_radius: i32,
+    fetter_count: usize,
+    soldier_cap: usize,
+    soldier_radius: i32,
+    late_damage_percent: u8,
 }
 
 use super::{NativePhaseOwner, Plan, Role, gates};
@@ -325,7 +332,7 @@ impl KingZelosEncounter {
             return Ok(());
         }
         if let Split::Pending(position) = self.split {
-            let spots = nearby_cells(runtime, position, 2, &map_admits)
+            let spots = nearby_cells(runtime, position, FACTS.shard_radius, &map_admits)
                 .take(4)
                 .collect::<Vec<_>>();
             let [a, b, c, d] = spots.as_slice() else {
@@ -475,8 +482,8 @@ impl KingZelosEncounter {
                 }
             }
             self.blood.retain(|a| runtime.contains_live_creature(*a));
-            if now_ms >= self.next_blood_ms && self.blood.len() < 3 {
-                let spot = nearby_cells(runtime, RED_POST, 4, map_admits).next();
+            if now_ms >= self.next_blood_ms && self.blood.len() < FACTS.blood_cap {
+                let spot = nearby_cells(runtime, RED_POST, FACTS.blood_radius, map_admits).next();
                 if let Some(spot) = spot {
                     self.blood.push(spawn(runtime, BLOOD, spot, map_admits)?);
                 }
@@ -500,7 +507,7 @@ impl KingZelosEncounter {
                 for spot in spots
                     .into_iter()
                     .filter(|p| map_admits(runtime, *p) && runtime.native_summon_cell_free(*p))
-                    .take(2)
+                    .take(FACTS.fetter_count)
                     .collect::<Vec<_>>()
                 {
                     self.fetters.push(spawn(runtime, FETTER, spot, map_admits)?);
@@ -520,9 +527,9 @@ impl KingZelosEncounter {
                         .is_ok_and(|p| near(p.position(), KING_POST, FACTS.king_post_radius))
                 })
                 .count()
-                < 3
+                < FACTS.soldier_cap
         {
-            let spot = nearby_cells(runtime, KING_POST, 4, map_admits).next();
+            let spot = nearby_cells(runtime, KING_POST, FACTS.soldier_radius, map_admits).next();
             if let Some(spot) = spot {
                 self.soldiers
                     .push(spawn(runtime, SOLDIER, spot, map_admits)?);
@@ -620,7 +627,7 @@ impl KingZelosEncounter {
 
 fn ritual_damage_percent(start_ms: u64, completion_ms: u64) -> u8 {
     if completion_ms.saturating_sub(start_ms) > RITUAL_MS {
-        50
+        FACTS.late_damage_percent
     } else {
         100
     }

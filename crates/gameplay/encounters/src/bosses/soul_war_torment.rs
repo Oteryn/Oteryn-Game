@@ -8,6 +8,7 @@ oteryn_gameplay_world::map::content_constants! {
     tearing: u8,
     killing: u8,
     step: u32,
+    begins: u8,
 }
 
 pub const MAX_TORMENT: u8 = FACTS.max_torment;
@@ -65,7 +66,7 @@ impl PlayerCounter {
         }
         let old = self.value;
         let warning = match old {
-            5 => Some(Warning::Begins),
+            n if n == FACTS.begins => Some(Warning::Begins),
             n if n == FACTS.unbearable => Some(Warning::Unbearable),
             n if n == FACTS.tearing => Some(Warning::Tearing),
             n if n == FACTS.killing => Some(Warning::Killing),

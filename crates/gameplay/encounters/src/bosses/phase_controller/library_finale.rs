@@ -17,6 +17,8 @@ oteryn_gameplay_world::map::content_constants! {
     raid: [Key; 6],
     form_us: u64,
     vulnerable_us: u64,
+    scourge_after: u64,
+    partial_gates: [u64; 2],
 }
 
 use super::{NativePhaseOwner, Plan, Role};
@@ -48,7 +50,7 @@ const ROLES: &[Role] = &[
     },
     Role {
         creature: SCOURGE,
-        after: 31,
+        after: FACTS.scourge_after,
     },
 ];
 const POSITIONS: [MovementLocalPosition; 6] = [
@@ -175,7 +177,7 @@ impl Finale {
             return Ok(());
         }
         let gate = phase.progress.dead();
-        if gate != self.gate && gate != 7 && gate != 11 {
+        if gate != self.gate && !FACTS.partial_gates.contains(&gate) {
             self.gate = gate;
             self.raid_at = Some(now);
             self.breach_at = None;

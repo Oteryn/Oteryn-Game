@@ -88,5 +88,10 @@
     "oteryn:creature.invading_demon"
   ],
   "form_us": 8000000,
-  "vulnerable_us": 20000000
+  "vulnerable_us": 20000000,
+  "scourge_after": 31,
+  "partial_gates": [
+    7,
+    11
+  ]
 }

@@ -82,5 +82,12 @@
   ],
   "rewar_post_radius": 8,
   "king_post_radius": 9,
-  "death_at_radius": 1
+  "death_at_radius": 1,
+  "shard_radius": 2,
+  "blood_cap": 3,
+  "blood_radius": 4,
+  "fetter_count": 2,
+  "soldier_cap": 3,
+  "soldier_radius": 4,
+  "late_damage_percent": 50
 }
