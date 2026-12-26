@@ -2231,8 +2231,8 @@ pub(in crate::durability) struct QuestItems {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 pub(in crate::durability) static QUEST_ITEMS: std::sync::LazyLock<QuestItems> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../content/quests/quest-item-requirements.json"))
-        .expect("invalid quests/quest-item-requirements.json")
+    serde_json::from_str(include_str!("../../../../../content/items/quest-item-requirements.json"))
+        .expect("invalid items/quest-item-requirements.json")
 });
 
 #[test]

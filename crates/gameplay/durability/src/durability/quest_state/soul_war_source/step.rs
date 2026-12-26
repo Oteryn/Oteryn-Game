@@ -654,8 +654,8 @@ pub(in crate::durability) struct SoulRules {
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 pub(in crate::durability) static SOUL_RULES: std::sync::LazyLock<SoulRules> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../../../content/quests/soul-war-actions.json"))
-        .expect("invalid quests/soul-war-actions.json")
+    serde_json::from_str(include_str!("../../../../../../../content/items/soul-war-actions.json"))
+        .expect("invalid items/soul-war-actions.json")
 });
 
 #[test]
