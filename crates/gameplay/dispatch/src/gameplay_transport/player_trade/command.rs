@@ -1,4 +1,4 @@
-use super::super::channel_journal::{CommitFirst, NotReady};
+use super::super::channel_journal::NotReady;
 use super::super::item_ref_admission::NativeItemWeights;
 use super::super::item_use::from_memory::SAVED_BEFORE_COMMAND;
 use super::super::owner_copy::{Part, Whose, Writing};
@@ -83,7 +83,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         loop {
             let outcome = {
-                // Kept until the outcome is known: neither trader plays from a copy of before it.
+                // Kept until the outcome is known, by the record when this command ends before:
+                // neither trader plays from a copy of before it.
                 let settled = match intent {
                     Intent::Accept { .. } => self.settle_traders(admitted.game_session_id).await,
                     _ => Ok(None),
@@ -112,7 +113,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     async fn settle_traders(
         &self,
         session: GameSessionId,
-    ) -> Result<Option<CommitFirst<'_>>, NotReady> {
+    ) -> Result<Option<SettledTraders<'_>>, NotReady> {
         let Some(journal) = self.states.journal.get().filter(|journal| journal.is_on()) else {
             return Ok(None);
         };
@@ -143,7 +144,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         for party in &parties {
             journal.forget_carried(party.character);
         }
-        Ok(Some(ready))
+        Ok(Some(SettledTraders {
+            trades: &self.states.player_trades,
+            journal,
+            session,
+            ready: Some(ready),
+        }))
     }
 
     async fn trade_command_attempt(

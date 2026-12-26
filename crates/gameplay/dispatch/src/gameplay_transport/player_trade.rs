@@ -204,6 +204,9 @@ struct Book {
     live: HashMap<GameSessionId, Live>,
     index: HashMap<GameSessionId, GameSessionId>,
     records: HashMap<GameSessionId, Record>,
+    /// The traders of a request whose command ended without its result: they stay frozen until
+    /// [`Book::close`].
+    kept: HashMap<GameSessionId, super::channel_journal::KeptFreeze>,
 }
 impl Record {
     fn reserves(&self, item: [u8; 16]) -> bool {
@@ -305,6 +308,7 @@ impl Book {
             self.completed = record.request.clone();
         }
         self.records.remove(&record.sessions[0]);
+        self.kept.remove(&record.sessions[0]);
         for session in record.sessions {
             self.index.remove(&session);
             if let Some(live) = self.live.get_mut(&session) {
@@ -331,6 +335,33 @@ impl Book {
         Some(())
     }
 }
+/// Both traders of one accept command stand still while this lives. A command that ends while its
+/// request has no result, cancelled or not, leaves the freeze to the record: the resolver commits
+/// the stored items that the request names, so nothing may be recorded about them before it.
+struct SettledTraders<'a> {
+    trades: &'a TradeBook,
+    journal: &'a std::sync::Arc<super::channel_journal::ChannelJournal>,
+    session: GameSessionId,
+    ready: Option<super::channel_journal::CommitFirst<'a>>,
+}
+
+impl Drop for SettledTraders<'_> {
+    fn drop(&mut self) {
+        let Some(ready) = self.ready.take() else {
+            return;
+        };
+        // A record is closed under the same lock, so it is still open when it takes the freeze.
+        if let Ok(mut book) = self.trades.0.lock()
+            && let Some(first) = book
+                .record_ref(self.session)
+                .filter(|record| record.request.is_some())
+                .map(|record| record.sessions[0])
+        {
+            book.kept.insert(first, ready.keep(self.journal));
+        }
+    }
+}
+
 pub(super) struct SwitchTradeHold<'a>(&'a TradeBook, GameSessionId);
 
 impl Drop for SwitchTradeHold<'_> {

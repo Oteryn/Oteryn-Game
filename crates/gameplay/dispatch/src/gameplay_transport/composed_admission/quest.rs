@@ -60,13 +60,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(controller) = terrain {
                     self.retry_recovered_terrain_use(controller).await;
                 }
-                let wheel_deferred = self
-                    .states
-                    .wheel_sessions
-                    .lock()
-                    .ok()
-                    .is_some_and(|sessions| sessions.get(&session).is_some_and(Option::is_none));
-                if wheel_deferred {
+                if self.wheel_load_is_owed(session) {
                     self.admit_wheel_session(session).await;
                 }
             })
