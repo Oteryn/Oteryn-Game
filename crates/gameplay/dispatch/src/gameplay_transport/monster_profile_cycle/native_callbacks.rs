@@ -13,6 +13,7 @@ mod outburst_cast;
 mod outburst_entry;
 mod outburst_events;
 mod outburst_state;
+mod plain_area;
 mod smelly;
 mod spawns;
 mod teleports;
@@ -66,6 +67,7 @@ pub(in crate::gameplay_transport) struct NativeCallbackState {
     gaz: gaz::NativeGaz,
     ghulosh: Option<ghulosh::GhuloshActivity>,
     area_defences: malice_heal::NativeAreaDefences,
+    plain_areas: plain_area::NativePlainAreas,
     smelly: smelly::NativeSmelly,
     binding: Option<(
         crate::foundation::RuntimeScopeRefV1,
@@ -240,6 +242,16 @@ impl NativeCallbackState {
         self.area_defences
             .execute(runtime, states, room, native, map, proposals, execution_now)
             .await?;
+        self.plain_areas
+            .execute(
+                runtime,
+                states,
+                (room, native),
+                map,
+                proposals,
+                execution_now,
+            )
+            .await;
 
         self.omrafir
             .execute(
@@ -498,6 +510,9 @@ pub(super) fn visual_position(
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod retention_tests;
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod plain_area_tests;
 
 /// The canonical callback owner remains installed while its current Map reader
 /// awaits. Cancelling a turn drops only the lease, preserving original timers.
