@@ -41,5 +41,10 @@
     ]
   ],
   "bag": "oteryn:item.tibia.i6510",
-  "capacity": 5
+  "capacity": 5,
+  "count_triggers": [
+    2992,
+    3599
+  ],
+  "stack_count": 10
 }

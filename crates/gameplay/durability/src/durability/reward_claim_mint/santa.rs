@@ -18,6 +18,8 @@ pub struct SantaPresentRequest {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SantaPresents {
+    count_triggers: [u32; 2],
+    stack_count: u32,
     normal: [Vec<u32>; 10],
     bag: &'static str,
     capacity: u32,
@@ -34,6 +36,7 @@ static PRESENTS: std::sync::LazyLock<SantaPresents> = std::sync::LazyLock::new(|
 
 #[test]
 fn loads_presents() {
+    assert!(PRESENTS.stack_count > 0);
     assert!(
         PRESENTS
             .normal
@@ -74,8 +77,8 @@ fn valid_gift(request: &RewardClaimMintRequest, ids: &[u32]) -> bool {
         // Santa:112-119 carries count after candy/snowballs. Container:addItem
         // creates one Item (container_functions.cpp:156-202); Item::Item
         // item.cpp:322-345 applies count only to stackable/charged Items.
-        if matches!(id, 2992 | 3599) {
-            count = 10;
+        if PRESENTS.count_triggers.contains(id) {
+            count = PRESENTS.stack_count;
         }
         let quantity = if matches!(child.item.stack, ItemStackClass::Stackable { .. }) {
             count

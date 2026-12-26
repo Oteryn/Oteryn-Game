@@ -604,6 +604,7 @@ fn monster_record_for_name<'a>(
     profiles: &'a CreatureProfilesDocument,
     name: &str,
 ) -> Option<(&'a str, &'a ProjectV2CreatureAuthoring)> {
+    let has_alias = name.eq_ignore_ascii_case(CORE_REGISTRATION.display_name);
     let mut matches = profiles.records.iter().filter_map(|record| {
         let key = record.profile.target.key.as_str();
         if !key.starts_with("oteryn:creature.") {
@@ -613,7 +614,7 @@ fn monster_record_for_name<'a>(
         // to "Night Harpy". MonsterType("night harpy") uses the registration map.
         // winter_update_2025/{night_harpy,day_night_harpy}.lua:1-4;
         // monster_type_functions.cpp:196-203, monsters.cpp:354-360.
-        if name.eq_ignore_ascii_case("night harpy") && key != "oteryn:creature.night_harpy" {
+        if has_alias && key != CORE_REGISTRATION.registration {
             return None;
         }
         let ProjectV2AuthoringProfileData::Creature(profile) = &record.profile.data else {
@@ -684,6 +685,27 @@ fn command_draw(request: &SoulCoreCraftRequest, purpose: &[u8]) -> u64 {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CoreRegistration {
+    display_name: &'static str,
+    registration: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CORE_REGISTRATION: std::sync::LazyLock<CoreRegistration> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/soulpit/registration.json"
+    ))
+    .expect("invalid encounters/soulpit/registration.json")
+});
+
+#[test]
+fn loads_core_registration() {
+    assert!(CORE_REGISTRATION.registration.starts_with("oteryn:creature."));
 }
 
 #[cfg(test)]
