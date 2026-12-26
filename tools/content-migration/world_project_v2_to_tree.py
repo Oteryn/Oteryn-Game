@@ -149,16 +149,27 @@ def refresh_bestiary_inventory(root: Path) -> None:
         boss = profile.get("details", {}).get("bosstiary") or profile.get("bosstiary")
         if boss is not None:
             boss_counts[boss["category"]] += 1
-    body = f"const SHARDS: [(&str, &[u8]); {len(shards)}] = [\n"
+    # The creature index owns the shard names; Rust embeds the bytes in the same order.
+    body = f"const SHARD_BYTES: [&[u8]; {len(shards)}] = [\n"
     for path in shards:
-        body += f'    (\n        "{path}",\n        include_bytes!(\n            "../../../../../../{path}"\n        ),\n    ),\n'
-    body += f"];\nconst CREATURE_COUNT: usize = {count:_};\nconst CREATURE_BINDING_COUNT: usize = {binding_count:_};\nconst BESTIARY_COUNT: usize = {bestiary_count:_};"
+        body += f'    include_bytes!("../../../../../../{path}"),\n'
+    body += "];"
+    counts = (
+        f"const CREATURE_COUNT: usize = {count:_};\n"
+        f"const CREATURE_BINDING_COUNT: usize = {binding_count:_};\n"
+        f"const BESTIARY_COUNT: usize = {bestiary_count:_};"
+    )
     target = root / "crates/gameplay/content/src/content/project/bestiary.rs"
     text = target.read_text()
     replacements = (
+        (r"const SHARD_BYTES: \[&\[u8\]; [0-9]+\] = \[[\s\S]*?\n\];", body),
         (
-            r"const SHARDS: \[\(&str, &\[u8\]\); [0-9]+\] = \[[\s\S]*?\n\];\nconst CREATURE_COUNT: usize = [0-9_]+;\nconst CREATURE_BINDING_COUNT: usize = [0-9_]+;\nconst BESTIARY_COUNT: usize = [0-9_]+;",
-            body,
+            r"LazyLock<\[\(&str, &\[u8\]\); [0-9]+\]>",
+            f"LazyLock<[(&str, &[u8]); {len(shards)}]>",
+        ),
+        (
+            r"const CREATURE_COUNT: usize = [0-9_]+;\nconst CREATURE_BINDING_COUNT: usize = [0-9_]+;\nconst BESTIARY_COUNT: usize = [0-9_]+;",
+            counts,
         ),
         (r"max_documents: [0-9_]+,", f"max_documents: {len(shards) + 1},"),
         (

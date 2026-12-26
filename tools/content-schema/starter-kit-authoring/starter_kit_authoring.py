@@ -413,10 +413,11 @@ def content_command(
         if not check:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8", newline="\n")
+    # The directory also holds authored starter facts; only the shards are derived here.
     extra = (
         sorted(
             p.relative_to(ROOT).as_posix()
-            for p in (ROOT / CONTENT_DIR).glob("*.json")
+            for p in (ROOT / CONTENT_DIR).glob("starter-kits-*.json")
             if p.relative_to(ROOT).as_posix() not in outputs
         )
         if (ROOT / CONTENT_DIR).is_dir()

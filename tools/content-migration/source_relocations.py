@@ -447,13 +447,14 @@ RELOCATIONS = {
     # code and the cohort are byte-identical. #3250 then made the key rule apply to a
     # candidate draft and added the promotion-time unique Item key check; both are
     # additions only, and the cohort is unchanged. The promotion tests now live
-    # in item_identity_promotion_tests.rs.
+    # in item_identity_promotion_tests.rs. The unchanged cohort is now the
+    # `appearance_only` list of the Item identity catalogue, which the module embeds.
     (
         "apps/game-server/src/content/item_identity.rs",
         "0df52c391a1d56e5d82be269ddcd480233f923007cfdf35b9a79226bf2868dde",
     ): (
-        "crates/gameplay/content-promotion/src/content/item_identity.rs",
-        "21ad89460c333ee7f61bc16f70e7a81cd33f65bb8d18be513db937e11007d41e",
+        "content/items/identity-cohorts.json",
+        "7dcba74228d483fe66caa2f752fd88af9b4ed5a72d393a79c24a7b64c76b732e",
     ),
     # The same carve: the A12 helper reads the native admission through this ledger.
     (
@@ -461,7 +462,7 @@ RELOCATIONS = {
         "e39d051c146e2ef0e9eca03f624438d87af303abe383f8f9c08879e0083c9dd1",
     ): (
         "tools/content-migration/item_official_navigation.py",
-        "ab3cb5adc65b9afabeb15cef77f26a68febef3a31da40c57a98d734ada48aae3",
+        "c5a55b76f7cff3e7c6e4237dbd88d6ea470bfbacba2241fc9117cc3aa78cebcc",
     ),
 }
 # pinned path -> current path, for sources a structural change moved byte-identically,
