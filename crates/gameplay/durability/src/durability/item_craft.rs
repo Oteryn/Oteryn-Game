@@ -97,11 +97,10 @@ static GATHERING_RULES: std::sync::LazyLock<GatheringRules> = std::sync::LazyLoc
 
 #[test]
 fn loads_gathering_rules() {
-    assert!(GATHERING_RULES.awards.values().any(|row| matches!(
-        row.progress,
-        GatheringProgress::DesertFisher
-    ) && row.yield_item
-        == Some(fishing::SANDFISH)));
+    assert!(GATHERING_RULES.awards.values().any(|row| {
+        matches!(row.progress, GatheringProgress::DesertFisher)
+            && row.yield_item == Some(fishing::SANDFISH)
+    }));
 }
 
 // Crystal skinning.lua:153-191 and register_actions.lua:418-444. Match the
@@ -573,7 +572,8 @@ async fn write<C: ItemLoopContent>(
             return Ok(UseDisposition::StaleState);
         }
         let bait = if gathering.mutation.tool_key == GATHERING_RULES.nail_tool
-            && gathering.attempt.yield_item == Some(GATHERING_RULES.nail_yield) {
+            && gathering.attempt.yield_item == Some(GATHERING_RULES.nail_yield)
+        {
             oteryn_gameplay_items::fishing::NAIL
         } else {
             oteryn_gameplay_items::fishing::WORM
@@ -661,7 +661,8 @@ async fn write<C: ItemLoopContent>(
         gathering_outputs(native, yield_item).map(|outputs| CookingConversion {
             recipe: if corpse_deposit {
                 twisted_waters::DEPOSIT_RECIPE
-            } else if soil_is_qualified && definition.production_key == GATHERING_RULES.energy_soil {
+            } else if soil_is_qualified && definition.production_key == GATHERING_RULES.energy_soil
+            {
                 "oteryn:elemental_energy_soil.crystal"
             } else if soil_is_qualified {
                 "oteryn:elemental_soil.crystal"

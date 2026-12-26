@@ -21,5 +21,7 @@
     "oteryn:item.tibia.i21862": ["oteryn:quest-reward/qc-twenty-miles-yeo-slab"],
     "oteryn:item.tibia.i21754": ["oteryn:quest-callback/qc-twenty-miles-sea-ear-shell"],
     "oteryn:item.tibia.i21795": ["oteryn:quest-callback/qc-twenty-miles-sundial"]
-  }
+  },
+  "skull_item": "oteryn:item.tibia.i21770",
+  "offered_track": "oteryn:quest-progress/qc/twenty_miles/skulls"
 }

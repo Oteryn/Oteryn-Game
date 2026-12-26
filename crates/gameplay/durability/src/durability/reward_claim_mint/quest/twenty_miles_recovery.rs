@@ -4,6 +4,8 @@ use super::{CurrentCharacterGameplayFence, DurabilityError, RewardCallback};
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RecoverySources {
+    skull_item: String,
+    offered_track: String,
     claims: std::collections::HashMap<String, Vec<String>>,
 }
 
@@ -19,7 +21,9 @@ static RECOVERY_SOURCES: std::sync::LazyLock<RecoverySources> = std::sync::LazyL
 #[test]
 fn loads_recovery_sources() {
     assert!(
-        !RECOVERY_SOURCES.claims.is_empty()
+        RECOVERY_SOURCES
+            .claims
+            .contains_key(&RECOVERY_SOURCES.skull_item)
             && RECOVERY_SOURCES
                 .claims
                 .values()
@@ -94,14 +98,23 @@ pub(super) async fn missing(
         "SELECT count(*) FROM game_reward_claims
          WHERE character_id=encode($1,'hex')::uuid AND claim_family='RewardClaim'
            AND claim_production_key=ANY($2::text[])",
-    ).bind(character).bind(claims).fetch_one(&mut **tx).await?;
-    if item != "oteryn:item.tibia.i21770" {
+    )
+    .bind(character)
+    .bind(claims)
+    .fetch_one(&mut **tx)
+    .await?;
+    if item != RECOVERY_SOURCES.skull_item {
         return Ok(issued > 0 && active.is_empty());
     }
     let offered: i64 = sqlx::query_scalar(
         "SELECT value FROM game_character_quest_tracks
          WHERE character_id=encode($1,'hex')::uuid
-           AND track_key='oteryn:quest-progress/qc/twenty_miles/skulls'",
-    ).bind(character).fetch_optional(&mut **tx).await?.unwrap_or(0);
+           AND track_key=$2",
+    )
+    .bind(character)
+    .bind(&RECOVERY_SOURCES.offered_track)
+    .fetch_optional(&mut **tx)
+    .await?
+    .unwrap_or(0);
     Ok(issued - offered > active.iter().sum::<i64>())
 }
