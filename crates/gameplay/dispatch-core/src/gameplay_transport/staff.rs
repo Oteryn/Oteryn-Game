@@ -1,5 +1,8 @@
 //! Logged-in transport for signed operators. Negotiation carries bytes, never authority.
 
+use super::AdmissionOwners;
+use crate::foundation::GameSessionId;
+
 pub fn trusted_clock() -> Option<(u64, u64)> {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(now) = test_clock::get() {
@@ -51,5 +54,44 @@ pub mod test_clock {
         });
         assert!(available.join().is_ok());
         assert_eq!(get(), None);
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn observe_staff_mute(&self, session: GameSessionId) -> Option<bool> {
+        use crate::durability::{DurabilityError, SqlxFailureClass};
+
+        if !self.root.staff_moderation_configured() {
+            return Some(false);
+        }
+        super::AdmissionRetryBudget::for_root(&session, self.root)
+            .retry_command_guard(async || {
+                self.staff_mute_end_once(session)
+                    .await
+                    .map_err(|error| match error {
+                        DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
+                            DurabilityError::RootNotReady
+                        }
+                        error => error,
+                    })
+            })
+            .await
+            .ok()
+            .flatten()
+            .map(staff_mute_end_is_active)
+    }
+
+    pub async fn staff_mute_end_once(
+        &self,
+        session: GameSessionId,
+    ) -> Result<Option<u64>, crate::durability::DurabilityError> {
+        let Some(fence) =
+            super::character_gameplay_fence::current_once(self, session, false).await?
+        else {
+            return Ok(None);
+        };
+        self.root
+            .staff_mute_for_session(self.character, self.holder, fence.item_fence())
+            .await
     }
 }

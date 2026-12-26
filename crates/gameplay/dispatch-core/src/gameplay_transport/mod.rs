@@ -1,5 +1,6 @@
 //! Core part of `gameplay_transport`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod activity_content;
 pub mod activity_recovery_admission;
 pub mod activity_runtime;
 pub mod actor_spell;
@@ -12,6 +13,7 @@ pub mod appearance_change;
 pub mod arena_match;
 pub mod atelier;
 pub mod attack;
+pub mod background_sweep;
 pub mod bank_npc;
 pub mod battle_instinct_status;
 pub mod bed_sleep_production;
@@ -23,6 +25,7 @@ pub mod cast;
 pub mod channel_journal;
 pub mod channel_states;
 pub mod character_gameplay_fence;
+pub mod character_home_town;
 pub mod character_info;
 pub mod character_progression_binding;
 pub mod charm_progression;
@@ -45,7 +48,9 @@ pub mod death_followups;
 pub mod death_protection;
 pub mod depot;
 pub mod echo_warden;
+pub mod effective_rooms;
 pub mod encounter_phases;
+pub mod endgame_entry;
 pub mod equipment_move;
 pub mod equipment_reflection;
 pub mod fresh_evidence;
@@ -80,14 +85,17 @@ pub mod item_view;
 pub mod kill_reward;
 pub mod last_position;
 pub mod level_up_live;
+pub mod list_end;
 pub mod list_training;
 pub mod listener;
 pub mod logout;
 pub mod loop_move;
 pub mod loop_training;
+pub mod loyalty_skills;
 pub mod mail;
 pub mod map_door;
 pub mod market;
+pub mod monk_save;
 pub mod monster_ai_cycle;
 pub mod monster_combat_states;
 pub mod monster_plan;
@@ -180,12 +188,16 @@ pub mod weapon_charge;
 pub mod weapon_proficiency;
 pub mod weapon_proficiency_receipt;
 pub mod weapon_proficiency_select;
+pub mod wheel_allocation;
 pub mod wire_position;
 pub mod world_map;
 pub mod world_required_capabilities;
 pub mod world_respawns;
 pub mod world_spatial;
 
+use crate::durability::runtime_scope_assignment::AssignmentState;
+use crate::durability::character_authority::CharacterAuthorityError;
+use crate::durability::fresh_admission::FreshAdmissionStore;
 pub use command_write::ReceiptOutcome;
 use connection::AdmittedSession;
 use std::sync::Arc;
@@ -2702,5 +2714,11 @@ pub fn fixture_checkout<T>(
         CheckoutOutcome::Acquired(value) => Ok(value),
         CheckoutOutcome::Busy(_) => Err(crate::durability::DurabilityError::RootNotReady),
         CheckoutOutcome::Failed(error) => Err(error),
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub fn rooms(&self) -> &SeamRooms<'_> {
+        &self.rooms
     }
 }

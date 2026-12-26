@@ -2,10 +2,9 @@
 //! comments 6542770501 and 6542842489. Damage and life leech have independent
 //! 15%/10% activation draws; retries use the original physical occurrence.
 
-use super::host::ComposedFreshAdmission;
-use crate::durability::character_progression::CharacterProgressionError;
+#[cfg(test)]
+#[allow(unused_imports)]
 use crate::durability::task_board::BountyTalismanSnapshot;
-use crate::foundation::GameSessionId;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::spell::combat_batch::{OwnerCombatBatch, OwnerCombatChange};
@@ -20,27 +19,6 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::task_board::bounty_talisman::{damage, placement_label};
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Read before taking Channel guards and while the caller owns the spell lane.
-    /// Commands that change bounty/equipment use that same lane.
-    pub(in crate::gameplay_transport) async fn bounty_talisman_for_session(
-        &self,
-        session: GameSessionId,
-    ) -> Result<BountyTalismanSnapshot, CharacterProgressionError> {
-        let Some(fence) = self.current_quest_fence_durable(session).await? else {
-            return Ok(BountyTalismanSnapshot::default());
-        };
-        let snapshot = self
-            .root
-            .read_bounty_talisman(self.character, self.holder, fence)
-            .await?;
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        states.set_elite_bounty(&runtime, session, snapshot.elite_race());
-        Ok(snapshot)
-    }
-}
 
 #[cfg(test)]
 mod label_tests {

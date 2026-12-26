@@ -937,31 +937,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
     }
 
-    /// The current assignment still names this node incarnation and matches
-    /// the exact committed assignment this runtime was composed from.
-    pub(in crate::gameplay_transport) async fn reserve_precondition(
-        &self,
-    ) -> Result<(), AdmissionRefusal> {
-        use AdmissionRefusal::{Rejected, Unavailable};
-        if self
-            .current_assignment_precondition()
-            .await
-            .map_err(|_| Unavailable)?
-        {
-            Ok(())
-        } else {
-            Err(Rejected)
-        }
-    }
-
-    pub(super) async fn current_assignment_precondition(
-        &self,
-    ) -> Result<bool, crate::durability::runtime_scope_assignment::AssignmentError> {
-        let scope = RuntimeScopeRefV1::channel(self.world_id, self.channel_id);
-        let assignment = self.root.read_runtime_scope_assignment(scope).await?;
-        Ok(self.assignment_is_current(assignment).await)
-    }
-
     /// The same comparison for a first entry, from a read connection. The admission commit
     /// proved the assignment under its locks, and every later write proves it again.
     pub(super) async fn observed_assignment_precondition(
@@ -970,28 +945,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let scope = RuntimeScopeRefV1::channel(self.world_id, self.channel_id);
         let assignment = self.root.observe_runtime_scope_assignment(scope).await?;
         Ok(self.assignment_is_current(assignment).await)
-    }
-
-    async fn assignment_is_current(
-        &self,
-        assignment: Option<crate::durability::runtime_scope_assignment::RuntimeScopeAssignment>,
-    ) -> bool {
-        let Some(assignment) = assignment else {
-            return false;
-        };
-        let fact = self.holder.fact();
-        let binding = self.runtime.lock().await.binding();
-        assignment.state == AssignmentState::Assigned
-            && assignment.holder == Some(fact)
-            && binding.matches_committed_assignment(
-                self.world_id,
-                self.channel_id,
-                fact.node_id(),
-                fact.registration_revision(),
-                assignment.ownership_generation,
-                assignment.source_revision,
-                &assignment.decision_identity,
-            )
     }
 
     /// Commit the reserved actor of a fresh admission. S15a: the commit starts Crystal's login
@@ -1009,17 +962,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(runtime);
         log_monster_target_protection_start("fresh_login", now);
         Ok(actor)
-    }
-
-    pub(in crate::gameplay_transport) async fn rollback_runtime_player(
-        &self,
-        reservation: PlayerActorReservation,
-    ) -> Result<(), AdmissionRefusal> {
-        self.runtime
-            .lock()
-            .await
-            .rollback_definitely_uncommitted(reservation)
-            .map_err(|_| AdmissionRefusal::Unavailable)
     }
 
     /// Committed proves the exact current session belongs to this socket.

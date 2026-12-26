@@ -74,6 +74,7 @@ use quest_log::QuestLogContinuity;
 use quest_log::QuestLogDomain;
 use routing::Dispatch;
 pub use serve::discarded_guard_refusal;
+pub use serve::step_clock_trace;
 use std::future::Future;
 
 pub struct ConnectionTraceContext {

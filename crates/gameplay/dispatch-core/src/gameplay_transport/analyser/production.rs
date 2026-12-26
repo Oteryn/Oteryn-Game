@@ -3,6 +3,7 @@
 use super::*;
 use crate::combat::CapturedRewardPrincipal;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::gameplay_transport::AdmissionOwners;
 use crate::gameplay_transport::kill_reward::loot_notice;
 use crate::gameplay_transport::raid_notices::ServerMessageHub;
 use oteryn_gameplay_entities::PartySnapshot;
@@ -280,5 +281,13 @@ impl crate::gameplay_transport::actor_spell::ChannelSpellStates {
                 }
             }
         }
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn analyser_receipts(&self, target: ExactActorRef) -> Arc<Mutex<DeathReceipts>> {
+        let kills = self.states.attack.lock().await.kills().clone();
+        let runtime = self.runtime.lock().await;
+        kills.analyser_receipts(&runtime, target)
     }
 }
