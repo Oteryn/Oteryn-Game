@@ -12,17 +12,32 @@ fn blessing_name(key: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
+// Timer key, localized panel source and compact HUD label.
+type TimerLabel = (&'static str, &'static str, &'static str);
+static TIMER_LABELS: std::sync::LazyLock<[TimerLabel; 6]> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/presentations/bindings/effect-timers.json"
+    )))
+    .unwrap_or_else(|error| unreachable!("Invalid effect timer labels: {error}"))
+});
+
 fn timer_name(key: &str) -> &str {
-    match key {
-        "oteryn:item.tibia.i7439" => tr!("Berserk Potion"),
-        "oteryn:item.tibia.i7440" => tr!("Mastermind Potion"),
-        "oteryn:item.tibia.i7443" => tr!("Bullseye Potion"),
-        "oteryn:item.tibia.i49271" => tr!("Transcendence Potion"),
-        "oteryn:item.tibia.i35563" => tr!("Magic Shield Potion"),
-        "wealth_duplex" => tr!("Wealth Duplex"),
-        _ => key,
+    TIMER_LABELS
+        .iter()
+        .find(|(known, ..)| *known == key)
+        .map_or(key, |(_, name, _)| crate::localization::tr(name))
+}
+
+#[test]
+fn effect_timer_labels_load() {
+    let mut seen = std::collections::BTreeSet::new();
+    for &(key, name, short) in TIMER_LABELS.iter() {
+        assert!(seen.insert(key));
+        assert!(!name.is_empty() && !short.is_empty());
     }
 }
+
 pub fn panel_text(panel: &MechanicsStatusPanel) -> String {
     if !panel.selected {
         return tr!("Character effects unavailable in this session").into();
