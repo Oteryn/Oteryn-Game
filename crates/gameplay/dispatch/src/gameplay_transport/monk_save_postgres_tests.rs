@@ -3,27 +3,12 @@
 // Keep sorted by module name; insert in order, never append.
 #[path = "equipment_effects_owner_tests/monk_scenario.rs"]
 pub(in crate::gameplay_transport) mod equipment_scenarios;
-#[path = "first_vocation_vitals_postgres_tests.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod first_vocation_vitals;
 #[path = "../../../../../apps/game-server/tests/support/character_revision_sequencer_postgres_cases.rs"]
 mod fixture;
 use crate::gameplay_transport::composed_test_owner::fresh_fixture;
 #[path = "item_look_postgres_tests.rs"]
 #[cfg(oteryn_pg_shard_primary)]
 mod item_look;
-#[path = "kill_reward_postgres_e2e_tests.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod kill_reward_e2e;
-#[path = "logout_postgres_tests.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod logout_e2e;
-#[path = "map_bundle_domain_postgres_tests.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod map_bundle_domain;
-#[path = "loop_map_pickup_tests.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod map_pickup;
 #[path = "quest_admission_postgres_tests.rs"]
 #[cfg(oteryn_pg_shard_primary)]
 mod quest_admission;
@@ -38,14 +23,8 @@ mod quest_log_postgres_tests;
 mod quest_recovery;
 #[path = "quest_runtime_fixture.rs"]
 mod quest_runtime_fixture;
-#[path = "rune_use_bridge_postgres_tests.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod rune_use_bridge;
 #[path = "tutorial_vitals_postgres_fixture.rs"]
 mod tutorial_vitals_fixture;
-#[path = "vocationless_vitals_postgres_tests.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod vocationless_vitals;
 
 // Every test file in `postgres_tests/` is mounted here by `build.rs`, so a new mechanic adds its
 // file there instead of another `#[path] mod` line in this shared list.
@@ -121,9 +100,6 @@ fn reset() {
     NOT_EXPIRED.set(0);
 }
 
-#[path = "monk_save_postgres_fixture/fresh_session.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod fresh_session;
 use fresh_session_fixtures::prepare_current_session;
 
 /// Commits the typed admission of the fixture's session and returns its fence. The seeded rows of
@@ -486,7 +462,7 @@ async fn receipt_count(h: &Harness) -> TestResult<i64> {
 #[cfg(oteryn_pg_shard_primary)]
 #[test]
 fn boundary_release_retries_not_expired_and_saves_new_remaining_serene() -> TestResult {
-    kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+    scenario_thread::run_async(async |admin| {
         reset();
         let harness =
             Harness::create_with_admission_seed(admin, "release_monk_retry", true, false).await?;
@@ -602,7 +578,7 @@ async fn drive_until<F: std::future::Future>(
 #[cfg(oteryn_pg_shard_primary)]
 #[test]
 fn boundary_unknown_monk_save_keeps_lease_until_store_recovers() -> TestResult {
-    kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+    scenario_thread::run_async(async |admin| {
         reset();
         let harness =
             Harness::create_with_admission_seed(admin, "release_monk_unknown", true, false).await?;
