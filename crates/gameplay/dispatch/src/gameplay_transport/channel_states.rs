@@ -119,6 +119,8 @@ pub struct ChannelSessionStates {
     /// Frozen at listener startup; activity scopes inherit the same enforcement policy.
     pub(super) platform_enforcement_enabled: bool,
     pub(super) platform_jail_enabled: bool,
+    /// The Premium scroll publisher runs on this node; without it no scroll is consumed.
+    pub(super) premium_scroll_grants_enabled: bool,
     /// PREM-1b (D476): the sessions holding each account's Premium registration, so a late
     /// release of one session never cancels another's pulls.
     pub premium_sessions: std::sync::Mutex<PremiumSessions>,
@@ -388,6 +390,7 @@ impl ChannelSessionStates {
         Self {
             platform_enforcement_enabled: self.platform_enforcement_enabled,
             platform_jail_enabled: self.platform_jail_enabled,
+            premium_scroll_grants_enabled: self.premium_scroll_grants_enabled,
             security_revocation_stream_enabled: self.security_revocation_stream_enabled,
             casts: self.casts.clone(),
             analyser: std::sync::Arc::clone(&self.analyser),

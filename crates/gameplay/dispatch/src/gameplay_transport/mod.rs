@@ -125,6 +125,7 @@ mod item_ref_admission;
 mod item_spell_augments;
 mod item_transform;
 mod item_use;
+pub use item_use::premium_scroll::run_premium_scroll_grants;
 mod item_view;
 #[cfg(test)]
 mod item_writer_contract_tests;

@@ -284,6 +284,7 @@ fn class_of<'a>(
     if crate::durability::item_use::gourmet::is_gourmet_key(key)
         || Concoction::from_production_key(key).is_some()
         || promotion_scroll::points(&definition.family, key).is_some()
+        || is_premium_scroll(&definition.family, key)
         || oteryn_gameplay_progression::condition_potions::PotionCondition::from_key(key).is_some()
     {
         return None;
