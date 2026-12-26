@@ -97,7 +97,9 @@ const DONOR_EPOCH2_CENSUS: &[u8] = include_bytes!(
 const DONOR_EPOCH2_CROSSWALK: &[u8] = include_bytes!(
     "../../../docs/agents/evidence/OTV2-20260928-item-donor-identity-b1b-alias-crosswalk.json"
 );
-const ITEM_KEYS: usize = ITEM_TIBIA_KEYS + APPEARANCE_ONLY_ITEM_IDS.len();
+fn item_keys_total() -> usize {
+    ITEM_TIBIA_KEYS + APPEARANCE_ONLY_ITEM_IDS.len()
+}
 const ADMITTED_APPEARANCES: &[u8] =
     include_bytes!("../../../imports/official/appearance-membership/admitted.json");
 const ADMITTED_APPEARANCES_SHA256: &str =
@@ -2592,7 +2594,7 @@ fn appearance_only_items(
             return Err("appearance-only ids are not strictly ascending".into());
         }
     }
-    for id in APPEARANCE_ONLY_ITEM_IDS {
+    for id in APPEARANCE_ONLY_ITEM_IDS.iter() {
         let key = tibia_item_key(id).ok_or("appearance-only id has no Tibia key")?;
         if !current.contains(&id) || known_source_ids.contains(&id) {
             return Err(format!("appearance-only id {id} is not a new current CipSoft id").into());
@@ -3429,7 +3431,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &item_source_ids,
         appearance_only,
     )?;
-    if switch.item_records != ITEM_KEYS || switch.removed_without_successor != ITEM_D149_REMOVED {
+    if switch.item_records != item_keys_total()
+        || switch.removed_without_successor != ITEM_D149_REMOVED
+    {
         return Err(format!("Item key switch drifted: {switch:?}").into());
     }
     let item_keys = draft
@@ -3438,7 +3442,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .filter(|record| matches!(record, ProjectReferenceRecord::Item { .. }))
         .count();
-    if item_keys != ITEM_KEYS {
+    if item_keys != item_keys_total() {
         return Err(format!("Item record count drifted: {item_keys}").into());
     }
     // ITEM-SEM-2b: TibiaWiki stats replace earlier promotions on the canonical Item keys.
@@ -3554,7 +3558,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let tree_sha256 = write_documents(&root, &documents)?;
     println!(
-        "documents={DOCUMENT_COUNT} items={ITEM_KEYS} donor_epoch2_items={CW2_B1_DONOR_EPOCH2_MINTED_COUNT} appearance_only_items={} d149_removed={ITEM_D149_REMOVED} promoted_items={} promoted_fields={} wiki_stat_items={} wiki_stat_fields={} wiki_stat_replaced={} admitted_items={} pilot_item_bindings=165 pilot_item_fields=12 wave1_items={ITEM_WAVE1_ITEMS} wave1_promoted={wave1_promoted} mounts=252 mount_fields=0 outfits=133 outfit_fields=0 outfit_blocked_post_cut=1 creatures={CREATURE_COUNT} creature_records={CREATURE_RECORDS} creature_profiles={CREATURE_PROFILES} encounters={ENCOUNTER_COUNT} creature_documents={CREATURE_DOCUMENT_COUNT} npcs={NPC_COUNT} npc_declarations={NPC_DECLARATIONS} npc_r5_repairs={npc_r5_repairs} tree_sha256={tree_sha256}",
+        "documents={DOCUMENT_COUNT} items={} donor_epoch2_items={CW2_B1_DONOR_EPOCH2_MINTED_COUNT} appearance_only_items={} d149_removed={ITEM_D149_REMOVED} promoted_items={} promoted_fields={} wiki_stat_items={} wiki_stat_fields={} wiki_stat_replaced={} admitted_items={} pilot_item_bindings=165 pilot_item_fields=12 wave1_items={ITEM_WAVE1_ITEMS} wave1_promoted={wave1_promoted} mounts=252 mount_fields=0 outfits=133 outfit_fields=0 outfit_blocked_post_cut=1 creatures={CREATURE_COUNT} creature_records={CREATURE_RECORDS} creature_profiles={CREATURE_PROFILES} encounters={ENCOUNTER_COUNT} creature_documents={CREATURE_DOCUMENT_COUNT} npcs={NPC_COUNT} npc_declarations={NPC_DECLARATIONS} npc_r5_repairs={npc_r5_repairs} tree_sha256={tree_sha256}",
+        item_keys_total(),
         APPEARANCE_ONLY_ITEM_IDS.len(),
         promoted.promoted_items,
         promoted.promoted_fields,

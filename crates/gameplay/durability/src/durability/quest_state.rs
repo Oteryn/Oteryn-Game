@@ -57,6 +57,7 @@ use super::character_revision_sequencer::CharacterRevisionSequencer;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
+use super::quest_world_callback::QUEST_ITEMS;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::progression::FiniteProgressionPolicy;

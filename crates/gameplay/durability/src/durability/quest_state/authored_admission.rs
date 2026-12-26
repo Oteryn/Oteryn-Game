@@ -1,5 +1,5 @@
 //! Reuse the quest writer's already locked authoritative progression sample.
-use crate::durability::quest_world_callback::QUEST_ITEMS;
+use super::QUEST_ITEMS;
 use oteryn_gameplay_quests::quest::{QuestStateCatalogue, QuestTransition};
 
 pub(in super::super) fn permits_level(
@@ -32,7 +32,8 @@ pub(in super::super) fn requires_premium(
     if npc_reward
         && QUEST_ITEMS
             .premium_routes
-            .contains(&transition.quest.as_str())
+            .iter()
+            .any(|route| *route == transition.quest)
         && !bindings
             .reward_callbacks()
             .any(|callback| callback.key == transition.key)
