@@ -1298,7 +1298,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
 /// Crystal data/libs/functions/game.lua Game.getTimeInWords. Its search for the last comma
 /// never finds one before a number, so the parts stay separated by commas.
-fn time_in_words(seconds: u64) -> String {
+pub(super) fn time_in_words(seconds: u64) -> String {
     let parts = [
         (seconds / 86_400, "day"),
         (seconds / 3_600 % 24, "hour"),

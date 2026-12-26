@@ -896,7 +896,9 @@ impl RewardCallback {
                 }
                 (matches!(self.take.as_slice(), [input]
                     if input.item == *source && input.count == 1 && input.fluid_subtype.is_none())
-                    && (self.give.is_none() || self.creature_target.is_some()))
+                    && (self.give.is_none()
+                        || self.creature_target.is_some()
+                        || self.self_target.is_some()))
                     || (self.corpse_target.is_some()
                         && self.take.is_empty()
                         && matches!(self.present.as_slice(), [tool]
@@ -2414,6 +2416,9 @@ fn validate_document_with_capacity(
                     || c.peer_requires.is_some()
                     || c.creature_target.is_some()
                     || c.storage.iter().all(|s| s.preserve)
+                    || c.give.as_ref().is_some_and(|give| {
+                        give.count != 1 || !give.contents.is_empty() || !give.additional.is_empty()
+                    })
             })
             || (!c.greeting_encounter.is_empty()
                 && (c.greeting_encounter.len() > 8

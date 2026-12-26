@@ -2437,6 +2437,9 @@ fn record_quest_encounter_kill(
     {
         return;
     }
+    if first_projection && let Some(states) = sink.prey {
+        super::quest_callbacks::script_actors::note_death(states, runtime, target);
+    }
     if let Some(boss) = defeated {
         sink.queue
             .publish_boss_defeat(runtime, target, lethal, boss);

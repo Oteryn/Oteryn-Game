@@ -1,0 +1,926 @@
+//! Conditions with their own refusal, timed locks and delayed steps around a quest object: the
+//! `quest_script` rows of `content/quests/mechanic-tables`. No row of this kind is needed.
+//!
+//! A script is Channel memory. What a player keeps comes from the callback row that the script
+//! belongs to, or from a row that a `credit` action names; both have their own transaction.
+use super::mechanic_tables;
+use super::step_hazards::on_map;
+use super::world_callbacks::{Harm, HarmElement, Position};
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
+
+const MAX_CONDITIONS: usize = 24;
+const MAX_STEPS: usize = 32;
+const MAX_ACTIONS: usize = 32;
+const MAX_POSITIONS: usize = 256;
+const MAX_NAMES: usize = 32;
+const MAX_TEXT: usize = 255;
+/// The longest side of an area.
+const MAX_SIDE: u16 = 256;
+/// The latest delayed step, and the longest lock.
+const MAX_DELAY_MS: u32 = 3_600_000;
+const MAX_LOCK_MS: u32 = 86_400_000;
+
+/// A box of tiles, both corners included. `floor` is negative below ground, and `from` holds the
+/// lower number of each axis.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Area {
+    pub from: Position,
+    pub to: Position,
+}
+
+/// Whose lock a name means.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LockScope {
+    /// One lock for everybody.
+    #[default]
+    Shared,
+    /// One lock for each tile that triggers a script.
+    Tile,
+    /// One lock for each player.
+    Player,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Check {
+    /// The stored value lies between both bounds. A missing bound is open.
+    Track {
+        track: String,
+        #[serde(default)]
+        minimum: Option<i64>,
+        #[serde(default)]
+        maximum: Option<i64>,
+    },
+    /// The track holds a time in seconds since 1970, and `after_s` more seconds went by. A track
+    /// that holds no time passes.
+    Timer {
+        track: String,
+        #[serde(default)]
+        after_s: u32,
+    },
+    Level {
+        #[serde(default)]
+        minimum: Option<u32>,
+        #[serde(default)]
+        maximum: Option<u32>,
+    },
+    /// The player of the script stands here.
+    Inside(Area),
+    /// The tile shows this object or ground.
+    Object {
+        position: Position,
+        appearance: u16,
+    },
+    /// So many living creatures of these kinds are in the area. No kind means every monster.
+    Creatures {
+        #[serde(default)]
+        creatures: Vec<String>,
+        area: Area,
+        at_least: u16,
+    },
+    Players {
+        area: Area,
+        at_least: u16,
+    },
+    /// Nobody holds this lock now.
+    Unlocked {
+        lock: String,
+        #[serde(default)]
+        scope: LockScope,
+    },
+    /// One draw in `1..=of` lies in the band. All bands of one trigger with the same `of` and
+    /// `die` read the same draw, so they divide one roll. Another `die` rolls on its own.
+    Roll {
+        from: u16,
+        to: u16,
+        of: u16,
+        #[serde(default)]
+        die: u8,
+    },
+    /// The player looks this way.
+    Facing(Direction),
+    /// The player wears one of these temporary looks.
+    Outfit {
+        looks: Vec<u32>,
+    },
+    /// The player may fight this boss again. Only in `require`.
+    BossReady {
+        boss: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    North,
+    East,
+    South,
+    West,
+}
+
+/// One condition. The first one that fails gives the refusal.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Condition {
+    pub check: Check,
+    /// The condition holds when the check does not.
+    #[serde(default)]
+    pub not: bool,
+    #[serde(default)]
+    pub message: Option<String>,
+    /// The magic effect on the refused player.
+    #[serde(default)]
+    pub effect: Option<u16>,
+    /// What the refused player says aloud.
+    #[serde(default)]
+    pub say: Option<String>,
+    /// Where the refused player goes, on any floor. Only for `on.step`; a callback row has its own
+    /// `failure_teleport`. The effect shows on the arrival.
+    #[serde(default)]
+    pub to: Option<Position>,
+}
+
+/// What one step does. An empty `positions` means the tile that triggered the script.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Action {
+    Effect {
+        effect: u16,
+        #[serde(default)]
+        positions: Vec<Position>,
+        /// Also on the tile where the player is now.
+        #[serde(default)]
+        on_player: bool,
+    },
+    /// A notice to the player of the script, or to every player in the area.
+    Message {
+        text: String,
+        #[serde(default)]
+        area: Option<Area>,
+    },
+    /// Orange speech above a tile.
+    Say {
+        text: String,
+        #[serde(default)]
+        position: Option<Position>,
+    },
+    Transform {
+        #[serde(default)]
+        positions: Vec<Position>,
+        from: u16,
+        to: u16,
+    },
+    Place {
+        #[serde(default)]
+        positions: Vec<Position>,
+        appearance: u16,
+        #[serde(default)]
+        for_ms: Option<u32>,
+    },
+    /// Takes away every object of this kind, also of the map file, but never the ground.
+    Remove {
+        #[serde(default)]
+        positions: Vec<Position>,
+        appearance: u16,
+    },
+    /// One creature for each position, on the nearest free tile.
+    Spawn {
+        creature: String,
+        #[serde(default)]
+        positions: Vec<Position>,
+    },
+    /// No death, no loot and no experience.
+    RemoveCreatures {
+        #[serde(default)]
+        creatures: Vec<String>,
+        area: Area,
+        #[serde(default)]
+        limit: Option<u16>,
+        #[serde(default)]
+        effect: Option<u16>,
+    },
+    Harm {
+        harm: Harm,
+        #[serde(default)]
+        area: Option<Area>,
+    },
+    /// This part of the victim's maximum life, past every protection.
+    HarmPercent {
+        element: HarmElement,
+        percent: u8,
+        #[serde(default)]
+        effect: Option<u16>,
+        #[serde(default)]
+        area: Option<Area>,
+    },
+    /// Holds the lock from now on. Zero opens it.
+    Lock {
+        lock: String,
+        #[serde(default)]
+        scope: LockScope,
+        for_ms: u32,
+    },
+    /// Writes the storage of this callback row for the player or for every player in the area.
+    Credit {
+        callback: String,
+        #[serde(default)]
+        area: Option<Area>,
+        /// The players on the tile that the trigger's creature came from.
+        #[serde(default)]
+        behind: bool,
+    },
+    /// Takes the player, or every player in the area, to another tile on any floor.
+    Move {
+        to: Landing,
+        #[serde(default)]
+        area: Option<Area>,
+        #[serde(default)]
+        effect: Option<u16>,
+    },
+    /// The creature that started the script goes back to the tile that it came from.
+    SendBack {
+        #[serde(default)]
+        effect: Option<u16>,
+    },
+    /// Living creatures of these kinds in the area take another form in place.
+    Become {
+        creatures: Vec<String>,
+        area: Area,
+        to: String,
+        #[serde(default)]
+        health: FormHealth,
+        #[serde(default)]
+        effect: Option<u16>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Landing {
+    Position(Position),
+    /// So many tiles away from the player. A positive `floors` goes up.
+    Shift {
+        #[serde(default)]
+        x: i16,
+        #[serde(default)]
+        y: i16,
+        #[serde(default)]
+        floors: i8,
+    },
+}
+
+impl Landing {
+    #[must_use]
+    pub fn resolve(self, at: Position) -> Option<Position> {
+        let to = match self {
+            Self::Position(to) => to,
+            Self::Shift { x, y, floors } => Position {
+                x: at.x.checked_add_signed(x)?,
+                y: at.y.checked_add_signed(y)?,
+                floor: at.floor.checked_add(floors)?,
+            },
+        };
+        on_map(&to).then_some(to)
+    }
+
+    fn valid(self) -> bool {
+        match self {
+            Self::Position(to) => on_map(&to),
+            Self::Shift { x, y, floors } => {
+                (x, y, floors) != (0, 0, 0) && floors.unsigned_abs() <= 15
+            }
+        }
+    }
+}
+
+/// The life of a creature in its new form.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FormHealth {
+    #[default]
+    Full,
+    /// The points stay, at most the new maximum.
+    Keep,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Otherwise {
+    /// Goes on with the next step.
+    #[default]
+    Skip,
+    /// Ends the script.
+    Cancel,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Step {
+    /// Counted from the trigger.
+    #[serde(default)]
+    pub after_ms: u32,
+    #[serde(default)]
+    pub only_if: Vec<Condition>,
+    #[serde(default)]
+    pub otherwise: Otherwise,
+    #[serde(rename = "do")]
+    pub actions: Vec<Action>,
+}
+
+/// An item used on an object that no callback row of this item takes.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolOnOther {
+    pub items: Vec<String>,
+    /// The objects that answer. None means every object.
+    #[serde(default)]
+    pub targets: Vec<u16>,
+    #[serde(default)]
+    pub area: Option<Area>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepOn {
+    pub positions: Vec<Position>,
+    #[serde(default)]
+    pub appearance: Option<u16>,
+}
+
+/// A living creature enters one of these tiles.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreatureOn {
+    pub creatures: Vec<String>,
+    pub positions: Vec<Position>,
+    #[serde(default)]
+    pub appearance: Option<u16>,
+}
+
+/// A creature dies, everywhere or in the area.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeathOf {
+    pub creatures: Vec<String>,
+    #[serde(default)]
+    pub area: Option<Area>,
+}
+
+/// Again and again while a player is in the area.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Every {
+    pub every_ms: u32,
+    pub near: Area,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum On {
+    /// `require` runs before this callback row, `then` after its commit.
+    Callback(String),
+    /// The same around an NPC-callback row that a carried item starts.
+    Reward(String),
+    Tool(ToolOnOther),
+    /// A step that belongs to no callback row.
+    Step(StepOn),
+    CreatureStep(CreatureOn),
+    Death(DeathOf),
+    Every(Every),
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Script {
+    pub key: String,
+    pub on: On,
+    #[serde(default)]
+    pub require: Vec<Condition>,
+    #[serde(default)]
+    pub then: Vec<Step>,
+    pub sources: Vec<String>,
+}
+
+fn name(key: &str, family: &str) -> bool {
+    key.strip_prefix(family)
+        .is_some_and(|tail| !tail.is_empty() && key.len() <= 160)
+        && super::valid_quest_key(key)
+}
+
+fn creature_names(names: &[String]) -> bool {
+    names.len() <= MAX_NAMES && names.iter().all(|key| name(key, "oteryn:creature."))
+}
+
+fn text(text: &str) -> bool {
+    !text.trim().is_empty() && text.len() <= MAX_TEXT
+}
+
+fn lock_name(lock: &str) -> bool {
+    (1..=64).contains(&lock.len())
+        && lock.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'/')
+        })
+}
+
+fn magic(effect: Option<u16>) -> bool {
+    effect.is_none_or(|effect| (1..=255).contains(&effect))
+}
+
+fn places(positions: &[Position]) -> bool {
+    positions.len() <= MAX_POSITIONS && positions.iter().all(on_map)
+}
+
+fn area_or_none(area: &Option<Area>) -> bool {
+    area.is_none_or(|area| area.valid())
+}
+
+impl Area {
+    #[must_use]
+    pub fn contains(&self, at: Position) -> bool {
+        (self.from.x..=self.to.x).contains(&at.x)
+            && (self.from.y..=self.to.y).contains(&at.y)
+            && (self.from.floor..=self.to.floor).contains(&at.floor)
+    }
+
+    fn valid(&self) -> bool {
+        on_map(&self.from)
+            && on_map(&self.to)
+            && self.from.floor <= self.to.floor
+            && self
+                .to
+                .x
+                .checked_sub(self.from.x)
+                .is_some_and(|side| side < MAX_SIDE)
+            && self
+                .to
+                .y
+                .checked_sub(self.from.y)
+                .is_some_and(|side| side < MAX_SIDE)
+    }
+}
+
+impl Check {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Track {
+                track,
+                minimum,
+                maximum,
+            } => {
+                name(track, super::KEY_PREFIX)
+                    && (minimum.is_some() || maximum.is_some())
+                    && minimum.zip(*maximum).is_none_or(|(low, high)| low <= high)
+            }
+            Self::Timer { track, .. } => name(track, super::KEY_PREFIX),
+            Self::Level { minimum, maximum } => {
+                (minimum.is_some() || maximum.is_some())
+                    && minimum.zip(*maximum).is_none_or(|(low, high)| low <= high)
+            }
+            Self::Inside(area) => area.valid(),
+            Self::Object {
+                position,
+                appearance,
+            } => on_map(position) && *appearance != 0,
+            Self::Creatures {
+                creatures,
+                area,
+                at_least,
+            } => creature_names(creatures) && area.valid() && *at_least != 0,
+            Self::Players { area, at_least } => area.valid() && *at_least != 0,
+            Self::Unlocked { lock, .. } => lock_name(lock),
+            Self::Roll { from, to, of, .. } => {
+                *from != 0 && from <= to && to <= of && !(*from == 1 && to == of)
+            }
+            Self::Facing(_) => true,
+            Self::Outfit { looks } => (1..=MAX_NAMES).contains(&looks.len()) && !looks.contains(&0),
+            Self::BossReady { boss } => name(boss, "oteryn:boss."),
+        }
+    }
+
+    /// Whether the check asks about the player who started the script.
+    fn needs_player(&self) -> bool {
+        match self {
+            Self::Track { .. }
+            | Self::Timer { .. }
+            | Self::Level { .. }
+            | Self::Inside(_)
+            | Self::Facing(_)
+            | Self::Outfit { .. }
+            | Self::BossReady { .. } => true,
+            Self::Unlocked { scope, .. } => *scope == LockScope::Player,
+            Self::Object { .. }
+            | Self::Creatures { .. }
+            | Self::Players { .. }
+            | Self::Roll { .. } => false,
+        }
+    }
+}
+
+impl Condition {
+    fn valid(&self) -> bool {
+        self.check.valid()
+            && self.message.as_deref().is_none_or(text)
+            && self.say.as_deref().is_none_or(text)
+            && magic(self.effect)
+            && self.to.as_ref().is_none_or(on_map)
+    }
+}
+
+impl Action {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Effect {
+                effect, positions, ..
+            } => magic(Some(*effect)) && places(positions),
+            Self::Message { text: line, area } => text(line) && area_or_none(area),
+            Self::Say {
+                text: line,
+                position,
+            } => text(line) && position.as_ref().is_none_or(on_map),
+            Self::Transform {
+                positions,
+                from,
+                to,
+            } => places(positions) && *from != 0 && *to != 0 && from != to,
+            Self::Place {
+                positions,
+                appearance,
+                for_ms,
+            } => {
+                places(positions)
+                    && *appearance != 0
+                    && for_ms.is_none_or(|ms| (1..=MAX_LOCK_MS).contains(&ms))
+            }
+            Self::Remove {
+                positions,
+                appearance,
+            } => places(positions) && *appearance != 0,
+            Self::Spawn {
+                creature,
+                positions,
+            } => name(creature, "oteryn:creature.") && positions.len() <= 32 && places(positions),
+            Self::RemoveCreatures {
+                creatures,
+                area,
+                limit,
+                effect,
+            } => creature_names(creatures) && area.valid() && *limit != Some(0) && magic(*effect),
+            Self::Harm { harm, area } => harm.valid() && area_or_none(area),
+            Self::HarmPercent {
+                percent,
+                effect,
+                area,
+                ..
+            } => (1..=100).contains(percent) && magic(*effect) && area_or_none(area),
+            Self::Lock { lock, for_ms, .. } => lock_name(lock) && *for_ms <= MAX_LOCK_MS,
+            Self::Credit {
+                callback,
+                area,
+                behind,
+            } => {
+                name(callback, "oteryn:quest-callback/")
+                    && area_or_none(area)
+                    && !(*behind && area.is_some())
+            }
+            Self::Move { to, area, effect } => to.valid() && area_or_none(area) && magic(*effect),
+            Self::SendBack { effect } => magic(*effect),
+            Self::Become {
+                creatures,
+                area,
+                to,
+                effect,
+                ..
+            } => {
+                !creatures.is_empty()
+                    && creature_names(creatures)
+                    && area.valid()
+                    && name(to, "oteryn:creature.")
+                    && !creatures.contains(to)
+                    && magic(*effect)
+            }
+        }
+    }
+
+    /// Whether the action reaches the player who started the script.
+    fn needs_player(&self) -> bool {
+        match self {
+            Self::Effect { on_player, .. } => *on_player,
+            Self::Message { area, .. }
+            | Self::Harm { area, .. }
+            | Self::HarmPercent { area, .. }
+            | Self::Move { area, .. } => area.is_none(),
+            Self::Credit { area, behind, .. } => area.is_none() && !behind,
+            Self::Lock { scope, .. } => *scope == LockScope::Player,
+            _ => false,
+        }
+    }
+}
+
+impl Step {
+    fn valid(&self) -> bool {
+        self.after_ms <= MAX_DELAY_MS
+            && self.only_if.len() <= MAX_CONDITIONS
+            && self.only_if.iter().all(|condition| {
+                condition.valid()
+                    && condition.to.is_none()
+                    && !matches!(condition.check, Check::BossReady { .. })
+            })
+            && (1..=MAX_ACTIONS).contains(&self.actions.len())
+            && self.actions.iter().all(Action::valid)
+    }
+}
+
+impl On {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Callback(key) => name(key, "oteryn:quest-callback/"),
+            Self::Tool(tool) => {
+                (1..=MAX_NAMES).contains(&tool.items.len())
+                    && tool
+                        .items
+                        .iter()
+                        .all(|key| name(key, "oteryn:item.tibia.i"))
+                    && tool.targets.len() <= MAX_POSITIONS
+                    && area_or_none(&tool.area)
+                    && (tool.area.is_some() || !tool.targets.is_empty())
+            }
+            Self::Step(step) => {
+                !step.positions.is_empty() && places(&step.positions) && step.appearance != Some(0)
+            }
+            Self::Reward(key) => name(key, "oteryn:quest-reward/"),
+            Self::CreatureStep(on) => {
+                !on.creatures.is_empty()
+                    && creature_names(&on.creatures)
+                    && !on.positions.is_empty()
+                    && places(&on.positions)
+                    && on.appearance != Some(0)
+            }
+            Self::Death(on) => {
+                !on.creatures.is_empty() && creature_names(&on.creatures) && area_or_none(&on.area)
+            }
+            Self::Every(on) => (1_000..=MAX_DELAY_MS).contains(&on.every_ms) && on.near.valid(),
+        }
+    }
+}
+
+impl Script {
+    pub(super) fn check(&self) -> Result<(), String> {
+        let ordered = self
+            .then
+            .windows(2)
+            .all(|pair| pair[0].after_ms <= pair[1].after_ms);
+        let valid = self.on.valid()
+            && !(self.require.is_empty() && self.then.is_empty())
+            && self.require.len() <= MAX_CONDITIONS
+            && self.require.iter().all(Condition::valid)
+            && self.then.len() <= MAX_STEPS
+            && self.then.iter().all(Step::valid)
+            && ordered
+            && self.fits_its_trigger()
+            && !self.sources.is_empty()
+            && self.credits_once();
+        if valid {
+            Ok(())
+        } else {
+            Err(format!("invalid quest script {}", self.key))
+        }
+    }
+
+    /// One trigger writes one row once, so a second credit of the same row would be lost.
+    fn credits_once(&self) -> bool {
+        let mut seen = BTreeSet::new();
+        self.credited().all(|callback| {
+            seen.insert(callback) && !matches!(&self.on, On::Callback(own) if own == callback)
+        })
+    }
+
+    /// A script without a player asks and reaches nobody in particular.
+    fn fits_its_trigger(&self) -> bool {
+        let landing = self.require.iter().any(|condition| condition.to.is_some());
+        if landing && !matches!(self.on, On::Step(_)) {
+            return false;
+        }
+        let refused_player = |condition: &Condition| {
+            condition.message.is_some() || condition.effect.is_some() || condition.say.is_some()
+        };
+        // These need the tile that a creature came from.
+        let behind = self.actions().any(|action| {
+            matches!(
+                action,
+                Action::Credit { behind: true, .. } | Action::SendBack { .. }
+            )
+        });
+        match self.on {
+            On::CreatureStep(_) | On::Death(_) | On::Every(_) => {
+                !self.require.iter().any(refused_player)
+                    && !self
+                        .require
+                        .iter()
+                        .chain(self.then.iter().flat_map(|step| &step.only_if))
+                        .any(|condition| condition.check.needs_player())
+                    && !self.actions().any(Action::needs_player)
+                    && (!behind || matches!(self.on, On::CreatureStep(_)))
+                    // The tile of the trigger is any player's place here.
+                    && (!matches!(self.on, On::Every(_)) || !self.uses_trigger_tile())
+            }
+            _ => !behind,
+        }
+    }
+
+    fn uses_trigger_tile(&self) -> bool {
+        self.actions().any(|action| match action {
+            Action::Effect { positions, .. }
+            | Action::Transform { positions, .. }
+            | Action::Place { positions, .. }
+            | Action::Remove { positions, .. }
+            | Action::Spawn { positions, .. } => positions.is_empty(),
+            Action::Say { position, .. } => position.is_none(),
+            Action::Lock { scope, .. } => *scope == LockScope::Tile,
+            _ => false,
+        })
+    }
+
+    /// The bosses whose retry time the conditions of the trigger ask for.
+    pub fn bosses(&self) -> impl Iterator<Item = &str> {
+        self.require
+            .iter()
+            .filter_map(|condition| match &condition.check {
+                Check::BossReady { boss } => Some(boss.as_str()),
+                _ => None,
+            })
+    }
+
+    fn actions(&self) -> impl Iterator<Item = &Action> {
+        self.then.iter().flat_map(|step| &step.actions)
+    }
+
+    fn credited(&self) -> impl Iterator<Item = &str> {
+        self.actions().filter_map(|action| match action {
+            Action::Credit { callback, .. } => Some(callback.as_str()),
+            _ => None,
+        })
+    }
+
+    /// Whether a part of the script runs after the trigger.
+    #[must_use]
+    pub fn is_delayed(&self) -> bool {
+        self.then.last().is_some_and(|step| step.after_ms != 0)
+    }
+
+    /// The locks that the trigger takes at once, with their length.
+    pub fn first_locks(&self) -> impl Iterator<Item = (&str, LockScope, u32)> {
+        self.then
+            .iter()
+            .take_while(|step| step.after_ms == 0 && step.only_if.is_empty())
+            .flat_map(|step| &step.actions)
+            .filter_map(|action| match action {
+                Action::Lock {
+                    lock,
+                    scope,
+                    for_ms,
+                } if *for_ms != 0 => Some((lock.as_str(), *scope, *for_ms)),
+                _ => None,
+            })
+    }
+
+    /// The appearances that the script puts on the map.
+    pub(super) fn shows(&self) -> impl Iterator<Item = u16> {
+        self.actions().filter_map(|action| match action {
+            Action::Transform { to, .. } => Some(*to),
+            Action::Place { appearance, .. } => Some(*appearance),
+            _ => None,
+        })
+    }
+}
+
+impl ToolOnOther {
+    #[must_use]
+    pub fn takes(&self, item: &str, at: Position, appearance: u16) -> bool {
+        self.items.iter().any(|key| key == item) && self.answers(at, appearance)
+    }
+
+    #[must_use]
+    pub fn answers(&self, at: Position, appearance: u16) -> bool {
+        self.area.is_none_or(|area| area.contains(at))
+            && (self.targets.is_empty() || self.targets.contains(&appearance))
+    }
+}
+
+/// The scripts by what starts them.
+#[derive(Default)]
+struct Index {
+    callbacks: BTreeMap<&'static str, Vec<&'static Script>>,
+    steps: BTreeMap<Position, Vec<(&'static StepOn, &'static Script)>>,
+    creature_steps: BTreeMap<Position, Vec<(&'static CreatureOn, &'static Script)>>,
+    deaths: BTreeMap<&'static str, Vec<(&'static DeathOf, &'static Script)>>,
+    every: Vec<(&'static Every, &'static Script)>,
+    tools: Vec<(&'static ToolOnOther, &'static Script)>,
+    credited: BTreeSet<&'static str>,
+}
+
+fn index_of(scripts: &'static [Script]) -> Index {
+    let mut index = Index::default();
+    for script in scripts {
+        index.credited.extend(script.credited());
+        match &script.on {
+            On::Callback(key) | On::Reward(key) => {
+                index.callbacks.entry(key).or_default().push(script)
+            }
+            On::Tool(tool) => index.tools.push((tool, script)),
+            On::Step(step) => {
+                for at in &step.positions {
+                    index.steps.entry(*at).or_default().push((step, script));
+                }
+            }
+            On::CreatureStep(on) => {
+                for at in &on.positions {
+                    let scripts = index.creature_steps.entry(*at).or_default();
+                    scripts.push((on, script));
+                }
+            }
+            On::Death(on) => {
+                for creature in &on.creatures {
+                    index.deaths.entry(creature).or_default().push((on, script));
+                }
+            }
+            On::Every(on) => index.every.push((on, script)),
+        }
+    }
+    index
+}
+
+fn index() -> &'static Index {
+    static INDEX: OnceLock<Index> = OnceLock::new();
+    INDEX.get_or_init(|| index_of(&mechanic_tables::get().quest_scripts))
+}
+
+/// The scripts around one callback row, in file order.
+#[must_use]
+pub fn of_callback(key: &str) -> &'static [&'static Script] {
+    index()
+        .callbacks
+        .get(key)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+/// The scripts of a step on this tile. The caller compares the appearance.
+#[must_use]
+pub fn at_step(at: Position) -> &'static [(&'static StepOn, &'static Script)] {
+    index()
+        .steps
+        .get(&at)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+/// The scripts of a creature that enters this tile. The caller compares creature and appearance.
+#[must_use]
+pub fn at_creature_step(at: Position) -> &'static [(&'static CreatureOn, &'static Script)] {
+    index()
+        .creature_steps
+        .get(&at)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+/// The scripts of this creature's death. The caller compares the area.
+#[must_use]
+pub fn at_death(creature: &str) -> &'static [(&'static DeathOf, &'static Script)] {
+    index()
+        .deaths
+        .get(creature)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+/// Whether a creature can start a script at all.
+#[must_use]
+pub fn has_creature_triggers() -> bool {
+    !index().creature_steps.is_empty() || !index().deaths.is_empty()
+}
+
+#[must_use]
+pub fn repeated() -> &'static [(&'static Every, &'static Script)] {
+    &index().every
+}
+
+/// The answers of items to the objects that they have no callback row for.
+#[must_use]
+pub fn of_tools() -> &'static [(&'static ToolOnOther, &'static Script)] {
+    &index().tools
+}
+
+/// Whether a script pays this callback row. Such a row answers no use and no step itself.
+#[must_use]
+pub fn credits(callback: &str) -> bool {
+    index().credited.contains(callback)
+}
+
+#[cfg(test)]
+#[path = "quest_scripts_tests.rs"]
+mod tests;
