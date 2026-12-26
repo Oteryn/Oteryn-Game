@@ -1,0 +1,70 @@
+{
+  "vemiath": {
+    "creature": "oteryn:creature.vemiath",
+    "portal": [
+      33043,
+      32335,
+      15
+    ],
+    "footprint": [
+      43589,
+      43590,
+      43297
+    ],
+    "guards": [
+      43589,
+      43590,
+      43625
+    ]
+  },
+  "chagorz": {
+    "creature": "oteryn:creature.chagorz",
+    "portal": [
+      33043,
+      32366,
+      15
+    ],
+    "footprint": [
+      43589,
+      43590,
+      43625
+    ],
+    "guards": [
+      43589,
+      43590,
+      43625
+    ]
+  },
+  "bakragore": {
+    "creature": "oteryn:creature.bakragore",
+    "portal": [
+      33043,
+      32397,
+      15
+    ],
+    "footprint": [
+      43589,
+      43590,
+      43297
+    ],
+    "guards": [
+      43589,
+      43590,
+      43297
+    ]
+  },
+  "portal_item": "oteryn:item.tibia.i37000",
+  "spore": [
+    43294,
+    43295
+  ],
+  "static_guards": [
+    43589,
+    43590,
+    43297
+  ],
+  "portal_duration_us": 15000000,
+  "spore_delay_us": 5000000,
+  "first_delay_us": 1000000,
+  "later_delay_us": 3000000
+}

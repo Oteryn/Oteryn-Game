@@ -6,35 +6,56 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, MovementLocalPosition, RuntimeScopeRefV1, RuntimeWorkStamp,
     ThinkOccurrence,
 };
-const ITEM: &str = "oteryn:item.tibia.i37000";
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Boss {
+    creature: &'static str,
+    portal: (i32, i32, i16),
+    pub(super) footprint: [u16; 3],
+    pub(super) guards: [u16; 3],
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Callbacks {
+    vemiath: Boss,
+    chagorz: Boss,
+    bakragore: Boss,
+    portal_item: &'static str,
+    pub(super) spore: [u16; 2],
+    pub(super) static_guards: [u64; 5],
+    portal_duration_us: u64,
+    pub(super) spore_delay_us: u64,
+    pub(super) first_delay_us: u64,
+    pub(super) later_delay_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(super) static CALLBACKS: std::sync::LazyLock<Callbacks> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/encounters/bosses/rotten-blood-callbacks.json"))
+        .expect("invalid encounters/bosses/rotten-blood-callbacks.json")
+});
+
+#[test]
+fn loads_callbacks() {
+    assert!(CALLBACKS.portal_duration_us > 0 && CALLBACKS.spore_delay_us > 0
+        && CALLBACKS.first_delay_us > 0 && CALLBACKS.later_delay_us > 0);
+}
+
+pub(super) fn boss(key: &str) -> Option<(Room, &'static Boss)> {
+    [
+        (Room::Vemiath, &CALLBACKS.vemiath),
+        (Room::Chagorz, &CALLBACKS.chagorz),
+        (Room::Bakragore, &CALLBACKS.bakragore),
+    ].into_iter().find(|(_, rule)| rule.creature == key)
+}
+
 fn layout(key: &str) -> Option<(Room, MovementLocalPosition)> {
-    Some(match key {
-        "oteryn:creature.vemiath" => (
-            Room::Vemiath,
-            MovementLocalPosition {
-                x: 33043,
-                y: 32335,
-                floor: 15,
-            },
-        ),
-        "oteryn:creature.chagorz" => (
-            Room::Chagorz,
-            MovementLocalPosition {
-                x: 33043,
-                y: 32366,
-                floor: 15,
-            },
-        ),
-        "oteryn:creature.bakragore" => (
-            Room::Bakragore,
-            MovementLocalPosition {
-                x: 33043,
-                y: 32397,
-                floor: 15,
-            },
-        ),
-        _ => return None,
-    })
+    let (room, rule) = boss(key)?;
+    let (x, y, floor) = rule.portal;
+    Some((room, MovementLocalPosition { x, y, floor }))
 }
 #[derive(Debug)]
 pub struct RottenPortalSource {
@@ -155,7 +176,7 @@ impl RottenPortalSource {
         let target = SpellGroundTarget::for_native_tile_read(room, runtime, position)
             .map_err(SpellItemError::Rejected)?;
         let policy = native
-            .item_policy(ITEM, "definition-r1")
+            .item_policy(CALLBACKS.portal_item, "definition-r1")
             .ok_or(SpellItemError::Rejected("Rotten portal actual Item"))?;
         if !matches!(&policy.record().semantics.classification,crate::content::ReferenceItemField::Known(classification)
             if classification.item_type==crate::content::ReferenceItemField::Known(crate::content::ReferenceItemType::Teleport))
@@ -216,7 +237,7 @@ impl RottenPortalSource {
             scope_generation: self.generation,
             source_items: vec![TypedDefinitionRef {
                 family: "Item".into(),
-                production_key: ITEM.into(),
+                production_key: CALLBACKS.portal_item.into(),
                 revision_ref: "definition-r1".into(),
             }],
             placement: parent.placement_identity(),
@@ -356,7 +377,7 @@ impl RottenPortalCallback {
             position: self.position,
             due_us: self
                 .due_us
-                .checked_add(15_000_000)
+                .checked_add(CALLBACKS.portal_duration_us)
                 .ok_or(SpellItemError::Rejected("Rotten portal expiry overflow"))?,
             operation: None,
             item: self.item,
@@ -410,7 +431,7 @@ pub async fn execute_rotten_portal_callback_in_transaction(
             read_creature_scope_tile_in_transaction(tx, authority, &callback.target).await?;
         if let Some(item) = current.items.iter().find(|item| {
             item.definition.family == "Item"
-                && item.definition.production_key == ITEM
+                && item.definition.production_key == CALLBACKS.portal_item
                 && item.definition.revision_ref == "definition-r1"
         }) {
             vec![SpellItemOperation::RemoveGround(

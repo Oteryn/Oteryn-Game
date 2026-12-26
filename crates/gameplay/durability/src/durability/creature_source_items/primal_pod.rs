@@ -5,8 +5,6 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, MovementLocalPosition, RuntimeScopeRefV1,
 };
 
-const BOSS: &str = "oteryn:creature.the_primal_menace";
-const POD: &str = "oteryn:item.tibia.i39176";
 
 /// Sealed while the real source parent is alive. Crystal's delayed Pod closure
 /// ignores parent liveness; current SQL scope/Node/content/map are re-proved at
@@ -38,13 +36,13 @@ impl PrimalPodCallback {
             RuntimeScopeRefV1::Instance { .. }
         ) || parent.runtime_scope() != runtime.binding().runtime_scope()
             || parent.scope_generation() != runtime.binding().scope_generation()
-            || !runtime.matches_live_creature_identity(parent, BOSS.as_bytes())
+            || !runtime.matches_live_creature_identity(parent, POD_RULES.boss.as_bytes())
             || runtime.native_summon_master(parent).is_some()
             || !native.qualifies_primal_callbacks(runtime.content_pin().server_artifact_digest())
             || ordinal == 0
-            || position.floor != 15
-            || !(33547..=33570).contains(&position.x)
-            || !(32749..=32769).contains(&position.y)
+            || position.floor != POD_RULES.floor
+            || !(POD_RULES.west..=POD_RULES.east).contains(&position.x)
+            || !(POD_RULES.north..=POD_RULES.south).contains(&position.y)
         {
             return Err(SpellItemError::Rejected(
                 "Primal Pod exact source Instance/closure",
@@ -59,7 +57,7 @@ impl PrimalPodCallback {
         let target = SpellGroundTarget::for_native_tile_read(room, runtime, position)
             .map_err(SpellItemError::Rejected)?;
         let policy = native
-            .item_policy(POD, "definition-r1")
+            .item_policy(POD_RULES.item, "definition-r1")
             .ok_or(SpellItemError::Rejected("Primal Pod actual source Item"))?;
         let attrs = &policy.record().attributes;
         let definition = QualifiedItemDefinition::from_native_policy(policy)
@@ -80,7 +78,7 @@ impl PrimalPodCallback {
             ));
         }
         let due_us = now_us
-            .checked_add(3_000_000)
+            .checked_add(POD_RULES.delay_us)
             .ok_or(SpellItemError::Rejected("Primal Pod due overflow"))?;
         let mut h = Sha256::new();
         h.update(b"oteryn:primal-pod-callback:v1");
@@ -100,7 +98,7 @@ impl PrimalPodCallback {
                 .creature_profiles()
                 .records
                 .iter()
-                .find(|r| r.profile.target.key == BOSS)
+                .find(|r| r.profile.target.key == POD_RULES.boss)
                 .ok_or(SpellItemError::Rejected("Primal Pod source body"))?,
         )
         .map_err(|_| SpellItemError::Rejected("Primal Pod source encoding"))?;
@@ -114,19 +112,19 @@ impl PrimalPodCallback {
             scope_generation: parent.scope_generation().get(),
             source_items: vec![TypedDefinitionRef {
                 family: "Item".into(),
-                production_key: POD.into(),
+                production_key: POD_RULES.item.into(),
                 revision_ref: "definition-r1".into(),
             }],
             placement: parent.placement_identity(),
             generation: parent.actor_local_generation(),
             creature: TypedDefinitionRef {
                 family: "Creature".into(),
-                production_key: BOSS.into(),
+                production_key: POD_RULES.boss.into(),
                 revision_ref: "definition-r1".into(),
             },
             ability: TypedDefinitionRef {
                 family: "Encounter".into(),
-                production_key: "oteryn:encounter.the_primal_menace".into(),
+                production_key: POD_RULES.encounter.into(),
                 revision_ref: "definition-r1".into(),
             },
             occurrence,
@@ -349,7 +347,7 @@ async fn expired_cause(
         scope_generation: authority.generation(),
         source_items: vec![TypedDefinitionRef {
             family: "Item".into(),
-            production_key: POD.into(),
+            production_key: POD_RULES.item.into(),
             revision_ref: "definition-r1".into(),
         }],
         placement: row
@@ -359,12 +357,12 @@ async fn expired_cause(
         generation: integer(row.try_get("creature_actor_generation")?)?,
         creature: TypedDefinitionRef {
             family: "Creature".into(),
-            production_key: BOSS.into(),
+            production_key: POD_RULES.boss.into(),
             revision_ref: "definition-r1".into(),
         },
         ability: TypedDefinitionRef {
             family: "Encounter".into(),
-            production_key: "oteryn:encounter.the_primal_menace".into(),
+            production_key: POD_RULES.encounter.into(),
             revision_ref: "definition-r1".into(),
         },
         occurrence: format!("primal-pod-expire:{}", destroy_instance_key(&source)),
@@ -441,7 +439,7 @@ async fn drain_primal_pod_expiry_selected_in_transaction(
     let current = read_creature_scope_tile_in_transaction(tx, authority, &target).await?;
     let item = current.items.iter().find(|item| {
         item.definition.family == "Item"
-            && item.definition.production_key == POD
+            && item.definition.production_key == POD_RULES.item
             && item.definition.revision_ref == "definition-r1"
     });
     let Some(item) = item else {
@@ -686,9 +684,9 @@ impl PrimalPodPlayerStep {
             .bound_attacker_lease(actor, session)
             .map_err(|_| SpellItemError::Rejected("Pod step current Player lease"))?;
         let position = committed.position();
-        if position.floor != 15
-            || !(33547..=33570).contains(&position.x)
-            || !(32749..=32769).contains(&position.y)
+        if position.floor != POD_RULES.floor
+            || !(POD_RULES.west..=POD_RULES.east).contains(&position.x)
+            || !(POD_RULES.north..=POD_RULES.south).contains(&position.y)
         {
             return Err(SpellItemError::Rejected("Pod step source bounds"));
         }
@@ -795,7 +793,7 @@ pub async fn execute_primal_pod_step_in_transaction(
         .iter()
         .filter(|item| {
             item.definition.family == "Item"
-                && item.definition.production_key == POD
+                && item.definition.production_key == POD_RULES.item
                 && item.definition.revision_ref == "definition-r1"
         })
         .collect::<Vec<_>>();
@@ -904,4 +902,30 @@ pub fn primal_pod_step_item_indices(pods: usize, is_player: bool) -> Vec<usize> 
         return (pods != 0).then_some(0).into_iter().collect();
     }
     (0..pods).step_by(2).collect()
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PodRules {
+    boss: &'static str,
+    item: &'static str,
+    encounter: &'static str,
+    west: i32,
+    east: i32,
+    north: i32,
+    south: i32,
+    floor: i16,
+    delay_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static POD_RULES: std::sync::LazyLock<PodRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/encounters/primal/pod.json"))
+        .expect("invalid encounters/primal/pod.json")
+});
+
+#[test]
+fn loads_pod_rules() {
+    assert!(POD_RULES.west <= POD_RULES.east && POD_RULES.north <= POD_RULES.south && POD_RULES.delay_us > 0);
 }

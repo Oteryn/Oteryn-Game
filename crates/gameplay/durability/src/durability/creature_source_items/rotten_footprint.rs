@@ -45,32 +45,16 @@ impl RottenFootprintCallback {
             ));
         }
         let key = event.creature().key.as_str();
-        let (role, ids, guards): (
-            crate::content::bosses::activity_template::PinnedActivitySourceRoom,
-            Vec<u16>,
-            &'static [u16],
-        ) = match (key, event.is_player()) {
-            ("oteryn:creature.vemiath", true) => (
-                crate::content::bosses::activity_template::PinnedActivitySourceRoom::Vemiath,
-                vec![43589, 43590, 43297],
-                &[43589, 43590, 43625],
-            ),
-            ("oteryn:creature.chagorz", true) => (
-                crate::content::bosses::activity_template::PinnedActivitySourceRoom::Chagorz,
-                vec![43589, 43590, 43625],
-                &[43589, 43590, 43625],
-            ),
-            ("oteryn:creature.bakragore", true) => (
-                crate::content::bosses::activity_template::PinnedActivitySourceRoom::Bakragore,
-                vec![43589, 43590, 43297],
-                &[43589, 43590, 43297],
-            ),
-            ("oteryn:creature.bakragore", false) if event.mover() == event.observer() => (
-                crate::content::bosses::activity_template::PinnedActivitySourceRoom::Bakragore,
-                vec![43294, 43295],
-                &[],
-            ),
-            _ => return Err(SpellItemError::Rejected("Rotten onMove source branch")),
+        use super::rotten_portal::{CALLBACKS, boss};
+        use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Room;
+        let (role, rule) = boss(key)
+            .ok_or(SpellItemError::Rejected("Rotten onMove source branch"))?;
+        let (ids, guards): (&[u16], &[u16]) = if event.is_player() {
+            (&rule.footprint, &rule.guards)
+        } else if role == Room::Bakragore && event.mover() == event.observer() {
+            (&CALLBACKS.spore, &[])
+        } else {
+            return Err(SpellItemError::Rejected("Rotten onMove source branch"));
         };
         if room.pinned_activity_source_room() != Some(role) {
             return Err(SpellItemError::Rejected("Rotten onMove exact source map"));
@@ -100,7 +84,7 @@ impl RottenFootprintCallback {
                                             item.get("server_item_id")
                                                 .and_then(serde_json::Value::as_u64)
                                                 .is_some_and(|id| {
-                                                    ![43589, 43590, 43297, 43625, 43294]
+                                                    !CALLBACKS.static_guards
                                                         .contains(&id)
                                                 })
                                         })
@@ -115,7 +99,7 @@ impl RottenFootprintCallback {
         let target = SpellGroundTarget::for_native_tile_read(room, runtime, position)
             .map_err(SpellItemError::Rejected)?;
         let mut definitions = Vec::with_capacity(ids.len());
-        for id in ids {
+        for &id in ids {
             let key = item(id);
             let policy = native
                 .item_policy(&key, "definition-r1")
@@ -253,12 +237,13 @@ impl RottenFootprintCallback {
             return Ok(None);
         }
         let phase = self.phase + 1;
+        use super::rotten_portal::CALLBACKS;
         let delay = if len == 2 {
-            5_000_000
+            CALLBACKS.spore_delay_us
         } else if phase == 1 {
-            1_000_000
+            CALLBACKS.first_delay_us
         } else {
-            3_000_000
+            CALLBACKS.later_delay_us
         };
         let mut cause = self.source.cause.clone();
         cause.event_rule = Some(if phase == len {
