@@ -2157,11 +2157,11 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
     let (body, _) = source
         .split_once("\n#[cfg(test)]\n#[test]\nfn nbroute_step_rejections")
         .ok_or("production body")?;
-    let (owner, _) = include_str!("mod.rs")
-        .split_once("\nfn detect_parked_command")
+    let (owner, _) = include_str!("../../../dispatch-core/src/gameplay_transport/mod.rs")
+        .split_once("\npub fn detect_parked_command")
         .ok_or("parked step helper")?;
     let (_, park_step) = owner
-        .rsplit_once("\nfn park_step(")
+        .rsplit_once("\npub fn park_step(")
         .ok_or("parked step helper")?;
     assert!(park_step.contains("park_command(busy);"));
     assert!(park_step.contains("(StepOutcome::rejected(), None)"));

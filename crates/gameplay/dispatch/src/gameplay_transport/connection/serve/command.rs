@@ -3,6 +3,7 @@ use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure, WriteState};
 
 use super::*;
 use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
+use crate::gameplay_transport::connection::routing::DecidedRoute as _;
 use crate::gameplay_transport::{
     forge_world_open::selected as forge_world_open_selected, hotkey_equip::RejectionStage,
     item_use::from_memory::StoredItems,

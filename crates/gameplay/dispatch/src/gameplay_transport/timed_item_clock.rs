@@ -3,7 +3,6 @@ use super::channel_journal::Unsaved;
 use super::owner_copy::Part;
 use super::timed_item::*;
 use crate::durability::character_equipment::{EquipmentError, EquipmentSnapshot};
-use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::item_timed_runtime::{TimedOperation, TimedRequest};
 use crate::durability::item_timed_state::TimedWriteError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -16,6 +15,9 @@ use crate::durability::character_equipment::EquippedItem;
 use crate::spell::cast::EquippedWear;
 use oteryn_gameplay_domain::domain::timed_item::TIMEDITEM0B_RL_02_AMBIGUOUS_BOUND_MS;
 use std::collections::HashMap;
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
+
 pub(super) fn clock_ms(owner: &super::ComposedFreshAdmission<'_, '_, '_>) -> u64 {
     owner.owner_now().get() / 1_000
 }
@@ -117,100 +119,6 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             })
             .collect();
         Some(wear)
-    }
-}
-#[derive(Debug)]
-pub(super) enum ClockCheckpointError {
-    Equipment(EquipmentError),
-    WornImbuementRead(DurabilityError),
-    Timed(TimedWriteError),
-    Proficiency(CharacterProgressionError),
-}
-
-impl From<EquipmentError> for ClockCheckpointError {
-    fn from(error: EquipmentError) -> Self {
-        Self::Equipment(error)
-    }
-}
-
-impl From<DurabilityError> for ClockCheckpointError {
-    fn from(error: DurabilityError) -> Self {
-        Self::Equipment(EquipmentError::Durability(error))
-    }
-}
-
-impl From<TimedWriteError> for ClockCheckpointError {
-    fn from(error: TimedWriteError) -> Self {
-        Self::Timed(error)
-    }
-}
-
-impl ClockCheckpointError {
-    pub(super) fn rejected(stage: &'static str) -> Self {
-        EquipmentError::Rejected(stage).into()
-    }
-
-    fn durability(&self) -> Option<&DurabilityError> {
-        match self {
-            Self::Equipment(EquipmentError::Durability(error))
-            | Self::WornImbuementRead(error)
-            | Self::Timed(TimedWriteError::Unavailable(error))
-            | Self::Proficiency(CharacterProgressionError::Unavailable(error)) => Some(error),
-            Self::Equipment(_) | Self::Timed(_) | Self::Proficiency(_) => None,
-        }
-    }
-
-    #[cfg(test)]
-    pub(super) fn terminal_holder_busy(&self) -> bool {
-        self.durability()
-            .is_some_and(DurabilityError::is_holder_unavailable)
-    }
-
-    pub(super) fn commit_unknown(&self) -> bool {
-        matches!(
-            self.durability(),
-            Some(DurabilityError::CommitOutcomeUnknown)
-        )
-    }
-
-    pub(super) fn report(self) {
-        match self {
-            Self::Equipment(EquipmentError::Database(error)) => {
-                super::report_checkout_failure(&error.into());
-            }
-            Self::Equipment(EquipmentError::Durability(error)) | Self::WornImbuementRead(error) => {
-                super::report_checkout_failure(&error);
-            }
-            Self::Equipment(EquipmentError::Rejected(stage)) => {
-                // The operator line ends a value at the first space.
-                super::operator_event(&format!(
-                    "event=equipment_clock_refused stage={}",
-                    stage.replace(' ', "_")
-                ))
-            }
-            Self::Timed(error) => {
-                super::operator_event(&format!("event=equipment_clock_refused error={error}"))
-            }
-            Self::Proficiency(error) => {
-                super::operator_event(&format!("event=equipment_clock_refused error={error}"))
-            }
-        }
-    }
-
-    pub(super) fn classify<T>(result: Result<T, Self>) -> CheckoutOutcome<T, Self> {
-        match result {
-            Ok(value) => CheckoutOutcome::Acquired(value),
-            Err(error) => {
-                if let Some(busy) = error
-                    .durability()
-                    .and_then(crate::durability::classify_checkout_error)
-                {
-                    CheckoutOutcome::Busy(busy)
-                } else {
-                    CheckoutOutcome::Failed(error)
-                }
-            }
-        }
     }
 }
 

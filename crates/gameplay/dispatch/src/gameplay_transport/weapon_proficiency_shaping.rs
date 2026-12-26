@@ -5,36 +5,33 @@
 
 use super::ProductionProficiencyCatalogue;
 use crate::durability::character_proficiency_modification::ProficiencyShapingSource;
-use oteryn_gameplay_content::content::{
-    ImportedProficiencyShaping, ImportedShapingEntry, ImportedShapingUnit, ProjectV2ExactRatio,
-    import_committed_proficiency_shaping, import_retired_proficiency_shaping_r1,
-    proficiency_perk_identity,
-};
+#[cfg(test)]
+use oteryn_gameplay_content::content::import_committed_proficiency_shaping;
+use oteryn_gameplay_content::content::{ImportedProficiencyShaping, proficiency_perk_identity};
+#[cfg(test)]
+use oteryn_gameplay_domain::domain::weapon_proficiency::ProficiencyModifiedPerk;
 use oteryn_gameplay_domain::domain::weapon_proficiency::{
-    ProficiencyModifiedPerk, ProficiencyShapingEntry, ProficiencyShapingRevision,
+    ProficiencyShapingEntry, ProficiencyShapingRevision,
 };
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
+
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency::shaping::retired_r1;
+
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency::shaping::{
+    committed, stored_pool,
+};
+
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency::shaping::modified_value;
 
 /// Immutable shaping content bound to the catalogue whose perks it modifies.
 #[derive(Debug)]
 pub struct ProductionProficiencyShaping {
     shaping: Arc<ImportedProficiencyShaping>,
     catalogue: Arc<ProductionProficiencyCatalogue>,
-}
-
-/// The committed shaping values, imported once per process.
-pub(crate) fn committed() -> Option<&'static Arc<ImportedProficiencyShaping>> {
-    static SHAPING: OnceLock<Option<Arc<ImportedProficiencyShaping>>> = OnceLock::new();
-    SHAPING
-        .get_or_init(|| import_committed_proficiency_shaping().ok().map(Arc::new))
-        .as_ref()
-}
-
-fn retired_r1() -> Option<&'static Arc<ImportedProficiencyShaping>> {
-    static SHAPING: OnceLock<Option<Arc<ImportedProficiencyShaping>>> = OnceLock::new();
-    SHAPING
-        .get_or_init(|| import_retired_proficiency_shaping_r1().ok().map(Arc::new))
-        .as_ref()
 }
 
 fn revision(
@@ -82,37 +79,6 @@ impl ProductionProficiencyShaping {
             catalogue,
         }))
     }
-}
-
-/// Resolve the retained pool pinned by a stored modification.
-pub(crate) fn stored_pool(
-    row: &ProficiencyModifiedPerk,
-    definition_key: &str,
-) -> Option<&'static [ImportedShapingEntry]> {
-    let shaping = match row.shaping_revision.as_str() {
-        "shaping-r1" => retired_r1()?,
-        _ => committed()?,
-    };
-    let rest = definition_key.strip_prefix("oteryn:proficiency.")?;
-    if row.shaping_key != format!("oteryn:proficiency-shaping.{rest}")
-        || row.shaping_revision != shaping.revision
-    {
-        return None;
-    }
-    shaping
-        .pools
-        .get(shaping.definition_vocations.get(definition_key)?)
-        .map(Vec::as_slice)
-}
-
-/// PROF-EFFECT-0 value of a stored modification row.
-pub(crate) fn modified_value(
-    row: &ProficiencyModifiedPerk,
-    definition_key: &str,
-) -> Option<(&'static str, ImportedShapingUnit, ProjectV2ExactRatio)> {
-    let entry = stored_pool(row, definition_key)?.get(usize::from(row.entry_index))?;
-    let value = *entry.rank_values.get(usize::from(row.rank))?;
-    Some((entry.identity.as_str(), entry.unit, value))
 }
 
 impl ProficiencyShapingSource for ProductionProficiencyShaping {

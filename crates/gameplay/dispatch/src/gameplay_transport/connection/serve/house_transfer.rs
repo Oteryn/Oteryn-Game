@@ -1,5 +1,6 @@
 //! The scope barrier belongs to the connection; the owner decides the transfer.
 use super::*;
+use crate::gameplay_transport::connection::routing::DecidedRoute as _;
 use crate::gameplay_transport::house_podium::Approach;
 use crate::gameplay_transport::raid_notices::ServerMessageConnection;
 use crate::gameplay_transport::{PendingCommand, ReceiptOutcome, ReceiptReadFailure, WriteState};
