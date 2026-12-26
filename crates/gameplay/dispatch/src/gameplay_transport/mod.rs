@@ -538,73 +538,34 @@ pub fn spawn_platform_streams(
 /// revalidates all of them.
 #[derive(Clone)]
 pub struct ComposedFreshAdmission<'a, 'f, 's> {
+    /// The owners whose types the core holds; reached as fields of this one through `Deref`.
+    pub owners: AdmissionOwners<'a, 'f, 's>,
     analytics_spool: Option<std::sync::Arc<analytics_spool::AnalyticsSpool>>,
-    pub server_motd: &'a str,
-    /// The diagnostic writer supplied with the composed gameplay owners.
-    pub emit: fn(&str, &oteryn_error_codes::Line<'_>),
-    pub root: &'a DurabilityRoot,
-    pub character: &'a ReconciledCharacterAuthority<'f, 's>,
-    pub holder: &'a NodeIncarnationProof,
     pub evidence: &'a FreshEvidenceSource,
-    pub reset_epoch: u64,
-    pub world_id: WorldId,
-    pub channel_id: ChannelId,
-    /// PREMCHAN: static configuration, shared by admission and the channel-list projection.
-    pub premium_only: bool,
-    /// See [`GameplaySeamOwners::required_capabilities`].
-    pub required_capabilities:
-        std::sync::Arc<world_required_capabilities::BoundRequiredCapabilities>,
-    pub runtime: activity_runtime::SharedOwner<'a, Mutex<ChannelRuntimeV1>>,
-    pub movement_cells: activity_runtime::SharedOwner<'a, NativeEntryMovementCells>,
-    /// The one entry-room door's bound runtime (#162 5868482467, M2b). Always locked after
-    /// `runtime`, never before, so `step` and `use_object` can never deadlock against each
-    /// other.
-    pub door: activity_runtime::SharedOwner<'a, Mutex<crate::world_runtime::LocalObjectRuntime>>,
-    /// C2: the entry-room Content with the injected reward chest; never locked, read-only.
-    pub chest: &'a crate::content::CanonicalReferencePlayableContent,
-    pub spells: &'a crate::spell::SpellBook,
-    pub active_generation: Option<&'a crate::content::ActiveGeneration>,
-    pub premium_coordinator: Option<&'a spell_premium_coordinator::SpellPremiumCoordinator>,
-    /// See [`GameplaySeamOwners::rooms`].
-    pub rooms: SeamRooms<'a>,
-    pub achievements: &'a crate::achievement_catalogue::AchievementCatalogue,
-    // Keep the same imported catalogue resident for every connection served by this owner.
-    pub imported_charms: &'a crate::content::charm_source::CanonicalCharmCatalogue,
-    /// Promoted Weapon Proficiency definitions used by runtime and durable validation.
-    pub proficiency_catalogue:
-        Option<std::sync::Arc<weapon_proficiency::ProductionProficiencyCatalogue>>,
-    /// Origin of the owner clock cooldowns are measured on: process-local and monotonic, never a
-    /// client or wall-clock time (spell cast §2).
-    pub clock_origin: std::time::Instant,
     /// Explicit receipt rollout configuration for isolated composed-owner fixtures.
     #[cfg(test)]
     pub test_step_wait_receipts: Option<bool>,
     pub states: std::sync::Arc<channel_states::ChannelSessionStates>,
     /// Exact native owners retained for committed activity entry, return and recovery.
     pub activity_runtimes: std::sync::Arc<activity_runtime::ActivityRuntimeRegistry<'a>>,
-    /// One revision-advancing write in flight per Character (CHAR-REV-SEQ-1). Never awaited
-    /// while `runtime` is locked.
-    pub revision_sequencer:
-        std::sync::Arc<crate::durability::character_revision_sequencer::CharacterRevisionSequencer>,
-    /// The quest catalogue of the served content revision (QUEST-STATE-0 §4); `None` while no
-    /// quest content is loaded.
-    pub quest_catalogue: Option<std::sync::Arc<oteryn_gameplay_quests::quest::QuestStateCatalogue>>,
-    pub quest_log_content: Option<quest_log::QuestLogLines>,
-    /// The active Wheel ruleset (WHEEL-0 §4, §5.1); `None` when the embedded catalogue does not
-    /// read, and every Wheel load then fails closed.
-    pub wheel_ruleset: Option<std::sync::Arc<crate::durability::character_wheel::WheelRuleset>>,
-    /// PREM-1b: the account's Premium pulls, started at fresh admission and reconnect without
-    /// waiting on them, and cancelled when the session is released.
-    pub premium: crate::premium::refresh::PremiumRefresher,
-    /// The Channel's spell lane (ARCH-SPELL-LOCK-2 §1.2): taken before `runtime` by every
-    /// key-33 caller and never while a Channel guard is held.
-    pub spell_lane: crate::durability::spell_owner_commit::SpellLane,
     /// STORE_V1: the node's Platform Store client; `None` refuses every purchase as disabled.
     pub store: Option<store::StorePlatform>,
-    pub coins: Option<
-        std::sync::Arc<tokio::sync::Mutex<crate::native_admission_source::coins::CoinClient>>,
-    >,
     pub store_purchases: StorePurchaseMode,
+}
+
+impl<'a, 'f, 's> std::ops::Deref for ComposedFreshAdmission<'a, 'f, 's> {
+    type Target = AdmissionOwners<'a, 'f, 's>;
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.owners
+    }
+}
+
+impl std::ops::DerefMut for ComposedFreshAdmission<'_, '_, '_> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.owners
+    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -766,9 +727,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::{
 };
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::{
-    ConnectionObserver, FenceHolders, GameplayListenerConfig, GameplayServeError, ListenerLimits,
-    MAX_CONNECTIONS, MAX_HANDSHAKE_UNITS, MAX_NODE_CONNECTIONS, ProgressionSessions,
-    SAME_SESSION_GRACE_SECONDS, SecureIdentifiers, SessionProgressionBinding,
+    AdmissionOwners, ConnectionObserver, FenceHolders, GameplayListenerConfig, GameplayServeError,
+    ListenerLimits, MAX_CONNECTIONS, MAX_HANDSHAKE_UNITS, MAX_NODE_CONNECTIONS,
+    ProgressionSessions, SAME_SESSION_GRACE_SECONDS, SecureIdentifiers, SessionProgressionBinding,
 };
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::{

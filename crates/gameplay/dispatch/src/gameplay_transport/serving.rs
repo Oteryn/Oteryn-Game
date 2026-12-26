@@ -301,30 +301,56 @@ pub async fn serve_gameplay(
         GameplayServeError::OwnerUnavailable
     })?;
     let authority = ComposedFreshAdmission {
+        owners: AdmissionOwners {
+            server_motd: &config.server_motd,
+            reset_epoch: drain.epoch(),
+            emit: owners.emit,
+            root: owners.root,
+            character: owners.character,
+            holder: owners.holder,
+            world_id: owners.world_id,
+            channel_id: owners.channel_id,
+            premium_only: owners.premium_only,
+            required_capabilities: owners.required_capabilities,
+            runtime: owners.runtime.into(),
+            movement_cells: owners.movement_cells.into(),
+            door: owners.door.into(),
+            chest: owners.chest,
+            spells: owners.spells,
+            active_generation: owners.active_generation,
+            premium_coordinator: owners.premium_coordinator,
+            rooms: owners.rooms,
+            achievements: owners.achievements,
+            imported_charms: owners.imported_charms,
+            proficiency_catalogue: weapon_proficiency::ProductionProficiencyCatalogue::embedded(),
+            clock_origin: std::time::Instant::now(),
+            revision_sequencer: owners.revision_sequencer,
+            quest_catalogue: Some(std::sync::Arc::clone(owners.quest_catalogue)),
+            quest_log_content: Some(owners.quest_log_content.clone()),
+            // WHEEL-W1: the embedded Wheel ruleset; without it every Wheel load fails closed.
+            wheel_ruleset: crate::wheel_gem_data::WheelGemData::embedded()
+                .ok()
+                .and_then(|data| data.wheel_ruleset().ok())
+                .map(std::sync::Arc::new),
+            // PREM-WIRE-1: one Premium fence. The refresher pulls into the consumer the spell casts
+            // and every other Premium gate read; a node without the Premium reads keeps its own.
+            premium: crate::premium::refresh::PremiumRefresher::new(
+                owners
+                    .premium_coordinator
+                    .map_or_else(Default::default, |reads| reads.consumer()),
+                owners.root.clone(),
+                owners.premium_client,
+            ),
+            spell_lane: crate::durability::spell_owner_commit::SpellLane::new(
+                owners.world_id,
+                owners.channel_id,
+            ),
+            coins: owners
+                .coins
+                .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
+        },
         analytics_spool: owners.analytics_spool,
-        server_motd: &config.server_motd,
-        reset_epoch: drain.epoch(),
-        emit: owners.emit,
-        root: owners.root,
-        character: owners.character,
-        holder: owners.holder,
         evidence: owners.evidence,
-        world_id: owners.world_id,
-        channel_id: owners.channel_id,
-        premium_only: owners.premium_only,
-        required_capabilities: owners.required_capabilities,
-        runtime: owners.runtime.into(),
-        movement_cells: owners.movement_cells.into(),
-        door: owners.door.into(),
-        chest: owners.chest,
-        spells: owners.spells,
-        active_generation: owners.active_generation,
-        premium_coordinator: owners.premium_coordinator,
-        rooms: owners.rooms,
-        achievements: owners.achievements,
-        imported_charms: owners.imported_charms,
-        proficiency_catalogue: weapon_proficiency::ProductionProficiencyCatalogue::embedded(),
-        clock_origin: std::time::Instant::now(),
         #[cfg(test)]
         test_step_wait_receipts: None,
         activity_runtimes: Default::default(),
@@ -358,32 +384,8 @@ pub async fn serve_gameplay(
             )),
             ..Default::default()
         }),
-        revision_sequencer: owners.revision_sequencer,
-        quest_catalogue: Some(std::sync::Arc::clone(owners.quest_catalogue)),
-        quest_log_content: Some(owners.quest_log_content.clone()),
-        // WHEEL-W1: the embedded Wheel ruleset; without it every Wheel load fails closed.
-        wheel_ruleset: crate::wheel_gem_data::WheelGemData::embedded()
-            .ok()
-            .and_then(|data| data.wheel_ruleset().ok())
-            .map(std::sync::Arc::new),
-        // PREM-WIRE-1: one Premium fence. The refresher pulls into the consumer the spell casts
-        // and every other Premium gate read; a node without the Premium reads keeps its own.
-        premium: crate::premium::refresh::PremiumRefresher::new(
-            owners
-                .premium_coordinator
-                .map_or_else(Default::default, |reads| reads.consumer()),
-            owners.root.clone(),
-            owners.premium_client,
-        ),
-        spell_lane: crate::durability::spell_owner_commit::SpellLane::new(
-            owners.world_id,
-            owners.channel_id,
-        ),
         store: owners
             .store
-            .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
-        coins: owners
-            .coins
             .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
         store_purchases: owners.store_purchases,
     };

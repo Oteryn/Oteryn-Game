@@ -2434,3 +2434,69 @@ pub fn canonical_uuid(value: &[u8; 16]) -> String {
         &hex[20..32]
     )
 }
+
+/// The owners of one admission whose types this crate holds: what a gameplay feature may use
+/// without the connection router. The dispatch's `ComposedFreshAdmission` holds one and
+/// dereferences to it, so a field moves here once its type does and no caller changes.
+#[derive(Clone)]
+pub struct AdmissionOwners<'a, 'f, 's> {
+    pub server_motd: &'a str,
+    /// The diagnostic writer supplied with the composed gameplay owners.
+    pub emit: fn(&str, &oteryn_error_codes::Line<'_>),
+    pub root: &'a crate::durability::DurabilityRoot,
+    pub character: &'a crate::durability::character_authority::ReconciledCharacterAuthority<'f, 's>,
+    pub holder: &'a crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+    pub reset_epoch: u64,
+    pub world_id: WorldId,
+    pub channel_id: ChannelId,
+    /// PREMCHAN: static configuration, shared by admission and the channel-list projection.
+    pub premium_only: bool,
+    /// See `GameplaySeamOwners::required_capabilities`.
+    pub required_capabilities:
+        std::sync::Arc<world_required_capabilities::BoundRequiredCapabilities>,
+    pub runtime: activity_runtime::SharedOwner<'a, tokio::sync::Mutex<ChannelRuntimeV1>>,
+    pub movement_cells: activity_runtime::SharedOwner<'a, crate::content::NativeEntryMovementCells>,
+    /// The one entry-room door's bound runtime (#162 5868482467, M2b). Always locked after
+    /// `runtime`, never before, so `step` and `use_object` can never deadlock against each
+    /// other.
+    pub door: activity_runtime::SharedOwner<
+        'a,
+        tokio::sync::Mutex<crate::world_runtime::LocalObjectRuntime>,
+    >,
+    /// C2: the entry-room Content with the injected reward chest; never locked, read-only.
+    pub chest: &'a crate::content::CanonicalReferencePlayableContent,
+    pub spells: &'a crate::spell::SpellBook,
+    pub active_generation: Option<&'a crate::content::ActiveGeneration>,
+    pub premium_coordinator: Option<&'a spell_premium_coordinator::SpellPremiumCoordinator>,
+    /// See `GameplaySeamOwners::rooms`.
+    pub rooms: seam_rooms::SeamRooms<'a>,
+    pub achievements: &'a crate::achievement_catalogue::AchievementCatalogue,
+    // Keep the same imported catalogue resident for every connection served by this owner.
+    pub imported_charms: &'a crate::content::charm_source::CanonicalCharmCatalogue,
+    /// Promoted Weapon Proficiency definitions used by runtime and durable validation.
+    pub proficiency_catalogue:
+        Option<std::sync::Arc<weapon_proficiency::ProductionProficiencyCatalogue>>,
+    /// Origin of the owner clock cooldowns are measured on: process-local and monotonic, never a
+    /// client or wall-clock time (spell cast §2).
+    pub clock_origin: std::time::Instant,
+    /// One revision-advancing write in flight per Character (CHAR-REV-SEQ-1). Never awaited
+    /// while `runtime` is locked.
+    pub revision_sequencer:
+        std::sync::Arc<crate::durability::character_revision_sequencer::CharacterRevisionSequencer>,
+    /// The quest catalogue of the served content revision (QUEST-STATE-0 §4); `None` while no
+    /// quest content is loaded.
+    pub quest_catalogue: Option<std::sync::Arc<oteryn_gameplay_quests::quest::QuestStateCatalogue>>,
+    pub quest_log_content: Option<connection::quest_log::QuestLogLines>,
+    /// The active Wheel ruleset (WHEEL-0 §4, §5.1); `None` when the embedded catalogue does not
+    /// read, and every Wheel load then fails closed.
+    pub wheel_ruleset: Option<std::sync::Arc<crate::durability::character_wheel::WheelRuleset>>,
+    /// PREM-1b: the account's Premium pulls, started at fresh admission and reconnect without
+    /// waiting on them, and cancelled when the session is released.
+    pub premium: crate::premium::refresh::PremiumRefresher,
+    /// The Channel's spell lane (ARCH-SPELL-LOCK-2 §1.2): taken before `runtime` by every
+    /// key-33 caller and never while a Channel guard is held.
+    pub spell_lane: crate::durability::spell_owner_commit::SpellLane,
+    pub coins: Option<
+        std::sync::Arc<tokio::sync::Mutex<crate::native_admission_source::coins::CoinClient>>,
+    >,
+}

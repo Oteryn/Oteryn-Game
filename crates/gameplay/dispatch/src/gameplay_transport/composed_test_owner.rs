@@ -1,6 +1,6 @@
 //! The single test constructor for the composed gameplay owner.
 
-use super::{ComposedFreshAdmission, channel_states::ChannelSessionStates};
+use super::{AdmissionOwners, ComposedFreshAdmission, channel_states::ChannelSessionStates};
 use crate::durability::DurabilityRoot;
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
@@ -42,50 +42,52 @@ pub(super) fn test_rooms<'a>(
 impl<'a, 'f, 's> ComposedTestOwner<'a, 'f, 's> {
     pub fn build(self) -> ComposedFreshAdmission<'a, 'f, 's> {
         ComposedFreshAdmission {
+            owners: AdmissionOwners {
+                proficiency_catalogue: None,
+                server_motd: "",
+                reset_epoch: 0,
+                emit: |_, _| {},
+                root: self.root,
+                character: self.character,
+                holder: self.holder,
+                world_id: self.world_id,
+                channel_id: self.channel_id,
+                premium_only: false,
+                required_capabilities: self.required_capabilities,
+                runtime: (self.runtime).into(),
+                movement_cells: self.room.movement_cells().into(),
+                door: (self.door).into(),
+                chest: self.room.door(),
+                spells: self.spells,
+                active_generation: None,
+                premium_coordinator: None,
+                rooms: empty_test_rooms(),
+                achievements: self.achievements,
+                imported_charms: self.imported_charms,
+                clock_origin: std::time::Instant::now(),
+                revision_sequencer:
+                    (crate::durability::character_revision_sequencer::CharacterRevisionSequencer::new())
+                        .into(),
+                quest_catalogue: None,
+                quest_log_content: None,
+                wheel_ruleset: None,
+                premium: crate::premium::refresh::PremiumRefresher::new(
+                    Default::default(),
+                    self.root.clone(),
+                    None,
+                ),
+                spell_lane: crate::durability::spell_owner_commit::SpellLane::new(
+                    self.world_id,
+                    self.channel_id,
+                ),
+                coins: None,
+            },
             analytics_spool: None,
-            proficiency_catalogue: None,
-            server_motd: "",
-            reset_epoch: 0,
-            emit: |_, _| {},
-            root: self.root,
-            character: self.character,
-            holder: self.holder,
             evidence: self.evidence,
-            world_id: self.world_id,
-            channel_id: self.channel_id,
-            premium_only: false,
-            required_capabilities: self.required_capabilities,
-            runtime: (self.runtime).into(),
-            movement_cells: self.room.movement_cells().into(),
-            door: (self.door).into(),
-            chest: self.room.door(),
-            spells: self.spells,
-            active_generation: None,
-            premium_coordinator: None,
-            rooms: empty_test_rooms(),
-            achievements: self.achievements,
-            imported_charms: self.imported_charms,
             states: (ChannelSessionStates::default()).into(),
-            clock_origin: std::time::Instant::now(),
             #[cfg(test)]
             test_step_wait_receipts: None,
-            revision_sequencer:
-                (crate::durability::character_revision_sequencer::CharacterRevisionSequencer::new())
-                    .into(),
-            quest_catalogue: None,
-            quest_log_content: None,
-            wheel_ruleset: None,
-            premium: crate::premium::refresh::PremiumRefresher::new(
-                Default::default(),
-                self.root.clone(),
-                None,
-            ),
-            spell_lane: crate::durability::spell_owner_commit::SpellLane::new(
-                self.world_id,
-                self.channel_id,
-            ),
             store: None,
-            coins: None,
             store_purchases: Default::default(),
             activity_runtimes: Default::default(),
         }
