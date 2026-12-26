@@ -33,6 +33,20 @@ pub fn enabled() -> bool {
     *ENABLED.get_or_init(|| switch(std::env::var_os(MONSTER_TURN_MEMORY_ENV).as_deref()))
 }
 
+/// Whether this owner's turns read the facts in memory.
+pub fn reads_memory(states: &ChannelSpellStates, room: &QualifiedNativeEntryRoom) -> bool {
+    states
+        .native_profile_pass
+        .memory_turn_override()
+        .unwrap_or_else(enabled)
+        && room.pinned_activity_source_room().is_none()
+        && room.source_world().is_none()
+        && matches!(
+            room.movement_cells().index(),
+            crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(_)
+        )
+}
+
 /// What the profile owner keeps between turns from memory.
 #[derive(Debug, Default)]
 pub struct MemoryTurnState {

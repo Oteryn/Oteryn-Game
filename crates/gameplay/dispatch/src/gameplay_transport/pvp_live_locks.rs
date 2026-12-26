@@ -3,7 +3,7 @@ use super::*;
 use crate::gameplay_transport::owner_copy::{PvpCopy, PvpLocks};
 use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, operation_deadline, within_operation};
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::locks::{lock_mut, logout_blocked, logout_deadline, publish_imbuement_fight, record_hit};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::locks::{lock_mut, logout_blocked, logout_deadline, publish_imbuement_fight, pz_blocked, record_hit};
 
 /// Whether this session already carries a cached lock entry (from a PvP hit or a durable refresh).
 pub(in crate::gameplay_transport) fn tracked(
@@ -17,17 +17,6 @@ pub(in crate::gameplay_transport) fn tracked(
         .any(|(a, s, _)| *a == actor && *s == session)
 }
 
-pub(in crate::gameplay_transport) fn pz_blocked(
-    states: &ChannelSpellStates,
-    actor: ExactActorRef,
-    session: crate::foundation::GameSessionId,
-    now: oteryn_simulation_determinism::SemanticTimeMicros,
-) -> bool {
-    states
-        .pvp_locks
-        .iter()
-        .any(|(a, s, l)| *a == actor && *s == session && l.blocks_pz_entry(now))
-}
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn refresh_pvp_locks(
         &self,

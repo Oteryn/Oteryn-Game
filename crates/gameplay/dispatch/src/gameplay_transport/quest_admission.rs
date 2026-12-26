@@ -5,34 +5,7 @@ use super::{
     operator_event,
 };
 
-/// One admitted session's quest state (QUEST-STATE-0 §5.4, §7).
-#[derive(Debug)]
-pub struct QuestSession {
-    pub map_marks_world: Option<crate::foundation::WorldId>,
-    pub map_marks: Vec<oteryn_protocol_oteryn::quest_log::QuestMapMark>,
-    /// `None`: the load failed or exceeded a bound; quest actions fail closed.
-    pub copy: Option<crate::durability::quest_state::QuestStateCopy>,
-    /// Whether this session already reported an absent progression binding.
-    pub experience_deferred: bool,
-    /// Monotonic copy revision, consumed by the journal connection.
-    pub version: u64,
-    /// When the pending obligations may be requested again after a failed attempt.
-    pub retry_at: Option<std::time::Instant>,
-    pub(super) seasons: super::quest_log_source::SeasonalJournal,
-}
-
-impl QuestSession {
-    fn replace_copy(&mut self, mut copy: Option<crate::durability::quest_state::QuestStateCopy>) {
-        if let (Some(next), Some(previous)) = (&mut copy, &self.copy) {
-            next.retain_arena_journal(previous);
-        }
-        // Exhaustion fails this session closed; never reuse an observed version.
-        self.copy = self.version.checked_add(1).and_then(|version| {
-            self.version = version;
-            copy
-        });
-    }
-}
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::quest_admission::QuestSession;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn reload_quest_copy(&self, session: GameSessionId) {

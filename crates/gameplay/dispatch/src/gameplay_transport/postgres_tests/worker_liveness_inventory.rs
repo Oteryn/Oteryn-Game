@@ -170,7 +170,7 @@ const INVENTORY: &[Worker] = &[
         name: "kill and task rewards",
         owner: "task_board_lane_after_kills",
         source: "crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs",
-        line: 4011,
+        line: 1914,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/task_reward_worker_liveness.rs",
             "task_reward_worker_discards_stale_lease_and_settles_current_death",
@@ -383,7 +383,7 @@ const INVENTORY: &[Worker] = &[
         name: "monster turn facts",
         owner: "run_monster_turn_facts",
         source: "crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/memory_turn.rs",
-        line: 143,
+        line: 108,
         case: None,
         finding: "",
     },

@@ -31,6 +31,7 @@ mod native;
 mod native_tests;
 #[path = "session_ingress/replay_visibility.rs"]
 mod replay_visibility;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::WriteState;
 pub(super) use replay_visibility::RetainedCommand;
 #[path = "session_ingress/pending_use.rs"]
 mod pending_use;
@@ -67,16 +68,6 @@ pub(super) struct PendingOwnerReceipt {
     pub(super) command_type: u32,
     pub(super) payload: Vec<u8>,
     pub(super) fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-}
-
-/// Once a writer may have committed, only that owner's receipt can settle an
-/// interrupted delivery. A failed guard on a later turn is no such proof.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
-pub(super) enum WriteState {
-    #[default]
-    NotIssued,
-    IssuedUnknown,
-    Committed,
 }
 
 #[derive(Clone, Copy)]
