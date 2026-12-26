@@ -1,0 +1,60 @@
+{
+  "vocations": [
+    [
+      ["sorcerer", "master_sorcerer"],
+      21348,
+      21400,
+      10,
+      2,
+      true
+    ],
+    [
+      ["druid", "elder_druid"],
+      21350,
+      21400,
+      10,
+      2,
+      true
+    ],
+    [
+      ["paladin", "royal_paladin"],
+      3350,
+      35562,
+      7,
+      5,
+      false
+    ],
+    [
+      ["knight", "elite_knight"],
+      3272,
+      3412,
+      2,
+      10,
+      false
+    ],
+    [
+      ["monk", "exalted_monk"],
+      50166,
+      null,
+      5,
+      7,
+      false
+    ]
+  ],
+  "equipment": [
+    [3355, 1],
+    [3561, 2],
+    [3559, 3],
+    [3552, 4],
+    [34017, 10]
+  ],
+  "mana": 268,
+  "health": 266,
+  "supplies": [
+    [3031, 50],
+    [3578, 1]
+  ],
+  "rune": 21351,
+  "quiver": 35562,
+  "arrows": [3447, 100, 2]
+}

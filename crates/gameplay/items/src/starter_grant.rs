@@ -100,33 +100,62 @@ pub struct NewhavenStarterItem {
     pub destination: NewhavenStarterDestination,
 }
 
+// Vocation aliases, weapon, shield, mana and health counts, rune grant.
+type Kit<'a> = ([&'a str; 2], u32, Option<u32>, u32, u32, bool);
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Newhaven<'a> {
+    #[serde(borrow)]
+    vocations: Vec<Kit<'a>>,
+    equipment: [(u32, u8); 5],
+    mana: u32,
+    health: u32,
+    supplies: [(u32, u32); 2],
+    rune: u32,
+    quiver: u32,
+    arrows: (u32, u32, usize),
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static NEWHAVEN: std::sync::LazyLock<Newhaven<'static>> = std::sync::LazyLock::new(|| {
+    let data: Newhaven =
+        serde_json::from_str(include_str!("../../../../content/starter/newhaven.json"))
+            .expect("invalid newhaven content");
+    assert!(
+        !data.vocations.is_empty()
+            && data.arrows.2 > 0
+            && data
+                .vocations
+                .iter()
+                .all(|row| row.1 > 0 && row.3 > 0 && row.4 > 0)
+    );
+    data
+});
+
+#[test]
+fn loads_newhaven() {
+    std::sync::LazyLock::force(&NEWHAVEN);
+}
+
 /// CrystalServer 9f5a72c6 `data-global/lib/others/newhaven.lua:3-95,126-129`.
 /// The task admits this kit at first entry as well as the donor's Newhaven portal.
 pub fn newhaven_starter_items(vocation: &str) -> Option<Vec<NewhavenStarterItem>> {
     use NewhavenStarterDestination::{Backpack, Equipment, Quiver};
-    let (weapon, shield, mana, health, rune) = match vocation {
-        "sorcerer" | "master_sorcerer" => (21348, Some(21400), 10, 2, true),
-        "druid" | "elder_druid" => (21350, Some(21400), 10, 2, true),
-        "paladin" | "royal_paladin" => (3350, Some(35562), 7, 5, false),
-        "knight" | "elite_knight" => (3272, Some(3412), 2, 10, false),
-        "monk" | "exalted_monk" => (50166, None, 5, 7, false),
-        _ => return None,
-    };
-    let mut items: Vec<_> = [
-        (3355, 1),
-        (3561, 2),
-        (3559, 3),
-        (3552, 4),
-        (34017, 10),
-        (weapon, 5),
-    ]
-    .into_iter()
-    .map(|(tibia_id, slot)| NewhavenStarterItem {
-        tibia_id,
-        quantity: 1,
-        destination: Equipment(slot),
-    })
-    .collect();
+    let &(_, weapon, shield, mana, health, rune) = NEWHAVEN
+        .vocations
+        .iter()
+        .find(|row| row.0.contains(&vocation))?;
+    let mut items: Vec<_> = NEWHAVEN
+        .equipment
+        .into_iter()
+        .chain([(weapon, 5)])
+        .map(|(tibia_id, slot)| NewhavenStarterItem {
+            tibia_id,
+            quantity: 1,
+            destination: Equipment(slot),
+        })
+        .collect();
     if let Some(tibia_id) = shield {
         items.push(NewhavenStarterItem {
             tibia_id,
@@ -134,7 +163,10 @@ pub fn newhaven_starter_items(vocation: &str) -> Option<Vec<NewhavenStarterItem>
             destination: Equipment(6),
         });
     }
-    for (tibia_id, quantity) in [(268, mana), (266, health), (3031, 50), (3578, 1)] {
+    for (tibia_id, quantity) in [(NEWHAVEN.mana, mana), (NEWHAVEN.health, health)]
+        .into_iter()
+        .chain(NEWHAVEN.supplies)
+    {
         items.push(NewhavenStarterItem {
             tibia_id,
             quantity,
@@ -143,16 +175,17 @@ pub fn newhaven_starter_items(vocation: &str) -> Option<Vec<NewhavenStarterItem>
     }
     if rune {
         items.push(NewhavenStarterItem {
-            tibia_id: 21351,
+            tibia_id: NEWHAVEN.rune,
             quantity: 1,
             destination: Backpack,
         });
     }
-    if shield == Some(35562) {
-        for _ in 0..2 {
+    if shield == Some(NEWHAVEN.quiver) {
+        let (tibia_id, quantity, stacks) = NEWHAVEN.arrows;
+        for _ in 0..stacks {
             items.push(NewhavenStarterItem {
-                tibia_id: 3447,
-                quantity: 100,
+                tibia_id,
+                quantity,
                 destination: Quiver,
             });
         }

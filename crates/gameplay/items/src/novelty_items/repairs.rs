@@ -44,12 +44,49 @@ fn id(definition: &TypedDefinitionRef) -> Option<u32> {
         .ok()
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Repairs<'a> {
+    helmet: &'a str,
+    achievement: &'a str,
+    total: u32,
+    failure: &'a str,
+    chance: u64,
+    muck_target: u32,
+    mending_target: u32,
+    mending_product: u32,
+    moonlight_target: u32,
+    moonlight_product: u32,
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static REPAIRS: std::sync::LazyLock<Repairs<'static>> = std::sync::LazyLock::new(|| {
+    let data: Repairs = serde_json::from_str(include_str!(
+        "../../../../../content/items/repair-actions.json"
+    ))
+    .expect("invalid repair-actions content");
+    assert!(data.chance <= 100 && data.total > 0 && !data.failure.is_empty());
+    data
+});
+
+#[test]
+fn loads_repairs() {
+    std::sync::LazyLock::force(&REPAIRS);
+}
+
 /// Every product a pair can roll.
 fn products(tool: u32, target: u32) -> Vec<(u32, u32)> {
     match (tool, target) {
-        (MUCK_REMOVER, 16_102) => MUCK.map(|(_, id, count)| (id, count)).to_vec(),
-        (STRING_OF_MENDING, 12_737) => vec![(20_182, 1)],
-        (MOONLIGHT_CRYSTALS, 22_060) => vec![(22_061, 1)],
+        (MUCK_REMOVER, id) if id == REPAIRS.muck_target => {
+            MUCK.map(|(_, id, count)| (id, count)).to_vec()
+        }
+        (STRING_OF_MENDING, id) if id == REPAIRS.mending_target => {
+            vec![(REPAIRS.mending_product, 1)]
+        }
+        (MOONLIGHT_CRYSTALS, id) if id == REPAIRS.moonlight_target => {
+            vec![(REPAIRS.moonlight_product, 1)]
+        }
         _ => Vec::new(),
     }
 }
@@ -57,7 +94,7 @@ fn products(tool: u32, target: u32) -> Vec<(u32, u32)> {
 /// The wolven helmet takes a moonlight crystal by the enchantment that the player chose from
 /// Maeryn: a carried quest recipe, not a repair.
 pub fn is_quest_recipe_target(key: &str) -> bool {
-    key == "oteryn:item.tibia.i22062"
+    key == REPAIRS.helmet
 }
 
 pub fn is_repair_tool(key: &str) -> bool {
@@ -83,7 +120,7 @@ fn repair(tool: u32, target: u32, mut draw: impl FnMut(u8, u64) -> Option<u64>) 
         ),
     };
     match (tool, target) {
-        (MUCK_REMOVER, 16_102) => {
+        (MUCK_REMOVER, id) if id == REPAIRS.muck_target => {
             let roll = draw(DRAW, 9999)? + 1;
             let (_, id, count) = MUCK.into_iter().find(|(last, _, _)| roll <= *last)?;
             let mut repair = made(
@@ -92,23 +129,27 @@ fn repair(tool: u32, target: u32, mut draw: impl FnMut(u8, u64) -> Option<u64>) 
                 Some(GREEN_RINGS),
             );
             repair.effects.achievement_progress = vec![AchievementProgress {
-                key: "oteryn:achievement/goo_goo_dancer".into(),
-                target: 100,
+                key: REPAIRS.achievement.into(),
+                target: REPAIRS.total,
             }];
             Some(repair)
         }
-        (STRING_OF_MENDING, 12_737) => {
+        (STRING_OF_MENDING, id) if id == REPAIRS.mending_target => {
             const DONOR: &str = "data-global/scripts/actions/other/string_of_mending.lua:3-22";
-            if draw(DRAW, 100)? < 50 {
-                return Some(made(Some((20_182, 1)), DONOR, Some(MAGIC_GREEN)));
+            if draw(DRAW, 100)? < REPAIRS.chance {
+                return Some(made(
+                    Some((REPAIRS.mending_product, 1)),
+                    DONOR,
+                    Some(MAGIC_GREEN),
+                ));
             }
             let mut broken = made(None, DONOR, Some(BLOCKHIT));
-            broken.effects.speech = Some("50% chance, the item was broken.".into());
+            broken.effects.speech = Some(REPAIRS.failure.into());
             Some(broken)
         }
         // The helmet 22062 is a quest recipe: `is_quest_recipe_target`.
-        (MOONLIGHT_CRYSTALS, 22_060) => Some(made(
-            Some((22_061, 1)),
+        (MOONLIGHT_CRYSTALS, id) if id == REPAIRS.moonlight_target => Some(made(
+            Some((REPAIRS.moonlight_product, 1)),
             "data-global/scripts/actions/object/moonlight_crystals.lua:4-8",
             None,
         )),

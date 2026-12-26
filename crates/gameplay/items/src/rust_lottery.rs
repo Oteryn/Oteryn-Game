@@ -5,7 +5,6 @@ use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_domain::domain::item_definition::TypedDefinitionRef;
 
 const RUST_REMOVER: &str = "oteryn:item.tibia.i9016";
-const LOTTERY_TICKET: &str = "oteryn:item.tibia.i5957";
 
 const RUST: &[(u32, &[(u32, u32)])] = &[
     (
@@ -94,6 +93,31 @@ const RUST: &[(u32, &[(u32, u32)])] = &[
     ),
 ];
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lottery<'a> {
+    ticket: &'a str,
+    blood: &'a str,
+    prize: u32,
+    odds: u64,
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static LOTTERY: std::sync::LazyLock<Lottery<'static>> = std::sync::LazyLock::new(|| {
+    let data: Lottery = serde_json::from_str(include_str!(
+        "../../../../content/items/lottery-ticket.json"
+    ))
+    .expect("invalid lottery-ticket content");
+    assert!(data.odds > 0 && data.prize > 0 && !data.ticket.is_empty() && !data.blood.is_empty());
+    data
+});
+
+#[test]
+fn loads_lottery() {
+    std::sync::LazyLock::force(&LOTTERY);
+}
+
 fn admitted(native: &NativeGameplayState, definition: &TypedDefinitionRef) -> bool {
     native
         .item_policy(&definition.production_key, &definition.revision_ref)
@@ -121,7 +145,7 @@ pub fn lottery_conversion(
 ) -> Option<CookingConversion> {
     // Crystal 201189f potions.lua:51,132-139: one unit of demonic blood
     // becomes either strong health or strong mana, with equal probability.
-    if used.production_key == "oteryn:item.tibia.i6558" && admitted(native, used) {
+    if used.production_key == LOTTERY.blood && admitted(native, used) {
         return Some(CookingConversion {
             recipe: "oteryn:potion.demonic-blood.v1".into(),
             outputs: vec![(
@@ -130,9 +154,9 @@ pub fn lottery_conversion(
             )],
         });
     }
-    (used.production_key == LOTTERY_TICKET && admitted(native, used)).then_some(())?;
+    (used.production_key == LOTTERY.ticket && admitted(native, used)).then_some(())?;
     let outputs = if lottery_wins(draw) {
-        vec![(definition(native, 5958)?, 1)]
+        vec![(definition(native, LOTTERY.prize)?, 1)]
     } else {
         Vec::new()
     };
@@ -142,8 +166,8 @@ pub fn lottery_conversion(
     })
 }
 
-const fn lottery_wins(draw: u64) -> bool {
-    draw.is_multiple_of(98)
+fn lottery_wins(draw: u64) -> bool {
+    draw.is_multiple_of(LOTTERY.odds)
 }
 
 /// Resolve remover + rusty equipment using Crystal's success threshold and a uniform
