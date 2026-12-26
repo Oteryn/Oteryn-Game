@@ -3,6 +3,8 @@
 //!
 //! `OTERYN_DISPATCH_PG_SHARD` and `OTERYN_DISPATCH_PG_UNITS` select the cases as they do for
 //! `cargo test -p oteryn-gameplay-dispatch --lib`.
+// As in the original package: the PostgreSQL cases nest futures of several packages.
+#![recursion_limit = "256"]
 // The original package checks these sources; here they only have to compile and run.
 #![allow(warnings, clippy::all)]
 #![allow(
