@@ -56,6 +56,12 @@ impl WorldTools {
             .ok()
             .is_some_and(|s| s.values().any(|(a, f)| *a == actor && f.invisible))
     }
+    /// Whether the session belongs to a staff group; only those hold an entry here.
+    pub(in crate::gameplay_transport) fn is_staff(&self, session: GameSessionId) -> bool {
+        self.statuses
+            .lock()
+            .is_ok_and(|states| states.contains_key(&session))
+    }
     pub(in crate::gameplay_transport) fn group(&self, actor: ExactActorRef) -> u8 {
         self.statuses
             .lock()
