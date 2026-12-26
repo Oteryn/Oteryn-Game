@@ -1,9 +1,9 @@
 use super::*;
 
 #[test]
-fn wheel_presentation_applies_workshop_upgrades_without_socketed_gems()
--> Result<(), &'static str> {
-    use crate::gameplay_transport::atelier::dispatch_atelier;
+fn wheel_presentation_applies_workshop_upgrades_without_socketed_gems() -> Result<(), &'static str>
+{
+    use oteryn_gameplay_dispatch_core::gameplay_transport::atelier::dispatch_atelier;
     use oteryn_gameplay_progression::atelier::{AtelierAction, AtelierState, FragmentKind};
 
     let data = WheelGemData::embedded().map_err(|_| "data")?;
@@ -48,7 +48,13 @@ fn wheel_presentation_applies_workshop_upgrades_without_socketed_gems()
         }
     }
     assert_eq!(
-        project(effects::Facts { premium: false, ..facts }, &atelier)?,
+        project(
+            effects::Facts {
+                premium: false,
+                ..facts
+            },
+            &atelier
+        )?,
         base
     );
     atelier.grade_ruleset_revision = Some("old-ruleset".into());

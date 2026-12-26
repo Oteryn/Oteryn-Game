@@ -2,11 +2,13 @@
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
 use crate::domain::character_build::BuildFormula;
 use crate::durability::character_death::{CommittedDeathBuildLoss, LatestCharacterDeath};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::death_protection::query_fence;
 use oteryn_protocol_oteryn::death_protection::{
     CAPABILITY_COMBAT_OCCURRENCES_V1, CAPABILITY_DEATH_AND_BLESSINGS_V1,
     CAPABILITY_DEATH_OUTCOME_V1, CAPABILITY_DEATH_PROTECTION_V1, DeathOutcome, DeathProtection,
     DeathProtectionReply, DeathReport, DeathReportReply, DeathSkillLoss, DeathType,
 };
+
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
     base.iter()
         .copied()
@@ -21,14 +23,6 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
                 )
         })
         .collect()
-}
-pub(super) fn query_fence(
-    admitted: AdmittedSession,
-) -> Option<crate::durability::item_transfer::CurrentCharacterItemFence> {
-    let fence = admitted.item_fence?;
-    (fence.game_session_id == admitted.game_session_id
-        && fence.connection_generation.get() == admitted.continuity.connection_generation)
-        .then_some(fence)
 }
 
 macro_rules! authority_methods {

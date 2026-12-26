@@ -9,80 +9,21 @@ use super::command_write::current_write;
 use super::connection::UseCommand;
 use super::item_view::ItemKey;
 use crate::durability::DurabilityError;
-use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::{ItemUseError, ItemUseInventory, UseQuestion};
 use crate::foundation::{CommandId, CommandRef, RuntimeScopeRefV1};
 use std::sync::Arc;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::use_admission::{
-    ATTEMPT, Attempt, FreshUse,
+    ATTEMPT, Attempt, FreshUse, known_inventory,
+};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::use_admission::{
+    is_fresh, is_fresh_and_carried, rules_out, rules_out_torch,
 };
 
 /// A write of the owner that calls this can change what the character carries.
 pub(super) fn forget_use_inventory() {
     let _ = ATTEMPT.try_with(|attempt| attempt.borrow_mut().inventory = None);
-}
-
-/// After a write of this command nothing that was read before it is served.
-fn known<T>(read: impl FnOnce(&Attempt) -> Option<T>) -> Option<T> {
-    if current_write().has_issued_write() {
-        return None;
-    }
-    ATTEMPT
-        .try_with(|attempt| read(&attempt.borrow()))
-        .ok()
-        .flatten()
-}
-
-fn known_inventory(fence: CurrentCharacterItemFence) -> Option<Arc<ItemUseInventory>> {
-    known(|attempt| {
-        let (read_under, inventory) = attempt.inventory.as_ref()?;
-        (*read_under == fence).then(|| Arc::clone(inventory))
-    })
-}
-
-fn fresh(command: UseCommand) -> Option<FreshUse> {
-    known(|attempt| attempt.fresh).filter(|fresh| fresh.command == command.command_id)
-}
-
-/// No owner of a carried USE has a receipt of this command: its own receipt read is not needed.
-pub(super) fn is_fresh(command: UseCommand) -> bool {
-    fresh(command).is_some()
-}
-
-/// The command is fresh and its item is no torch.
-pub(super) fn rules_out_torch(command: UseCommand) -> bool {
-    fresh(command).is_some_and(|fresh| !fresh.torch)
-}
-
-/// The command is fresh and the character carries `item`, so no Ground holds it.
-pub(super) fn is_fresh_and_carried(command: UseCommand, item: [u8; 16]) -> bool {
-    is_fresh(command)
-        && command
-            .item_fence
-            .and_then(known_inventory)
-            .is_some_and(|inventory| inventory.definition_of(item).is_some())
-}
-
-/// The command is fresh and the carried `item` is of a kind which this owner does not take. The
-/// owner declines without a pass. An item that is not carried is never ruled out here.
-pub(super) fn rules_out(
-    command: UseCommand,
-    item: Option<ItemKey>,
-    takes: impl FnOnce(&TypedDefinitionRef) -> bool,
-) -> bool {
-    let (Some(ItemKey::Instance(item)), true) = (item, is_fresh(command)) else {
-        return false;
-    };
-    command
-        .item_fence
-        .and_then(known_inventory)
-        .is_some_and(|inventory| {
-            inventory
-                .definition_of(item)
-                .is_some_and(|definition| !takes(definition))
-        })
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
