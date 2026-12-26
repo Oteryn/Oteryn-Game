@@ -20,7 +20,7 @@ impl AdmissionOwners<'_, '_, '_> {
         let actor = admitted.runtime_actor?;
         let mut runtime = self.runtime.lock().await;
         runtime.owner_fence().ok()?;
-        let at = super::super::bundle_map_position(&mut runtime, self.movement_cells(), actor)?;
+        let at = super::super::bundle_map_position::bundle_map_position(&mut runtime, self.movement_cells(), actor)?;
         let source = MapViewSource {
             overlay: &at.map.overlay,
             facts: &at.map.facts,
