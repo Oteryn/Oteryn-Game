@@ -6,59 +6,68 @@ use crate::map::{boot::BundleWorld, overlay::TilePos};
 use oteryn_gameplay_entities::ConditionalNpcActor;
 use oteryn_gameplay_world_change::owner::SeasonalWindow;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Contact {
     npc: &'static str,
-    position: (u16, u16, i8),
-    window: SeasonalWindow,
+    position: super::SpawnCell,
+    window: Window,
+    merchant: bool,
 }
 
 const FROSTY: &str = "oteryn:npc.frosty";
-const STAN: &str = "oteryn:npc.stan";
-const VALENTINA: &str = "oteryn:npc.valentina";
-
-const CONTACTS: [Contact; 4] = [
-    // Crystal 201189f8 world-npc.xml:484 and the durable Winterlight reset window.
-    Contact {
-        npc: FROSTY,
-        position: (33888, 31016, 6),
-        window: WINTERLIGHT_WINDOW,
-    },
-    // BR NPC snapshot revision 357473 and Tibiopedia Hoaxette (all April).
-    Contact {
-        npc: "oteryn:npc.hoaxette",
-        position: (32380, 32215, 7),
-        window: SeasonalWindow {
-            start: (4, 1),
-            end: (5, 1),
-        },
-    },
-    // Crystal 201189f8 world-npc.xml:804-805 and Dia das Máscaras revision 419853.
-    Contact {
-        npc: STAN,
-        position: (32944, 32110, 6),
-        window: SeasonalWindow {
-            start: (2, 1),
-            end: (3, 1),
-        },
-    },
-    // Crystal 201189f8 world-npc.xml:1813-1814 and the February 2026 event calendar.
-    Contact {
-        npc: VALENTINA,
-        position: (32271, 32052, 7),
-        window: SeasonalWindow {
-            start: (2, 14),
-            end: (2, 15),
-        },
-    },
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConditionalContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    contacts: [Contact; CONTACT_COUNT],
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CALENDAR: std::sync::LazyLock<ConditionalContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/conditional-contacts.json"
+    ))
+    .expect("invalid conditional content")
+});
+const CONTACT_COUNT: usize = 4;
+#[derive(serde::Deserialize, Clone, Copy)]
+enum Window {
+    Winterlight,
+    Calendar((u8, u8), (u8, u8)),
+}
+impl Window {
+    fn dates(self) -> SeasonalWindow {
+        match self {
+            Self::Winterlight => WINTERLIGHT_WINDOW,
+            Self::Calendar(start, end) => SeasonalWindow { start, end },
+        }
+    }
+}
+#[test]
+fn conditional_content_invariants() {
+    assert_eq!(CALENDAR.contacts.len(), 4);
+    assert!(CALENDAR.contacts.iter().enumerate().all(|(i, row)| {
+        !CALENDAR.contacts[..i]
+            .iter()
+            .any(|prior| prior.npc == row.npc)
+    }));
+    assert!(
+        CALENDAR
+            .contacts
+            .iter()
+            .all(|c| c.position.resolve(c.npc).2 >= 0)
+    );
+}
 
 pub(super) fn seasonal_merchant(npc: &str) -> bool {
-    matches!(npc, FROSTY | STAN | VALENTINA)
+    CALENDAR.contacts.iter().any(|c| c.npc == npc && c.merchant)
 }
 
 #[derive(Debug, Default)]
 pub(super) struct ConditionalNpcSpawns {
-    actors: [Option<ConditionalNpcActor>; CONTACTS.len()],
+    actors: [Option<ConditionalNpcActor>; CONTACT_COUNT],
     calendar: Option<(u8, u8)>,
 }
 
@@ -69,8 +78,8 @@ impl ConditionalNpcSpawns {
         bundle: Option<&BundleWorld>,
     ) -> Self {
         let actors = std::array::from_fn(|index| {
-            let contact = &CONTACTS[index];
-            let (x, y, z) = contact.position;
+            let contact = &CALENDAR.contacts[index];
+            let (x, y, z) = contact.position.resolve(contact.npc);
             let floor = -z;
             let boot = boot.filter(|boot| boot.admits(contact.npc))?;
             let position = TilePos { x, y, floor };
@@ -115,11 +124,11 @@ impl ConditionalNpcSpawns {
     }
 
     pub(super) fn tick(&mut self, runtime: &mut ChannelRuntimeV1) -> Result<(), NpcPlacementError> {
-        for (contact, actor) in CONTACTS.iter().zip(&mut self.actors) {
+        for (contact, actor) in CALENDAR.contacts.iter().zip(&mut self.actors) {
             if let Some(actor) = actor {
                 let present = self
                     .calendar
-                    .is_some_and(|(month, day)| contact.window.contains(month, day));
+                    .is_some_and(|(month, day)| contact.window.dates().contains(month, day));
                 actor.reconcile_or_defer(runtime, present)?;
             }
         }
@@ -180,7 +189,7 @@ mod tests {
         use std::ffi::OsStr;
 
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let (x, y, _) = CONTACTS[0].position;
+        let (x, y, _) = CALENDAR.contacts[0].position.resolve(FROSTY);
         let project = source::project_regions(&root, &[(x / 256, y / 256)])?;
         let authored = project
             .families
