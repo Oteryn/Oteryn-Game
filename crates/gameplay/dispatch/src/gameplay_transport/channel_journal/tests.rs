@@ -2377,6 +2377,30 @@ async fn a_writer_of_all_corpses_stops_new_loot_for_a_moment() {
     assert!(journal.may_loot());
 }
 
+/// A click on one body goes to the store. What others loot from the bodies beside it is not saved
+/// yet: the click waits for none of it, and stops nobody.
+#[tokio::test(start_paused = true)]
+async fn a_writer_of_one_corpse_waits_for_no_loot_from_another() {
+    let journal = journal();
+    load(&journal, A);
+    open(&journal, &[81, 82]);
+    take_now(&journal, 1, A, 81).expect("loot");
+    assert!(
+        journal
+            .write_corpses(Corpses::These(&[id(CORPSE)]))
+            .is_none()
+    );
+    let clicked = [id(90)];
+    assert!(
+        journal
+            .loot_saved(Corpses::These(&clicked), Instant::now())
+            .await
+    );
+    assert!(journal.write_corpses(Corpses::These(&clicked)).is_some());
+    assert!(journal.may_loot());
+    assert!(journal.corpse(id(CORPSE)).is_some(), "its copy stays");
+}
+
 /// The most that a player may carry is read once. It holds for his next actions, and is read again
 /// when his items are.
 #[tokio::test(start_paused = true)]

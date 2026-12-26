@@ -418,6 +418,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if stored == StoredItems::Saved {
             self.quick_loot_is_stored(actor, command).await;
         }
+        let mut body = None;
         if input.takes_loot() {
             let table = view.map(SessionItemView::table);
             let named = {
@@ -430,9 +431,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !Box::pin(self.near_corpses_are_stored(actor, named)).await {
                 return refused(Refusal::Busy);
             }
+            body = self.named_body(actor, named).await;
         }
-        // The transaction finds the corpses itself, so none may be looted from memory meanwhile.
-        let Some(_corpse_write) = self.states.corpse_write_when_saved(Corpses::Any).await else {
+        // A click on one body reads and writes that one alone. Else the transaction finds the
+        // corpses itself, so none may be looted from memory meanwhile.
+        let written = body.as_ref().map_or(Corpses::Any, |body| {
+            Corpses::These(std::slice::from_ref(body))
+        });
+        let Some(_corpse_write) = self.states.corpse_write_when_saved(written).await else {
             return unavailable(&crate::durability::DurabilityError::RootNotReady);
         };
         let permit = match self.spell_lane_permit().await {
@@ -490,6 +496,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_or(identity, |corpse| corpse.item.item_instance_id)
             }
         });
+        if body.is_some() && corpse != body {
+            return refused(Refusal::Stale);
+        }
         let Ok(position) = runtime.read_actor_position(actor) else {
             return refused(Refusal::Stale);
         };
