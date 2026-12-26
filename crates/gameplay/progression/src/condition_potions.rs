@@ -11,7 +11,7 @@ pub const DURATION_MS: u32 = 10 * 60 * 1_000;
 pub const SUB_ID: u8 = 0;
 pub const DEFINITION_REVISION: u32 = 1;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub enum ConditionPotion {
     Berserk,
     Mastermind,
@@ -19,13 +19,36 @@ pub enum ConditionPotion {
     Transcendence,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConditionPotions {
+    potions: std::collections::HashMap<String, PotionCondition>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static CONDITION_POTIONS: std::sync::LazyLock<ConditionPotions> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/items/condition-potions.json"
+    ))
+    .expect("invalid embedded ConditionPotions")
+});
+
+#[test]
+fn loads_condition_potions() {
+    assert!(
+        !CONDITION_POTIONS.potions.is_empty()
+            && CONDITION_POTIONS
+                .potions
+                .iter()
+                .all(|(key, potion)| key == potion.key())
+    );
+}
+
 impl ConditionPotion {
     pub fn from_key(key: &str) -> Option<Self> {
-        match key {
-            "oteryn:item.tibia.i7439" => Some(Self::Berserk),
-            "oteryn:item.tibia.i7440" => Some(Self::Mastermind),
-            "oteryn:item.tibia.i7443" => Some(Self::Bullseye),
-            "oteryn:item.tibia.i49271" => Some(Self::Transcendence),
+        match PotionCondition::from_key(key)? {
+            PotionCondition::Skill(skill) => Some(skill),
             _ => None,
         }
     }
@@ -85,7 +108,7 @@ impl ConditionPotion {
 
 /// Source-qualified effects sharing the existing reserved item-condition transaction.
 /// Crystal 201189f potions.lua:21-26,36-42,57,62,78-110,125-147.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub enum PotionCondition {
     Skill(ConditionPotion),
     Antidote,
@@ -100,11 +123,7 @@ impl From<ConditionPotion> for PotionCondition {
 
 impl PotionCondition {
     pub fn from_key(key: &str) -> Option<Self> {
-        match key {
-            "oteryn:item.tibia.i7644" => Some(Self::Antidote),
-            "oteryn:item.tibia.i35563" => Some(Self::MagicShield),
-            _ => ConditionPotion::from_key(key).map(Self::Skill),
-        }
+        CONDITION_POTIONS.potions.get(key).copied()
     }
 
     pub const fn key(self) -> &'static str {

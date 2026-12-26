@@ -15,19 +15,36 @@ pub enum SoulWarBoss {
     Megalomania,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SoulWarBosses {
+    creatures: std::collections::HashMap<String, SoulWarBoss>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static SOUL_WAR_BOSSES: std::sync::LazyLock<SoulWarBosses> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/soul-war-bosses.json"
+    ))
+    .expect("invalid embedded SoulWarBosses")
+});
+
+#[test]
+fn loads_soul_war_bosses() {
+    assert!(
+        SOUL_WAR_BOSSES
+            .creatures
+            .values()
+            .fold(0, |bits, boss| bits | boss.bit())
+            == ALL_MINI_BOSSES
+    );
+}
+
 impl SoulWarBoss {
     #[must_use]
     pub fn from_creature(key: &str) -> Option<Self> {
-        Some(match key {
-            "oteryn:creature.goshnar_s_malice" => Self::Malice,
-            "oteryn:creature.goshnar_s_hatred" => Self::Hatred,
-            "oteryn:creature.goshnar_s_spite" => Self::Spite,
-            "oteryn:creature.goshnar_s_cruelty" => Self::Cruelty,
-            "oteryn:creature.goshnar_s_greed" => Self::Greed,
-            "oteryn:creature.goshnar_s_megalomania_blue"
-            | "oteryn:creature.goshnar_s_megalomania_green" => Self::Megalomania,
-            _ => return None,
-        })
+        SOUL_WAR_BOSSES.creatures.get(key).copied()
     }
 
     #[must_use]

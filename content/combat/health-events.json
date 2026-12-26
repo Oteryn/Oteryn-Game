@@ -1,0 +1,11 @@
+{
+  "events": {
+    "oteryn:creature.lady_tenebris": "HealthForgotten",
+    "oteryn:creature.mounted_thorn_knight": "HealthForgotten",
+    "oteryn:creature.the_enraged_thorn_knight": "HealthForgotten",
+    "oteryn:creature.the_shielded_thorn_knight": "HealthForgotten",
+    "oteryn:creature.rupture": "RuptureHeal",
+    "oteryn:creature.soulcatcher": "SoulcatcherSummon",
+    "oteryn:creature.zarcorix_of_yalahar": "ReflectToPlayerAttacker"
+  }
+}

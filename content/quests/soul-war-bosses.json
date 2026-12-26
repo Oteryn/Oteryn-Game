@@ -1,0 +1,11 @@
+{
+  "creatures": {
+    "oteryn:creature.goshnar_s_malice": "Malice",
+    "oteryn:creature.goshnar_s_hatred": "Hatred",
+    "oteryn:creature.goshnar_s_spite": "Spite",
+    "oteryn:creature.goshnar_s_cruelty": "Cruelty",
+    "oteryn:creature.goshnar_s_greed": "Greed",
+    "oteryn:creature.goshnar_s_megalomania_green": "Megalomania",
+    "oteryn:creature.goshnar_s_megalomania_blue": "Megalomania"
+  }
+}

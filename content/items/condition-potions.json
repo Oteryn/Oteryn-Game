@@ -1,0 +1,18 @@
+{
+  "potions": {
+    "oteryn:item.tibia.i7439": {
+      "Skill": "Berserk"
+    },
+    "oteryn:item.tibia.i7440": {
+      "Skill": "Mastermind"
+    },
+    "oteryn:item.tibia.i7443": {
+      "Skill": "Bullseye"
+    },
+    "oteryn:item.tibia.i49271": {
+      "Skill": "Transcendence"
+    },
+    "oteryn:item.tibia.i7644": "Antidote",
+    "oteryn:item.tibia.i35563": "MagicShield"
+  }
+}
