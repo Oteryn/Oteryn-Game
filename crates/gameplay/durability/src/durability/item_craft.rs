@@ -53,6 +53,96 @@ pub use sculpture::{GroundSculpture, SculptureGroundTarget};
 pub use skinning::{SkinningOutcome, SkinningRequest};
 pub use variant_fishing::FishingQuestCredit;
 
+#[derive(serde::Deserialize)]
+enum GatheringProgress {
+    ColdAsIce,
+    MarbleMadness,
+    DesertFisher,
+    NoProgress,
+    GoldDigger,
+    HappyFarmer,
+    NaturalSweetener,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GatheringRule {
+    tools: Vec<String>,
+    after: Option<u16>,
+    yield_item: Option<u16>,
+    progress: GatheringProgress,
+    award: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GatheringRules {
+    awards: std::collections::HashMap<u32, GatheringRule>,
+    nail_tool: String,
+    nail_yield: u16,
+    energy_soil: String,
+    empty_container: String,
+    charm_tracks: [String; 2],
+    desert_achievement: String,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static GATHERING_RULES: std::sync::LazyLock<GatheringRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/craft/gathering-rules.json"
+    ))
+    .expect("invalid embedded GatheringRules")
+});
+
+#[test]
+fn loads_gathering_rules() {
+    assert!(GATHERING_RULES.awards.values().any(|row| matches!(
+        row.progress,
+        GatheringProgress::DesertFisher
+    ) && row.yield_item
+        == Some(fishing::SANDFISH)));
+}
+
+// Crystal skinning.lua:153-191 and register_actions.lua:418-444. Match the
+// complete successful transition before granting sculpture or harvest credit.
+fn gathering_progress(
+    tool: &str,
+    before: u32,
+    attempt: fishing::GatheringAttempt,
+) -> (
+    Option<&'static str>,
+    Option<oteryn_gameplay_progression::item_use_achievement::Counted>,
+) {
+    use oteryn_gameplay_progression::{
+        achievement_granters as grants, item_use_achievement::Counted,
+    };
+    let Some(rule) = GATHERING_RULES.awards.get(&before).filter(|rule| {
+        (rule.tools.is_empty() || rule.tools.iter().any(|key| key == tool))
+            && attempt.after == rule.after
+            && match rule.progress {
+                // Baitless dirty water is a loot conversion regardless of yield.
+                GatheringProgress::NoProgress => !attempt.consumes_bait,
+                _ => attempt.yield_item == rule.yield_item,
+            }
+    }) else {
+        return (None, grants::gathering(tool, attempt.yield_item));
+    };
+    let progress = match rule.progress {
+        GatheringProgress::ColdAsIce => grants::COLD_AS_ICE,
+        GatheringProgress::MarbleMadness => grants::MARBLE_MADNESS,
+        GatheringProgress::DesertFisher => Counted {
+            key: &GATHERING_RULES.desert_achievement,
+            total: 1,
+        },
+        GatheringProgress::NoProgress => return (None, None),
+        GatheringProgress::GoldDigger => grants::GOLD_DIGGER,
+        GatheringProgress::HappyFarmer => grants::HAPPY_FARMER,
+        GatheringProgress::NaturalSweetener => grants::NATURAL_SWEETENER,
+    };
+    (rule.award.as_deref(), Some(progress))
+}
+
 #[derive(Debug, Clone)]
 pub struct ItemCraftRequest {
     pub command: CommandRef,
@@ -327,8 +417,8 @@ async fn rottin_charm_hunt_active(
     )
     .bind(fence.character_id.as_bytes().as_slice())
     .bind(oteryn_gameplay_quests::quest::rottin_walls::QUEST)
-    .bind("oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/mission01")
-    .bind("oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/task01")
+    .bind(&GATHERING_RULES.charm_tracks[0])
+    .bind(&GATHERING_RULES.charm_tracks[1])
     .fetch_one(&mut ***tx)
     .await?;
     Ok(active)
@@ -482,8 +572,8 @@ async fn write<C: ItemLoopContent>(
         if !variant_fishing::admit(tx, world, request, gathering, native).await? {
             return Ok(UseDisposition::StaleState);
         }
-        let bait = if gathering.mutation.tool_key == "oteryn:item.tibia.i9306"
-            && gathering.attempt.yield_item == Some(9307) {
+        let bait = if gathering.mutation.tool_key == GATHERING_RULES.nail_tool
+            && gathering.attempt.yield_item == Some(GATHERING_RULES.nail_yield) {
             oteryn_gameplay_items::fishing::NAIL
         } else {
             oteryn_gameplay_items::fishing::WORM
@@ -571,7 +661,7 @@ async fn write<C: ItemLoopContent>(
         gathering_outputs(native, yield_item).map(|outputs| CookingConversion {
             recipe: if corpse_deposit {
                 twisted_waters::DEPOSIT_RECIPE
-            } else if soil_is_qualified && definition.production_key == "oteryn:item.tibia.i945" {
+            } else if soil_is_qualified && definition.production_key == GATHERING_RULES.energy_soil {
                 "oteryn:elemental_energy_soil.crystal"
             } else if soil_is_qualified {
                 "oteryn:elemental_soil.crystal"
@@ -855,7 +945,7 @@ async fn write<C: ItemLoopContent>(
             // table, or captured reward catalogue; the writer creates no children.
             let empty_container = request.station.is_none()
                 && *count == 1
-                && (definition.production_key == "oteryn:item.tibia.i39150"
+                && (definition.production_key == GATHERING_RULES.empty_container
                     || oteryn_gameplay_items::reward_bag::event_containers::permits_empty_container(
                         &conversion.recipe,
                         &definition.production_key,
@@ -1233,41 +1323,7 @@ async fn write<C: ItemLoopContent>(
     // Exact replay returned before this writer, so a retry never advances the counter.
     use oteryn_gameplay_progression::achievement_granters;
     let achievement = if let Some((tool, before, attempt)) = gathering_award {
-        let (award, progress) = match (tool, before, attempt.after, attempt.yield_item) {
-            // Crystal 201189f8, skinning.lua:153-191. Earlier stages or
-            // lower-quality figurines do not earn either sculpture award.
-            ("oteryn:item.tibia.i5908" | "oteryn:item.tibia.i5942", 7445, Some(7446), None) => (
-                Some("oteryn:achievement/ice_sculptor"),
-                Some(achievement_granters::COLD_AS_ICE),
-            ),
-            ("oteryn:item.tibia.i5908" | "oteryn:item.tibia.i5942", 10426, None, Some(10429)) => (
-                Some("oteryn:achievement/marblelous"),
-                Some(achievement_granters::MARBLE_MADNESS),
-            ),
-            ("oteryn:item.tibia.i9306", 13989, Some(13988), Some(fishing::SANDFISH)) => (
-                None,
-                Some(oteryn_gameplay_progression::item_use_achievement::Counted {
-                    key: "oteryn:achievement/desert_fisher",
-                    total: 1,
-                }),
-            ),
-            // The baitless dirty-water table is a loot conversion, with no fishing progress.
-            ("oteryn:item.tibia.i3483", 12560, Some(12560), _) if !attempt.consumes_bait => {
-                (None, None)
-            }
-            // Crystal data-crystal/scripts/lib/register_actions.lua:418-444
-            // counts successful scythe and sickle harvests. The Global sickle
-            // operates on 5463, per data/scripts/actions/tools/sickle.lua:4-7.
-            (_, 231, Some(231), Some(3042)) => (None, Some(achievement_granters::GOLD_DIGGER)),
-            (_, 3653, Some(3651), Some(3605)) => (None, Some(achievement_granters::HAPPY_FARMER)),
-            (_, 5463, Some(5462), Some(5466)) | (_, 5464, Some(5463), Some(5466)) => {
-                (None, Some(achievement_granters::NATURAL_SWEETENER))
-            }
-            _ => (
-                None,
-                achievement_granters::gathering(tool, attempt.yield_item),
-            ),
-        };
+        let (award, progress) = gathering_progress(tool, before, attempt);
         if let Some(key) = award {
             super::account_achievement::grant_missing(
                 tx,
