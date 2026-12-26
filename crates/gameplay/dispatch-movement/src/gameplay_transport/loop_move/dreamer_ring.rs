@@ -5,8 +5,8 @@ use crate::durability::terrain_tool::TerrainScope;
 use crate::map::boot::BundleMap;
 use crate::map::view::EntryFacts;
 
-pub(super) struct Prepared {
-    pub(super) target: DreamerRingTarget,
+pub struct Prepared {
+    pub target: DreamerRingTarget,
     source: u64,
     revision: u64,
     facts: EntryFacts,
@@ -15,12 +15,12 @@ pub(super) struct Prepared {
 
 /// Crystal's offering switch is across the entrance's tree barrier. Limit
 /// the ranged move to the Fire Bug landing and the actual pinned UID2244.
-pub(super) fn entrance_throw(actor: (i32, i32, i16), destination: WorldTilePosition) -> bool {
+pub fn entrance_throw(actor: (i32, i32, i16), destination: WorldTilePosition) -> bool {
     actor == (32857, 32234, -11)
         && (destination.x, destination.y, destination.floor) == (32857, 32225, -11)
 }
 
-pub(super) fn target(
+pub fn target(
     map: &BundleMap,
     to: WorldTilePosition,
     content: [u8; 32],
@@ -116,7 +116,7 @@ pub(super) fn target(
     })
 }
 
-pub(super) fn publish(map: &BundleMap, prepared: &Prepared) -> bool {
+pub fn publish(map: &BundleMap, prepared: &Prepared) -> bool {
     let keys = prepared
         .trees
         .iter()
@@ -142,14 +142,14 @@ pub(super) fn publish(map: &BundleMap, prepared: &Prepared) -> bool {
 /// Publishes a committed offering whose acknowledgement was lost. Only the exact durable
 /// target composed again from the unchanged source publishes; a published source hides its
 /// trees and composes none, so a later replay presents nothing. False is an unknown result.
-pub(super) async fn reconcile(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn reconcile(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     budget: &super::super::AdmissionRetryBudget<'_>,
     character: crate::domain::CharacterId,
     command: CommandRef,
 ) -> bool {
     use super::super::{AdmissionRefusal, CheckoutOutcome};
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Ok(barrier) = super::DREAMER_REPLAY_OFFERING_READ.try_with(Arc::clone) {
         barrier.0.notify_one();
         barrier.1.notified().await;
@@ -185,7 +185,7 @@ pub(super) async fn reconcile(
         .await
         .content_pin()
         .server_artifact_digest();
-    let Some(map) = admission.bundle_map() else {
+    let Some(map) = admission.host.bundle_map() else {
         return false;
     };
     let Some((pos, _)) = offering
@@ -217,15 +217,15 @@ pub(super) async fn reconcile(
     publish(map, &prepared)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static INTERRUPT_AFTER_COMMIT: std::sync::Mutex<Option<(crate::foundation::GameSessionId, u64)>> =
     std::sync::Mutex::new(None);
 
-#[cfg(test)]
-impl ComposedFreshAdmission<'_, '_, '_> {
+#[cfg(any(test, feature = "test-support"))]
+impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
     /// Drop only the acknowledgement of this test's exact committed offering, before
     /// publication. Production reaches the same state on an actual unavailable result.
-    pub(in crate::gameplay_transport) fn fixture_interrupt_dreamer_ring_commit(
+    pub fn fixture_interrupt_dreamer_ring_commit(
         &self,
         session: crate::foundation::GameSessionId,
         command: u64,
@@ -239,11 +239,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
-pub(super) fn interrupted_after_commit(
-    session: crate::foundation::GameSessionId,
-    command: u64,
-) -> bool {
+#[cfg(any(test, feature = "test-support"))]
+pub fn interrupted_after_commit(session: crate::foundation::GameSessionId, command: u64) -> bool {
     let Ok(mut expected) = INTERRUPT_AFTER_COMMIT.lock() else {
         return false;
     };

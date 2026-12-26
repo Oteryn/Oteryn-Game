@@ -14,8 +14,8 @@ fn in_throw_range(actor: (i32, i32, i16), to: (i32, i32, i16)) -> bool {
         && actor.1.abs_diff(to.1) <= THROW_RANGE
 }
 
-fn free_cell(admission: &ComposedFreshAdmission<'_, '_, '_>, to: TilePos) -> bool {
-    let cells = admission.movement_cells();
+fn free_cell(admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>, to: TilePos) -> bool {
+    let cells = &admission.movement_cells;
     cells.index().lookup(
         cells.scope(),
         LogicalCell {
@@ -27,7 +27,7 @@ fn free_cell(admission: &ComposedFreshAdmission<'_, '_, '_>, to: TilePos) -> boo
 }
 
 pub(super) async fn push(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     command: UseCommand,
     request: LoopMove,
@@ -41,7 +41,7 @@ pub(super) async fn push(
     if request.count.is_some_and(|count| count != 1) || request.slot.is_some() {
         return refused(LoopMoveRefusal::NotSupported);
     }
-    let (Some(map), Some(fence)) = (admission.bundle_map(), command.item_fence) else {
+    let (Some(map), Some(fence)) = (admission.host.bundle_map(), command.item_fence) else {
         return refused(LoopMoveRefusal::Rejected);
     };
     let (Ok(x), Ok(y), Ok(floor)) = (
@@ -77,13 +77,15 @@ pub(super) async fn push(
             actor,
             fence,
             native,
-            admission.has_pending_quest_callback(command.game_session_id),
+            admission
+                .host
+                .has_pending_quest_callback(command.game_session_id),
         )
     }) {
         return refused(LoopMoveRefusal::Rejected);
     }
     let Some(at) =
-        super::super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)
+        super::super::bundle_map_position(&mut runtime, &admission.movement_cells, actor)
             .map(|at| (at.at.x, at.at.y, at.at.floor))
     else {
         return refused(LoopMoveRefusal::Stale);

@@ -1,11 +1,11 @@
-#[cfg(test)]
-pub(super) async fn move_loop_item(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+#[cfg(any(test, feature = "test-support"))]
+pub async fn move_loop_item(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     command: UseCommand,
     request: LoopMove,
 ) -> LoopMoveResult {
-    let probe = super::quest_collections::collect_probe(admission, &command);
+    let probe = admission.host.collect_probe(&command);
     crate::durability::quest_state::collect_outcome::with_collect_probe(
         probe,
         move_loop_item_with_receipt_owner(admission, actor, command, request, false, None, None),
@@ -14,8 +14,8 @@ pub(super) async fn move_loop_item(
     .0
 }
 
-pub(super) async fn move_loop_item_with_house_capacity(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn move_loop_item_with_house_capacity(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     command: UseCommand,
     request: LoopMove,
@@ -23,7 +23,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
     binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
     equipped_slot: Option<u8>,
 ) -> LoopMoveResult {
-    let probe = super::quest_collections::collect_probe(admission, &command);
+    let probe = admission.host.collect_probe(&command);
     let (result, receipt_owner) =
         crate::durability::quest_state::collect_outcome::with_collect_probe(
             probe,
@@ -40,7 +40,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
         .await;
     if result == LoopMoveResult::Committed
         && receipt_owner == LoopMoveReceiptOwner::Inventory
-        && !super::quest_collections::after_move(admission, actor, command).await
+        && !admission.host.quest_after_move(actor, command).await
     {
         return LoopMoveResult::Unknown;
     }
@@ -55,7 +55,7 @@ enum LoopMoveReceiptOwner {
 }
 
 async fn move_loop_item_with_receipt_owner(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     command: UseCommand,
     request: LoopMove,
@@ -116,22 +116,22 @@ async fn move_loop_item_with_receipt_owner(
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
-    pub(super) static GROUND_MOVE_READ: (
+    pub static GROUND_MOVE_READ: (
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
         std::cell::Cell<bool>,
     );
-    pub(super) static FAIL_GROUND_MOVE_READ_ONCE: std::cell::Cell<bool>;
+    pub static FAIL_GROUND_MOVE_READ_ONCE: std::cell::Cell<bool>;
     /// Pause a fresh corpse move after COMMIT and before its projection reads the holder.
-    pub(in crate::gameplay_transport) static BEFORE_FRESH_CORPSE_PUBLICATION:
+    pub static BEFORE_FRESH_CORPSE_PUBLICATION:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-    pub(super) static DOOR_RELOCATION_PROOF: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub static DOOR_RELOCATION_PROOF: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn move_loop_item_attempt(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     command: UseCommand,
     request: LoopMove,
@@ -148,7 +148,10 @@ async fn move_loop_item_attempt(
         Ok(permit) => permit,
         Err(result) => return result,
     };
-    if admission.source_boss_publishing(command.game_session_id) {
+    if admission
+        .host
+        .source_boss_publishing(command.game_session_id)
+    {
         return LoopMoveResult::Busy;
     }
     if !admission.states.player_trades.physical(
@@ -203,6 +206,7 @@ async fn move_loop_item_attempt(
     }
     if let ItemKey::MapAdded(key) = request.item
         && admission
+            .host
             .bundle_map()
             .is_some_and(|map| map.facts.captured_movement_item(key).is_some())
     {
@@ -210,6 +214,7 @@ async fn move_loop_item_attempt(
         drop(permit);
         if result == LoopMoveResult::Committed {
             admission
+                .host
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
         }
@@ -247,7 +252,7 @@ async fn move_loop_item_attempt(
         let content_digest = pin.server_artifact_digest();
         let frame_digest = pin.frame_binding_digest();
         let pins =
-            super::bundle_map_position(&mut runtime, admission.movement_cells(), actor).map(|at| {
+            super::bundle_map_position(&mut runtime, &admission.movement_cells, actor).map(|at| {
                 (
                     at.map.overlay.base().clone(),
                     (at.at.x, at.at.y, at.at.floor),
@@ -260,7 +265,9 @@ async fn move_loop_item_attempt(
             pins,
             index,
             runtime.read_actor_position(actor),
-            admission.has_pending_quest_callback(command.game_session_id),
+            admission
+                .host
+                .has_pending_quest_callback(command.game_session_id),
         )
     };
     let Some(native) = native else {
@@ -279,12 +286,12 @@ async fn move_loop_item_attempt(
         {
             return refused(LoopMoveRefusal::NotSupported);
         }
-        if !super::inbox_container::at_locker(admission, actor, fence).await {
+        if !admission.host.at_locker(actor, fence).await {
             return LoopMoveResult::TooFar;
         }
         use crate::durability::item_loop_move::DepotSearchRetrieval;
         let reference = CommandRef::new(command.game_session_id, command_id);
-        admission.mark_item_mutation(
+        admission.host.mark_item_mutation(
             reference,
             super::session_ingress::ItemMutationReceipt::InboxWithdrawal(item),
         );
@@ -330,7 +337,7 @@ async fn move_loop_item_attempt(
         },
         None => None,
     };
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let ground = if FAIL_GROUND_MOVE_READ_ONCE
         .try_with(|fail| fail.replace(false))
         .unwrap_or(false)
@@ -339,7 +346,7 @@ async fn move_loop_item_attempt(
     } else {
         ground
     };
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Ok(Some(barrier)) = GROUND_MOVE_READ
         .try_with(|(barrier, paused)| (!paused.replace(true)).then(|| barrier.clone()))
     {
@@ -384,7 +391,9 @@ async fn move_loop_item_attempt(
             Err(result) => return result,
         };
         let (runtime, states) = ground_teleport::move_guards(admission).await;
-        if admission.source_boss_publishing(command.game_session_id)
+        if admission
+            .host
+            .source_boss_publishing(command.game_session_id)
             || !item_move_current(
                 admission,
                 &runtime,
@@ -418,14 +427,18 @@ async fn move_loop_item_attempt(
     // against the live map after reacquiring it.
     let (mailbox, ring_target, seed_target, assembly_target) = if equipped_slot.is_none()
         && let (LoopTarget::Ground(to), Some(index), Some(map), Some((.., digest))) =
-            (request.target, index, admission.bundle_map(), &pins)
+            (request.target, index, admission.host.bundle_map(), &pins)
         && let (Ok(x), Ok(y), Ok(floor)) = (
             u16::try_from(to.x),
             u16::try_from(to.y),
             i8::try_from(to.floor),
         ) {
         (
-            super::mail::mailbox_at(map, index, TilePos { x, y, floor }),
+            oteryn_gameplay_dispatch_core::gameplay_transport::mail::mailbox::mailbox_at(
+                map,
+                index,
+                TilePos { x, y, floor },
+            ),
             dreamer_ring::target(map, to, *digest, admission.reset_epoch),
             seed_drop::target(map, ground.as_deref(), to, *digest, admission.reset_epoch),
             floor_assembly::target(map, to, *digest, admission.reset_epoch),
@@ -462,16 +475,16 @@ async fn move_loop_item_attempt(
                 }
                 let clear = ground
                     .as_deref()
-                    .zip(admission.bundle_map())
+                    .zip(admission.host.bundle_map())
                     .zip(pickup)
                     .is_some_and(|((scene, map), from)| corpse_throw_clear(scene, map, from, to));
                 if !clear {
                     return refused(LoopMoveRefusal::Blocked);
                 }
                 source_drop_cell(base, *at, to)
-                    .and_then(|_| ground_teleport::route(admission.movement_cells(), to))
+                    .and_then(|_| ground_teleport::route(&admission.movement_cells, to))
             } else {
-                ground_teleport::drop_position(base, admission.movement_cells(), *at, to)
+                ground_teleport::drop_position(base, &admission.movement_cells, *at, to)
             };
             teleport_hops = match position {
                 Ok(hops) => hops,
@@ -479,7 +492,7 @@ async fn move_loop_item_attempt(
             };
             if ground
                 .as_deref()
-                .zip(admission.bundle_map())
+                .zip(admission.host.bundle_map())
                 .is_some_and(|(scene, map)| {
                     tile_is_full(scene.overlay(), &scene.facts(&map.facts), to)
                 })
@@ -490,8 +503,10 @@ async fn move_loop_item_attempt(
                 && !floor_only_corpse
                 && !dreamer_throw
                 && let Some(mailbox) = mailbox
-                && let Some(posted) =
-                    super::mail::post_moved(admission, fence, command_ref, item, mailbox).await
+                && let Some(posted) = admission
+                    .host
+                    .post_moved(fence, command_ref, item, mailbox)
+                    .await
             {
                 *receipt_owner = LoopMoveReceiptOwner::Mail;
                 drop(permit);
@@ -533,7 +548,7 @@ async fn move_loop_item_attempt(
             ) else {
                 return Err(DurabilityError::RootNotReady);
             };
-            if admission.source_boss_publishing(fence.game_session_id) {
+            if admission.host.source_boss_publishing(fence.game_session_id) {
                 return Err(DurabilityError::RootNotReady);
             }
             Ok(item_move_current(
@@ -837,7 +852,7 @@ async fn move_loop_item_attempt(
             .command_ingress
             .record_write(command_ref, WriteState::IssuedUnknown);
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if ring_opened
         && dreamer_ring::interrupted_after_commit(command.game_session_id, command.command_id)
     {
@@ -846,6 +861,7 @@ async fn move_loop_item_attempt(
     if ring_opened
         && let Some(prepared) = ring_target.as_ref()
         && !admission
+            .host
             .bundle_map()
             .is_some_and(|map| dreamer_ring::publish(map, prepared))
     {
@@ -857,7 +873,7 @@ async fn move_loop_item_attempt(
         && !receipt.replayed
         && let Some(effect) = receipt.floor_effect
         && let LoopTarget::Ground(to) = request.target
-        && let Some(map) = admission.bundle_map()
+        && let Some(map) = admission.host.bundle_map()
         && let (Ok(x), Ok(y), Ok(floor)) = (
             u16::try_from(to.x),
             u16::try_from(to.y),
@@ -871,14 +887,16 @@ async fn move_loop_item_attempt(
         && !receipt.replayed
         && let Some((item, subtype)) = &receipt.ground_fluid
         && let LoopTarget::Ground(to) = request.target
-        && let Some(map) = admission.bundle_map()
+        && let Some(map) = admission.host.bundle_map()
         && let (Ok(x), Ok(y), Ok(floor)) = (
             u16::try_from(to.x),
             u16::try_from(to.y),
             i8::try_from(to.floor),
         )
     {
-        admission.publish_quest_ground_add(map, TilePos { x, y, floor }, Some(item), *subtype);
+        admission
+            .host
+            .publish_quest_ground_add(map, TilePos { x, y, floor }, Some(item), *subtype);
     }
     // Publish the tile-order event while the same Channel lane still excludes
     // observers. Even pickup + re-drop between two view polls must append the item.
@@ -903,7 +921,7 @@ async fn move_loop_item_attempt(
         && matches!(&committed, Ok(Ok(receipt)) if !receipt.replayed)
         && admission.runtime.lock().await.has_corpse_item_binding(item)
     {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Ok(barrier) = BEFORE_FRESH_CORPSE_PUBLICATION.try_with(std::sync::Arc::clone) {
             barrier.0.notify_one();
             barrier.1.notified().await;
@@ -983,7 +1001,7 @@ async fn move_loop_item_attempt(
         }
     }
     if refresh_terrain {
-        admission.refresh_terrain_tools().await;
+        admission.host.refresh_terrain_tools().await;
     }
     // ATTACK-2: a moved item may have been the swing weapon's container; the next swing reads
     // the equipment again.

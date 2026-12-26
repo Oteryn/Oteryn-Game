@@ -6,7 +6,7 @@ use crate::durability::{
 };
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition, MovementPositionSnapshot};
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
-use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
+use crate::gameplay_transport::host::tile_entries;
 use crate::map::boot::BundleMap;
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, ground_add};
 
@@ -32,8 +32,8 @@ fn tile(position: Position) -> TilePos {
     }
 }
 
-pub(super) async fn reconcile(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn reconcile(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     mover: crate::durability::item_transfer::CurrentCharacterItemFence,
     command: CommandRef,
 ) -> bool {
@@ -47,7 +47,7 @@ pub(super) async fn reconcile(
     let Some(delivery) = delivery else {
         return true;
     };
-    let Some(map) = admission.bundle_map() else {
+    let Some(map) = admission.host.bundle_map() else {
         return false;
     };
     let Some(rule) = ground_add::by_key(&delivery.transition) else {
@@ -66,7 +66,7 @@ pub(super) async fn reconcile(
     {
         return true;
     }
-    let Ok(_permit) = admission.spell_lane_permit().await else {
+    let Ok(_permit) = admission.host.spell_lane_permit().await else {
         return false;
     };
     let occupant = {
@@ -107,7 +107,7 @@ pub(super) async fn reconcile(
     true
 }
 
-pub(super) fn rule_at(to: WorldTilePosition) -> Option<&'static ground_add::GroundAdd> {
+pub fn rule_at(to: WorldTilePosition) -> Option<&'static ground_add::GroundAdd> {
     ground_add::at(Position {
         x: to.x.try_into().ok()?,
         y: to.y.try_into().ok()?,
@@ -115,8 +115,8 @@ pub(super) fn rule_at(to: WorldTilePosition) -> Option<&'static ground_add::Grou
     })
 }
 
-pub(super) async fn commit(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn commit(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     command: CommandRef,
@@ -125,7 +125,7 @@ pub(super) async fn commit(
     to: WorldTilePosition,
 ) -> Option<Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>> {
     let rule = rule_at(to)?;
-    let map = admission.bundle_map()?;
+    let map = admission.host.bundle_map()?;
     let key = view::placement_key(tile(rule.anchor), rule.ordinal)?;
     let base = map
         .overlay
@@ -214,7 +214,8 @@ pub(super) async fn commit(
                     saved.record.vitals = player.saved_vitals().and_then(|(health, mana)| {
                         crate::durability::character_last_position::LastVitals::new(health, mana)
                     });
-                    saved.record.rest = Some(player.bed_rest_snapshot(admission.owner_now().get()));
+                    saved.record.rest =
+                        Some(player.bed_rest_snapshot(admission.host.owner_now().get()));
                 }
                 Some((proof, saved))
             });
@@ -253,7 +254,7 @@ pub(super) async fn commit(
                 }),
             },
         );
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let write = crate::gameplay_transport::command_write::test_use_writer(write);
         write
     };
@@ -276,12 +277,12 @@ pub(super) async fn commit(
             if receipt.taken
                 && let Some((offering, sign)) = sign
             {
-                let now = admission.owner_now().get();
+                let now = admission.host.owner_now().get();
                 if show_taken(map, tile(rule.anchor), offering, sign, now) {
                     states.owner_wake.notify_one();
                 }
                 if let Some((occupant, _, _)) = &recipient {
-                    admission.schedule_quest_refresh(occupant.session);
+                    admission.host.schedule_quest_refresh(occupant.session);
                     if receipt.notice
                         && let Some(notice) = &rule.notice
                     {
@@ -302,7 +303,7 @@ pub(super) async fn commit(
                     map,
                     actor,
                     session,
-                    admission.owner_now().get(),
+                    admission.host.owner_now().get(),
                     Some(at.position()),
                     arrival.position(),
                     None,
@@ -363,7 +364,7 @@ fn recipient_is_current(
 }
 
 async fn publish(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     map: &crate::map::boot::BundleMap,
     rule: &ground_add::GroundAdd,
     Recipient { actor, session, at }: Recipient,
@@ -391,7 +392,7 @@ async fn publish(
             map,
             actor,
             session,
-            admission.owner_now().get(),
+            admission.host.owner_now().get(),
             Some(at.position()),
             arrival.position(),
             None,
@@ -400,7 +401,7 @@ async fn publish(
 }
 
 fn prepare<'a>(
-    admission: &'a ComposedFreshAdmission<'_, '_, '_>,
+    admission: &'a MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     destination: Position,
     &Recipient { actor, session, at }: &Recipient,
     runtime: &ChannelRuntimeV1,
@@ -414,7 +415,8 @@ fn prepare<'a>(
     {
         return None;
     }
-    let blocked = super::super::pvp_live::pz_blocked(states, actor, session, admission.owner_now());
+    let blocked =
+        super::super::pvp_live::pz_blocked(states, actor, session, admission.host.owner_now());
     crate::map::floor::prepare_quest_callback_teleport(
         runtime,
         &admission.movement_cells,

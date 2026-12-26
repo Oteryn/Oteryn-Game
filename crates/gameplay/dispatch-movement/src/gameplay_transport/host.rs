@@ -5,7 +5,6 @@ use crate::content::PlacementRef;
 use crate::content::bosses::activity_template::QualifiedActivityRoomTemplate;
 use crate::content::bosses::activity_template::herald::HeraldRedFloors;
 use crate::content::daily_reward::DailyRewardContent;
-use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::CheckoutResult;
 use crate::durability::DurabilityError;
@@ -13,24 +12,28 @@ use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::ImbuementElapsed;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::durability::map_item_mint::MapItemMintError;
+use crate::durability::item_loop_move::MailInboxRead;
+use crate::durability::mail::MailPostTarget;
+use crate::durability::quest_state::collect_outcome::CollectProbe;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{CheckoutOutcome, HolderBusy, IssuedSemanticPass};
+use crate::foundation::CommandRef;
 use crate::foundation::ScopeOwnershipGeneration;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
-use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use crate::map::floor::CellBlocker;
 use crate::map::overlay::TilePos;
 use crate::movement::{CardinalStep, MovementError};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::StepInChannel;
+use oteryn_gameplay_dispatch_core::gameplay_transport::container_view::ContainerObservation;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::logout::LogoutZones;
-use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOverlay;
+use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::elemental_arrival::PendingElementalArrival;
 use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::OwnerCopies;
 use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::pale_count::PaleCountAccess;
+use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::ItemMutationReceipt;
 use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
 use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::RetainedNpcVocation;
 use oteryn_gameplay_dispatch_core::gameplay_transport::wire_position::WirePositionFrame;
@@ -41,11 +44,13 @@ use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
 use oteryn_protocol_oteryn::world_spatial::WorldSpatialObservation;
 use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use oteryn_simulation_determinism::SemanticTimeMicros;
+use std::any::Any;
 use std::future::Future;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{holder_wait_guarded, item_command_retry_deadline, repeatable_read_refusal};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{command_refused, flag_checkout, park_command, transient_preparation};
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::fixture_checkout;
@@ -208,17 +213,6 @@ pub trait MovementHost: Sync {
         session: GameSessionId,
         spot: TilePos,
     ) -> impl Future<Output = bool>;
-    fn loop_ground(
-        &self,
-        base: &Arc<WorldBase>,
-        index: Option<&ItemDefinitionIndex>,
-    ) -> impl Future<Output = Option<Arc<LoopGroundOverlay>>>;
-    fn loop_ground_in_lane(
-        &self,
-        permit: &SpellLanePermit,
-        base: &Arc<WorldBase>,
-        index: &ItemDefinitionIndex,
-    ) -> impl Future<Output = Result<Arc<LoopGroundOverlay>, LaneGroundError>>;
     /// `inner` and the protection zones, which a combat lock closes.
     fn pvp_blocker<'b>(
         &'b self,
@@ -231,16 +225,6 @@ pub trait MovementHost: Sync {
         session: GameSessionId,
         generation: Option<u64>,
     ) -> impl Future<Output = Result<(), DurabilityError>>;
-    /// Moves one item from the tile of a door, named by its tile, placement and revision.
-    fn relocate_door_item(
-        &self,
-        permit: &SpellLanePermit,
-        actor: ExactActorRef,
-        command: UseCommand,
-        item: ItemKey,
-        door: (TilePos, u64, u64),
-        to: TilePos,
-    ) -> impl Future<Output = Result<LoopMoveResult, SourceRelocationControlLost>>;
     fn runtime_floor(&self, floor: i16) -> i16;
     fn step_quest_callback(
         &self,
@@ -358,9 +342,6 @@ pub trait MovementHost: Sync {
         committed: MovementPositionSnapshot,
         now: u64,
     ) -> impl Future<Output = ()>;
-    fn reconcile_cask_collision(
-        &self,
-    ) -> impl Future<Output = CheckoutOutcome<(), MapItemMintError>>;
     fn refresh_cyclopedia_speed(
         &self,
         actor: ExactActorRef,
@@ -501,4 +482,65 @@ pub trait MovementHost: Sync {
     fn task_board_lane_after_kills(
         &self,
     ) -> impl Future<Output = CheckoutOutcome<Option<SpellLanePermit>>>;
+    fn at_locker(
+        &self,
+        actor: ExactActorRef,
+        fence: CurrentCharacterItemFence,
+    ) -> impl Future<Output = bool>;
+    fn background_start(&self, lane: &'static str, len: usize) -> usize;
+    fn background_unit<F: Future>(
+        &self,
+        lane: &'static str,
+        next: usize,
+        future: F,
+    ) -> impl Future<Output = F::Output>;
+    fn collect_probe(&self, command: &UseCommand) -> Option<Arc<CollectProbe>>;
+    fn has_pending_quest_callback(&self, session: GameSessionId) -> bool;
+    fn mark_item_mutation(&self, command: CommandRef, receipt: ItemMutationReceipt);
+    fn observe_browse_field(
+        &self,
+        actor: ExactActorRef,
+        fence: Option<CurrentCharacterItemFence>,
+        key: ItemKey,
+    ) -> impl Future<Output = Option<ContainerObservation>>;
+    fn observe_browse_field_with_retry(
+        &self,
+        actor: ExactActorRef,
+        fence: Option<CurrentCharacterItemFence>,
+        key: ItemKey,
+    ) -> impl Future<Output = Option<ContainerObservation>>;
+    fn observe_inbox(
+        &self,
+        actor: ExactActorRef,
+        fence: CurrentCharacterItemFence,
+        requested: MailInboxRead,
+    ) -> impl Future<Output = Option<ContainerObservation>>;
+    fn park_elemental_arrival(pending: PendingElementalArrival) -> Box<dyn Any + Send>;
+    fn post_moved(
+        &self,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        item: [u8; 16],
+        mailbox: MailPostTarget,
+    ) -> impl Future<Output = Option<LoopMoveResult>>;
+    fn publish_quest_ground_add(
+        &self,
+        map: &BundleMap,
+        at: TilePos,
+        item: Option<&str>,
+        subtype: u8,
+    );
+    fn quest_after_move(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> impl Future<Output = bool>;
+    fn queued_spell_lane(&self) -> impl Future<Output = Result<SpellLanePermit, DurabilityError>>;
+    fn refresh_quest_session(
+        &self,
+        session: GameSessionId,
+        insert: bool,
+    ) -> impl Future<Output = ()>;
+    fn refresh_terrain_tools(&self) -> impl Future<Output = ()>;
+    fn schedule_quest_refresh(&self, session: GameSessionId);
 }

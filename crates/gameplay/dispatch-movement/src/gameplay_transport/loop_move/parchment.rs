@@ -15,10 +15,10 @@ const SPAWNS: [(u16, u16); 4] = [
 
 /// The caller holds the Channel lane across custody, receipt and publication.
 pub(super) async fn publish(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     fence: CurrentCharacterItemFence,
 ) -> bool {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if admission
         .states
         .loop_ground
@@ -35,7 +35,7 @@ pub(super) async fn publish(
 }
 
 pub(super) async fn reconcile(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     owner: (
         crate::foundation::RuntimeScopeRefV1,
         crate::foundation::ScopeOwnershipGeneration,
@@ -45,7 +45,7 @@ pub(super) async fn reconcile(
     ) -> Option<super::super::HolderBusy>,
     observed: bool,
 ) -> bool {
-    let Some(map) = admission.bundle_map() else {
+    let Some(map) = admission.host.bundle_map() else {
         return true;
     };
     if map
@@ -117,7 +117,7 @@ pub(super) async fn reconcile(
             y: i32::from(y),
             floor: 15,
         };
-        let cells = admission.movement_cells();
+        let cells = &admission.movement_cells;
         if cells.index().lookup(
             cells.scope(),
             LogicalCell {

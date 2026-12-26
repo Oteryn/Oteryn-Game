@@ -1,13 +1,18 @@
 async fn move_lane(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     equipped_slot: Option<u8>,
 ) -> Result<crate::durability::spell_owner_commit::SpellLanePermit, LoopMoveResult> {
     use super::CheckoutOutcome;
     // EXTRA can qualify a death's talisman reward. Drain earlier kills before detach.
     let lane = if equipped_slot == Some(10) {
-        admission.task_board_lane_after_kills().await
+        admission.host.task_board_lane_after_kills().await
     } else {
-        match admission.try_spell_lane_permit().await.checkout_outcome() {
+        match admission
+            .host
+            .try_spell_lane_permit()
+            .await
+            .checkout_outcome()
+        {
             CheckoutOutcome::Acquired(permit) => CheckoutOutcome::Acquired(Some(permit)),
             CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
             CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
@@ -25,13 +30,14 @@ async fn move_lane(
 }
 
 async fn checkpoint_drag_equipment(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     command: UseCommand,
     budget: &super::AdmissionRetryBudget<'_>,
 ) -> Result<(), LoopMoveResult> {
     run_drag_clock_step(budget, async || {
         admission
+            .host
             .checkpoint_equipment_clock(actor, command.game_session_id, true)
             .await
     })
@@ -68,7 +74,7 @@ async fn run_drag_clock_step(
 }
 
 async fn mark_drag_equipment_pending(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     command: UseCommand,
 ) {
     admission
@@ -83,7 +89,7 @@ async fn mark_drag_equipment_pending(
 }
 
 async fn refresh_drag_equipment(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     command: UseCommand,
     budget: &super::AdmissionRetryBudget<'_>,
@@ -99,6 +105,7 @@ async fn refresh_drag_equipment(
         // The periodic checkpoint installs only part of the Channel's equipment projection.
         let refreshed = run_drag_clock_step(budget, async || {
             if admission
+                .host
                 .refresh_clock_equipment_effects(actor, command.game_session_id, fence, false)
                 .await?
             {
@@ -119,7 +126,7 @@ async fn refresh_drag_equipment(
 }
 
 async fn finish_drag_equipment(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     command: UseCommand,
     budget: &super::AdmissionRetryBudget<'_>,
@@ -143,8 +150,8 @@ async fn finish_drag_equipment(
     result
 }
 
-pub(super) async fn reconcile_drag_equipment(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn reconcile_drag_equipment(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     command: UseCommand,
 ) -> Result<bool, super::HolderBusy> {
@@ -195,8 +202,8 @@ fn loop_move_commit_result(
     }
 }
 
-fn item_move_current(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub fn item_move_current(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     runtime: &ChannelRuntimeV1,
     states: &super::actor_spell::ChannelSpellStates,
     actor: ExactActorRef,
@@ -233,15 +240,15 @@ fn item_move_current(
         && !admission.states.newhaven_travel.held(session)
         && !admission.states.dawnport_departures.held(session)
         && !admission.states.player_trades.open(session)
-        && admission.has_pending_quest_callback(session) == encounter_pending
+        && admission.host.has_pending_quest_callback(session) == encounter_pending
 }
 
 /// Crystal `Player:onMoveItem` (data/events/scripts/player.lua:251-256): nobody puts an item on a
 /// tile that holds more than this many, whatever they are; the ground itself is not counted.
-const TILE_ITEMS_MAX: usize = 20;
+pub const TILE_ITEMS_MAX: usize = 20;
 
 /// What lies on `at` above its ground, of the map and of the players.
-fn items_on_tile(
+pub fn items_on_tile(
     overlay: &ChannelOverlay,
     facts: &impl MapFacts,
     at: WorldTilePosition,
@@ -324,7 +331,7 @@ fn drop_cell(
 
 /// Finite source-script relocation may span a small authored room. Both cells
 /// must exist on the same floor; ordinary item drops still use drop_cell.
-pub(super) fn source_drop_cell(
+pub fn source_drop_cell(
     base: &WorldBase,
     from: (i32, i32, i16),
     to: WorldTilePosition,
@@ -335,7 +342,7 @@ pub(super) fn source_drop_cell(
     checked_source_drop_cell(base, from, to)
 }
 
-pub(super) fn checked_source_drop_cell(
+pub fn checked_source_drop_cell(
     base: &WorldBase,
     from: (i32, i32, i16),
     to: WorldTilePosition,
@@ -361,7 +368,7 @@ pub(super) fn checked_source_drop_cell(
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum SourceItemOrigin {
+pub enum SourceItemOrigin {
     Door {
         tile: TilePos,
         key: u64,
@@ -404,8 +411,8 @@ impl SourceItemOrigin {
     clippy::too_many_arguments,
     reason = "one fenced source script item relocation"
 )]
-pub(super) async fn relocate_source_item(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn relocate_source_item(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     actor: ExactActorRef,
     command: UseCommand,
@@ -438,7 +445,7 @@ pub(super) async fn relocate_source_item(
     reason = "one fenced source script item relocation"
 )]
 async fn relocate_source_item_attempt(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     actor: ExactActorRef,
     command: UseCommand,
@@ -503,7 +510,7 @@ async fn relocate_source_item_attempt(
             states.is_dead(actor),
             states.has_pending_spell_commit(actor, command.game_session_id),
         );
-        let Some(at) = super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)
+        let Some(at) = super::bundle_map_position(&mut runtime, &admission.movement_cells, actor)
         else {
             return LoopMoveResult::Refused(LoopMoveRefusal::NotSupported);
         };
@@ -619,8 +626,8 @@ async fn relocate_source_item_attempt(
 /// A carried container or a container below a proven Ground root, with direct entries.
 /// Ground reach uses the actor's current same-floor position under the Channel lane.
 /// Reach follows the current Ground root; other external sources remain unavailable.
-pub(super) async fn observe_container(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn observe_container(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     fence: Option<CurrentCharacterItemFence>,
     target: ItemKey,
@@ -633,8 +640,8 @@ pub(super) async fn observe_container(
         .await
 }
 
-pub(super) async fn observe_container_with_house_capacity(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn observe_container_with_house_capacity(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     fence: Option<CurrentCharacterItemFence>,
     target: ItemKey,
@@ -654,7 +661,7 @@ pub(super) async fn observe_container_with_house_capacity(
 }
 
 async fn observe_container_with_house_capacity_inner(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     fence: Option<CurrentCharacterItemFence>,
     target: ItemKey,
@@ -688,9 +695,15 @@ async fn observe_container_with_house_capacity_inner(
     };
     if matches!(target, ItemKey::BrowseField { .. }) {
         return if retry_browse {
-            super::browse_field::observe_with_retry(admission, actor, fence, target).await
+            admission
+                .host
+                .observe_browse_field_with_retry(actor, fence, target)
+                .await
         } else {
-            super::browse_field::observe(admission, actor, fence, target).await
+            admission
+                .host
+                .observe_browse_field(actor, fence, target)
+                .await
         };
     }
     if matches!(target, ItemKey::MapBase { .. }) {
@@ -703,9 +716,13 @@ async fn observe_container_with_house_capacity_inner(
         let observed = super::without_holder_wait(async {
             Ok(if let Some(requested) = inbox {
                 if let Some(_permit) = super::flag_lane_checkout(
-                    admission.try_spell_lane_permit().await.checkout_outcome(),
+                    admission
+                        .host
+                        .try_spell_lane_permit()
+                        .await
+                        .checkout_outcome(),
                 ) {
-                    super::inbox_container::observe(admission, actor, fence, requested).await
+                    admission.host.observe_inbox(actor, fence, requested).await
                 } else {
                     None
                 }

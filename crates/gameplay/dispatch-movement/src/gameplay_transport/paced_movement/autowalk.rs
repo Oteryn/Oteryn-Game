@@ -59,7 +59,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 let runtime = self.runtime.lock().await;
                 pinned_index(&runtime, self.active_generation)
             };
-            self.host.loop_ground(map.overlay.base(), index).await
+            crate::gameplay_transport::loop_move::loop_ground(self, map.overlay.base(), index).await
         } else {
             None
         };

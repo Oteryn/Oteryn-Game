@@ -4,7 +4,7 @@ use crate::durability::item_loop_move::FloorAssemblyTarget;
 use crate::durability::terrain_tool::TerrainScope;
 use crate::map::boot::BundleMap;
 
-pub(super) fn target(
+pub fn target(
     map: &BundleMap,
     to: WorldTilePosition,
     content: [u8; 32],

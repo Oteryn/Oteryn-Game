@@ -7,12 +7,8 @@ use super::house_query::host::{ContainerObservation, browse_projection, browse_r
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::ExactActorRef;
 use crate::map::overlay::TilePos;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::browse_field::PARK_ON_FENCE_CONTENTION;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
-
-tokio::task_local! {
-    // The browse command can retry its own fences. A refresh defers its projection on a busy read.
-    pub(super) static PARK_ON_FENCE_CONTENTION: ();
-}
 
 pub(super) async fn observe_with_retry(
     admission: &ComposedFreshAdmission<'_, '_, '_>,

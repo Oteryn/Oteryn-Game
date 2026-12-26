@@ -12,9 +12,6 @@ use super::equipment_move::equipment_effects_owner::WornEquipmentSpeed;
 use super::item_move::LoopMoveResult;
 use super::item_view::ItemKey;
 use super::logout::{LogoutReply, LogoutZones};
-use super::loop_move::{
-    LaneGroundError, LoopGroundOverlay, SourceItemOrigin, SourceRelocationControlLost,
-};
 use super::owner_copy::OwnerCopies;
 use super::paced_movement::MovementWitness;
 use super::paced_movement::{PendingStepPublication, StepPublication};
@@ -26,29 +23,33 @@ use crate::content::PlacementRef;
 use crate::content::bosses::activity_template::QualifiedActivityRoomTemplate;
 use crate::content::bosses::activity_template::herald::HeraldRedFloors;
 use crate::content::daily_reward::DailyRewardContent;
-use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::CheckoutResult;
 use crate::durability::DurabilityError;
 use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::ImbuementElapsed;
+use crate::durability::item_loop_move::MailInboxRead;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::durability::map_item_mint::MapItemMintError;
+use crate::durability::mail::MailPostTarget;
+use crate::durability::quest_state::collect_outcome::CollectProbe;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{CheckoutOutcome, HolderBusy, IssuedSemanticPass};
+use crate::foundation::CommandRef;
 use crate::foundation::ScopeOwnershipGeneration;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
-use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use crate::map::floor::CellBlocker;
 use crate::map::overlay::TilePos;
 use crate::movement::{CardinalStep, MovementError};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::StepInChannel;
+use oteryn_gameplay_dispatch_core::gameplay_transport::container_view::ContainerObservation;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::elemental_arrival::PendingElementalArrival;
 use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::pale_count::PaleCountAccess;
+use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::ItemMutationReceipt;
 use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::RetainedNpcVocation;
 use oteryn_gameplay_dispatch_movement::gameplay_transport::host::{MovementHost, MovementOwner};
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
@@ -58,6 +59,8 @@ use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
 use oteryn_protocol_oteryn::world_spatial::WorldSpatialObservation;
 use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use oteryn_simulation_determinism::SemanticTimeMicros;
+use std::any::Any;
+use std::future::Future;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
@@ -309,23 +312,6 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::items_saved_for_steps_near(self, session, spot).await
     }
 
-    async fn loop_ground(
-        &self,
-        base: &Arc<WorldBase>,
-        index: Option<&ItemDefinitionIndex>,
-    ) -> Option<Arc<LoopGroundOverlay>> {
-        super::loop_move::loop_ground(self, base, index).await
-    }
-
-    async fn loop_ground_in_lane(
-        &self,
-        permit: &SpellLanePermit,
-        base: &Arc<WorldBase>,
-        index: &ItemDefinitionIndex,
-    ) -> Result<Arc<LoopGroundOverlay>, LaneGroundError> {
-        super::loop_move::loop_ground_in_lane(self, permit, base, index).await
-    }
-
     fn pvp_blocker<'b>(
         &'b self,
         inner: &'b dyn CellBlocker,
@@ -345,23 +331,6 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         generation: Option<u64>,
     ) -> Result<(), DurabilityError> {
         ComposedFreshAdmission::refresh_pvp_locks_result(self, actor, session, generation).await
-    }
-
-    async fn relocate_door_item(
-        &self,
-        permit: &SpellLanePermit,
-        actor: ExactActorRef,
-        command: UseCommand,
-        item: ItemKey,
-        (tile, key, revision): (TilePos, u64, u64),
-        to: TilePos,
-    ) -> Result<LoopMoveResult, SourceRelocationControlLost> {
-        let origin = SourceItemOrigin::Door {
-            tile,
-            key,
-            revision,
-        };
-        super::loop_move::relocate_source_item(self, permit, actor, command, item, origin, to).await
     }
 
     fn runtime_floor(&self, floor: i16) -> i16 {
@@ -551,10 +520,6 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         now: u64,
     ) {
         super::primal_callbacks::step_in(self, permit, actor, session, committed, now).await;
-    }
-
-    async fn reconcile_cask_collision(&self) -> CheckoutOutcome<(), MapItemMintError> {
-        super::loop_move::reconcile_cask_collision(self).await
     }
 
     async fn refresh_cyclopedia_speed(
@@ -791,5 +756,109 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn task_board_lane_after_kills(&self) -> CheckoutOutcome<Option<SpellLanePermit>> {
         ComposedFreshAdmission::task_board_lane_after_kills(self).await
+    }
+
+    async fn at_locker(&self, actor: ExactActorRef, fence: CurrentCharacterItemFence) -> bool {
+        super::inbox_container::at_locker(self, actor, fence).await
+    }
+
+    fn background_start(&self, lane: &'static str, len: usize) -> usize {
+        ComposedFreshAdmission::background_start(self, lane, len)
+    }
+
+    fn background_unit<F: Future>(
+        &self,
+        lane: &'static str,
+        next: usize,
+        future: F,
+    ) -> impl Future<Output = F::Output> {
+        ComposedFreshAdmission::background_unit(self, lane, next, future)
+    }
+
+    fn collect_probe(&self, command: &UseCommand) -> Option<Arc<CollectProbe>> {
+        super::quest_collections::collect_probe(self, command)
+    }
+
+    fn has_pending_quest_callback(&self, session: GameSessionId) -> bool {
+        ComposedFreshAdmission::has_pending_quest_callback(self, session)
+    }
+
+    fn mark_item_mutation(&self, command: CommandRef, receipt: ItemMutationReceipt) {
+        ComposedFreshAdmission::mark_item_mutation(self, command, receipt);
+    }
+
+    async fn observe_browse_field(
+        &self,
+        actor: ExactActorRef,
+        fence: Option<CurrentCharacterItemFence>,
+        key: ItemKey,
+    ) -> Option<ContainerObservation> {
+        super::browse_field::observe(self, actor, fence, key).await
+    }
+
+    async fn observe_browse_field_with_retry(
+        &self,
+        actor: ExactActorRef,
+        fence: Option<CurrentCharacterItemFence>,
+        key: ItemKey,
+    ) -> Option<ContainerObservation> {
+        super::browse_field::observe_with_retry(self, actor, fence, key).await
+    }
+
+    async fn observe_inbox(
+        &self,
+        actor: ExactActorRef,
+        fence: CurrentCharacterItemFence,
+        requested: MailInboxRead,
+    ) -> Option<ContainerObservation> {
+        super::inbox_container::observe(self, actor, fence, requested).await
+    }
+
+    fn park_elemental_arrival(pending: PendingElementalArrival) -> Box<dyn Any + Send> {
+        Box::new(
+            super::actor_spell::native_combat_cast::UnresolvedSpellCommit::ElementalArrival(
+                Box::new(pending),
+            ),
+        )
+    }
+
+    async fn post_moved(
+        &self,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        item: [u8; 16],
+        mailbox: MailPostTarget,
+    ) -> Option<LoopMoveResult> {
+        super::mail::post_moved(self, fence, command, item, mailbox).await
+    }
+
+    fn publish_quest_ground_add(
+        &self,
+        map: &BundleMap,
+        at: TilePos,
+        item: Option<&str>,
+        subtype: u8,
+    ) {
+        ComposedFreshAdmission::publish_quest_ground_add(self, map, at, item, subtype);
+    }
+
+    async fn quest_after_move(&self, actor: ExactActorRef, command: UseCommand) -> bool {
+        super::quest_collections::after_move(self, actor, command).await
+    }
+
+    async fn queued_spell_lane(&self) -> Result<SpellLanePermit, DurabilityError> {
+        ComposedFreshAdmission::queued_spell_lane(self).await
+    }
+
+    async fn refresh_quest_session(&self, session: GameSessionId, insert: bool) {
+        ComposedFreshAdmission::refresh_quest_session(self, session, insert).await;
+    }
+
+    async fn refresh_terrain_tools(&self) {
+        ComposedFreshAdmission::refresh_terrain_tools(self).await;
+    }
+
+    fn schedule_quest_refresh(&self, session: GameSessionId) {
+        ComposedFreshAdmission::schedule_quest_refresh(self, session);
     }
 }

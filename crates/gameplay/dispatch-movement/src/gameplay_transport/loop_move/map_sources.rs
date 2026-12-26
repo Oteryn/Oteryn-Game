@@ -2,14 +2,14 @@
 use super::*;
 
 pub(super) async fn observe(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: ExactActorRef,
     fence: Option<CurrentCharacterItemFence>,
     target: ItemKey,
     house_capacity_v2: bool,
 ) -> Option<ContainerObservation> {
     let fence = fence?;
-    let _permit = admission.optional_spell_lane_permit().await?;
+    let _permit = admission.host.optional_spell_lane_permit().await?;
     let sessions = super::super::FreshAdmissionStore::from_root(admission.root.clone());
     // A busy holder cannot establish that an immutable map handle has gone stale;
     // it flags the enclosing attempt for a retry outside the lane.
@@ -47,7 +47,7 @@ pub(super) async fn observe(
         }
         let index = pinned_index(&runtime, admission.active_generation)?;
         (
-            super::super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)?,
+            super::super::bundle_map_position(&mut runtime, &admission.movement_cells, actor)?,
             index,
         )
     };
