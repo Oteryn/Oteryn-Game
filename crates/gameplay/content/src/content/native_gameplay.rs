@@ -4392,8 +4392,7 @@ mod tests {
                 .unwrap()
                 .iter_mut()
                 .find(|r| {
-                    r["production_definition"]["production_key"]
-                        == ITEM_RULES.bottle_binding.target.key
+                    r["production_definition"]["production_key"] == "oteryn:item.tibia.i44179"
                 })
                 .unwrap();
             if field == "weight" {
