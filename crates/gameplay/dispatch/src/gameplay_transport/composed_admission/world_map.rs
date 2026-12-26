@@ -279,32 +279,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     u8::try_from(percent.clamp(i128::from(current > 0), 100)).ok()
                 })
                 .unwrap_or(100);
+            // Crystal protocolgame.cpp AddCreature: a creature with hidden health shows neither
+            // its name nor its health. Every client gets a full bar in its place; one that
+            // selected capability 803 is told to draw none.
+            let health_hidden = kind == VisibleKind::Creature
+                && creature
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.state.policy.health_hidden);
+            let health_percent = if health_hidden && health_percent > 0 {
+                100
+            } else {
+                health_percent
+            };
+            let icons = source_icons(
+                &runtime,
+                kind,
+                entry.actor,
+                in_control.get(&slot_key(entry.actor)).copied(),
+                player_state.and_then(|state| state.soul_war_torment_icon_count()),
+                timira.as_ref().is_some_and(|sessions| {
+                    timira_charge_room(entry.position)
+                        && members
+                            .get(&slot_key(entry.actor))
+                            .and_then(|session| {
+                                let session = *session;
+                                let copy = sessions.get(&session)?.copy.as_ref()?;
+                                let shared =
+                                    self.states.quest_callbacks.timira_shared_charge_active(
+                                        &runtime,
+                                        entry.actor,
+                                        session,
+                                        now.get(),
+                                    );
+                                Some(timira_red_shield(copy.tracks(), unix_seconds, shared))
+                            })
+                            .unwrap_or(false)
+                }),
+            );
             world_spatial::ChannelEntity {
-                source_icons: source_icons(
-                    &runtime,
-                    kind,
-                    entry.actor,
-                    in_control.get(&slot_key(entry.actor)).copied(),
-                    player_state.and_then(|state| state.soul_war_torment_icon_count()),
-                    timira.as_ref().is_some_and(|sessions| {
-                        timira_charge_room(entry.position)
-                            && members
-                                .get(&slot_key(entry.actor))
-                                .and_then(|session| {
-                                    let session = *session;
-                                    let copy = sessions.get(&session)?.copy.as_ref()?;
-                                    let shared =
-                                        self.states.quest_callbacks.timira_shared_charge_active(
-                                            &runtime,
-                                            entry.actor,
-                                            session,
-                                            now.get(),
-                                        );
-                                    Some(timira_red_shield(copy.tracks(), unix_seconds, shared))
-                                })
-                                .unwrap_or(false)
-                    }),
-                ),
+                source_icons: if health_hidden {
+                    icons.with_health_hidden()
+                } else {
+                    icons
+                },
                 motion: runtime.actor_motion(entry.actor).map(
                     |(translation_revision, step_duration_ms, mount_look_type, _)| {
                         oteryn_protocol_oteryn::actor_motion::ActorMotion {
