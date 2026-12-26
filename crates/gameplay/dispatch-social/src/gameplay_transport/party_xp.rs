@@ -1,5 +1,4 @@
 //! PARTY-XP-1 planning under the consuming runtime/player and SQL locks.
-use super::chat_intent::host::{ChannelSpellStates, PendingKillSettlement};
 use crate::domain::CharacterId;
 use crate::durability::{
     DurabilityRoot,
@@ -10,6 +9,7 @@ use crate::durability::{
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, PartySnapshot, RuntimeScopeRefV1,
 };
+use crate::gameplay_transport::host::{ChannelSpellStates, PendingKillSettlement};
 use oteryn_gameplay_social_rules::shared_experience_split::{
     SharedExperienceMember, SharedExperiencePool, damage_experience_pool, shared_experience_share,
 };
@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 type Result<T> = std::result::Result<T, SpellItemError>;
 #[derive(Debug, Clone, Copy)]
-pub(super) struct XpParticipant {
+pub struct XpParticipant {
     pub character: CharacterId,
     pub actor: ExactActorRef,
     pub session: GameSessionId,
@@ -31,7 +31,7 @@ pub(super) struct XpParticipant {
     pub party_revision: Option<u64>,
 }
 #[derive(Debug)]
-pub(super) struct PartyXpPlan {
+pub struct PartyXpPlan {
     pub source: PartySnapshot,
     pub shared: bool,
     pub members: Vec<XpParticipant>,
@@ -51,7 +51,7 @@ fn vocation(v: crate::spell::Vocation) -> u8 {
 
 /// One death can contain damage from several parties and solo Characters. Their damage
 /// pools stay separate; eligibility failure in one party cannot confiscate a foreign share.
-pub(super) async fn plan_shared_xp_in_transaction(
+pub async fn plan_shared_xp_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     root: &DurabilityRoot,
     scope: &SpellItemScopeAuthority,
@@ -135,7 +135,7 @@ pub(super) async fn plan_shared_xp_in_transaction(
 
 /// The same plan with what memory knows: the picture and the level of each Character. The death
 /// happened in a Channel. A Character without a level in `levels` refuses the plan.
-pub(super) fn plan_shared_xp_from_memory(
+pub fn plan_shared_xp_from_memory(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
     entry: &PendingKillSettlement,
@@ -259,7 +259,7 @@ impl<'k> Groups<'k> {
 
 /// One Character of each group of a kill: the reward principal and every contributor who still
 /// plays here. Two of one party may be named.
-pub(super) fn reward_candidates(
+pub fn reward_candidates(
     runtime: &ChannelRuntimeV1,
     entry: &PendingKillSettlement,
 ) -> Vec<CharacterId> {
@@ -550,7 +550,7 @@ fn damage_experience(
 }
 
 /// Freeze bounded committed event data; consuming authority is re-proved in SQL.
-pub(super) fn capture_activity_at_death(
+pub fn capture_activity_at_death(
     runtime: &ChannelRuntimeV1,
     principal: crate::foundation::CharacterId,
     damage_shares: &[crate::foundation::RewardDamageShare],

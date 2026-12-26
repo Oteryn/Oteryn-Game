@@ -1,7 +1,7 @@
 //! Convert committed owner views into bounded pages of connection-scoped handles.
-use super::super::chat_intent::host::AdmittedSession;
 use super::handles::{HandleKind, SessionTeamFinderView};
 use crate::durability::team_finder::{ApplicantRow, ListingRow, MutationOutcome};
+use crate::gameplay_transport::host::AdmittedSession;
 use oteryn_protocol_oteryn::team_finder::LeaderListing;
 use oteryn_protocol_oteryn::team_finder_members::*;
 
