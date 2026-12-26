@@ -112,6 +112,7 @@ struct Catalogue<'a> {
     tracks: [&'a str; 3],
     #[serde(borrow)]
     npcs: [&'a str; 3],
+    excluded: &'a str,
     dragon_stage: i64,
     jack_minimum: i64,
     arito_stage: i64,
@@ -167,7 +168,7 @@ pub fn select(npc: &str, tracks: Option<&BTreeMap<String, i64>>) -> Option<&'sta
             .is_some_and(|value| *value >= DATA.jack_minimum)
             .then_some(DATA.jack_variant),
         // Sea of Light is not a batch-2 track and grants no greeting authority here.
-        "oteryn:npc.spectulus" => return None,
+        key if key == DATA.excluded => return None,
         _ => None,
     };
     Some(match variant {
@@ -181,7 +182,7 @@ pub fn walkaway(npc: &str) -> Option<&'static str> {
     if npc == DATA.npcs[1] {
         return Some(ARITO_FAREWELL);
     }
-    if npc == "oteryn:npc.spectulus" {
+    if npc == DATA.excluded {
         return None;
     }
     Some(get(npc)?.walkaway.text.as_str())

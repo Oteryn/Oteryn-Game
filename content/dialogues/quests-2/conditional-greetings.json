@@ -10,6 +10,7 @@
     "oteryn:npc.arito",
     "oteryn:npc.jack_springer"
   ],
+  "excluded": "oteryn:npc.spectulus",
   "dragon_stage": 27,
   "jack_minimum": 1,
   "arito_stage": 2,
