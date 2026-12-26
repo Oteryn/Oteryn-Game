@@ -647,3 +647,24 @@ fn a_retry_time_reaches_a_player_an_area_or_the_killers() {
     assert!(with(lever.clone(), "for_s", json!(0)).is_err());
     assert!(with(lever, "for_s", json!(2_592_001)).is_err());
 }
+
+#[test]
+fn embedded_scripts_resolve_all_starts_rewards_and_credit_outcomes() -> Result<(), String> {
+    use crate::quest::{loader, reward_callbacks, world_callbacks};
+
+    let state = loader::load_embedded_quest_state("script-bindings")
+        .map_err(|error| format!("{error:?}"))?;
+    let world = world_callbacks::resolved_callbacks(state.catalogue())?;
+    let rewards = reward_callbacks::resolved_callbacks(state.catalogue())?;
+    let known: BTreeSet<_> = world
+        .iter()
+        .map(|row| row.key.as_str())
+        .chain(rewards.iter().map(|row| row.key.as_str()))
+        .collect();
+    for start in &mechanic_tables::get().use_starts {
+        assert!(!known.contains(start.starts.as_str()), "{}", start.starts);
+    }
+    let missing = missing_rows(|key| known.contains(key));
+    assert!(missing.is_empty(), "{missing:?}");
+    Ok(())
+}
