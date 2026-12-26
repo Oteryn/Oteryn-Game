@@ -77,6 +77,7 @@ enum ResetCase {
     Container,
     CorpseLoot,
     PlayerCorpse,
+    StoppedCorpse,
     NativeFloor,
     ProjectionRetry,
     FreshStatus,
@@ -107,6 +108,16 @@ fn arena_wire_entry_retires_corpse_and_loot() -> TestResult {
 #[test]
 fn svargrond_pit_reset_retires_limit_sized_player_death_backpack() -> TestResult {
     run_reset_case(ResetCase::PlayerCorpse, "svargrond_pit_reset_retires_limit_sized_player_death_backpack")
+}
+
+/// The third batch of 502 items fails, as after a stop of the node between two batches. The two
+/// before it stay, the body keeps the rest, and the next poll of the owner ends the reset.
+#[test]
+fn a_pit_reset_stopped_between_two_batches_goes_on_with_what_is_left() -> TestResult {
+    run_reset_case(
+        ResetCase::StoppedCorpse,
+        "a_pit_reset_stopped_between_two_batches_goes_on_with_what_is_left",
+    )
 }
 
 #[test]
@@ -279,17 +290,24 @@ fn scenario(case: ResetCase, test: &'static str) -> TestResult {
             )
             .await?;
         }
-        let (entry_table, child_count) = if case == ResetCase::PlayerCorpse {
-            ("game_item_corpse_container_entries", 501)
-        } else if case == ResetCase::CorpseLoot {
-            (
-                "game_item_corpse_container_entries",
-                i64::from(crate::durability::item_mint::CORPSE_CONTAINER_ENTRIES_MAX),
-            )
-        } else {
-            ("game_item_nested_entries", 1)
-        };
-        let tree = if matches!(case, ResetCase::Container | ResetCase::CorpseLoot | ResetCase::PlayerCorpse) {
+        let (entry_table, child_count) =
+            if matches!(case, ResetCase::PlayerCorpse | ResetCase::StoppedCorpse) {
+                ("game_item_corpse_container_entries", 501)
+            } else if case == ResetCase::CorpseLoot {
+                (
+                    "game_item_corpse_container_entries",
+                    i64::from(crate::durability::item_mint::CORPSE_CONTAINER_ENTRIES_MAX),
+                )
+            } else {
+                ("game_item_nested_entries", 1)
+            };
+        let tree = if matches!(
+            case,
+            ResetCase::Container
+                | ResetCase::CorpseLoot
+                | ResetCase::PlayerCorpse
+                | ResetCase::StoppedCorpse
+        ) {
             super::quest_world_callbacks_fixtures::input_item(
                 &owner, fence,
                 &Offering {
@@ -306,7 +324,7 @@ fn scenario(case: ResetCase, test: &'static str) -> TestResult {
                  JOIN game_item_ground_locations g USING(item_instance_id)
                  WHERE i.definition_production_key='oteryn:item.tibia.i2854'"
             ).fetch_one(&mut *tx).await?;
-            if case == ResetCase::PlayerCorpse {
+            if matches!(case, ResetCase::PlayerCorpse | ResetCase::StoppedCorpse) {
                 seed_player_corpse_tree(&mut tx, &root).await?;
             } else {
             sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -417,6 +435,18 @@ fn scenario(case: ResetCase, test: &'static str) -> TestResult {
             return Ok(());
         }
         if let Some(tree) = tree {
+            let misplaced = "SELECT count(*) FROM game_item_custody_findings()";
+            let misplaced_before: i64 = sqlx::query_scalar(misplaced).fetch_one(&h.pool).await?;
+            if case == ResetCase::StoppedCorpse {
+                sqlx::raw_sql(
+                    "CREATE FUNCTION stop_test_pit_reset() RETURNS trigger LANGUAGE plpgsql AS
+                       $$ BEGIN RAISE EXCEPTION 'test stop between two batches'; END $$;
+                     CREATE TRIGGER stop_test_pit_reset BEFORE INSERT ON game_arena_pit_item_resets
+                       FOR EACH ROW WHEN (NEW.batch=3) EXECUTE FUNCTION stop_test_pit_reset();",
+                )
+                .execute(&h.pool)
+                .await?;
+            }
             let reply = owner.arena_match_wire(admitted, entry, &payload).await;
             let retired_query = format!(
                 "SELECT i.lifecycle,
@@ -431,15 +461,44 @@ fn scenario(case: ResetCase, test: &'static str) -> TestResult {
                     .bind(&tree)
                     .fetch_one(&h.pool)
                     .await?;
-            // The largest tree can reach the two-second limit of one pass on a slow machine.
-            // The database then keeps all of it, and native polling repeats the reset.
+            if case == ResetCase::StoppedCorpse {
+                assert_eq!(
+                    retired,
+                    (1, 200, 1, 200),
+                    "two batches stay, the body is still there"
+                );
+                assert_eq!(
+                    sqlx::query_scalar::<_, i64>(misplaced)
+                        .fetch_one(&h.pool)
+                        .await?,
+                    misplaced_before,
+                    "what is left still lies in the body, each item once"
+                );
+                assert_eq!(ground_roots(&h).await?, 4);
+                assert!(
+                    !sqlx::query_scalar::<_, bool>(
+                        "SELECT EXISTS(SELECT 1 FROM game_arena_pit_item_resets WHERE batch=0)",
+                    )
+                    .fetch_one(&h.pool)
+                    .await?,
+                    "the visit has not ended"
+                );
+                sqlx::query("DROP TRIGGER stop_test_pit_reset ON game_arena_pit_item_resets")
+                    .execute(&h.pool)
+                    .await?;
+            }
+            // A batch of the largest tree can reach the limit of one pass on a slow machine.
+            // The batches before it stay, and native polling goes on with the rest.
             for _ in 0..5 {
                 if retired.0 != 1 {
                     break;
                 }
                 assert!(
-                    retired.1 == 0 && retired.2 > 0 && retired.3 == 0,
-                    "a reset that did not commit leaves the whole tree: {retired:?}"
+                    retired.1 <= child_count
+                        && retired.1 % 100 == 0
+                        && retired.2 > 0
+                        && retired.3 == retired.1,
+                    "a stopped reset leaves the root with what it did not retire: {retired:?}"
                 );
                 h.root.maintain_ready_once().await.map_err(debug)?;
                 owner.drain_monster_melee().await;
@@ -451,7 +510,22 @@ fn scenario(case: ResetCase, test: &'static str) -> TestResult {
             assert_eq!(
                 retired,
                 (2, child_count + 1, 0, child_count + 1),
-                "the root and every child retire together"
+                "the root and every child retire once"
+            );
+            let batches: Vec<i64> = sqlx::query_scalar(
+                "SELECT count(*) FROM game_item_decay_retire_receipts WHERE cause_kind='ARENA_RESET'
+                 GROUP BY retirement_binding ORDER BY 1 DESC",
+            ).fetch_all(&h.pool).await?;
+            assert_eq!(batches.iter().sum::<i64>(), child_count + 1);
+            assert!(
+                batches.iter().all(|items| *items <= 100),
+                "bounded batches: {batches:?}"
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(misplaced)
+                    .fetch_one(&h.pool)
+                    .await?,
+                misplaced_before
             );
             let bytes = reply.ok_or("entry response")?;
             assert_eq!(wire::decode_match_result(&bytes).map_err(debug)?.disposition, ArenaDisposition::Applied);

@@ -27,6 +27,7 @@ enum Case {
     LastCharge,
     Empty,
     Dropped,
+    NoList,
 }
 
 #[test]
@@ -47,6 +48,11 @@ fn an_empty_weapon_turns_into_its_plain_form_postgres() -> TestResult {
 #[test]
 fn a_dropped_weapon_has_paid_for_its_swings_postgres() -> TestResult {
     run_case("weapon-charges-dropped", Case::Dropped)
+}
+
+#[test]
+fn without_a_list_the_charges_are_written_before_they_would_be_lost_postgres() -> TestResult {
+    run_case("weapon-charges-no-list", Case::NoList)
 }
 
 fn run_case(name: &str, case: Case) -> TestResult {
@@ -78,7 +84,7 @@ fn scenario(case: Case) -> TestResult {
          admitted| {
             wield(
                 &h,
-                if matches!(case, Case::Saved | Case::Dropped) {
+                if matches!(case, Case::Saved | Case::Dropped | Case::NoList) {
                     1_000
                 } else {
                     2
@@ -193,6 +199,9 @@ async fn fight_on(
     case: Case,
 ) -> TestResult {
     let session = fight.session;
+    if matches!(case, Case::NoList) {
+        return without_a_list(h, owner, fight).await;
+    }
     remember(owner, session).await?;
     // The first swing fills the copies. The clock then reads once what the sword has left.
     swing(owner, fight).await?;
@@ -228,7 +237,9 @@ async fn fight_on(
     }
     let spent = unsaved(owner);
     match case {
-        Case::Saved | Case::Dropped => assert_eq!(spent, before + 4, "one charge for each swing"),
+        Case::Saved | Case::Dropped | Case::NoList => {
+            assert_eq!(spent, before + 4, "one charge for each swing");
+        }
         Case::LastCharge => assert_eq!(spent, 1),
         Case::Empty => assert_eq!(spent, 2, "an empty sword has nothing more to lose"),
     }
@@ -267,6 +278,72 @@ async fn fight_on(
         let sword = sword.ok_or("the plain sword stays in the hand")?;
         assert_eq!(sword.definition.production_key, PLAIN);
     }
+    Ok(())
+}
+
+/// `background_save = false`: no swing writes the row. A command on stored items and the end of the
+/// session write the count once, each in one transaction.
+async fn without_a_list(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
+    let (actor, session) = (fight.actor, fight.session);
+    owner.open_list(false).await.ok_or("no list")?;
+    prove(owner).await?;
+    let _ = owner.states.owner_copies.note(session);
+    prove(owner).await?;
+    let unsaved = |owner: &Owner<'_, '_, '_>| {
+        let charges = &owner.states.timed_items.weapon_charges;
+        i64::from(charges.unsaved(session, id(SWORD)))
+    };
+    swing(owner, fight).await?;
+    owner
+        .worn_equipment(actor, session)
+        .await
+        .ok_or("the worn items")?;
+    for _ in 0..3 {
+        swing(owner, fight).await?;
+    }
+    let spent = unsaved(owner);
+    assert!(spent > 0, "a swing counts without a list too");
+    let (charges, writes) = stored(h).await?;
+    assert_eq!(writes, 1, "no swing wrote the row");
+    let left = |spent: i64| charges.map(|charges| charges - spent);
+
+    assert_eq!(
+        owner.save_before_stored_items(&fight.fence).await,
+        StoredItems::NothingRemembered
+    );
+    assert_eq!(unsaved(owner), 0);
+    assert_eq!(stored(h).await?, (left(spent), 2), "one write for them all");
+    assert_eq!(
+        owner.save_before_stored_items(&fight.fence).await,
+        StoredItems::NothingRemembered
+    );
+    assert_eq!(stored(h).await?, (left(spent), 2), "nothing more is owed");
+
+    // One more use, and the player leaves.
+    owner
+        .states
+        .timed_items
+        .weapon_charges
+        .swing_again(session, id(SWORD));
+    assert!(
+        owner
+            .checkpoint_timed_equipment(actor, session, false)
+            .await
+    );
+    assert_eq!(stored(h).await?.1, 2, "too soon after the last write");
+    let wait = std::time::Duration::from_secs(20);
+    let left_list = owner.leave_list([fight.fence], wait).await.is_some();
+    assert!(left_list, "the end of the session has to wait");
+    assert_eq!(stored(h).await?, (left(spent + 1), 3));
+
+    // A death settles it too, before the store draws the lost items.
+    owner
+        .states
+        .timed_items
+        .weapon_charges
+        .swing_again(session, id(SWORD));
+    assert!(owner.settle_charges_before_death(session).await);
+    assert_eq!(stored(h).await?, (left(spent + 2), 4));
     Ok(())
 }
 

@@ -774,6 +774,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         visible: bool,
         field_runes: bool,
     ) -> Option<UseOutcome> {
+        let command_id = command.command_id;
+        // The wire answer names no reason, so the log does.
+        let refused = move |reason: &'static str| {
+            super::command_refused(command_id, reason);
+            Some(UseOutcome::rejected())
+        };
         let intent = self.with_runtime_floor(intent);
         let sessions =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone());
@@ -782,16 +788,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
         .await
         else {
-            return Some(UseOutcome::rejected());
+            return refused("rune_session_unread");
         };
         if current.session_state() != crate::foundation::GameSessionState::Active
             || super::item_fence_of(current) != command.item_fence
             || command.item_fence.is_none()
         {
-            return Some(UseOutcome::rejected());
+            return refused("rune_session_moved");
         }
         match self.replay_legacy_rune(actor, command, &intent).await {
             NativeCastDispatch::Outcome(cast) => {
+                if cast.disposition == SpellCastDisposition::Rejected {
+                    return refused("rune_replay");
+                }
                 return Some(outcome(spell_disposition(cast.disposition)));
             }
             NativeCastDispatch::RuneRefused(reason) => return Some(outcome(reason)),
@@ -817,10 +826,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (rune, legacy)
         } else {
             let Some(fence) = command.item_fence else {
-                return Some(UseOutcome::rejected());
+                return refused("rune_item_fence");
             };
             let Some(native) = self.active_generation.and_then(|a| a.native_gameplay()) else {
-                return Some(UseOutcome::rejected());
+                return refused("rune_content");
             };
             let plain_use = is_plain(&intent);
             let (instance, entry) = if plain_use {
@@ -834,7 +843,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .await;
                 let Some(Some(backpack)) = backpack else {
-                    return Some(UseOutcome::rejected());
+                    return refused("rune_backpack_unread");
                 };
                 let entry = backpack
                     .entries
@@ -849,7 +858,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .await;
                 let Some(inventory) = inventory else {
-                    return Some(UseOutcome::rejected());
+                    return refused("rune_inventory_unread");
                 };
                 let instance = match (&intent.target, key) {
                     (UseTarget::Item(_), Some(ItemKey::Instance(instance))) => instance,
@@ -883,7 +892,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .player_trades
                     .physical(command.game_session_id, Some(instance))
                 {
-                    return Some(UseOutcome::rejected());
+                    return refused("rune_player_trade");
                 }
                 let entry = inventory
                     .backpack
@@ -927,16 +936,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(outcome(UseDisposition::NothingToUse));
             };
             if !field_runes && needs_field_runes(spell) {
-                return Some(UseOutcome::rejected());
+                return refused("rune_field_capability");
             }
             let index = self.rune_index(spell)?;
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
             let Some(state) = states.get(&runtime, actor, command.game_session_id) else {
-                return Some(UseOutcome::rejected());
+                return refused("rune_caster_state");
             };
             if super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_none() {
-                return Some(UseOutcome::rejected());
+                return refused("rune_item_index");
             }
             if let Some(refused) = caster_refusal(
                 &runtime,
@@ -955,6 +964,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 match self.rune_target(&runtime, &states, actor, spell, intent, fence) {
                     Ok(value) => value,
                     Err(refusal) => {
+                        if refusal.disposition == UseDisposition::Rejected {
+                            return refused("rune_target_unread");
+                        }
                         return Some(UseOutcome {
                             refusal_detail: refusal.detail,
                             ..outcome(refusal.disposition)

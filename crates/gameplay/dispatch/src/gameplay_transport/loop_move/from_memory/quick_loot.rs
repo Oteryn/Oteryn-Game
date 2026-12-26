@@ -251,6 +251,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         journal.loot_saved(Corpses::These(&stored), deadline).await
     }
 
+    /// `named` when it is a body beside `actor` itself, and not an item in one.
+    pub(in crate::gameplay_transport) async fn named_body(
+        &self,
+        actor: ExactActorRef,
+        named: Option<[u8; 16]>,
+    ) -> Option<[u8; 16]> {
+        let near = corpses_in_reach(&*self.runtime.lock().await, actor)?;
+        named.filter(|named| near.contains(named))
+    }
+
     /// The settings of the Character. The first command that needs them reads them.
     pub(super) async fn known_loot_settings(
         &self,

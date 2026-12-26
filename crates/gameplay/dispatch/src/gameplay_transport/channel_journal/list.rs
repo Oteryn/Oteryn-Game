@@ -799,7 +799,8 @@ impl List {
 
     /// Start of a planned stop: nothing new, then everything is saved.
     /// The bodies with loot go with that, so they lie there when the Channel is served again.
-    pub(super) fn stop(&mut self, now: Instant) {
+    /// The answer is how many of them found no place among those saves: they are gone.
+    pub(super) fn stop(&mut self, now: Instant) -> usize {
         let left: Vec<_> = self
             .held
             .newest_first()
@@ -813,6 +814,10 @@ impl List {
             }
         }
         self.stopping = true;
+        self.held
+            .newest_first()
+            .filter(|(_, held)| is_lying_loot(held, now))
+            .count()
     }
 
     /// The clock ticked: what waits now is saved in one go, however many saves it takes. Entries

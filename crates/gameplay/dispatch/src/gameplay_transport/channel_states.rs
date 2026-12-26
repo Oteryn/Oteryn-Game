@@ -74,6 +74,8 @@ pub struct ChannelSessionStates {
     pub(super) kill_reward_turn: Mutex<Option<crate::durability::HolderPlace>>,
     /// OPS-SAVE-2: closed by the shutdown flush; admissions and commands run under its permits.
     pub(super) kill_source_owner: super::public_kill_statistics::ActivityKillSourceOwner,
+    /// What opening a map object owes its user while the answer of the commit is not known.
+    pub(super) harvest_openings: super::item_craft::OwedOpenings,
     pub input_gate: std::sync::Arc<input_gate::InputGate>,
     pub(super) inspection_permissions: super::inspection::Permissions,
     /// Invalidates item views after a source-item deadline pass changes durable items.
@@ -419,6 +421,7 @@ impl ChannelSessionStates {
         self.appearance_commands.forget(session);
         self.chat.forget(session);
         self.command_ingress.forget(session);
+        self.harvest_openings.forget(session);
         self.quest_callbacks.forget_ground_use(session);
         self.gameplay_idle_presence.forget(session);
         self.player_trades.forget(session);

@@ -369,6 +369,16 @@
       "note": "The release after channel_session_closed did not finish; the end of the session's grace releases it."
     },
     {
+      "event": "channel_stop_bodies_left",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "bodies"
+      ],
+      "codes": [],
+      "note": "A planned stop saves only the newest bodies with loot; bodies counts the older ones that were not saved. Nothing that a player took or did is lost with them."
+    },
+    {
       "event": "charm_guard_recovered",
       "level": "warn",
       "span": false,
@@ -1533,6 +1543,18 @@
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
     },
     {
+      "event": "rune_cast_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "spell",
+        "stage"
+      ],
+      "codes": [],
+      "note": "A rune cast was answered with a plain rejection. Stage is the disposition of the preparation that refused it. Summon and Convince log companion_cast_refused."
+    },
+    {
       "event": "rune_use_condition_gated",
       "level": "info",
       "span": false,
@@ -2222,6 +2244,14 @@
       ],
       "codes": [],
       "note": "Visibility refresh failed; names the refresh step that failed."
+    },
+    {
+      "event": "weapon_charges_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "With background_save off the store refused the used charges of a weapon, so they are dropped. The weapon keeps a few charges too many."
     }
   ]
 }

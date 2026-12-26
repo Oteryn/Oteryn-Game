@@ -57,6 +57,11 @@ pub enum SaveReport {
         reason: SaveRefusalReason,
     },
     LostRight,
+    /// A planned stop leaves so many bodies with loot unsaved, the oldest ones. Everything that
+    /// players took or did is not among them.
+    BodiesLeft {
+        bodies: usize,
+    },
 }
 
 /// How the saver ended.
@@ -106,7 +111,7 @@ impl ChannelJournal {
             if stop_by.is_none() && shutdown.is_cancelled() {
                 owner.collect(self).await;
             }
-            if self.stopping(shutdown, &mut stop_by) {
+            if self.stopping(owner, shutdown, &mut stop_by) {
                 return self.stopped();
             }
             tokio::time::sleep(self.timing.retry).await;
@@ -125,7 +130,7 @@ impl ChannelJournal {
             if next_round {
                 self.with(List::begin_round);
             }
-            let late = self.stopping(shutdown, &mut stop_by);
+            let late = self.stopping(owner, shutdown, &mut stop_by);
             if late || (stop_by.is_some() && self.unsaved() == 0) {
                 return self.stopped();
             }
@@ -159,12 +164,20 @@ impl ChannelJournal {
     }
 
     /// Whether a planned stop has used up its time. Its start closes the list.
-    fn stopping(&self, shutdown: &CancellationToken, stop_by: &mut Option<Instant>) -> bool {
+    fn stopping(
+        &self,
+        owner: &impl ChannelOwner,
+        shutdown: &CancellationToken,
+        stop_by: &mut Option<Instant>,
+    ) -> bool {
         if !shutdown.is_cancelled() {
             return false;
         }
         let by = *stop_by.get_or_insert_with(|| {
-            self.with(|list| list.stop(Instant::now()));
+            let bodies = self.with(|list| list.stop(Instant::now())).unwrap_or(0);
+            if bodies > 0 {
+                owner.report(SaveReport::BodiesLeft { bodies });
+            }
             Instant::now() + self.timing.stop
         });
         Instant::now() >= by

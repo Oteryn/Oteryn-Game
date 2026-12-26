@@ -155,7 +155,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(Some(result)) => {
                     drop(permit);
+                    self.settle_harvest_opening(actor, request.command, result.disposition)
+                        .await;
                     if result.disposition == UseDisposition::Committed {
+                        self.states.loop_ground.invalidate();
                         self.refresh_terrain_tools().await;
                     }
                     return Ok(Some(outcome(result.disposition)));
@@ -356,9 +359,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
         }
+        let reference = request.command;
+        let opening = operand.opening(fence, native);
         request.operand = Some(operand);
         if !self.bind_use_receipt_owner(command, Some(UseReceipt::Harvest)) {
             return Ok(Some(outcome(UseDisposition::Rejected)));
+        }
+        // The commit may stand although its answer is lost, or although this command ends first.
+        // Whoever then finds the receipt gives the user what the opening does, once.
+        if let Some(opening) = opening {
+            self.states
+                .harvest_openings
+                .owe(reference, (opened_at, opening));
         }
         let harvest = self.root.harvest_map_item(
             &permit,
@@ -374,12 +386,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let result = match harvest.await {
             Ok(Some(result)) => result,
             Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
+                self.states.harvest_openings.take(reference);
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
             Ok(None) => return Err(()),
             Err(error) => {
                 // A refused checkout issued nothing; any other failure may have.
                 let busy = super::super::checkout_outcome(&error).ok_or(())?;
+                self.states.harvest_openings.take(reference);
                 super::super::park_command(busy);
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
@@ -394,29 +408,72 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .chat
                 .push_quest_feedback(command.game_session_id, text);
         }
-        if let Some(opening) = result.plan.and_then(|plan| plan.opening) {
-            map.facts.emit_movement_effect(opened_at, opening.effect);
-            self.states
-                .chat
-                .push_quest_feedback(command.game_session_id, opening.text);
-            if opening.damage > 0 {
-                let (runtime, mut states) =
-                    crate::gameplay_transport::lock_runtime_and_spell_states(
-                        &self.runtime,
-                        &self.states.spell_states,
-                    )
-                    .await;
-                crate::gameplay_transport::quest_callbacks::vitals::take_life(
-                    &mut states,
-                    &runtime,
-                    (actor, command.game_session_id),
-                    HarmElement::Physical,
-                    opening.damage,
-                    self.owner_now().get(),
-                );
-            }
-        }
+        self.settle_harvest_opening(actor, reference, result.disposition)
+            .await;
         Ok(Some(outcome(result.disposition)))
+    }
+
+    /// The result of the opening `command` is known: its text, effect and damage follow a commit,
+    /// and never twice.
+    pub(in crate::gameplay_transport) async fn settle_harvest_opening(
+        &self,
+        actor: ExactActorRef,
+        command: CommandRef,
+        disposition: UseDisposition,
+    ) {
+        let Some((opened_at, opening)) = self
+            .states
+            .harvest_openings
+            .take(command)
+            .filter(|_| disposition == UseDisposition::Committed)
+        else {
+            return;
+        };
+        if let Some(map) = self.bundle_map() {
+            map.facts.emit_movement_effect(opened_at, opening.effect);
+        }
+        let session = command.game_session_id();
+        self.states.chat.push_quest_feedback(session, opening.text);
+        if opening.damage > 0 {
+            let (runtime, mut states) = crate::gameplay_transport::lock_runtime_and_spell_states(
+                &self.runtime,
+                &self.states.spell_states,
+            )
+            .await;
+            crate::gameplay_transport::quest_callbacks::vitals::take_life(
+                &mut states,
+                &runtime,
+                (actor, session),
+                HarmElement::Physical,
+                opening.damage,
+                self.owner_now().get(),
+            );
+        }
+    }
+}
+
+/// The openings whose commit was sent and whose result nobody knows yet. A leaf lock.
+#[derive(Default)]
+pub struct OwedOpenings(
+    std::sync::Mutex<std::collections::HashMap<CommandRef, (TilePos, fishing::HarvestOpening)>>,
+);
+
+impl OwedOpenings {
+    fn owe(&self, command: CommandRef, opening: (TilePos, fishing::HarvestOpening)) {
+        if let Ok(mut owed) = self.0.lock() {
+            owed.insert(command, opening);
+        }
+    }
+
+    /// Only one of the owners that find the result out gets the opening.
+    fn take(&self, command: CommandRef) -> Option<(TilePos, fishing::HarvestOpening)> {
+        self.0.lock().ok()?.remove(&command)
+    }
+
+    pub(in crate::gameplay_transport) fn forget(&self, session: crate::foundation::GameSessionId) {
+        if let Ok(mut owed) = self.0.lock() {
+            owed.retain(|command, _| command.game_session_id() != session);
+        }
     }
 }
 
@@ -450,4 +507,36 @@ fn may_have_been_harvested(map: &crate::map::boot::BundleMap, key: u64) -> bool 
 
 fn spatial(pos: TilePos) -> Vec<u8> {
     crate::durability::map_item_mint_audit::map_item_spatial_position(pos.x, pos.y, pos.floor)
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod owed_tests {
+    use super::*;
+    use crate::foundation::GameSessionId;
+
+    #[test]
+    fn an_opening_whose_answer_is_lost_is_given_once() -> Result<(), Box<dyn std::error::Error>> {
+        let pinch = (1..=10_000)
+            .filter_map(|roll| fishing::map_harvest(197, roll)?.opening)
+            .find(|opening| opening.damage > 0)
+            .ok_or("a seashell can pinch")?;
+        let session = |tag| {
+            GameSessionId::decode(&[1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, tag])
+        };
+        let at = TilePos {
+            x: 1,
+            y: 2,
+            floor: 0,
+        };
+        let owed = OwedOpenings::default();
+        let first = CommandRef::new(session(1)?, CommandId::new(7)?);
+        let other = CommandRef::new(session(2)?, CommandId::new(7)?);
+        owed.owe(first, (at, pinch));
+        owed.owe(other, (at, pinch));
+        assert_eq!(owed.take(first).map(|(_, opening)| opening), Some(pinch));
+        assert!(owed.take(first).is_none(), "the receipt is found again");
+        owed.forget(session(2)?);
+        assert!(owed.take(other).is_none(), "the session is over");
+        Ok(())
+    }
 }

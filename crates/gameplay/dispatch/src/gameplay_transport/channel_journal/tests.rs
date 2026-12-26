@@ -2377,6 +2377,30 @@ async fn a_writer_of_all_corpses_stops_new_loot_for_a_moment() {
     assert!(journal.may_loot());
 }
 
+/// A click on one body goes to the store. What others loot from the bodies beside it is not saved
+/// yet: the click waits for none of it, and stops nobody.
+#[tokio::test(start_paused = true)]
+async fn a_writer_of_one_corpse_waits_for_no_loot_from_another() {
+    let journal = journal();
+    load(&journal, A);
+    open(&journal, &[81, 82]);
+    take_now(&journal, 1, A, 81).expect("loot");
+    assert!(
+        journal
+            .write_corpses(Corpses::These(&[id(CORPSE)]))
+            .is_none()
+    );
+    let clicked = [id(90)];
+    assert!(
+        journal
+            .loot_saved(Corpses::These(&clicked), Instant::now())
+            .await
+    );
+    assert!(journal.write_corpses(Corpses::These(&clicked)).is_some());
+    assert!(journal.may_loot());
+    assert!(journal.corpse(id(CORPSE)).is_some(), "its copy stays");
+}
+
 /// The most that a player may carry is read once. It holds for his next actions, and is read again
 /// when his items are.
 #[tokio::test(start_paused = true)]
@@ -2826,6 +2850,25 @@ async fn a_planned_stop_saves_the_loot_that_lies_there() {
     let end = journal.run(&store, &owner, &sequencer, &shutdown).await;
     assert_eq!(end, RunEnd::Saved);
     assert_eq!(store.with(|durable| durable.items.clone()), [id(1)]);
+}
+
+/// The store has a place for one body only. The stop saves the newer one and says that it left the
+/// other, because the end of the list alone looks like a stop that lost nothing.
+#[tokio::test(start_paused = true)]
+async fn a_planned_stop_says_how_many_bodies_it_left() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), 0).expect("a kill");
+    seconds(1).await;
+    leave_lying(&journal, (2, A), (91, &[92]), 0).expect("a kill");
+    let stored = crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE - 513;
+    leave_lying(&journal, (3, A), (93, &[]), stored).expect("an empty body is no loss");
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    shutdown.cancel();
+    let end = journal.run(&store, &owner, &sequencer, &shutdown).await;
+    assert_eq!(end, RunEnd::Saved);
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(2)]);
+    owner.with(|reports| assert!(reports.contains(&SaveReport::BodiesLeft { bodies: 1 })));
 }
 
 /// The store refuses the corpse for good. Who took from it loses that. A body that nobody touched
