@@ -479,7 +479,8 @@ async fn spawn_journey(
         if let Some(stored) = stored.await?? {
             break stored;
         }
-        client.service_liveness(Duration::from_millis(250)).await?;
+        // The session keeps pushing deltas while the corpse is saved; an undrained queue ends it.
+        pump(client).await?;
     };
     verify_corpse_position(observed, committed)?;
     progress.pass("kill-deltas", (target, corpse_ref, observed));

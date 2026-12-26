@@ -136,6 +136,9 @@ impl ArmorObservation {
 /// Rats one mode may use up: a good first hit can kill one before it bites back.
 const MODE_TARGETS: usize = 8;
 
+/// The chase ended behind another creature on the way to the held one.
+const WAY_BLOCKED: &str = "step=chase observed=way-held-by-another-creature";
+
 /// The held creature left the view or shows no health.
 fn target_died(client: &DevClientSession, creature: EntityRef) -> bool {
     client.world_entities().is_none_or(|entities| {
@@ -288,7 +291,7 @@ async fn settle_hits(
     }
 }
 
-/// `None`: the creature died before the mode was proven, so the player needs another one.
+/// `None`: the creature died, or another one stood in the way, before the mode was proven, so the player needs another one.
 /// The first value is the damage the creature dealt; zero when the armor blocked every bite.
 async fn mode_attack(
     client: &mut DevClientSession,
@@ -448,6 +451,10 @@ async fn mode_attack(
         if target_died(client, creature) && !error.to_string().starts_with("step=stand") {
             return Ok(None);
         }
+        if error.to_string().starts_with(WAY_BLOCKED) {
+            evidence(&format!("C01 {error}"));
+            return Ok(None);
+        }
         return Err(error);
     }
     let cleared = client.session_mut().attack_target(None).await?;
@@ -508,6 +515,16 @@ async fn chase_or_stand(
             }
         }
         let target = at(client)?;
+        let now = tile(client.world_spatial().actor_position)?;
+        // Another creature on the next tile of the way holds the player up: that says nothing
+        // about CHASE, so the caller proves the mode on another creature.
+        let next = route(world, now, |tile| gap(tile, target) <= 1)
+            .and_then(|path| destination(world, now, *path.first()?));
+        if chase == ChaseMode::Chase
+            && next.is_some_and(|next| visible_blocking_tiles(client).contains(&next))
+        {
+            return Err(format!("{WAY_BLOCKED} moved-{moved}-from-{left:?} player={now:?} next={next:?} target={target:?}").into());
+        }
         return match chase {
             ChaseMode::Stand if !moved => Ok(()),
             ChaseMode::Stand => Err(format!("step=stand observed=player-moved-from-{left:?} need=no-server-step").into()),
@@ -515,7 +532,7 @@ async fn chase_or_stand(
                 closed_in += 1;
                 continue;
             }
-            _ => Err(format!("step=chase observed=moved-{moved}-from-{left:?} target={target:?} closed-in={closed_in} need=server-steps-back-next-to-target").into()),
+            _ => Err(format!("step=chase observed=moved-{moved}-from-{left:?} player={now:?} target={target:?} closed-in={closed_in} need=server-steps-back-next-to-target").into()),
         };
     }
 }
@@ -579,11 +596,11 @@ async fn prove_modes(
                     break;
                 }
                 evidence(&format!(
-                    "C01 mode={name}-{suffix} target-died-before-proof"
+                    "C01 mode={name}-{suffix} target-lost-before-proof"
                 ));
             }
             let (incoming, blocked) = fought
-                .ok_or_else(|| format!("step={name}-{suffix} observed={MODE_TARGETS}-targets-died-before-proof need=both-damage-deltas"))?;
+                .ok_or_else(|| format!("step={name}-{suffix} observed={MODE_TARGETS}-targets-lost-before-proof need=both-damage-deltas"))?;
             dealt += u64::from(incoming);
             if blocked {
                 row.pass("armor-defence", "server-attributed-full-armor-block");

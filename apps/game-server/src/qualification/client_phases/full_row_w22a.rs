@@ -173,6 +173,15 @@ pub(super) async fn kill_and_open(
         .copied()
         .ok_or_else(|| format!("step-2-no-adjacent-creature-after-walk need={name}"))?;
     client.take_events();
+    // A hurt rat runs away: a player who stands still never reaches it again.
+    let modes = oteryn_protocol_oteryn::attack::FightModes {
+        chase: oteryn_protocol_oteryn::attack::ChaseMode::Chase,
+        ..oteryn_protocol_oteryn::attack::FightModes::DEFAULT
+    };
+    let chase = client.session_mut().set_fight_modes(&modes).await?;
+    if chase.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
+        return Err(format!("step-2-chase-mode-refused-observed={chase:?}").into());
+    }
     let reply = client.session_mut().attack_target(Some(&target.entity)).await?;
     if reply.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
         return Err(format!("step-2-attack-refused-observed={reply:?}").into());
