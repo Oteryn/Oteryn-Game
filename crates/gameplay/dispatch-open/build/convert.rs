@@ -32,6 +32,9 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 /// Modules that hold scenarios. They never enter the library, whoever names them.
 const SCENARIO_MODULES: &[&str] = &["postgres_tests"];
 
+/// The path of `use super::*`.
+const PARENT_GLOB: [&str; 2] = ["super", "*"];
+
 /// One package whose library is copied.
 pub struct Package<'a> {
     /// The Cargo name (`CARGO_PKG_NAME` of the original).
@@ -528,6 +531,73 @@ fn collect_path(
     at
 }
 
+/// One name of a `use`.
+struct Leaf {
+    path: Vec<String>,
+    /// The name it has in the module.
+    name: String,
+    /// Bytes to remove so that the rest of its group stays; `None` outside a group.
+    place: Option<Range<usize>>,
+    /// Names a scenario, or an import of one.
+    moved: bool,
+}
+
+/// The names of a use tree, with byte offsets moved by `base`.
+fn leaves(
+    tokens: &[TokenTree],
+    prefix: &[String],
+    place: Option<Range<usize>>,
+    base: usize,
+    found: &mut Vec<Leaf>,
+) {
+    let open = tokens
+        .iter()
+        .position(|token| group(Some(token), Delimiter::Brace).is_some());
+    let mut path = prefix.to_vec();
+    path.extend(
+        tokens[..open.unwrap_or(tokens.len())]
+            .iter()
+            .take_while(|token| !is_ident(Some(token), "as") && !is_punct(Some(token), ';'))
+            .filter_map(|token| match token {
+                TokenTree::Ident(segment) => Some(segment.to_string()),
+                TokenTree::Punct(star) if star.as_char() == '*' => Some("*".to_owned()),
+                _ => None,
+            }),
+    );
+    let Some(TokenTree::Group(inner)) = open.and_then(|open| tokens.get(open)) else {
+        let alias = tokens
+            .iter()
+            .skip_while(|token| !is_ident(Some(token), "as"))
+            .nth(1);
+        let name = ident(alias)
+            .or_else(|| {
+                path.iter()
+                    .rfind(|segment| segment.as_str() != "self")
+                    .cloned()
+            })
+            .unwrap_or_default();
+        found.push(Leaf {
+            path,
+            name,
+            place,
+            moved: false,
+        });
+        return;
+    };
+    let content = trees(inner.stream());
+    for part in content.split_inclusive(|token| is_punct(Some(token), ',')) {
+        let (Some(first), Some(last)) = (part.first(), part.last()) else {
+            continue;
+        };
+        let place = range(first).start + base..range(last).end + base;
+        let part = match part {
+            [rest @ .., comma] if is_punct(Some(comma), ',') => rest,
+            all => all,
+        };
+        leaves(part, &path, Some(place), base, found);
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // The converter
 
@@ -545,12 +615,16 @@ struct Source {
     edits: Vec<Edit>,
     /// Private imports: the module decides whether they open.
     imports: Vec<Import>,
+    /// First segments of module-level imports: the module, the name and its place.
+    heads: Vec<(usize, String, usize)>,
 }
 
 struct Import {
     module: usize,
     edit: Edit,
     names: BTreeSet<String>,
+    /// `use super::*`
+    of_parent: bool,
 }
 
 struct Module {
@@ -604,7 +678,16 @@ struct TestItem {
     is_impl: bool,
     label: String,
     paths: BTreeSet<Vec<String>>,
+    /// The names of a `use`: each belongs to the library or to the test crate.
+    leaves: Vec<Leaf>,
     moved: bool,
+}
+
+impl TestItem {
+    /// The mirror repeats an item of which any part left the library.
+    fn is_mirrored(&self) -> bool {
+        self.moved || self.leaves.iter().any(|leaf| leaf.moved)
+    }
 }
 
 struct Reference {
@@ -627,6 +710,10 @@ struct Converter<'a> {
     inputs: BTreeSet<PathBuf>,
     counts: Counts,
     globs: Vec<(usize, Vec<String>, String)>,
+    /// Every path of a module-level `use`.
+    uses: BTreeSet<(usize, Vec<String>)>,
+    /// Every name such a `use` gives its module, with the path it stands for.
+    names: BTreeSet<(usize, String, Vec<String>)>,
     /// The first source that named each hook module.
     callers: BTreeMap<usize, String>,
     /// Product code that names a scenario module.
@@ -668,6 +755,8 @@ impl<'a> Converter<'a> {
             inputs: BTreeSet::new(),
             counts: Counts::default(),
             globs: Vec::new(),
+            uses: BTreeSet::new(),
+            names: BTreeSet::new(),
             callers: BTreeMap::new(),
             refused: BTreeSet::new(),
         })
@@ -777,6 +866,7 @@ impl<'a> Converter<'a> {
             text,
             edits: Vec::new(),
             imports: Vec::new(),
+            heads: Vec::new(),
         });
         self.inputs.insert(path.to_owned());
         let whole = 0..self.sources[source].text.len();
@@ -842,6 +932,11 @@ impl<'a> Converter<'a> {
                 .cloned()
                 .collect();
             if test_only {
+                let mut named = Vec::new();
+                if item.kind == Kind::Use {
+                    let tree = &tokens[item.body + 1..item.tokens.end];
+                    leaves(tree, &[], None, scope.base, &mut named);
+                }
                 self.test_items.push(TestItem {
                     module: scope.module,
                     source: scope.source,
@@ -861,6 +956,7 @@ impl<'a> Converter<'a> {
                         .unwrap_or_default()
                         .to_owned(),
                     paths,
+                    leaves: named,
                     moved: false,
                 });
             } else {
@@ -898,10 +994,25 @@ impl<'a> Converter<'a> {
             Kind::Use => {
                 let mut paths = BTreeSet::new();
                 collect_path(tokens, item.body + 1, &mut Vec::new(), &mut paths);
+                let tree = &tokens[item.body + 1..end];
+                self.scan_heads(scope, tree);
+                let mut named = Vec::new();
+                leaves(tree, &[], None, scope.base, &mut named);
+                self.names.extend(
+                    named
+                        .into_iter()
+                        .map(|leaf| (scope.module, leaf.name, leaf.path)),
+                );
+                let of_parent = paths.len() == 1
+                    && paths
+                        .iter()
+                        .all(|path| path.iter().map(String::as_str).eq(PARENT_GLOB));
                 let names = paths
                     .iter()
                     .filter_map(|path| path.last().cloned())
                     .collect();
+                self.uses
+                    .extend(paths.into_iter().map(|path| (scope.module, path)));
                 if let Some(edit) = visibility_edit(tokens, item.tokens.start, item.body) {
                     let edit = Edit {
                         range: edit.range.start + scope.base..edit.range.end + scope.base,
@@ -916,6 +1027,7 @@ impl<'a> Converter<'a> {
                         },
                         edit,
                         names,
+                        of_parent,
                     });
                 }
             }
@@ -967,6 +1079,36 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
+    /// Note where the paths of a `use` start: in the group, if it opens with one.
+    fn scan_heads(&mut self, scope: &Scope, tokens: &[TokenTree]) {
+        if let Some(content) = group(tokens.first(), Delimiter::Brace) {
+            for part in trees(content.stream()).split(|token| is_punct(Some(token), ',')) {
+                self.scan_heads(scope, part);
+            }
+        } else if let Some(TokenTree::Ident(name)) = tokens.first() {
+            let at = range(&tokens[0]).start + scope.base;
+            self.sources[scope.source]
+                .heads
+                .push((scope.module, name.to_string(), at));
+        }
+    }
+
+    /// Both crate roots are `include!`d, which makes every item an item of a macro. There a module
+    /// declared beside an import is ambiguous with the same name from a glob, unless the import
+    /// starts at `self`.
+    fn anchors(&self, source: usize) -> impl Iterator<Item = Edit> + '_ {
+        self.sources[source]
+            .heads
+            .iter()
+            .filter(|(module, name, _)| {
+                self.modules[*module].children.contains_key(name) && !self.libraries.contains(name)
+            })
+            .map(|&(_, _, at)| Edit {
+                range: at..at,
+                text: "self::".to_owned(),
+            })
+    }
+
     fn scan_macro_call(&mut self, scope: &Scope, tokens: &[TokenTree], item: &Item) -> Result<()> {
         let call = &tokens[item.body..item.tokens.end];
         let bang = call
@@ -996,7 +1138,9 @@ impl<'a> Converter<'a> {
             // Their declarations look like items but carry no item grammar of their own.
             "thread_local" | "task_local" => {
                 for (at, token) in content.iter().enumerate() {
-                    if is_ident(Some(token), "static") {
+                    // `&'static` is a lifetime, not a declaration.
+                    let lifetime = at > 0 && is_punct(content.get(at - 1), '\'');
+                    if is_ident(Some(token), "static") && !lifetime {
                         let start = statement_start(&content, at);
                         self.open(scope, &content, start, at, |counts| &mut counts.items);
                     }
@@ -1460,6 +1604,19 @@ impl<'a> Converter<'a> {
 
     /// The test-only module that `path`, written in `module`, leads through.
     fn held_out_module(&self, module: usize, path: &[String]) -> Option<usize> {
+        self.follow(module, path, |owner, segment| {
+            let child = *self.modules[owner].children.get(segment)?;
+            self.modules[child].held_out.then_some(child)
+        })
+    }
+
+    /// The first hit of `check` over the steps (module, next segment) of `path`.
+    fn follow<T>(
+        &self,
+        module: usize,
+        path: &[String],
+        check: impl Fn(usize, &str) -> Option<T>,
+    ) -> Option<T> {
         let mut segments = path.iter().peekable();
         let mut current = module;
         let mut anchored = false;
@@ -1486,10 +1643,10 @@ impl<'a> Converter<'a> {
             };
         }
         for segment in segments {
-            current = *self.modules[current].children.get(segment)?;
-            if self.modules[current].held_out {
-                return Some(current);
+            if let Some(hit) = check(current, segment) {
+                return Some(hit);
             }
+            current = *self.modules[current].children.get(segment)?;
         }
         None
     }
@@ -1538,11 +1695,17 @@ impl<'a> Converter<'a> {
             .iter()
             .flat_map(|module| module.macros.iter().map(|(name, _)| name.clone()))
             .collect();
+        let bound: BTreeSet<usize> = (0..self.modules.len())
+            .filter(|&module| mirrored.contains(&module) && self.is_bound_to_parent(module))
+            .collect();
         for index in 0..self.sources.len() {
+            let anchors: Vec<Edit> = self.anchors(index).collect();
+            self.sources[index].edits.extend(anchors);
             for import in std::mem::take(&mut self.sources[index].imports) {
                 let restricted = import.module == usize::MAX;
                 // `macro_rules!` macros have no public path; their imports stay inside the crate.
                 if (restricted || mirrored.contains(&import.module))
+                    && !(import.of_parent && bound.contains(&import.module))
                     && import.names.is_disjoint(&macro_names)
                 {
                     self.counts.imports += 1;
@@ -1551,7 +1714,7 @@ impl<'a> Converter<'a> {
             }
         }
         let mut files = BTreeMap::new();
-        self.emit_mirror(&mirrored, &mut files)?;
+        self.emit_mirror(&mirrored, &bound, &mut files)?;
         let hooks = (0..self.modules.len())
             .filter(|&module| {
                 !self.modules[module].held_out
@@ -1576,7 +1739,7 @@ impl<'a> Converter<'a> {
         let moved_items = self
             .test_items
             .iter()
-            .filter(|item| item.moved)
+            .filter(|item| item.is_mirrored())
             .map(|item| {
                 format!(
                     "{} | {} | {}",
@@ -1633,16 +1796,133 @@ impl<'a> Converter<'a> {
     }
 
     fn move_items(&mut self) {
+        // An import of a moved import moves as well, so repeat until nothing more leaves.
+        let mut names: BTreeSet<(usize, String)> = BTreeSet::new();
+        loop {
+            let mut hits = Vec::new();
+            for (index, item) in self.test_items.iter().enumerate() {
+                for (at, leaf) in item.leaves.iter().enumerate() {
+                    if !leaf.moved && self.leads_out(item.module, &leaf.path, &names) {
+                        hits.push((index, at));
+                    }
+                }
+            }
+            if hits.is_empty() {
+                break;
+            }
+            for (index, at) in hits {
+                let item = &mut self.test_items[index];
+                item.leaves[at].moved = true;
+                names.insert((item.module, item.leaves[at].name.clone()));
+            }
+        }
         for index in 0..self.test_items.len() {
             let item = &self.test_items[index];
-            let moved = item.is_test
-                || (!item.is_impl
-                    && item
-                        .paths
-                        .iter()
-                        .any(|path| self.held_out_module(item.module, path).is_some()));
+            let moved = if item.leaves.is_empty() {
+                item.is_test
+                    || (!item.is_impl
+                        && item
+                            .paths
+                            .iter()
+                            .any(|path| self.leads_out(item.module, path, &names)))
+            } else {
+                item.leaves.iter().all(|leaf| leaf.moved)
+            };
             self.test_items[index].moved = moved;
         }
+    }
+
+    /// Whether `path` leads through a test-only module or through an import that moved.
+    fn leads_out(&self, module: usize, path: &[String], names: &BTreeSet<(usize, String)>) -> bool {
+        self.held_out_module(module, path).is_some()
+            || self
+                .follow(module, path, |owner, segment| {
+                    names.contains(&(owner, segment.to_owned())).then_some(())
+                })
+                .is_some()
+    }
+
+    /// The parent of `module`, if the module has `use super::*`.
+    fn parent_glob(&self, module: usize) -> Option<usize> {
+        self.uses
+            .contains(&(module, PARENT_GLOB.map(str::to_owned).to_vec()))
+            .then_some(self.modules[module].parent)
+            .flatten()
+    }
+
+    /// The module that `path`, written in `module`, names.
+    fn named_module(&self, module: usize, path: &[String]) -> Option<usize> {
+        let mut path = path.to_vec();
+        path.retain(|segment| segment != "self");
+        // One more step, so that the walk reports where it stands after the last one.
+        path.push(String::new());
+        self.follow(module, &path, |owner, segment| {
+            segment.is_empty().then_some(owner)
+        })
+    }
+
+    /// The mirrored modules that `module` names by an import of its own or by `use super::*`.
+    ///
+    /// In the library these names lead to modules without tests, so the mirror names its own.
+    fn seen_mirrors(&self, module: usize, mirrored: &BTreeSet<usize>) -> BTreeMap<&str, usize> {
+        let mut seen: BTreeMap<&str, Option<usize>> = BTreeMap::new();
+        let mut level = Some(module);
+        while let Some(current) = level {
+            for (name, &child) in &self.modules[current].children {
+                // The mirror spells out the children of `module` itself.
+                seen.entry(name)
+                    .or_insert((current != module).then_some(child));
+            }
+            for (_, name, path) in self
+                .names
+                .range((current, String::new(), Vec::new())..(current + 1, String::new(), vec![]))
+            {
+                seen.entry(name)
+                    .or_insert_with(|| self.named_module(current, path));
+            }
+            level = self.parent_glob(current);
+        }
+        seen.into_iter()
+            .filter_map(|(name, target)| Some((name, target?)))
+            .filter(|(_, target)| {
+                *target != 0 && mirrored.contains(target) && !self.modules[*target].held_out
+            })
+            .collect()
+    }
+
+    /// Whether the parent imports a name from `module` that also is a module further up.
+    ///
+    /// The parent then takes the name from `module` in every namespace. With an open
+    /// `use super::*` in `module` the module of that name would come back through the parent
+    /// itself, a cycle that rustc cannot resolve. Such a glob stays private, as written, and the
+    /// mirror has one of its own.
+    fn is_bound_to_parent(&self, module: usize) -> bool {
+        let Some(parent) = self.modules[module].parent else {
+            return false;
+        };
+        self.uses
+            .range((parent, Vec::new())..(parent + 1, Vec::new()))
+            .filter_map(|(_, path)| {
+                let path = match path.as_slice() {
+                    [first, rest @ ..] if first == "self" => rest,
+                    all => all,
+                };
+                match path {
+                    [child, name] if *child == self.modules[module].name => Some(name),
+                    _ => None,
+                }
+            })
+            .filter(|name| !self.modules[module].children.contains_key(*name))
+            .any(|name| {
+                let mut current = parent;
+                while let Some(owner) = self.parent_glob(current) {
+                    if self.modules[owner].children.contains_key(name) {
+                        return true;
+                    }
+                    current = owner;
+                }
+                false
+            })
     }
 
     /// Modules that the mirror spells out: every ancestor of something that stayed out.
@@ -1657,7 +1937,7 @@ impl<'a> Converter<'a> {
             .chain(
                 self.test_items
                     .iter()
-                    .filter(|item| item.moved && self.package_of(item.module) == 0)
+                    .filter(|item| item.is_mirrored() && self.package_of(item.module) == 0)
                     .map(|item| item.module),
             );
         for owner in owners {
@@ -1698,6 +1978,14 @@ impl<'a> Converter<'a> {
             .map(|item| (item.source, item.whole.clone()))
             .collect();
         places.extend(
+            self.test_items
+                .iter()
+                .filter(|item| !item.moved)
+                .flat_map(|item| item.leaves.iter().map(|leaf| (item.source, leaf)))
+                .filter(|(_, leaf)| leaf.moved)
+                .filter_map(|(source, leaf)| Some((source, leaf.place.clone()?))),
+        );
+        places.extend(
             self.modules
                 .iter()
                 .filter(|module| module.held_out)
@@ -1708,7 +1996,7 @@ impl<'a> Converter<'a> {
             let source = &mut self.sources[source];
             source
                 .edits
-                .retain(|edit| edit.range.end <= place.start || edit.range.start >= place.end);
+                .retain(|edit| edit.range.end < place.start || edit.range.start >= place.end);
             let text = blank(&source.text[place.clone()]);
             source.edits.push(Edit { range: place, text });
         }
@@ -1717,10 +2005,11 @@ impl<'a> Converter<'a> {
     fn emit_mirror(
         &self,
         mirrored: &BTreeSet<usize>,
+        bound: &BTreeSet<usize>,
         files: &mut BTreeMap<PathBuf, String>,
     ) -> Result<()> {
         let mut text = String::from("// Generated by the dispatch-open build script.\n");
-        self.emit_mirror_module(0, mirrored, &mut text, files)?;
+        self.emit_mirror_module(0, mirrored, bound, &mut text, files)?;
         files.insert(PathBuf::from(MIRROR_ROOT), text);
         Ok(())
     }
@@ -1729,6 +2018,7 @@ impl<'a> Converter<'a> {
         &self,
         module: usize,
         mirrored: &BTreeSet<usize>,
+        bound: &BTreeSet<usize>,
         text: &mut String,
         files: &mut BTreeMap<PathBuf, String>,
     ) -> Result<()> {
@@ -1739,6 +2029,31 @@ impl<'a> Converter<'a> {
             "#[allow(unused_imports)]\npub use {}{separator}{path}::*;",
             self.layout.library
         )?;
+        if bound.contains(&module) {
+            writeln!(text, "#[allow(unused_imports)]\npub use super::*;")?;
+        }
+        let mut seen: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for (name, target) in self.seen_mirrors(module, mirrored) {
+            let conditions = match &self.modules[target].declaration {
+                Some(declaration) => declaration.conditions.as_str(),
+                None => "",
+            };
+            let path = self.module_path(target);
+            seen.entry(conditions)
+                .or_default()
+                .push(if self.modules[target].name == name {
+                    path
+                } else {
+                    format!("{path} as {name}")
+                });
+        }
+        for (conditions, paths) in seen {
+            writeln!(
+                text,
+                "{conditions}#[allow(unused_imports)]\nuse crate::{{{}}};",
+                paths.join(", ")
+            )?;
+        }
         // A `macro_rules!` macro reaches the child modules by its text, which stops at the crate.
         for (_, definition) in &self.modules[module].macros {
             writeln!(text, "#[allow(unused_macros)]\n{definition}")?;
@@ -1746,7 +2061,7 @@ impl<'a> Converter<'a> {
         for item in self
             .test_items
             .iter()
-            .filter(|item| item.moved && item.module == module)
+            .filter(|item| item.is_mirrored() && item.module == module)
         {
             writeln!(text, "{}", self.relocated(item.source, item.whole.clone())?)?;
         }
@@ -1769,7 +2084,7 @@ impl<'a> Converter<'a> {
                     "#[path = {:?}]\npub mod {} {{",
                     child.directory, child.name
                 )?;
-                self.emit_mirror_module(index, mirrored, text, files)?;
+                self.emit_mirror_module(index, mirrored, bound, text, files)?;
                 writeln!(text, "}}")?;
             }
         }
@@ -1828,7 +2143,7 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
-    /// Text that leaves its file: only paths relative to that file change.
+    /// Text that leaves its file: only paths relative to that file or to its module change.
     fn relocated(&self, source: usize, place: Range<usize>) -> Result<String> {
         let origin = &self.sources[source].origin;
         let text = &self.sources[source].text[place.clone()];
@@ -1838,6 +2153,14 @@ impl<'a> Converter<'a> {
         let mut edits = Vec::new();
         relocate_includes(&trees(stream), origin, &mut edits)
             .map_err(|error| format!("{}: {error}", origin.display()))?;
+        edits.extend(
+            self.anchors(source)
+                .filter(|edit| place.contains(&edit.range.start))
+                .map(|edit| Edit {
+                    range: edit.range.start - place.start..edit.range.end - place.start,
+                    text: edit.text,
+                }),
+        );
         apply(text, 0..text.len(), &mut edits)
     }
 }
@@ -2168,6 +2491,139 @@ make!(pub one);
         Ok(())
     }
 
+    #[test]
+    fn a_static_lifetime_in_a_macro_is_no_declaration() -> Result<()> {
+        let source = "\
+thread_local! { static STAGE: Cell<&'static str> = const { Cell::new(\"\") }; }
+tokio::task_local! { static A: (u8, u8); pub(super) static B: Cell<&'static str>; }
+";
+        let expected = "\
+thread_local! { pub static STAGE: Cell<&'static str> = const { Cell::new(\"\") }; }
+tokio::task_local! { pub static A: (u8, u8); pub static B: Cell<&'static str>; }
+";
+        assert_eq!(library("lifetimes", source)?, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn imports_of_a_child_module_start_at_self() -> Result<()> {
+        let source = "\
+use plan::{Aim, aim};
+pub use {plan::point, std::fmt};
+use std::io;
+mod plan { pub fn aim() {} }
+";
+        let expected = "\
+pub use self::plan::{Aim, aim};
+pub use {self::plan::point, std::fmt};
+pub use std::io;
+pub mod plan { pub fn aim() {} }
+";
+        assert_eq!(library("anchors", source)?, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn a_mixed_import_leaves_the_library_only_in_part() -> Result<()> {
+        let source = "\
+mod serve {
+#[cfg(test)]
+mod cases { pub fn capacity() {} }
+#[cfg(test)]
+pub(super) use cases::capacity as room;
+#[cfg(test)]
+pub(super) fn routed() {}
+}
+#[cfg(test)]
+use serve::{
+    cases, room,
+    routed,
+};
+#[cfg(test)]
+fn step() { routed() }
+";
+        let expected = "\
+pub mod serve {
+
+
+
+
+#[cfg(all())]
+pub fn routed() {}
+}
+#[cfg(all())]
+pub use self::serve::{
+    \x20
+    routed,
+};
+#[cfg(all())]
+pub fn step() { routed() }
+";
+        let tree = Tree::new("mixed", &[("app/src/lib.rs", source)])?;
+        let conversion = tree.convert()?;
+        assert_eq!(text(&conversion, LIBRARY_ROOT)?, expected);
+        let mirror = text(&conversion, MIRROR_ROOT)?;
+        assert!(mirror.contains("pub(super) use self::cases::capacity as room;"));
+        assert!(mirror.contains("use self::serve::{\n    cases, room,\n    routed,\n};"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_glob_that_would_close_an_import_cycle_stays_private() -> Result<()> {
+        let source = "\
+mod result {}
+mod hireling {
+    use super::*;
+    use reply::result;
+    use step::park;
+    mod reply { use super::*; fn result() {} #[test] fn case() {} }
+    mod step { use super::*; fn park() {} #[test] fn case() {} }
+}
+";
+        let tree = Tree::new("cycle", &[("app/src/lib.rs", source)])?;
+        let conversion = tree.convert()?;
+        let library = text(&conversion, LIBRARY_ROOT)?;
+        assert!(library.contains("pub mod reply { use super::*; pub fn result() {}"));
+        assert!(library.contains("pub mod step { pub use super::*; pub fn park() {}"));
+        let mirror = text(&conversion, MIRROR_ROOT)?;
+        assert!(mirror.contains(
+            "pub use open::hireling::reply::*;\n#[allow(unused_imports)]\npub use super::*;"
+        ));
+        assert_eq!(mirror.matches("pub use super::*;").count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_test_sees_the_tests_of_the_modules_its_parent_names() -> Result<()> {
+        let source = "\
+mod attack {
+    #[cfg(unix)]
+    mod charm { #[cfg(test)] mod tests { pub fn outcome() {} } }
+    mod plain { fn quiet() {} }
+    mod other { #[test] fn case() {} }
+    mod drain {
+        use super::*;
+        use crate::{other, other::{self as elsewhere}};
+        #[cfg(test)]
+        mod tests { use super::charm::tests::outcome; }
+    }
+}
+mod other { mod tests { #[test] fn case() {} } }
+";
+        let tree = Tree::new("siblings", &[("app/src/lib.rs", source)])?;
+        let conversion = tree.convert()?;
+        let mirror = text(&conversion, MIRROR_ROOT)?;
+        for expected in [
+            "#[cfg(unix)]\n#[allow(unused_imports)]\nuse crate::{attack::charm};",
+            "\nuse crate::{attack::drain, other as elsewhere, other};",
+        ] {
+            assert!(mirror.contains(expected), "{expected} not in {mirror}");
+        }
+        // It has no tests, so the glob of the library is enough.
+        assert!(!mirror.contains("plain"));
+        Ok(())
+    }
+
     const HOOKED: &str = "\
 mod store;
 mod plain { use crate::store::Row; pub fn read() {} }
@@ -2244,7 +2700,7 @@ pub fn run() {
             format!("#[path = \"{source}/store\"]\npub mod store {{"),
             "pub use open::store::*;".to_owned(),
             format!("#[path = \"{source}/store_postgres_tests.rs\"]\nmod postgres_tests;"),
-            "pub(crate) use postgres_tests::fixture;".to_owned(),
+            "pub(crate) use self::postgres_tests::fixture;".to_owned(),
             "fn case() { postgres_tests::fixture(); }".to_owned(),
             "#[cfg(all(test, not(oteryn_pg_shard_secondary)))]\n\
              #[path = \"/out/mirror/store/tests.rs\"]\nmod tests;"
