@@ -30,6 +30,7 @@ use crate::gameplay_transport::task_board::bounty_talisman;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::from_memory::{counts_for_a_quest, is_own_refusal, needs_no_item, release};
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::from_memory::{CarriedRune, CastGuards, MemoryCast, casts_from_the_bag, ground_in_memory};
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::from_memory::cast_revisions;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::from_memory::is_combat_cast;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Whether casts of this Channel may run without the database.
