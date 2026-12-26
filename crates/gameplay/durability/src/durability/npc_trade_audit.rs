@@ -53,7 +53,9 @@ pub const PACKAGE_RL06_EFFECT_WORK_UNITS_MAX: u64 = BUY_RL06_EFFECT_WORK_UNITS_M
 // A packed BUY can mint two full bags plus change from the entire carried coin plan.
 const PACKED_LINE_MAX: u64 = rules::NPC_PACKED_STACKS_MAX as u64 + FEE_INPUTS_MAX as u64 + 2;
 const PACKED_PARTICIPANTS_MAX: u64 = PACKED_LINE_MAX + 2;
-const PACKED_WORK_MAX: u64 = 2 * PACKED_PARTICIPANTS_MAX + FEE_INPUTS_MAX as u64;
+// Each of its items may be a filled container, which writes one more state.
+const PACKED_WORK_MAX: u64 =
+    2 * PACKED_PARTICIPANTS_MAX + FEE_INPUTS_MAX as u64 + rules::NPC_PACKED_STACKS_MAX as u64;
 /// SELL rows (NPC-0 §5.5): the item BURN and 3 coin MINTs.
 pub const SELL_RL01_TOUCHED_ITEM_INSTANCES_MAX: u64 = 4;
 pub const SELL_RL02_LOCATION_CUSTODY_LINES_MAX: u64 = 4;
@@ -229,15 +231,26 @@ pub fn npc_trade_usage(value: &OneItemNpcTradeV1) -> TransactionResourceUsage {
             + 2 * u64::from(value.bank_debit.is_some())
             + 2 * (children + bags)
             + u64::from(value.house_furniture_kit.is_some())
-            + u64::from(
-                value.fluid_subtype.is_some_and(|subtype| subtype != 0)
-                    && value
-                        .cause
-                        .as_ref()
-                        .is_some_and(|cause| cause.side == SIDE_BUY),
-            ),
+            + filled_mints(value),
         events: 1,
     }
+}
+
+/// Each bought container that is not empty writes its own fluid state.
+fn filled_mints(value: &OneItemNpcTradeV1) -> u64 {
+    if value.fluid_subtype.is_none_or(|subtype| subtype == 0)
+        || value
+            .cause
+            .as_ref()
+            .is_none_or(|cause| cause.side != SIDE_BUY)
+    {
+        return 0;
+    }
+    value
+        .lines
+        .iter()
+        .filter(|line| line.kind == LINE_ITEM_MINT)
+        .count() as u64
 }
 
 fn backpack_count(value: &OneItemNpcTradeV1) -> u64 {
@@ -276,7 +289,8 @@ fn check_npc_trade_usage(
             PACKED_WORK_MAX,
         )
     } else if bulk && side == SIDE_BUY {
-        (42, 42, 42, 106)
+        // 20 bought items may be filled containers with one more state each.
+        (42, 42, 42, 126)
     } else if sell_all || hireling_sell || bulk {
         (
             SELL_ALL_RL01_TOUCHED_ITEM_INSTANCES_MAX,
