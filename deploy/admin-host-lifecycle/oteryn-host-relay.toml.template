@@ -1,0 +1,15 @@
+# ADM-03 host relay for test/staging. The relay stays off until this is true.
+enabled = false
+
+platform_endpoint = "https://REPLACE_PLATFORM_INTERNAL_ORIGIN"
+host_id = "REPLACE_HOST_ID"
+supervisor_socket = "/run/oteryn-host-supervisor/command.sock"
+
+# The supervisor's receipt key: receipt_key_id from host-lifecycle.toml and its
+# Ed25519 public key in unpadded base64url.
+receipt_key_id = "REPLACE_RECEIPT_KEY_ID"
+receipt_public_key = "REPLACE_RECEIPT_PUBLIC_KEY"
+
+mtls_ca_path = "/etc/oteryn/host-relay/platform-ca.pem"
+mtls_certificate_path = "/etc/oteryn/host-relay/client.pem"
+mtls_private_key_path = "/etc/oteryn/host-relay/client.key"

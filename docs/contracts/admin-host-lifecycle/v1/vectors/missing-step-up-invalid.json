@@ -9,13 +9,7 @@
     "command_id": "test-stop",
     "contract": "oteryn.admin-host-lifecycle.v1",
     "controls": {
-      "approvals": [
-        {
-          "admin_id": "admin-b",
-          "approval_id": "approval-test",
-          "approved_at": 1699999999
-        }
-      ],
+      "approvals": [],
       "preview_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "reason": "test-only fixture",
       "requester": "admin-a",
@@ -30,7 +24,7 @@
     "node_id": "node-test",
     "not_before": 1700000000,
     "seq": 8,
-    "signature": "rwbfK5TducwA5kFlg_0h7ghx7blDQOhHiAbMB9dptISlldZswPQtWKq3xyOf3igBDwG49KvTDdWdPRfAszRdBQ",
+    "signature": "iw7dd-WZ4u3rbUOASLU9KvVEazixvVEa4FUxdLppd4AXopoQE_jJCrsnyaajxxNKs0U4l_Wd47sRmhDiI0qtCw",
     "signer_key_id": "test-ops"
   },
   "expected": "control-missing",

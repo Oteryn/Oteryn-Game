@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PopulationParams",
+  "type": "object",
+  "properties": {
+    "from": {
+      "type": "string"
+    },
+    "grain": {
+      "$ref": "#/$defs/HouseGrain"
+    },
+    "params": {
+      "$ref": "#/$defs/PopulationFilters"
+    },
+    "query_id": {
+      "$ref": "#/$defs/PopulationId"
+    },
+    "to": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "query_id",
+    "params",
+    "from",
+    "to",
+    "grain"
+  ],
+  "$defs": {
+    "HouseGrain": {
+      "type": "string",
+      "enum": [
+        "day"
+      ]
+    },
+    "PopulationFilters": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "PopulationId": {
+      "type": "string",
+      "enum": [
+        "level_distribution_daily",
+        "characters_created_daily",
+        "player_deaths_daily"
+      ]
+    }
+  }
+}

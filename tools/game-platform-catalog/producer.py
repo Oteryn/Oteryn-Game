@@ -34,6 +34,13 @@ KNOWN_CAPABILITIES = frozenset(
         "achievement",
     }
 )
+# Not part of the closed v1 vocabulary. Only the populated public view may add it,
+# and only after its consumer has confirmed a reader (export contract §16).
+OPTIONAL_CAPABILITIES = frozenset({"town"})
+TOWN_KEY_RE = re.compile(r"oteryn:town\.[a-z0-9_.-]+")
+TOWN_AREA_RE = re.compile(r"oteryn:content\.area\.(city|region|subregion)\.[a-z0-9_]+")
+MAX_TOWN_KEY_BYTES = 512
+MAX_TOWN_NAME_BYTES = 256
 MAX_FILE_BYTES = 256 * 1024 * 1024
 ACHIEVEMENT_MAX_FILE_BYTES = 2 * 1024 * 1024
 ACHIEVEMENT_ID_RE = re.compile(r"^oteryn:achievement/[a-z0-9]+(_[a-z0-9]+)*$")
@@ -197,7 +204,7 @@ def _normalize_capability_manifest(value: Any) -> tuple[list[dict], dict[str, st
         capability = _require_string(
             entry["capability_id"], "capability_id", CAPABILITY_RE
         )
-        if capability not in KNOWN_CAPABILITIES:
+        if capability not in KNOWN_CAPABILITIES | OPTIONAL_CAPABILITIES:
             raise CatalogValidationError(f"unknown v1 capability: {capability}")
         support = _require_string(entry["support"], "capability support")
         if support not in {"supported", "unsupported"}:
@@ -452,6 +459,22 @@ def _validate_public_spell(data: dict, core: set[str]) -> None:
         raise CatalogValidationError("invalid public spell vocations or groups")
 
 
+def _validate_public_town(content_key: str, data: dict) -> None:
+    area_key = data.get("area_key", "oteryn:content.area.city.none")
+    if (
+        TOWN_KEY_RE.fullmatch(content_key) is None
+        or len(content_key) > MAX_TOWN_KEY_BYTES
+        or not isinstance(area_key, str)
+        or TOWN_AREA_RE.fullmatch(area_key) is None
+        or len(area_key) > MAX_TOWN_KEY_BYTES
+    ):
+        raise CatalogValidationError("invalid public town key or area_key")
+    _public_int(data["town_id"], "town_id", maximum=MAX_U16)
+    name = _public_source_text(data["name"], "name")
+    if len(name.encode("utf-8")) > MAX_TOWN_NAME_BYTES:
+        raise CatalogValidationError("public town name exceeds 256 UTF-8 bytes")
+
+
 def _validate_public_view_payloads(
     entities: list[dict],
     relations: list[dict],
@@ -466,7 +489,7 @@ def _validate_public_view_payloads(
         raise CatalogValidationError(
             "public view support must match emitted capabilities"
         )
-    if set(support) != KNOWN_CAPABILITIES or any(
+    if set(support) - OPTIONAL_CAPABILITIES != KNOWN_CAPABILITIES or any(
         completeness[cap] == "unknown" for cap in observed
     ):
         raise CatalogValidationError(
@@ -478,7 +501,9 @@ def _validate_public_view_payloads(
     core = {"payload_revision", "definition_revision"}
     for row in entities:
         cap, data = row["capability_id"], row["data"]
-        if row["type"] != cap or cap not in {"item", "creature", "npc", "spell"}:
+        if row["type"] != cap or cap not in {
+            "item", "creature", "npc", "spell", "town"
+        }:
             raise CatalogValidationError("invalid public entity type or capability")
         if cap == "item":
             _require_exact_keys(
@@ -543,10 +568,19 @@ def _validate_public_view_payloads(
             )
         elif cap == "spell":
             _validate_public_spell(data, core)
+        elif cap == "town":
+            _require_exact_keys(data, "town data", core | {"town_id", "name"}, {"area_key"})
+            _validate_public_town(row["content_key"], data)
         else:
             _require_exact_keys(data, "npc data", core)
         _public_revision(data["definition_revision"])
         _public_int(data["payload_revision"], "payload_revision", 1, 1)
+
+    towns = [row["data"] for row in entities if row["capability_id"] == "town"]
+    for field in ("town_id", "name", "area_key"):
+        values = [town[field] for town in towns if field in town]
+        if len(set(values)) != len(values):
+            raise CatalogValidationError(f"duplicate public town {field}")
 
     entity_kinds = {row["content_key"]: row["capability_id"] for row in entities}
     for row in relations:
@@ -657,6 +691,10 @@ def _normalize_source(source: Any) -> tuple[dict, str]:
         source["completeness_manifest"]
     )
     _validate_manifest_alignment(support, completeness)
+    if content_profile_id != PUBLIC_VIEW_PROFILE and OPTIONAL_CAPABILITIES & set(support):
+        raise CatalogValidationError(
+            "an optional capability belongs to the public view profile"
+        )
     for capability in required_capabilities:
         if support.get(capability) != "supported":
             raise CatalogValidationError(

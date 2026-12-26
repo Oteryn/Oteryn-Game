@@ -30,7 +30,7 @@ mod saver;
 
 pub use figures::{Figures, Spread};
 pub use list::AgedCorpses;
-pub use saver::{ChannelOwner, RunEnd, SaveReport};
+pub use saver::{ChannelOwner, RunEnd, SaveReport, SavedAll};
 
 use super::SecureIdentifiers;
 use crate::domain::CharacterId;

@@ -39,6 +39,7 @@ impl DurabilityRoot {
                         Family::House=>Body::House(serde_json::from_str(&payload).map_err(invalid)?),
                         Family::CharacterOnlineSessions=>Body::OnlineSessions(serde_json::from_str(&payload).map_err(invalid)?),
                         Family::WorldDailyKills=>Body::DailyKills(serde_json::from_str(&payload).map_err(invalid)?),
+                        Family::WorldDaily=>Body::WorldDaily(serde_json::from_str(&payload).map_err(invalid)?),
                         Family::CharacterSkills=>Body::Skills(serde_json::from_str(&payload).map_err(invalid)?),
                         Family::CharacterAchievements=>Body::Achievements(serde_json::from_str(&payload).map_err(invalid)?),
                         Family::CharacterEquipment=>Body::Equipment(serde_json::from_str(&payload).map_err(invalid)?),

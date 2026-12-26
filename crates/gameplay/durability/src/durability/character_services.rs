@@ -14,6 +14,7 @@ use crate::native_admission_source::character_commands::{
 use crate::native_admission_source::character_services_v2::{
     CharacterCommandIntentV2, MAX_INTENT_TTL_SECONDS, PublishCharacterCommandReceiptV2,
 };
+use crate::native_admission_source::transfer_placement::WORLD_TRANSFER_COMMAND;
 use serde_json::{Value, json};
 use sqlx::Row;
 
@@ -62,6 +63,40 @@ impl DurabilityRoot {
         entry: (&str, &str, u64),
         input: Input<'_>,
     ) -> Decision {
+        let route = if character_service_command_enabled(entry.0) {
+            Route::Open
+        } else {
+            Route::Closed
+        };
+        self.decide_listed_service(authority, proof, source, entry, input, route)
+            .await
+    }
+
+    /// Decide a fresh standard World transfer. The general entry above refuses this command; the
+    /// caller must have found no retained decision for the operation, and a retained one is
+    /// published by its reconciliation only, so finding one here is `Transient`.
+    pub async fn decide_world_transfer(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        proof: &NodeIncarnationProof,
+        source: &str,
+        (operation, source_revision): (&str, u64),
+        input: Input<'_>,
+    ) -> Decision {
+        let entry = (WORLD_TRANSFER_COMMAND, operation, source_revision);
+        self.decide_listed_service(authority, proof, source, entry, input, Route::WorldTransfer)
+            .await
+    }
+
+    async fn decide_listed_service(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        proof: &NodeIncarnationProof,
+        source: &str,
+        entry: (&str, &str, u64),
+        input: Input<'_>,
+        route: Route,
+    ) -> Decision {
         let (command, operation, listed_source_revision) = entry;
         if !source_authority_valid(source) || !uuid_v7(operation) {
             return Decision::Transient;
@@ -96,6 +131,7 @@ impl DurabilityRoot {
                         operation: &operation,
                         source_revision: listed_source_revision,
                         raw: &raw,
+                        route,
                     };
                     let result = decide(
                         &durability,
@@ -450,6 +486,15 @@ struct ListedCommand<'a> {
     operation: &'a str,
     source_revision: u64,
     raw: &'a [u8],
+    route: Route,
+}
+
+/// Whether the entry that listed a command may execute it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Route {
+    Closed,
+    Open,
+    WorldTransfer,
 }
 
 async fn decide(
@@ -464,6 +509,7 @@ async fn decide(
         operation,
         source_revision: listed_source_revision,
         raw,
+        route,
     } = *listed;
     let Ok(binding) = CharacterCommandIntentV2::binding(raw) else {
         return Ok(Decision::Conflict);
@@ -475,7 +521,9 @@ async fn decide(
     {
         return Ok(Decision::Conflict);
     }
-    if let Some(stored)=replay_receipt(tx,command,operation,listed_source_revision,raw,recovery).await? {return Ok(stored);}
+    if let Some(stored)=replay_receipt(tx,command,operation,listed_source_revision,raw,recovery).await? {
+        return Ok(if route == Route::WorldTransfer { Decision::Transient } else { stored });
+    }
     if operation_decided_by_another_profile(tx, operation).await? {
         return Ok(Decision::Conflict);
     }
@@ -485,7 +533,7 @@ async fn decide(
     if restored && command != "CancelCharacterDeletion" {
         return Ok(Decision::Transient);
     }
-    let enabled = character_service_command_enabled(command);
+    let enabled = route != Route::Closed;
     let intent = CharacterCommandIntentV2::decode(raw).ok();
     let mut code = if intent.is_some() {
         "CHAR_CMD_UNSUPPORTED"

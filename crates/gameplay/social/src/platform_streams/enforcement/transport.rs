@@ -10,13 +10,25 @@ use std::{ffi::OsString, time::Duration};
 pub const READER_IDENTITY_VAR: &str = "OTERYN_PLATFORM_ENFORCEMENT_READER_CLIENT_IDENTITY_PEM";
 pub const RESULTS_IDENTITY_VAR: &str = "OTERYN_PLATFORM_ENFORCEMENT_RESULTS_CLIENT_IDENTITY_PEM";
 pub const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(3);
-const PREFIX: &str = "/internal/v1/support/enforcement-commands/";
+
+/// One enforcement wire version: its own pair of client identities and its own routes.
+pub struct Purpose {
+    pub reader: &'static str,
+    pub results: &'static str,
+    pub prefix: &'static str,
+}
+const ENFORCEMENT: Purpose = Purpose {
+    reader: READER_IDENTITY_VAR,
+    results: RESULTS_IDENTITY_VAR,
+    prefix: "/internal/v1/support/enforcement-commands/",
+};
 
 #[derive(Clone)]
 pub struct Clients {
     reader: reqwest::Client,
     results: reqwest::Client,
     origin: reqwest::Url,
+    prefix: &'static str,
     leaves: Vec<(&'static str, CertificateDer<'static>)>,
 }
 impl Clients {
@@ -26,18 +38,27 @@ impl Clients {
         if !super::enabled_value(lookup(ENABLED_VAR))? {
             return Ok(None);
         }
+        Self::prepare(&ENFORCEMENT, lookup).map(Some)
+    }
+
+    /// The clients of an enabled purpose. Its identities differ from each other and from every
+    /// other enabled Platform identity.
+    pub fn prepare(
+        purpose: &Purpose,
+        lookup: impl Fn(&str) -> Option<OsString>,
+    ) -> Result<Self, ClientConfigError> {
         let read = |var: &'static str| read_platform_pem(lookup(var), var, FileClass::Secret);
         // Resolve identities first so a missing purpose fails with its own configuration key.
-        let reader = read(READER_IDENTITY_VAR)?;
-        let results = read(RESULTS_IDENTITY_VAR)?;
+        let reader = read(purpose.reader)?;
+        let results = read(purpose.results)?;
         let mut identities = Vec::new();
         for (var, path) in super::super::enabled_identity_paths(&lookup)
-            .filter(|(var, _)| ![READER_IDENTITY_VAR, RESULTS_IDENTITY_VAR].contains(var))
+            .filter(|(var, _)| ![purpose.reader, purpose.results].contains(var))
         {
             identities.push((var, read_platform_pem(Some(path), var, FileClass::Secret)?));
         }
-        identities.push((READER_IDENTITY_VAR, reader.clone()));
-        identities.push((RESULTS_IDENTITY_VAR, results.clone()));
+        identities.push((purpose.reader, reader.clone()));
+        identities.push((purpose.results, results.clone()));
         super::super::check_identities(
             &identities
                 .iter()
@@ -77,19 +98,20 @@ impl Clients {
             identity_pem: reader,
             platform_ca_pem: ca.clone(),
         })
-        .map_err(rename(READER_IDENTITY_VAR))?;
+        .map_err(rename(purpose.reader))?;
         let (results, _) = platform_http(&PremiumClientConfig {
             origin,
             identity_pem: results,
             platform_ca_pem: ca,
         })
-        .map_err(rename(RESULTS_IDENTITY_VAR))?;
-        Ok(Some(Self {
+        .map_err(rename(purpose.results))?;
+        Ok(Self {
             reader,
             results,
             origin: url,
+            prefix: purpose.prefix,
             leaves,
-        }))
+        })
     }
     pub fn serving_leaves(&self) -> impl Iterator<Item = &CertificateDer<'static>> {
         self.leaves.iter().map(|(_, leaf)| leaf)
@@ -121,6 +143,7 @@ impl Clients {
             reader: http.clone(),
             results: http,
             origin,
+            prefix: ENFORCEMENT.prefix,
             leaves: Vec::new(),
         })
     }
@@ -136,7 +159,7 @@ impl Clients {
         }
         let endpoint = self
             .origin
-            .join(&format!("{PREFIX}{path}"))
+            .join(&format!("{}{path}", self.prefix))
             .map_err(|_| Failure::Defect)?;
         let client = if result { &self.results } else { &self.reader };
         tokio::time::timeout(EXCHANGE_TIMEOUT, async {

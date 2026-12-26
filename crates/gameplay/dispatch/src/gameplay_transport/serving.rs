@@ -337,6 +337,12 @@ pub async fn serve_gameplay(
                 std::env::var_os(crate::premium::scroll_grants::ENABLED_VAR),
             )
             .unwrap_or(false),
+            // Like the revocation gate, an unreadable switch closes admission.
+            ip_ban_enabled: crate::platform_streams::enabled(
+                crate::platform_streams::ip_ban::ENABLED_VAR,
+                std::env::var_os(crate::platform_streams::ip_ban::ENABLED_VAR),
+            )
+            .unwrap_or(true),
             security_revocation_stream_enabled: crate::platform_streams::enabled(
                 crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR,
                 std::env::var_os(crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR),
@@ -346,6 +352,7 @@ pub async fn serve_gameplay(
             bulletin_source: config.bulletin_source,
             game_reconnect_key,
             gameplay_idle_policy: owners.gameplay_idle_policy,
+            server_messages: drain.messages().hub(),
             server_messages: std::sync::Arc::new(raid_notices::ServerMessageHub::for_players(
                 players,
             )),
@@ -416,6 +423,9 @@ pub async fn serve_gameplay(
         .open_list(owners.background_save)
         .await
         .ok_or(GameplayServeError::OwnerUnavailable)?;
+    drain
+        .saves()
+        .opened(authority.states.journal.get().cloned());
     if let Some(map) = authority.bundle_map() {
         Box::pin(authority.restore_paid_quest_scene(map))
             .await

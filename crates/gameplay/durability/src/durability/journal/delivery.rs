@@ -292,6 +292,9 @@ impl ProducerStore<'_, '_, '_> {
                     sqlx::query("SELECT game_journal_purge()")
                         .execute(&mut *tx)
                         .await?;
+                    sqlx::query("SELECT game_journal_progress_purge()")
+                        .execute(&mut *tx)
+                        .await?;
                     let stalled: bool = sqlx::query_scalar("SELECT game_journal_stalled()")
                         .fetch_one(&mut *tx)
                         .await?;

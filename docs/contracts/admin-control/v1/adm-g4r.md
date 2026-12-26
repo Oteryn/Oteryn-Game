@@ -19,7 +19,7 @@ null or omission. Params and result objects are closed. A dry run returns
 | --- | --- | --- | --- |
 | `player.message` v1 | R2, `game.player.moderate`, World and character | `text` of 1–255 Unicode characters, optional string `preview_digest` | `delivered` boolean |
 | `world.motd.set` v1 | R2, `game.world.ops`, World | `text` of 0–255 Unicode characters, optional string `preview_digest`. Empty text clears the login notice. | `text` with the same bounds |
-| `world.save_now` v1 | R2, `game.world.ops`, World | Optional string `preview_digest` | String `save_receipt_id` and `saved_at` |
+| `world.save_now` v1 | R2, `game.world.ops`, World | Optional string `preview_digest`. An execution refuses it, because a save has no preview. | String `save_receipt_id` and `saved_at`; optional `drain_receipt` of 64 hexadecimal digits or null |
 | `world.state.set` v1 | R3, `game.world.config`, World | `state` of `open`, `closed` or `maintenance`; optional boolean `kick_sessions` and optional strings `expected_revision` and `preview_digest` | `previous_state`, `state` (same three values) and unsigned 32-bit `sessions_kicked` |
 
 R2 requires a reason. R3 also requires requester step-up within five minutes
@@ -104,17 +104,41 @@ the same transaction and roll back if any prerequisite or write fails.
   notice path across Channels. The current wire limits notice text to 255
   UTF-8 bytes. The ADM schema counts Unicode characters, so qualification
   must cover valid multibyte text without silently truncating it.
-- `world.save_now` needs an authoritative World save across the affected
-  runtime owners. Its closed success result requires evidence that positions
-  and pending durability work were flushed. An accepted task or a partial
-  Channel flush cannot provide that result.
 
-All three depend on [GPO-0]'s current effect authorization and revocation check
+Both depend on [GPO-0]'s current effect authorization and revocation check
 at commit, environment trust, and effect ledger and delivery recovery.
 GPO-0 also supplies the shared permission and revocation fence missing from
 the base World admission handler. The Platform panel docs require that fence
 before enabling mutations.
 See the [Platform capability matrix] and [Platform operation proposal].
+
+## `world.save_now`
+
+The node asks every player session of its Channel for the present values and
+waits until its background save holds them and everything before them. The
+command answers with success only then, so `saved_at` is a moment up to which
+all play of the Channel is durable. The save takes no lock of the game while
+it waits and has 2.5 seconds.
+
+- One node runs one Channel. A World with several Channels takes one command
+  for each node, with `target.node_id` set. Without `node_id` the command is
+  refused with `ADM_TARGET_UNAVAILABLE` when the World has another Channel.
+- `ADM_BUSY`: some values were not durable in time. Nothing was lost, and the
+  command may be repeated with a new operation ID.
+- `ADM_PRECONDITION_FAILED`: the database refused the play of somebody, who
+  goes back to the last durable state. A dry run is refused with it too.
+- `ADM_TARGET_UNAVAILABLE`: the node lost its right to write, the Channel is
+  not loaded, or its background save is off while players are in the World.
+  Without the background save every action is durable at once, but the
+  positions of the players in the game are not.
+- Creatures and corpses live in memory only and are not part of a save.
+
+`drain_receipt` is the ADM-03 host drain receipt. It is given only when the
+command names its `node_id`, a `node.drain` for the same node sealed the
+present closing of the World, and no session is left. Later saves of the same
+closing give the same receipt. Otherwise it is null. `node.drain` refuses a
+World that another node serves too, so today only a World with one node gets
+a receipt.
 
 The [fixtures](fixtures/adm-g4r/) pin the accepted v1 command shapes.
 Their payload samples are from the signed phase-2 vectors. The World

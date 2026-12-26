@@ -77,6 +77,8 @@ pub struct ChannelSessionStates {
     /// What opening a map object owes its user while the answer of the commit is not known.
     pub(super) harvest_openings: super::item_craft::OwedOpenings,
     pub input_gate: std::sync::Arc<input_gate::InputGate>,
+    /// Every admission needs the peer address and a fresh ban projection, resume included.
+    pub(super) ip_ban_enabled: bool,
     pub(super) inspection_permissions: super::inspection::Permissions,
     /// Invalidates item views after a source-item deadline pass changes durable items.
     pub(super) item_deadline_epoch: std::sync::atomic::AtomicU64,
@@ -394,6 +396,7 @@ impl ChannelSessionStates {
             platform_jail_enabled: self.platform_jail_enabled,
             premium_scroll_grants_enabled: self.premium_scroll_grants_enabled,
             security_revocation_stream_enabled: self.security_revocation_stream_enabled,
+            ip_ban_enabled: self.ip_ban_enabled,
             casts: self.casts.clone(),
             analyser: std::sync::Arc::clone(&self.analyser),
             boss_activity_handoff: self.boss_activity_handoff.clone(),
