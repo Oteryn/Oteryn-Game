@@ -96,7 +96,7 @@ impl AdmissionOwners<'_, '_, '_> {
         if !actor_is_current(&runtime, admitted) {
             return None;
         }
-        let at = super::bundle_map_position(&mut runtime, self.movement_cells(), actor)?;
+        let at = super::bundle_map_position::bundle_map_position(&mut runtime, self.movement_cells(), actor)?;
         let facts = at.map.facts.pinned();
         let source = world_map::MapViewSource {
             overlay: &at.map.overlay,
