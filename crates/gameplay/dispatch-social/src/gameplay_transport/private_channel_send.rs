@@ -1,7 +1,7 @@
 use super::{ChatDisposition, ChatIntentResult, ChatText, GameSessionId, result};
 use crate::chat::relay::RelayDestination;
 use crate::durability::private_channel::Publication;
-use crate::gameplay_transport::chat_intent::ChatRuntime;
+use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::ChatRuntime;
 
 pub(super) fn seal(
     chat: &ChatRuntime,

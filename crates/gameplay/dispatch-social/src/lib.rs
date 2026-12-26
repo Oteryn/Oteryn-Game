@@ -8,4 +8,6 @@ pub mod gameplay_transport;
 use oteryn_gameplay_domain::domain;
 use oteryn_gameplay_durability::durability;
 use oteryn_gameplay_entities as foundation;
+use oteryn_gameplay_social::chat;
+use oteryn_gameplay_social::premium;
 use oteryn_gameplay_spell::spell;

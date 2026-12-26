@@ -1,20 +1,17 @@
-//! S19: ephemeral typing broadcasts under the existing Channel and chat owners.
-//!
-//! Crystal 201189f8 game.cpp:13074-13084 selects player spectators, including the
-//! speaker, with multifloor geometry from map/spectators.cpp:103-116,157-160,180-184.
+//! Registers the typing broadcasts of `oteryn-gameplay-dispatch-social`.
+use super::ComposedFreshAdmission;
+use super::connection::AdmittedSession;
 
-use oteryn_protocol_oteryn::player_typing::CAPABILITY_PLAYER_TYPING_V1;
-#[cfg(test)]
-#[allow(unused_imports)]
-use oteryn_protocol_oteryn::player_typing::TypingUpdate;
-#[cfg(test)]
-#[allow(unused_imports)]
-use oteryn_protocol_oteryn::world_spatial::ActorPosition;
-
-use super::chat_intent::host::{AdmittedSession, ComposedFreshAdmission};
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use oteryn_gameplay_dispatch_social::gameplay_transport::player_typing;
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_protocol_oteryn::player_typing::{CAPABILITY_PLAYER_TYPING_V1, TypingUpdate};
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 
 macro_rules! authority_methods {
     () => {
@@ -82,41 +79,13 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
-#[allow(unused_imports)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::player_typing::TypingRuntime;
-#[cfg(test)]
-#[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::player_typing::observes;
-
 pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     typing: bool,
 ) -> bool {
-    if !admitted
-        .continuity
-        .selected_capabilities
-        .contains(CAPABILITY_PLAYER_TYPING_V1)
-    {
-        return false;
-    }
-    let Some(actor) = admitted.runtime_actor else {
-        return false;
-    };
-    let runtime = owner.runtime.lock().await;
-    owner.states.chat.typing.broadcast(
-        &runtime,
-        actor,
-        admitted.game_session_id,
-        admitted.continuity.connection_generation,
-        typing,
-    )
+    player_typing::execute(&owner.social(), admitted, typing).await
 }
-
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
-#[path = "player_typing_tests.rs"]
-mod tests;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "player_typing_wire_tests.rs"]
