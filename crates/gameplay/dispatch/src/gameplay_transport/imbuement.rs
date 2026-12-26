@@ -341,13 +341,11 @@ fn shrine_in_reach(
         })
 }
 
-const SHRINE_KNOWLEDGE_TRACK: &str = "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes";
-
 /// The tomes every direct shrine imbuement needs, Basic included (IMBUE-FORGE0 §3 Access).
 fn knows_shrines(quests: &crate::durability::quest_state::QuestStateCopy) -> bool {
     quests
         .tracks()
-        .get(SHRINE_KNOWLEDGE_TRACK)
+        .get(unlocks::shrine_track())
         .is_some_and(|value| *value > 0)
 }
 
@@ -903,9 +901,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
         };
         let (Some(gold), Some(platinum), Some(crystal), Ok(backpack)) = (
-            coin("oteryn:item.tibia.i3031"),
-            coin("oteryn:item.tibia.i3035"),
-            coin("oteryn:item.tibia.i3043"),
+            coin(crate::domain::currency::Coin::Gold.production_key()),
+            coin(crate::domain::currency::Coin::Platinum.production_key()),
+            coin(crate::domain::currency::Coin::Crystal.production_key()),
             generation_item_facts(native, &bag.backpack.definition),
         ) else {
             return ImbuementReply::Unavailable;

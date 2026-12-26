@@ -2,36 +2,63 @@
 use crate::durability::quest_state::QuestStateCopy;
 
 pub(super) fn powerful(family: u8, copy: &QuestStateCopy) -> bool {
-    let complete = |quest: &str| {
+    let Some(rule) = BY_FAMILY[usize::from(family)] else {
+        return false;
+    };
+    rule.quest.is_some_and(|quest| {
         copy.states()
             .get(quest)
             .is_some_and(|state| state.completed)
-    };
-    let track = |key: &str| copy.tracks().get(key).copied().unwrap_or(0) > 0;
-    let boss = |name: &str| {
-        track(&format!(
-            "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/{name}_killed"
-        ))
-    };
-    let heart = complete("oteryn:quest.heart_of_destruction_quest");
-    match family {
-        1 | 18 => boss("last_lore") || heart,
-        3 | 25 => boss("lady_tenebris"),
-        11 => boss("lady_tenebris") || heart,
-        12 => boss("dragonking") || heart,
-        5 | 10 | 17 | 24 => boss("lloyd"),
-        4 | 14 | 15 | 20 | 22 => boss("thorn_knight"),
-        6 | 21 => boss("dragonking"),
-        8 | 19 | 23 => boss("horror"),
-        7 | 16 => boss("time_guardian"),
-        9 => {
-            complete("oteryn:quest.dangerous_depths_quest")
-                || track("oteryn:quest-progress/quest/u11_50/dangerous_depths/questline")
+    }) || copy.tracks().get(rule.track).copied().unwrap_or(0) > 0
+}
+
+pub(super) fn shrine_track() -> &'static str {
+    KNOWLEDGE.shrine_track
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Unlock {
+    families: Vec<u8>,
+    track: &'static str,
+    quest: Option<&'static str>,
+}
+
+static BY_FAMILY: std::sync::LazyLock<[Option<&Unlock>; 256]> = std::sync::LazyLock::new(|| {
+    let mut index = [None; 256];
+    for rule in &KNOWLEDGE.rules {
+        for &family in &rule.families {
+            assert!(index[usize::from(family)].replace(rule).is_none());
         }
-        13 | 26 => {
-            complete("oteryn:quest.the_dream_courts_quest")
-                || track("oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline")
-        }
-        _ => false,
     }
+    index
+});
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KnowledgeContent {
+    shrine_track: &'static str,
+    rules: Vec<Unlock>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static KNOWLEDGE: std::sync::LazyLock<KnowledgeContent> = std::sync::LazyLock::new(|| {
+    let content: KnowledgeContent = serde_json::from_str(include_str!(
+        "../../../../../content/quests/imbuement-unlocks.json"
+    ))
+    .expect("invalid quests/imbuement-unlocks content");
+
+    content
+});
+
+#[test]
+fn load_knowledge_content() {
+    assert!(
+        BY_FAMILY
+            .iter()
+            .flatten()
+            .all(|rule| !rule.track.is_empty())
+            && !KNOWLEDGE.rules.is_empty()
+    );
 }
