@@ -64,6 +64,15 @@ EVIDENCE = (
     ROOT
     / "docs/agents/evidence/OTV2-20260919-content-world-cw2-b1-item-identity-catalog.json"
 )
+# The accepted binding product the importer embeds: the 64 semantic native keys.
+NATIVE_BATCH_EVIDENCE = (
+    ROOT / "docs/agents/evidence/OTV2-20260921-content-world-cw2-native-item-batch.json"
+)
+# Raw appearance rows of the newest installed CipSoft client, for ids above the admitted files.
+CLIENT_ITEMS = (
+    ROOT / "docs/reference/content-prep/client-items-20261225/appearances.json"
+)
+CLIENT_ITEMS_SHA256 = "acc60c01db1b1d3641b2ac3148ca639b39442cb435ec146e746e886439834713"
 DEFINITIONS_GLOB = "content/items/definitions/items-*.json"
 TIBIAWIKI_BINDINGS = ROOT / "imports/tibiawiki/bindings/items.json"
 OUTPUT = ROOT / "imports/crystalserver/bindings/items.json"
@@ -170,18 +179,13 @@ def parse_native_batch(text: str) -> dict[int, str]:
     if not count_match or int(count_match.group(1)) != EXPECTED_NATIVE_BATCH:
         raise GeneratorError("NATIVE_BATCH_COUNT_CONST_MISMATCH")
 
-    table_match = re.search(
-        r"const NATIVE_ITEM_BATCH: \[NativeItemSpec; CW2_B1_NATIVE_ITEM_BATCH_COUNT\] = \[(.*?)\n\];",
-        text,
-        re.DOTALL,
-    )
-    if not table_match:
-        raise GeneratorError("NATIVE_ITEM_BATCH_TABLE_NOT_FOUND")
-    entries = re.findall(
-        r"NativeItemSpec\s*\{\s*source_item_id:\s*(\d+),.*?native_key:\s*\"([^\"]+)\"",
-        table_match.group(1),
-        re.DOTALL,
-    )
+    entries = [
+        (
+            row["source_identity"].removeprefix("crystal:item:"),
+            row["native_identity"]["key"],
+        )
+        for row in json.loads(read_text(NATIVE_BATCH_EVIDENCE))["binding_map"]
+    ]
     if len(entries) != EXPECTED_NATIVE_BATCH:
         raise GeneratorError(f"NATIVE_ITEM_BATCH_ENTRY_COUNT_MISMATCH:{len(entries)}")
     mapping: dict[int, str] = {}
@@ -301,12 +305,34 @@ def load_definition_keys() -> set[str]:
 
 
 def current_appearance_ids() -> set[int]:
-    """Ids of the newest admitted CipSoft appearance manifest (A12 section 4.1)."""
+    """Ids of the newest admitted CipSoft appearance manifest (A12 section 4.1), plus the
+    digest-bound rows captured from the newer installed CipSoft client."""
     sys.path.insert(0, str(ROOT / "tools/content-schema/item-authoring"))
     from appearance_membership import load_admitted
 
     index, manifests = load_admitted()
-    return {entry[0] for entry in manifests[index["newest"]]["entries"]}
+    admitted = {entry[0] for entry in manifests[index["newest"]]["entries"]}
+    return admitted | client_item_ids()
+
+
+def client_item_ids() -> set[int]:
+    """Ids the captured client rows themselves declare (protobuf field 1)."""
+    from engine_items import protobuf_fields
+
+    payload = CLIENT_ITEMS.read_bytes()
+    if sha256_hex(payload) != CLIENT_ITEMS_SHA256:
+        raise GeneratorError("CLIENT_ITEMS_DIGEST")
+    ids = set()
+    for key, row in json.loads(payload)["items"].items():
+        declared = [
+            value
+            for number, value in protobuf_fields(bytes.fromhex(row["raw_hex"]))
+            if number == 1
+        ]
+        if declared != [int(key)]:
+            raise GeneratorError(f"CLIENT_ITEM_ID_MISMATCH:{key}")
+        ids.add(int(key))
+    return ids
 
 
 def rule_only_definition_keys(
