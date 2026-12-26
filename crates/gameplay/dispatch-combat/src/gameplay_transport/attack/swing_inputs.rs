@@ -101,45 +101,48 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             .filter(|_| !proficient)
             .map(|catalogue| Arc::clone(catalogue) as Arc<dyn ProficiencyDefinitions>);
         let weights = NativeItemWeights(content);
-        let read = || async {
-            let note = copies.note(session);
-            let read = self
-                .root
-                .read_swing_inputs(
-                    self.character,
-                    self.holder,
-                    (character, session),
-                    scope,
-                    &weights,
-                    definitions.clone(),
-                )
-                .await
-                .map_err(|error| {
-                    if error.is_holder_unavailable() {
-                        Unavailable
-                    } else {
-                        Rejected
-                    }
-                })?;
-            // A write during this read makes it old: read again within the budget.
-            if !copies.unmoved(note) {
-                return Err(Unavailable);
+        // The combat tick is background work, which waits without a place in the queue. A swing has
+        // nothing to work with before this read, so a patient read waits in turn. The loop stays
+        // free of a retry closure: the callers' packages cannot prove such a future `Send`.
+        let budget = patient.then(|| {
+            oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget::for_command(
+                self.root,
+            )
+        });
+        let turn = Box::pin(async {
+            loop {
+                let note = copies.note(session);
+                let read = self
+                    .root
+                    .read_swing_inputs(
+                        self.character,
+                        self.holder,
+                        (character, session),
+                        scope,
+                        &weights,
+                        definitions.clone(),
+                    )
+                    .await;
+                let refusal = match read {
+                    // A write during this read makes it old: read again within the budget.
+                    Ok(read) if copies.unmoved(note) => return Ok((note, read)),
+                    Ok(_) => Unavailable,
+                    Err(error) if error.is_holder_unavailable() => Unavailable,
+                    Err(_) => Rejected,
+                };
+                let again = match &budget {
+                    Some(budget) => budget.retries_unavailable(refusal).await,
+                    None => false,
+                };
+                if !again {
+                    return Err(refusal);
+                }
             }
-            Ok((note, read))
-        };
+        });
         let (note, read) = if patient {
-            // The combat tick is background work, which waits without a place in the queue.
-            // A swing has nothing to work with before this read, so the read waits in turn.
-            // Boxed here: the callers' packages cannot prove that the closure's future is `Send`.
-            let turn: std::pin::Pin<Box<dyn Future<Output = _> + Send + '_>> =
-                Box::pin(async {
-                    oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
-                        .retry_unavailable(read)
-                        .await
-                });
             crate::durability::DurabilityRoot::with_holder_owner(turn).await
         } else {
-            read().await
+            turn.await
         }
         .ok()?;
         let worn = Arc::new(copies.worn_read(read.worn));
