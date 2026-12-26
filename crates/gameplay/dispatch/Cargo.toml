@@ -39,6 +39,7 @@ oteryn-gameplay-character-recovery-fence = { version = "=0.1.0", path = "../char
 oteryn-gameplay-combat = { version = "=0.1.0", path = "../combat" }
 oteryn-gameplay-content = { version = "=0.1.0", path = "../content" }
 oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core" }
+oteryn-gameplay-dispatch-market = { version = "=0.1.0", path = "../dispatch-market" }
 oteryn-gameplay-domain = { version = "=0.1.0", path = "../domain" }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability" }
 oteryn-gameplay-encounter-rules = { version = "=0.1.0", path = "../encounter-rules" }
