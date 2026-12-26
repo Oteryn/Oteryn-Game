@@ -2,7 +2,6 @@
 
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_items_abi::SpellGroundTarget;
-use sha2::Digest;
 
 #[derive(Debug)]
 pub struct PendingFieldRemoval {

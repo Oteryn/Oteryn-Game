@@ -11,6 +11,8 @@ use oteryn_gameplay_progression::charm_effects::{
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use sha2::{Digest, Sha256};
 
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::attack::charm_combat::source_vitals;
+
 pub fn bonuses(
     offence: &mut oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence,
     outcomes: &[CharmOutcome],

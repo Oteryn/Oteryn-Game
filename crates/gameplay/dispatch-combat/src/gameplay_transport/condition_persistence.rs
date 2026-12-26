@@ -1,7 +1,6 @@
 //! General condition logout/login persistence, alongside the existing gourmet save point.
 
 use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
-use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_domain::domain::condition::ConflictKey;
 use oteryn_gameplay_foundation::foundation::condition::ConditionStore;
 use std::time::{Duration, Instant};

@@ -27,7 +27,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::attack::equipped_offence:
 use oteryn_gameplay_durability::durability::native_world_read::{
     NativeWorldReadError, PreparedProjectileMap,
 };
-use sha2::Digest;
 use sqlx::{Postgres, Transaction};
 
 /// What the PvP rule reads from the database for one source and target. A tile is

@@ -16,7 +16,6 @@ use oteryn_protocol_oteryn::attack::{
     MAX_ATTACK_TARGET_CHANGES_PER_SECOND, MAX_FIGHT_MODE_CHANGES_PER_SECOND,
 };
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
-use sha2::Digest;
 use tokio::time::Duration;
 pub mod activity_transfer;
 pub mod charm_combat;

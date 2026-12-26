@@ -25,7 +25,6 @@ use oteryn_gameplay_durability::durability::native_world_read::{
 };
 use oteryn_gameplay_spell_rules::dispatch_plans::geometry::TileFlags;
 use oteryn_simulation_determinism::GameplayDecisionRoot;
-use sha2::Digest;
 
 /// Where a shot finds the tiles it crosses and strikes.
 pub enum ShotReads<'a, 'c> {

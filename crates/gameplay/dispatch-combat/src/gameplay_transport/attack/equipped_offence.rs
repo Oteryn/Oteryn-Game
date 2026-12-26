@@ -15,7 +15,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{
     ActorAttack, swing_draw, target_facts,
 };
 use oteryn_simulation_determinism::{GameplayDecisionRoot, SemanticTimeMicros};
-use sha2::Digest;
 
 /// The attacker's installed offence and the current swing's event bonus.
 pub fn attacker_offence(
