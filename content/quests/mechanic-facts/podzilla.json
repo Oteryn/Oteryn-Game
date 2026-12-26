@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.authored.podzilla_quest",
+  "track": "oteryn:quest-progress/podzilla/journey",
+  "roots": "oteryn:quest-callback/podzilla/roots-entry",
+  "coin_toss": "oteryn:quest-callback/podzilla/coin-toss-entry",
+  "rootkraken": "oteryn:quest-callback/podzilla/rootkraken-entry",
+  "rootkraken_actor": "oteryn:creature.the_rootkraken",
+  "marrow": "oteryn:creature.doctor_marrow",
+  "roots_stage": 6,
+  "roots_room": [
+    33847,
+    32060,
+    -8
+  ],
+  "coin_toss_stage": 12,
+  "coin_toss_room": [
+    33847,
+    31987,
+    -10
+  ],
+  "rootkraken_stage": 13,
+  "rootkraken_room": [
+    33854,
+    31983,
+    -11
+  ]
+}
