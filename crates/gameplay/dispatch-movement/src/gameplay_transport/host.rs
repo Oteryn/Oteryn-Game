@@ -43,6 +43,9 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{Trap, transform_trap, trap};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::monsters::settle_authored_monster_puzzles;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_actors::note_creature_step;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{COMMAND_HOLDER_WINDOW, operation_deadline, within_operation, without_command_parking};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::qualified_protection_zone;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::prepare_bundle_player_step;
@@ -99,14 +102,6 @@ pub trait MovementHost: Sync {
     fn attack(&self) -> &Mutex<ChannelAttackStates>;
     fn owner_copies(&self) -> &OwnerCopies;
     fn admit_world_action(&self, actor: ExactActorRef) -> bool;
-    fn apply_monster_trap_steps(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        attack: &mut ChannelAttackStates,
-        map: &BundleMap,
-        now: u64,
-    );
     fn begin_actor_step_now(
         &self,
         actor: ExactActorRef,

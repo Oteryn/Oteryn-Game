@@ -13,6 +13,7 @@ pub mod fuses;
 pub mod live_targets;
 pub mod maior;
 pub mod make_believe;
+pub mod monsters;
 pub mod mummy;
 pub mod party_transfer;
 pub mod personal_encounter;
@@ -994,4 +995,57 @@ impl PendingCallbacks {
             }
         }
     }
+}
+
+pub fn world_requirements_match(map: &BundleMap, callback: &Callback) -> bool {
+    callback.world_requirements.iter().all(|requirement| {
+        // Closed Ground-only slots have no static anchor; the refreshed Ground
+        // owner and fenced SQL read-set prove their portable roots separately.
+        if requirement.appearance == 0 {
+            let position = tile(requirement.position);
+            return (requirement.ground_stack.is_some()
+                || (requirement.ground.is_some() && callback.has_personal_state()))
+                && !map.facts.house_tile(position)
+                && map
+                    .overlay
+                    .base()
+                    .tile(position.x, position.y, position.floor)
+                    .is_some();
+        }
+        let position = tile(requirement.position);
+        !map.facts.house_tile(position)
+            && map
+                .overlay
+                .base()
+                .tile(position.x, position.y, position.floor)
+                .is_some_and(|base| {
+                    base.ids()
+                        .iter()
+                        .zip(base.depths())
+                        .filter(|(_, depth)| **depth == 0)
+                        .enumerate()
+                        .any(|(ordinal, (id, _))| {
+                            let Ok(ordinal) = u8::try_from(ordinal) else {
+                                return false;
+                            };
+                            let Some(key) = placement_key(position, ordinal) else {
+                                return false;
+                            };
+                            if requirement.hidden {
+                                return map.facts.base_hidden(key)
+                                    && map
+                                        .facts
+                                        .quest_callback_base_appearance(position, ordinal, *id)
+                                        == Some(requirement.appearance);
+                            }
+                            !map.facts.base_hidden(key)
+                                && map.facts.base_entry(position, ordinal, *id).is_some_and(
+                                    |entry| {
+                                        !entry.pickupable
+                                            && entry.appearance_id == requirement.appearance
+                                    },
+                                )
+                        })
+                })
+    })
 }
