@@ -15,6 +15,7 @@ use oteryn_game_server::content::{
 };
 use oteryn_game_server::durability::DurabilityRoot;
 use oteryn_game_server::durability::character_authority::CharacterAuthorityError;
+use oteryn_game_server::durability::character_authority::creation_policy::VocationAtCreation;
 use oteryn_game_server::durability::content_activation::ContentActivationRequest;
 use oteryn_game_server::durability::native_admission_source::{
     DescriptorRegistration, FreshStoreProvenance,
@@ -38,7 +39,7 @@ use oteryn_game_server::native_admission_source::scope_assignment::{
     ScopeAssignmentDescriptor,
 };
 use oteryn_game_server::native_admission_source::store::{MtlsStoreTransport, StoreClient};
-use oteryn_game_server::node::config::{DatabaseConfig, NodeConfig, OpsConfig};
+use oteryn_game_server::node::config::{DatabaseConfig, NodeConfig, OpsConfig, WorldBundleConfig};
 use oteryn_game_server::node::descriptor_facts::{MAX_PEM_BYTES, certificates, descriptor_facts};
 use oteryn_game_server::node::operator_files::{
     AssignmentRequestFile, CharacterRecoveryRequestFile, CharacterRestoreRequestFile,
@@ -894,6 +895,49 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                 ))),
             }
         }
+        Some("world-policy") => {
+            let world = arguments.take("world")?;
+            let value = arguments.take("vocation-at-creation")?;
+            let node = arguments.take_optional("node-config");
+            arguments.finish()?;
+            let world = WorldId::decode(&decode_uuid("world", &world)?)
+                .map_err(|_| Failure::Input("world".into()))?;
+            let value = VocationAtCreation::parse(&value).ok_or_else(|| {
+                Failure::Input("--vocation-at-creation is REQUIRED or FORBIDDEN".into())
+            })?;
+            if value == VocationAtCreation::Forbidden {
+                // The choice exists only on the Newhaven islet, so the World has to start there.
+                let node = node.ok_or(Failure::Usage("FORBIDDEN needs --node-config"))?;
+                let node = node_config(operator.config.operator.service_uid, &node)?;
+                // Without the publication Platform would keep sending the refused form.
+                if !node.platform.world_creation_policy_enabled {
+                    return Err(Failure::Rejected(
+                        "platform.world_creation_policy_enabled is off".into(),
+                    ));
+                }
+                if !starts_on_the_newhaven_islet(node.world_bundle.as_ref()) {
+                    return Err(Failure::Rejected(
+                        "the World does not start on the Newhaven islet".into(),
+                    ));
+                }
+            }
+            match operator.root.set_world_creation_policy(world, value).await {
+                Ok(revision) => {
+                    event(&format!(
+                        "world_creation_policy=set vocation_at_creation={} revision={revision}",
+                        value.token()
+                    ));
+                    Ok(())
+                }
+                Err(CharacterAuthorityError::Rejected) => Err(Failure::Rejected(
+                    "unknown World, or FORBIDDEN without the newhaven-starter-r1 interpretation"
+                        .into(),
+                )),
+                Err(error) => Err(Failure::Ambiguous(format!(
+                    "world creation policy: {error:?}; retry the same command"
+                ))),
+            }
+        }
         Some("active-interpretation") => {
             arguments.finish()?;
             let active = operator
@@ -909,9 +953,16 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
             // reads the intent and current account security itself (D2).
             let socket = arguments.take("socket")?;
             let operation = arguments.take("operation-id")?;
+            let version = arguments.take_optional("intent-version");
             arguments.finish()?;
             decode_uuid("operation-id", &operation)?;
-            let answer = control_request(&socket, &operation).await?;
+            let request = match version.as_deref() {
+                None | Some("4") => operation,
+                // A node older than contract version 5 answers `rejected`.
+                Some("5") => format!("vocationless {operation}"),
+                Some(_) => return Err(Failure::Input("--intent-version is 4 or 5".into())),
+            };
+            let answer = control_request(&socket, &request).await?;
             event(&format!("character_bootstrap={answer}"));
             match answer.as_str() {
                 "committed" => Ok(()),
@@ -922,9 +973,21 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
             }
         }
         _ => Err(Failure::Usage(
-            "character fresh-store|restore|restore-services|interpretation|active-interpretation|bootstrap; keep every node stopped until restore reports acknowledged",
+            "character fresh-store|restore|restore-services|interpretation|active-interpretation|world-policy|bootstrap; keep every node stopped until restore reports acknowledged",
         )),
     }
+}
+
+/// Whether new Characters start where the in-game vocation choice is. As the node
+/// does, the floor is read without its sign.
+fn starts_on_the_newhaven_islet(world: Option<&WorldBundleConfig>) -> bool {
+    world.is_some_and(|world| {
+        (
+            world.start_x,
+            world.start_y,
+            world.start_floor.unsigned_abs(),
+        ) == (32534, 32513, 7)
+    })
 }
 
 /// The one line `deploy-ops.sh interpretation_check` parses; its tokens hold no spaces.
@@ -2115,7 +2178,7 @@ async fn projection(
 }
 
 const PUBLIC_PROJECTION_USAGE: &str = "public-projection resync --family \
-all|highscores|character_profile|world_online|world_totals|character_deaths|guild|house|character_online_sessions|world_daily_kills|character_skills|character_achievements|character_equipment|character_outfit --raise-epoch true|false: re-enqueue the current \
+all|highscores|character_profile|world_online|world_totals|character_deaths|guild|house|character_online_sessions|world_daily_kills|world_daily|character_skills|character_achievements|character_equipment|character_outfit --raise-epoch true|false: re-enqueue the current \
 public snapshots of the family for the Platform public read model and print the public projection \
 epoch. `true` (only with `--family all`) raises the epoch above the public epoch fence and then \
 persists the fence; it uses the [public_projection] operator credential of the ops config. After a \
@@ -2145,6 +2208,7 @@ async fn public_projection(
         "character_deaths",
         "character_online_sessions",
         "world_daily_kills",
+        "world_daily",
         "guild",
         "house",
         "character_skills",
@@ -3212,6 +3276,26 @@ node_identities = ["status.test"]
         }
     }
     #[test]
+    fn a_world_without_a_creation_vocation_starts_on_the_newhaven_islet() {
+        let world = |start_x, start_floor| WorldBundleConfig {
+            path: "/bundle".into(),
+            digest: "0".repeat(64),
+            project_format_version: "1".into(),
+            world_schema_version: "1".into(),
+            content_revision: "content-1".into(),
+            production: false,
+            start_x,
+            start_y: 32513,
+            start_floor,
+        };
+        assert!(starts_on_the_newhaven_islet(Some(&world(32534, 7))));
+        assert!(starts_on_the_newhaven_islet(Some(&world(32534, -7))));
+        assert!(!starts_on_the_newhaven_islet(Some(&world(32534, 6))));
+        assert!(!starts_on_the_newhaven_islet(Some(&world(32369, 7))));
+        assert!(!starts_on_the_newhaven_islet(None));
+    }
+
+    #[test]
     fn active_interpretation_prints_the_line_the_deploy_wrapper_parses() -> Result<(), String> {
         assert_eq!(
             active_interpretation_line(None),
@@ -3446,6 +3530,7 @@ node_identities = ["status.test"]
             "character_deaths",
             "character_online_sessions",
             "world_daily_kills",
+            "world_daily",
             "guild",
             "house",
         ] {

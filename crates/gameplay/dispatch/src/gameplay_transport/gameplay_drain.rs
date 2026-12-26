@@ -1,5 +1,6 @@
 //! A planned reset signal carries only the durable owner's sealed RETIRING
 //! witness. Ordinary process shutdown cannot request it.
+use super::raid_notices::ChannelMessages;
 use crate::durability::world_reset::RetiringWorldReset;
 use oteryn_foundation::CancellationToken;
 use std::sync::Mutex;
@@ -9,6 +10,7 @@ pub struct GameplayDrain {
     reset: Mutex<Option<RetiringWorldReset>>,
     epoch: u64,
     requested: CancellationToken,
+    messages: ChannelMessages,
 }
 
 impl GameplayDrain {
@@ -18,6 +20,11 @@ impl GameplayDrain {
             epoch,
             ..Self::default()
         }
+    }
+
+    /// The notification owner of the Channel this drain controls.
+    pub fn messages(&self) -> &ChannelMessages {
+        &self.messages
     }
 
     pub(super) fn epoch(&self) -> u64 {

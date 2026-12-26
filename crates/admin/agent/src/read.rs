@@ -3,6 +3,7 @@ pub(crate) mod activity;
 pub(crate) mod adm_g12;
 pub(crate) mod adm_g14;
 mod adm_g14_house;
+mod agents;
 pub(crate) mod analytics;
 pub(crate) mod backup;
 pub(crate) mod bazaar_custody;
@@ -11,8 +12,10 @@ pub(crate) mod database;
 pub(crate) mod item_correction;
 pub(crate) mod ops;
 mod players;
+mod session_revocation;
 pub(crate) mod sql_read;
 mod topology;
+mod world_event;
 
 use crate::{config::Config, policy::Policy};
 use oteryn_admin_contracts::{ErrorCode as E, *};
@@ -265,6 +268,23 @@ pub(crate) async fn execute(
                 .await?,
             )
         }
+        Operation::AccountSessionRevocationStatusGet => R::AccountSessionRevocationStatusGet(
+            session_revocation::status(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                target,
+                &worlds,
+                parse(params)?,
+            )
+            .await?,
+        ),
+        Operation::AdminAgentList => R::AdminAgentList(
+            agents::agent_page(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                &worlds,
+                parse(params)?,
+            )
+            .await?,
+        ),
         Operation::BazaarCustodyStatusGet => R::BazaarCustodyStatusGet(
             bazaar_custody::status(conn.ok_or(E::AdmTargetUnavailable)?, target, parse(params)?)
                 .await?,
@@ -282,6 +302,15 @@ pub(crate) async fn execute(
         Operation::WorldList => {
             R::WorldList(topology::world_page(conn, &worlds, parse(params)?).await?)
         }
+        Operation::WorldEventInstanceList => R::WorldEventInstanceList(
+            world_event::instances(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                target,
+                &worlds,
+                parse(params)?,
+            )
+            .await?,
+        ),
         Operation::WorldGet => {
             let page = topology::world_page(conn, &worlds, first_page()).await?;
             R::WorldGet(page.worlds.into_iter().next().ok_or(E::AdmTargetNotFound)?)

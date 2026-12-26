@@ -55,6 +55,13 @@ class PublicViewArtifactTests(unittest.TestCase):
             self.assertEqual({row["state"] for row in snapshot["completeness_manifest"]}, {"unknown"})
             self.assertEqual([snapshot[key] for key in ("entities", "relations", "tombstones")], [[], [], []])
 
+    def test_towns_need_a_populated_mode(self):
+        from build import build
+
+        for mode in ({}, {"achievement_feed": True}):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "towns need"):
+                build(Path("."), Path("private.json"), towns=True, **mode)
+
     def test_build_uses_pinned_projection_and_producer(self):
         from unittest.mock import patch
 

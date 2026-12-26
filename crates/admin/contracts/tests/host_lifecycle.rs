@@ -213,13 +213,117 @@ fn vectors() -> Result<BTreeMap<String, String>, WireError> {
         }))?,
     );
     out.extend(delegation_vectors()?);
+    let receipts = receipt_vectors(&out)?;
+    out.extend(receipts);
     let public = json!({"warning":"TEST ONLY; seeds are repeated bytes, not production keys",
-        "ops_seed_byte":31,"release_seed_byte":32,"admission_seed_byte":33,
+        "ops_seed_byte":31,"release_seed_byte":32,"admission_seed_byte":33,"receipt_seed_byte":34,
         "ops_public_key":URL_SAFE_NO_PAD.encode(key(31).verifying_key().to_bytes()),
         "release_public_key":URL_SAFE_NO_PAD.encode(key(32).verifying_key().to_bytes()),
-        "admission_public_key":URL_SAFE_NO_PAD.encode(key(33).verifying_key().to_bytes())});
+        "admission_public_key":URL_SAFE_NO_PAD.encode(key(33).verifying_key().to_bytes()),
+        "receipt_public_key":URL_SAFE_NO_PAD.encode(key(34).verifying_key().to_bytes())});
     out.insert("vectors/test-keys.json".into(), pretty(&public)?);
     Ok(out)
+}
+/// Receipts of the published commands, signed with the test receipt key.
+fn receipt_vectors(
+    commands: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, WireError> {
+    let receipt = |command: &str, members: Value, seed: u8| -> Result<Value, WireError> {
+        let command: Value = serde_json::from_str(
+            commands
+                .get(&format!("vectors/{command}.json"))
+                .ok_or("no command vector")?,
+        )?;
+        let command = &command["envelope"];
+        let mut value = json!({
+            "contract": HOST_CONTRACT, "command_id": command["command_id"],
+            "host_id": command["host_id"], "node_id": command["node_id"],
+            "seq": command["seq"], "request_digest": hash(&signed_bytes(command)?),
+            "status": "rejected", "state": "unknown", "safe_point": "before-effect",
+            "error": null, "audit_id": "test-audit", "impact": null,
+            "recorded_at": 1700000001, "signer_key_id": "test-receipt", "signature": ""
+        });
+        for (name, member) in members.as_object().ok_or("members")? {
+            value[name] = member.clone();
+        }
+        signed(value, seed)
+    };
+    let started = json!({"status":"succeeded","state":"running"});
+    let mut started_with_seq = started.clone();
+    started_with_seq["last_consumed_seq"] = json!(8);
+    let mut out = BTreeMap::new();
+    for (name, command, members, seed, expected) in [
+        (
+            "succeeded-valid",
+            "start-valid",
+            started.clone(),
+            34,
+            "valid",
+        ),
+        (
+            "rejected-replay-valid",
+            "replayed-seq-invalid",
+            json!({"error":"replay","last_consumed_seq":7}),
+            34,
+            "valid",
+        ),
+        (
+            "rejected-out-of-order-valid",
+            "out-of-order-seq-invalid",
+            json!({"error":"out-of-order","last_consumed_seq":7}),
+            34,
+            "valid",
+        ),
+        (
+            "rejected-expired-valid",
+            "expired-invalid",
+            json!({"error":"expired","last_consumed_seq":7}),
+            34,
+            "valid",
+        ),
+        (
+            "rejected-without-last-seq-invalid",
+            "expired-invalid",
+            json!({"error":"expired"}),
+            34,
+            "invalid-params",
+        ),
+        (
+            "succeeded-with-last-seq-invalid",
+            "start-valid",
+            started_with_seq,
+            34,
+            "invalid-params",
+        ),
+        (
+            "ops-key-invalid",
+            "start-valid",
+            started,
+            31,
+            "bad-signature",
+        ),
+    ] {
+        out.insert(
+            format!("vectors/receipt-{name}.json"),
+            pretty(&json!({
+                "expected":expected,"command_vector":format!("vectors/{command}.json"),
+                "receipt":receipt(command,members,seed)?
+            }))?,
+        );
+    }
+    Ok(out)
+}
+fn verify_receipt(v: &Value) -> Result<(), HostError> {
+    let raw = &v["receipt"];
+    let signature = raw["signature"].as_str().ok_or(HostError::BadSignature)?;
+    verify_signature(raw, signature, &key(34).verifying_key())
+        .map_err(|_| HostError::BadSignature)?;
+    let receipt: HostReceipt =
+        serde_json::from_value(raw.clone()).map_err(|_| HostError::InvalidParams)?;
+    if serde_json::to_value(&receipt).map_err(|_| HostError::InvalidParams)? != *raw {
+        return Err(HostError::InvalidParams);
+    }
+    receipt.check_rejection()
 }
 fn delegation_binding() -> Value {
     json!({"delegation_id":"delegation-test", "operation":"world-restart", "approved_verb":"restart",
@@ -637,11 +741,44 @@ fn signed_vectors_verify_or_reject_as_declared() -> Result<(), WireError> {
         .filter(|name| !name.ends_with("test-keys.json"))
     {
         let v = parse_json(&fs::read(root().join(name))?)?;
-        let actual = match verify(&v) {
+        let outcome = if v.get("receipt").is_some() {
+            verify_receipt(&v)
+        } else {
+            verify(&v)
+        };
+        let actual = match outcome {
             Ok(()) => json!("valid"),
             Err(e) => serde_json::to_value(e)?,
         };
         assert_eq!(actual, v["expected"], "{name}");
+    }
+    Ok(())
+}
+#[test]
+fn a_rejection_must_agree_with_its_own_sequence_and_error() -> Result<(), WireError> {
+    let all = vectors()?;
+    let text = all
+        .get("vectors/receipt-rejected-out-of-order-valid.json")
+        .ok_or("no vector")?;
+    let base: Value = serde_json::from_str(text)?;
+    for (member, value) in [
+        ("last_consumed_seq", json!(8)),
+        ("last_consumed_seq", Value::Null),
+        ("error", Value::Null),
+        ("error", json!("replay")),
+        ("error", json!("busy")),
+        ("state", json!("stopped")),
+        ("safe_point", json!("after-save")),
+        ("status", json!("failed")),
+    ] {
+        let mut v = base.clone();
+        v["receipt"][member] = value.clone();
+        v["receipt"] = signed(v["receipt"].clone(), 34)?;
+        assert_eq!(
+            verify_receipt(&v),
+            Err(HostError::InvalidParams),
+            "{member}: {value}"
+        );
     }
     Ok(())
 }

@@ -60,7 +60,7 @@ The closed `not_issued` result uses `ADM_INVALID_PARAMS` for malformed IDs, `ADM
 
 ## ADM preview and job admission (§11)
 
-`world.maintenance.control` version 1 is an R4 command. The signed World ID, optional node target where applicable and `reason.ticket_ref` come from the ADM envelope. Node-targeted work requires a node target, and any Channel target must resolve under the signed World. Closed `params` carry `action`, `maintenance_window_id`, `expected_runtime_revision`, `expected_owner_epoch`, `expected_build_revision`, and `readiness_ref`. Approved execution also carries `preview_digest`. Action grants are `game.world.maintenance.set` for `ENTER_MAINTENANCE` and `EXIT_MAINTENANCE`, `game.world.drain` for `DRAIN`, and `game.world.restart` for `RESTART`.
+`world.maintenance.control` version 1 is an R4 command. The signed World ID, optional node target where applicable and `reason.ticket_ref` come from the ADM envelope. Node-targeted work requires a node target, and any Channel target must resolve under the signed World. Closed `params` carry `action`, `maintenance_window_id`, `expected_runtime_revision`, `expected_owner_epoch`, `expected_build_revision`, and `readiness_ref`. Approved execution also carries `preview_digest` and the three members of the [signed job plan](#signed-job-plan). Action grants are `game.world.maintenance.set` for `ENTER_MAINTENANCE` and `EXIT_MAINTENANCE`, `game.world.drain` for `DRAIN`, and `game.world.restart` for `RESTART`.
 
 The Game dry run needs to resolve the Game-owned window, build and runtime revisions, affected Channels and session population, and the exact ordered stage plan with permissions and deadlines. The requester needs step-up within five minutes of issuance. Admission requires a distinct approver, approval less than 30 minutes old bound to the Game preview and exact intent, approver step-up within five minutes of approval, and an atomic authorization check for both actors over the frozen plan. The ADM success receipt identifies the admitted job, plan digest, exact scope and window. Job progress requires durable supervisor stage receipts. Enter closes applicable Game admission. Drain also proves quiescence inside its window. Restart requires matching drain and save receipts before its process transition. Exit requires current readiness. The supervisor stops at the last safe state on a prerequisite or deadline failure. The four actions leave Platform admission policy independently effective.
 
@@ -70,15 +70,60 @@ The node socket resolves the approved World, its assigned Channels, runtime publ
 
 The signed preview response carries `result.kind=preview` with the ordered plan. Its `dry_run_preview.digest` is the GPO-0 digest over the typed artifact and signed intent. Preview authorization and its receipt persist together. Execution reconstructs the plan, compares it with the committed preview, and uses GPO-0's active approval and current grants inside the effect transaction. The durable owner derives the required World and Channel targets from the approved plan. At commit it requires the original attempt receipt and node receipt to match the job and its plan while the window is locked. The result carries `kind=admitted`, the job UUID, a separate digest of the plan, the resolved World and node, and the window. Game admission or process state only changes through a separately authorized supervisor stage.
 
-An installation enables the preview by configuring GPO-0 environment trust and the explicit operation policy. The Game runtime also needs window read access and execution grants for `game_maintenance_scope_impact_v1` and `game_lock_maintenance_topology_v1`. All functions default to no runtime execution grant. Keep the separate `game_admit_maintenance_job_v1` execution grant disabled while the supervisor consumer is pending.
+An installation enables the preview by configuring GPO-0 environment trust and the explicit operation policy. The Game runtime also needs window read access and execution grants for `game_maintenance_scope_impact_v1` and `game_lock_maintenance_topology_v1`. All functions default to no runtime execution grant. Give the separate `game_admit_maintenance_job_v1` execution grant only together with the [stage executor](#stage-executor); without the executor an admitted job stays pending.
 
-Deferred-stage integration requires a binding from the Game preview to the shared job plan. The current shared API expects signed `params.plan_digest` and `params.plan_expires_at` in the immutable command. The proposed GPO-1 parameters carry `preview_digest` for the Game plan binding. The current stage grant check also uses the parent command's permission for each stage, while restart requires separate drain and restart grants. Multi-permission job admission currently returns `ADM_FORBIDDEN`. The supervisor consumer, stage receipts and Runtime Status progress display remain pending. [GPO-0 deferred stage contract](https://github.com/Oteryn/Oteryn-Game/blob/b5dbc6542c741751d1e86e6172def94f598a41cb/docs/contracts/admin-control/v1/gpo-0.md#L124)
+The signed job plan below binds the Game preview to the shared deferred job. The signed envelope names one permission, the one of the action. `RESTART` also needs `game.world.drain` for its `close_admission` and `drain` stages. Game reads that grant from the current policy, by a lookup for the same actor. Job admission requires every stage grant for the requester and for the approver on every target of the plan, under the authority snapshot that authorized the command, and refuses with `ADM_FORBIDDEN`. A deferred stage is checked again with its own grant when it begins. No wire member carries the lookup, so this needs no change of the request. The dry run checks only the grant of the action. The [stage executor](#stage-executor) runs the stages and writes their receipts. The Runtime Status progress display remains pending. [GPO-0 deferred stage contract](https://github.com/Oteryn/Oteryn-Game/blob/b5dbc6542c741751d1e86e6172def94f598a41cb/docs/contracts/admin-control/v1/gpo-0.md#L124)
 
 [Signed preview, admission and refusal fixtures](fixtures/gpo-1/world-maintenance-control.v1.json)
 
-The GPO-1 supervisor stages will call the Game effect functions owned by ADM-G4R and shared by legacy `world.state.set`, `node.drain` and `world.restart`. GPO-1 owns its request, impact preview, job admission and stage receipts. ADM-G4R supplies `set_world_admission` for the admission transition. The shared drain and restart effects are pending. [ADM-G4R World admission function](https://github.com/Oteryn/Oteryn-Game/blob/0ec9c91d46cdfb87b8881492ee904810b899fba4/apps/game-server/src/node/world_admission.rs#L123)
+The GPO-1 stages call the Game effect functions owned by ADM-G4R and shared by legacy `world.state.set`, `node.drain` and `world.restart`. GPO-1 owns its request, impact preview, job admission and stage receipts. ADM-G4R supplies `set_world_admission` for the admission transition. `node.drain` supplies the drain effect: it closes admission and reports the remaining sessions without ending them. The restart effect is pending. [ADM-G4R World admission function](https://github.com/Oteryn/Oteryn-Game/blob/0ec9c91d46cdfb87b8881492ee904810b899fba4/apps/game-server/src/node/world_admission.rs#L123)
 
 The host lifecycle contract requires a verified drain and save receipt before a separately authorized process transition. Its current delegation supports legacy `world.restart` and `node.drain`. GPO-1 restart needs a host executor and a delegation binding for its admitted job and exact stage evidence. [Host lifecycle delegation](../../../architecture/ADM-03_HOST_LIFECYCLE_CONTRACT.md#delegated-transition-authorization)
+
+### Stage executor
+
+Job admission stores the signed job plan and its stages in the same transaction as the maintenance job. A stage is still not authorized by that. Game control gives each stage its own authority with `game_admin_provision_stage_authority`, and the stage begins only while the shared GPO-0 checks hold: the preview and the approval of the R4 command are still valid, so a stage must begin within 30 minutes of the approval. No Game process calls `game_admin_provision_stage_authority` yet.
+
+The node of the plan looks for authorized stages every five seconds, runs at most the next stage of each job, and commits the effect together with its receipt. Before each effect it checks the exact node registration, the runtime revision, the owner epoch, the build and the open window. A changed fact is `ADM_PRECONDITION_FAILED`.
+
+| Stage | Effect |
+| --- | --- |
+| `close_admission` | Sets the World admission: `maintenance` for `ENTER_MAINTENANCE`, `closed` for `DRAIN` and `RESTART`. Admission that is already not open stays as it is. |
+| `drain` | Waits until no durable session of the World remains. It never ends a session. When its authority ends first, the decision is `ADM_EXPIRED` and the World stays closed. When the World was opened again, the decision is `ADM_PRECONDITION_FAILED`. |
+| `verify_readiness` | Succeeds only for current Channel readiness of the exact owner. |
+| `open_admission` | Sets the World admission to `open`. |
+| `save` | Refused with `ADM_UNKNOWN_OPERATION`: Game has no authoritative World save yet. |
+| `restart` | Refused with `ADM_UNKNOWN_OPERATION`: the host supervisor has no delegation for a maintenance job yet. |
+
+A refused stage stops the job. `RESTART` therefore ends today after its drain, with the World closed until a separate `EXIT_MAINTENANCE` or `world.state.set`. `world.save_now` stays refused for the same reason as `save`.
+
+The executor is off by default. An installation turns it on with `maintenance_stages_enabled = true` in the `[admin]` section of the node configuration, and with execution grants to the Game runtime role for `game_maintenance_stages_due_v1(uuid,uuid)`, `game_maintenance_stage_observe_v1(uuid,numeric)`, `game_maintenance_refuse_stage_v1(uuid,bigint,text,bigint,text)` and `game_lock_world_drain_population_v1(uuid,uuid)`.
+
+### Signed job plan
+
+The command signs its deferred job in three flat members of `params`, with the same meaning as in `guild.disband`. A command carries all three or none of them. A dry run may omit them: it returns the window and stage order from which the signer builds the plan. A second dry run with the members gives the `preview_digest` to approve. An execution without them is refused with `ADM_INVALID_PARAMS`.
+
+| Member | Meaning |
+| --- | --- |
+| `plan_expires_at` | End of the job, UTC RFC3339 in whole seconds with a literal `Z`. It is not before the envelope's `expires_at` and not after the window's end. |
+| `stage_ids` | One canonical UUIDv7 for each stage, all different, in stage order. |
+| `plan_digest` | SHA-256 over the RFC 8785 form of the plan, unpadded base64url. |
+
+The plan is a GPO-0 job plan (`contract`, `job_id`, `expires_at`, `stages`). `job_id` is derived from `stage_ids` as in [ADM-G12](adm-g12.md#deferred-job-identity). The execution uses it as `admin_operation_id`; a dry run must use another ID. Each stage has `deadline` equal to `plan_expires_at` and one target, the complete signed envelope `target` with its null members.
+
+| Action | Stage operations, in order | Stage permission |
+| --- | --- | --- |
+| `ENTER_MAINTENANCE` | `world.maintenance.close_admission` | `game.world.maintenance.set` |
+| `EXIT_MAINTENANCE` | `world.maintenance.verify_readiness`, `world.maintenance.open_admission` | `game.world.maintenance.set` |
+| `DRAIN` | `world.maintenance.close_admission`, `world.maintenance.drain` | `game.world.drain` |
+| `RESTART` | `world.maintenance.close_admission`, `world.maintenance.drain` | `game.world.drain` |
+| `RESTART`, continued | `world.maintenance.save`, `world.maintenance.restart`, `world.maintenance.verify_readiness` | `game.world.restart` |
+
+Stage `params` are exactly `action`, `maintenance_window_id`, `permission` and `readiness_ref` (null when the command has none). `expected_revision_digest` is the digest of a JSON array of strings. For the first stage it is `[world_id, maintenance_window_id, expected_runtime_revision, expected_owner_epoch, expected_build_revision, operation]`. The stages move the runtime revision and the owner epoch themselves, so for every later stage it is `[world_id, maintenance_window_id, expected_build_revision, operation]`. A later stage gets its custody proof from the receipts of the stages before it.
+
+Game rebuilds the plan on every dry run that carries the members and on every execution. A different digest or number of stages is `ADM_PREVIEW_STALE`. A missing member, a repeated stage ID, a wrong time or a wrong `admin_operation_id` is `ADM_INVALID_PARAMS`. The `plan_digest` of the `admitted` result is another value: it is the digest of the Game `MaintenancePlan`, which also lists the affected Channels.
+
+[Signed job plan vector](fixtures/gpo-1/world-maintenance-job-plan.v1.json) holds the dry run, its preview, the plan and the execution. It pins the signature and the plan only: its execution has empty `approvals`, so it is not an admissible R4 command, which also needs the [distinct approver](#adm-preview-and-job-admission-11). The execution in the older [signed fixtures](fixtures/gpo-1/world-maintenance-control.v1.json) has no job plan. It stays a valid signature vector, but Game no longer accepts that shape for an execution.
 
 ### Game-owned progress evidence
 

@@ -551,6 +551,11 @@ def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> by
     ).encode()
 
 
+def active_platform_base() -> dict | None:
+    """Without --platform-base the Premium Time offers of the active document stay."""
+    return json.loads(PLATFORM_OUT.read_bytes()) if PLATFORM_OUT.is_file() else None
+
+
 def write_platform_catalogue(document: bytes) -> None:
     if PLATFORM_OUT.is_file():
         previous = PLATFORM_OUT.read_bytes()
@@ -566,6 +571,7 @@ def write_platform_catalogue(document: bytes) -> None:
 
 
 def check(platform_base: dict | None = None) -> list[str]:
+    platform_base = platform_base or active_platform_base()
     catalogue = json.loads(OUT.read_text(encoding="utf-8"))
     items = admitted_items()
     errors = []
@@ -637,7 +643,8 @@ def main() -> int:
     parser.add_argument(
         "--platform-base",
         type=Path,
-        help="active Platform S-5 import to retain Premium Time offers from",
+        help="Platform S-5 import to take Premium Time offers from"
+        " (default: the committed Platform catalogue)",
     )
     parser.add_argument("--crystal-extract", nargs=2, type=Path, metavar=("LUA", "XML"))
     args = parser.parse_args()
@@ -656,7 +663,9 @@ def main() -> int:
         catalogue = with_house_offers(catalogue, placeable_items())
         OUT.write_text(json.dumps(catalogue, indent=2) + "\n", encoding="utf-8")
     platform_base = (
-        json.loads(args.platform_base.read_bytes()) if args.platform_base else None
+        json.loads(args.platform_base.read_bytes())
+        if args.platform_base
+        else active_platform_base()
     )
     if (
         args.canary

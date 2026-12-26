@@ -35,6 +35,16 @@ const MAINTENANCE: &str = include_str!(
 const MAINTENANCE_SCHEMA: &str = include_str!(
     "../../../../../docs/contracts/admin-control/v1/world.state.set.result.schema.json"
 );
+const DRAIN: &str = include_str!(
+    "../../../../../docs/contracts/admin-control/v1/vectors/phase-2/node.drain-valid.json"
+);
+const DRAIN_SCHEMA: &str =
+    include_str!("../../../../../docs/contracts/admin-control/v1/node.drain.result.schema.json");
+
+#[test]
+fn postgres_console_signed_drain_closes_admission_and_ends_no_session() -> TestResult {
+    postgres("adm_console_drain", drain)
+}
 
 #[test]
 fn postgres_console_signed_kick_v2_fences_only_current_generation_and_returns_receipt() -> TestResult
@@ -273,6 +283,67 @@ async fn maintenance(h: &Harness) -> TestResult {
     assert_eq!(wire["admin_operation_id"], revision);
     assert!(!revoked(h, &uuid(SESSION)).await?);
     probe_transport_replacement(h, Some(("OTR03", "World login is closed"))).await?;
+    Ok(())
+}
+
+async fn drain(h: &Harness) -> TestResult {
+    let mut console = Console::new(h, Operation::NodeDrain).await?;
+    let node = uuid_text(h.node.fact().node_id().as_bytes());
+    let admission = async || -> TestResult<Option<(String, String)>> {
+        Ok(sqlx::query_as(
+            "SELECT state,revision::text FROM admin_world_admission WHERE world_id=$1::text::uuid",
+        )
+        .bind(uuid(WORLD))
+        .fetch_optional(&h.pool)
+        .await?)
+    };
+
+    let mut preview = console.request(DRAIN).await?;
+    preview.target.node_id = Some(node.clone());
+    preview.dry_run = true;
+    let preview = console.deliver(preview).await?;
+    assert_eq!(preview["status"], "succeeded", "{preview}");
+    assert!(preview["result"].is_null());
+    assert_eq!(preview["effective_revision"], "0");
+    assert_eq!(preview["dry_run_preview"]["effects"][0]["id"], uuid(WORLD));
+    assert_eq!(admission().await?, None);
+    probe_transport_replacement(h, None).await?;
+
+    let mut command = console.request(DRAIN).await?;
+    command.target.node_id = Some(node.clone());
+    command.params["preview_digest"] = preview["dry_run_preview"]["digest"].clone();
+    let wire = console.deliver(command).await?;
+    let result = check_receipt(h, &wire, Operation::NodeDrain, DRAIN_SCHEMA, "node.drain").await?;
+    assert_eq!(
+        result,
+        &json!({"admission_closed":true,"gameplay_sealed":false,"sessions_remaining":1})
+    );
+    let closed = admission().await?;
+    assert_eq!(
+        closed,
+        Some((
+            "closed".to_owned(),
+            wire["admin_operation_id"]
+                .as_str()
+                .ok_or("missing command ID")?
+                .to_owned()
+        ))
+    );
+    assert!(!revoked(h, &uuid(SESSION)).await?);
+    probe_transport_replacement(h, Some(("OTR03", "World login is closed"))).await?;
+
+    // The preview saw the open World.
+    let mut stale = console.request(DRAIN).await?;
+    stale.target.node_id = Some(node.clone());
+    stale.params["preview_digest"] = preview["dry_run_preview"]["digest"].clone();
+    let refusal = console.deliver(stale).await?;
+    assert_eq!(refusal["error"]["code"], "ADM_PREVIEW_STALE");
+
+    let mut repeated = console.request(DRAIN).await?;
+    repeated.target.node_id = Some(node);
+    let wire = console.deliver(repeated).await?;
+    assert_eq!(wire["result"]["sessions_remaining"], 1);
+    assert_eq!(admission().await?, closed);
     Ok(())
 }
 

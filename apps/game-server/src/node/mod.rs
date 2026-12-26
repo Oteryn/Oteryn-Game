@@ -5,6 +5,8 @@
 pub mod admin_outfit_correction;
 mod admin_socket;
 #[cfg(test)]
+pub(crate) use admin_socket::messages::dispatch_messages_fixture;
+#[cfg(test)]
 pub(crate) use admin_socket::raid::{dispatch_fixture, tick_schedule_fixture};
 #[cfg(test)]
 pub(crate) use admin_socket::spawn::{
@@ -18,6 +20,7 @@ pub(crate) use admin_socket::execute_adm_g12_case;
 pub mod config;
 pub mod descriptor_facts;
 mod log_file;
+pub(crate) mod maintenance_stages;
 mod metrics_exporter;
 mod metrics_http;
 pub mod offline_admin;

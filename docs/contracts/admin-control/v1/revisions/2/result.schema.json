@@ -571,6 +571,13 @@
         "message_digest": {
           "type": "string"
         },
+        "plan_digest": {
+          "description": "Digest of the deferred job, once the request signs one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "rendered_message": {
           "type": "string"
         },
@@ -1678,7 +1685,11 @@
         "CURSOR_STALE",
         "DELETION_SCHEDULE_SUPERSEDED",
         "DELETION_STATUS_UNAVAILABLE",
+        "EVENT_CLEANUP_UNSAFE",
+        "EVENT_DEFINITION_UNAPPROVED",
         "EVENT_FAMILY_DENIED",
+        "EVENT_SCHEDULE_CONFLICT",
+        "EVENT_TRANSITION_INVALID",
         "EVIDENCE_CUT_INCOMPLETE",
         "INVALID_ITEM_DEFINITION",
         "INVENTORY_CAPACITY",
@@ -1695,7 +1706,8 @@
         "SESSION_OWNER_SUPERSEDED",
         "SESSION_TERMINATION_UNCONFIRMED",
         "TEMPLATE_STALE",
-        "WINDOW_OUTSIDE_RETENTION"
+        "WINDOW_OUTSIDE_RETENTION",
+        "WORLD_NOT_READY"
       ],
       "type": "string"
     },
@@ -1718,6 +1730,283 @@
         "retryable"
       ],
       "type": "object"
+    },
+    "EventAction": {
+      "enum": [
+        "START",
+        "STOP",
+        "CANCEL"
+      ],
+      "type": "string"
+    },
+    "EventChannelTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "owner_generation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id",
+        "owner_generation"
+      ],
+      "type": "object"
+    },
+    "EventControlResult": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "preview",
+              "type": "string"
+            },
+            "plan": {
+              "$ref": "#/$defs/EventPlan"
+            }
+          },
+          "required": [
+            "kind",
+            "plan"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "definition_revision": {
+              "type": "string"
+            },
+            "event_definition_id": {
+              "type": "string"
+            },
+            "event_instance_id": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "kind": {
+              "const": "transitioned",
+              "type": "string"
+            },
+            "new_state": {
+              "$ref": "#/$defs/EventState"
+            },
+            "old_state": {
+              "$ref": "#/$defs/EventState"
+            },
+            "state_revision": {
+              "type": "string"
+            },
+            "transitioned_at_ms": {
+              "type": "string"
+            },
+            "world_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "required": [
+            "kind",
+            "world_id",
+            "event_instance_id",
+            "event_definition_id",
+            "definition_revision",
+            "old_state",
+            "new_state",
+            "state_revision",
+            "transitioned_at_ms"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EventImpact": {
+      "description": "What a transition does to rewards or to spawned assets.",
+      "enum": [
+        "NONE"
+      ],
+      "type": "string"
+    },
+    "EventInstance": {
+      "additionalProperties": false,
+      "properties": {
+        "cancellable": {
+          "description": "Whether a CANCEL would have been accepted at `observed_at_ms`.",
+          "type": "boolean"
+        },
+        "channel_ids": {
+          "items": {
+            "$ref": "#/$defs/EnforcementId"
+          },
+          "type": "array"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "event_definition_id": {
+          "type": "string"
+        },
+        "event_instance_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "reset_epoch": {
+          "type": "string"
+        },
+        "schedule_window": {
+          "$ref": "#/$defs/EventScheduleWindow"
+        },
+        "state": {
+          "$ref": "#/$defs/EventState",
+          "description": "SCHEDULED or RUNNING. An ended or cancelled instance is not listed."
+        },
+        "state_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_instance_id",
+        "event_definition_id",
+        "definition_revision",
+        "state",
+        "schedule_window",
+        "state_revision",
+        "reset_epoch",
+        "channel_ids",
+        "cancellable"
+      ],
+      "type": "object"
+    },
+    "EventInstancePage": {
+      "additionalProperties": false,
+      "properties": {
+        "instances": {
+          "items": {
+            "$ref": "#/$defs/EventInstance"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_at_ms": {
+          "type": "string"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "world_id",
+        "observed_at_ms",
+        "instances"
+      ],
+      "type": "object"
+    },
+    "EventPlan": {
+      "additionalProperties": false,
+      "description": "The Game's frozen transition. It is the plan of the database owner, member for member.",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        },
+        "cleanup_impact": {
+          "$ref": "#/$defs/EventImpact"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "event_definition_id": {
+          "type": "string"
+        },
+        "event_instance_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "new_state": {
+          "$ref": "#/$defs/EventState"
+        },
+        "old_state": {
+          "$ref": "#/$defs/EventState"
+        },
+        "reset_epoch": {
+          "type": "string"
+        },
+        "reward_impact": {
+          "$ref": "#/$defs/EventImpact"
+        },
+        "risk_class": {
+          "$ref": "#/$defs/RiskClass"
+        },
+        "schedule_window": {
+          "$ref": "#/$defs/EventScheduleWindow"
+        },
+        "state_revision": {
+          "type": "string"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/EventChannelTarget"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "type": "array"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "action",
+        "risk_class",
+        "world_id",
+        "event_instance_id",
+        "event_definition_id",
+        "definition_revision",
+        "state_revision",
+        "reset_epoch",
+        "schedule_window",
+        "targets",
+        "old_state",
+        "new_state",
+        "reward_impact",
+        "cleanup_impact"
+      ],
+      "type": "object"
+    },
+    "EventScheduleWindow": {
+      "additionalProperties": false,
+      "description": "Unix milliseconds as canonical decimal strings.",
+      "properties": {
+        "ends_at_ms": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "type": "string"
+        },
+        "starts_at_ms": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "starts_at_ms",
+        "ends_at_ms"
+      ],
+      "type": "object"
+    },
+    "EventState": {
+      "enum": [
+        "SCHEDULED",
+        "RUNNING",
+        "CANCELLED"
+      ],
+      "type": "string"
     },
     "GmGrantResult": {
       "additionalProperties": false,
@@ -2327,6 +2616,177 @@
       ],
       "type": "object"
     },
+    "IncidentActivityEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string"
+        },
+        "event_type": {
+          "$ref": "#/$defs/IncidentActivityFamily"
+        },
+        "evidence_epoch": {
+          "type": "string"
+        },
+        "occurred_at": {
+          "type": "string"
+        },
+        "redaction": {
+          "$ref": "#/$defs/IncidentRedaction"
+        },
+        "restricted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IncidentRestrictedRefs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_revision": {
+          "type": "string"
+        },
+        "transition": {
+          "$ref": "#/$defs/IncidentActivityTransition"
+        }
+      },
+      "required": [
+        "event_id",
+        "event_type",
+        "transition",
+        "occurred_at",
+        "redaction",
+        "evidence_epoch",
+        "source_revision"
+      ],
+      "type": "object"
+    },
+    "IncidentActivityFamily": {
+      "enum": [
+        "sanction_transition",
+        "session_transition"
+      ],
+      "type": "string"
+    },
+    "IncidentActivityPage": {
+      "additionalProperties": false,
+      "properties": {
+        "covered_from": {
+          "type": "string"
+        },
+        "cut_state": {
+          "$ref": "#/$defs/IncidentCutState"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/IncidentActivityEvent"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "watermark": {
+          "$ref": "#/$defs/IncidentWatermark"
+        }
+      },
+      "required": [
+        "events",
+        "watermark",
+        "cut_state",
+        "covered_from"
+      ],
+      "type": "object"
+    },
+    "IncidentActivityTransition": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "STARTED",
+              "type": "string"
+            },
+            "session_generation": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "session_generation"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "ENDED",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "APPLIED",
+              "type": "string"
+            },
+            "sanction_kind": {
+              "$ref": "#/$defs/IncidentSanctionKind"
+            }
+          },
+          "required": [
+            "kind",
+            "sanction_kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "REVOKED",
+              "type": "string"
+            },
+            "sanction_kind": {
+              "$ref": "#/$defs/IncidentSanctionKind"
+            }
+          },
+          "required": [
+            "kind",
+            "sanction_kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "EXPIRED",
+              "type": "string"
+            },
+            "sanction_kind": {
+              "$ref": "#/$defs/IncidentSanctionKind"
+            }
+          },
+          "required": [
+            "kind",
+            "sanction_kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "IncidentCutState": {
       "enum": [
         "complete"
@@ -2405,6 +2865,19 @@
         "evidence_ref"
       ],
       "type": "object"
+    },
+    "IncidentSanctionKind": {
+      "enum": [
+        "ban_character",
+        "jail",
+        "mute",
+        "namelock",
+        "notation",
+        "staff_disconnect",
+        "staff_mute",
+        "staff_warning"
+      ],
+      "type": "string"
     },
     "IncidentTimelinePage": {
       "additionalProperties": false,
@@ -3836,6 +4309,12 @@
           "$ref": "#/$defs/DrainResult"
         },
         {
+          "$ref": "#/$defs/EventControlResult"
+        },
+        {
+          "$ref": "#/$defs/EventInstancePage"
+        },
+        {
           "$ref": "#/$defs/GmGrantResult"
         },
         {
@@ -3861,6 +4340,9 @@
         },
         {
           "$ref": "#/$defs/HouseModerationResult"
+        },
+        {
+          "$ref": "#/$defs/IncidentActivityPage"
         },
         {
           "$ref": "#/$defs/IncidentTimelinePage"
@@ -3960,6 +4442,9 @@
         },
         {
           "$ref": "#/$defs/SaveReceipt"
+        },
+        {
+          "$ref": "#/$defs/SessionRevocationStatus"
         },
         {
           "$ref": "#/$defs/StaffRenameResult"
@@ -4430,6 +4915,30 @@
       ],
       "type": "string"
     },
+    "RevokedOpenSession": {
+      "additionalProperties": false,
+      "properties": {
+        "character_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "control": {
+          "$ref": "#/$defs/SessionControl"
+        },
+        "session_generation": {
+          "type": "string"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "world_id",
+        "character_id",
+        "session_generation",
+        "control"
+      ],
+      "type": "object"
+    },
     "RevokedState": {
       "enum": [
         "revoked"
@@ -4740,11 +5249,103 @@
       ],
       "type": "object"
     },
+    "SessionControl": {
+      "enum": [
+        "connected",
+        "lost"
+      ],
+      "type": "string"
+    },
     "SessionGeneration": {
       "description": "A positive session generation, represented as a string to cover the full u64 range.",
       "maxLength": 20,
       "pattern": "^[1-9][0-9]*$",
       "type": "string"
+    },
+    "SessionRevocationCause": {
+      "description": "The Platform cause numbers of the revocation stream.",
+      "format": "uint8",
+      "maximum": 4,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "SessionRevocationState": {
+      "enum": [
+        "not_received",
+        "applied_release_pending",
+        "applied_no_revoked_session"
+      ],
+      "type": "string"
+    },
+    "SessionRevocationStatus": {
+      "additionalProperties": false,
+      "description": "Times are Unix milliseconds and generations are decimal, both as strings.",
+      "properties": {
+        "account_floor_generation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cause": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionRevocationCause"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effective_at_ms": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "native_security_generation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observed_at_ms": {
+          "type": "string"
+        },
+        "open_session": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RevokedOpenSession"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The revoked session of the account that is still open in the signed World."
+        },
+        "open_session_outside_scope": {
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/SessionRevocationState"
+        },
+        "stream_fresh": {
+          "type": "boolean"
+        },
+        "stream_last_read_at_ms": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "open_session_outside_scope",
+        "stream_fresh",
+        "observed_at_ms"
+      ],
+      "type": "object"
     },
     "Skill": {
       "additionalProperties": false,

@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EventInstancePage",
+  "type": "object",
+  "properties": {
+    "instances": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EventInstance"
+      },
+      "maxItems": 100
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "observed_at_ms": {
+      "type": "string"
+    },
+    "world_id": {
+      "$ref": "#/$defs/EnforcementId"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "world_id",
+    "observed_at_ms",
+    "instances"
+  ],
+  "$defs": {
+    "EnforcementId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "EventInstance": {
+      "type": "object",
+      "properties": {
+        "cancellable": {
+          "description": "Whether a CANCEL would have been accepted at `observed_at_ms`.",
+          "type": "boolean"
+        },
+        "channel_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EnforcementId"
+          }
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "event_definition_id": {
+          "type": "string"
+        },
+        "event_instance_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "reset_epoch": {
+          "type": "string"
+        },
+        "schedule_window": {
+          "$ref": "#/$defs/EventScheduleWindow"
+        },
+        "state": {
+          "description": "SCHEDULED or RUNNING. An ended or cancelled instance is not listed.",
+          "$ref": "#/$defs/EventState"
+        },
+        "state_revision": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "event_instance_id",
+        "event_definition_id",
+        "definition_revision",
+        "state",
+        "schedule_window",
+        "state_revision",
+        "reset_epoch",
+        "channel_ids",
+        "cancellable"
+      ]
+    },
+    "EventScheduleWindow": {
+      "description": "Unix milliseconds as canonical decimal strings.",
+      "type": "object",
+      "properties": {
+        "ends_at_ms": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        },
+        "starts_at_ms": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "starts_at_ms",
+        "ends_at_ms"
+      ]
+    },
+    "EventState": {
+      "type": "string",
+      "enum": [
+        "SCHEDULED",
+        "RUNNING",
+        "CANCELLED"
+      ]
+    }
+  }
+}

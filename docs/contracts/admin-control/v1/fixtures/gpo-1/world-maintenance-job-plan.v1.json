@@ -1,0 +1,298 @@
+{
+  "canonical_signed_utf8": {
+    "execution_request": "{\"actor\":{\"admin_id\":\"gpo-window-requester\",\"ip_hash\":\"fixture-operator\",\"mfa_at\":\"2099-01-01T00:00:05Z\",\"permission\":\"game.world.restart\",\"roles\":[\"game_operator\"],\"session_ref\":\"fixture-session\",\"step_up_at\":\"2099-01-01T00:00:05Z\"},\"admin_operation_id\":\"019b20b0-5ff0-73ad-b8ee-00f815076349\",\"approvals\":[],\"contract\":\"oteryn.admin-control.v1\",\"dry_run\":false,\"expires_at\":\"2099-01-01T00:05:05Z\",\"issued_at\":\"2099-01-01T00:00:05Z\",\"kind\":\"command\",\"nonce\":\"EBESExQVFhcYGRobHB0eIA\",\"operation\":\"world.maintenance.control\",\"operation_version\":1,\"params\":{\"action\":\"RESTART\",\"expected_build_revision\":\"0.1.0+ac52c0586270e526d53253754d965a860103e9bf\",\"expected_owner_epoch\":\"1\",\"expected_runtime_revision\":\"1\",\"maintenance_window_id\":\"0d000000-0000-7000-8000-000000000001\",\"plan_digest\":\"4bh4XQpBhuyoYeoeYECLnXDJezxCpC0SSrw_QSbDaRY\",\"plan_expires_at\":\"2099-01-01T01:00:00Z\",\"preview_digest\":\"9DgD4X0ZvoooErSwqAf80x4Gj7vKDj_JmsHpfGsD3A0\",\"readiness_ref\":null,\"stage_ids\":[\"019b20b0-5ff0-7000-8000-000000000301\",\"019b20b0-5ff0-7000-8000-000000000302\",\"019b20b0-5ff0-7000-8000-000000000303\",\"019b20b0-5ff0-7000-8000-000000000304\",\"019b20b0-5ff0-7000-8000-000000000305\"]},\"reason\":{\"code\":\"PLANNED_MAINTENANCE\",\"text\":\"Approved Game maintenance window\",\"ticket_ref\":\"GPO-1\"},\"request_id\":\"019b20b0-5ff0-7000-8000-0000000003f1\",\"risk_class\":\"R4\",\"signer_key_id\":\"gpo-job-plan-vector-ed25519\",\"target\":{\"account_ref\":null,\"character_id\":null,\"node_id\":\"2a020304-0506-7008-800a-0b0c0d0e0f2b\",\"world_id\":\"2a020304-0506-7008-800a-0b0c0d0e0f2a\"}}",
+    "preview_request": "{\"actor\":{\"admin_id\":\"gpo-window-requester\",\"ip_hash\":\"fixture-operator\",\"mfa_at\":\"2099-01-01T00:00:05Z\",\"permission\":\"game.world.restart\",\"roles\":[\"game_operator\"],\"session_ref\":\"fixture-session\",\"step_up_at\":\"2099-01-01T00:00:05Z\"},\"admin_operation_id\":\"0197b300-8000-7000-8000-000000000052\",\"approvals\":[],\"contract\":\"oteryn.admin-control.v1\",\"dry_run\":true,\"expires_at\":\"2099-01-01T00:05:05Z\",\"issued_at\":\"2099-01-01T00:00:05Z\",\"kind\":\"command\",\"nonce\":\"KSkpKSkpKSkpKSkpKSkpKQ\",\"operation\":\"world.maintenance.control\",\"operation_version\":1,\"params\":{\"action\":\"RESTART\",\"expected_build_revision\":\"0.1.0+ac52c0586270e526d53253754d965a860103e9bf\",\"expected_owner_epoch\":\"1\",\"expected_runtime_revision\":\"1\",\"maintenance_window_id\":\"0d000000-0000-7000-8000-000000000001\",\"plan_digest\":\"4bh4XQpBhuyoYeoeYECLnXDJezxCpC0SSrw_QSbDaRY\",\"plan_expires_at\":\"2099-01-01T01:00:00Z\",\"preview_digest\":null,\"readiness_ref\":null,\"stage_ids\":[\"019b20b0-5ff0-7000-8000-000000000301\",\"019b20b0-5ff0-7000-8000-000000000302\",\"019b20b0-5ff0-7000-8000-000000000303\",\"019b20b0-5ff0-7000-8000-000000000304\",\"019b20b0-5ff0-7000-8000-000000000305\"]},\"reason\":{\"code\":\"PLANNED_MAINTENANCE\",\"text\":\"Approved Game maintenance window\",\"ticket_ref\":\"GPO-1\"},\"request_id\":\"0197b300-8000-7000-8000-000000000051\",\"risk_class\":\"R4\",\"signer_key_id\":\"gpo-job-plan-vector-ed25519\",\"target\":{\"account_ref\":null,\"character_id\":null,\"node_id\":\"2a020304-0506-7008-800a-0b0c0d0e0f2b\",\"world_id\":\"2a020304-0506-7008-800a-0b0c0d0e0f2a\"}}"
+  },
+  "execution_request": {
+    "actor": {
+      "admin_id": "gpo-window-requester",
+      "ip_hash": "fixture-operator",
+      "mfa_at": "2099-01-01T00:00:05Z",
+      "permission": "game.world.restart",
+      "roles": [
+        "game_operator"
+      ],
+      "session_ref": "fixture-session",
+      "step_up_at": "2099-01-01T00:00:05Z"
+    },
+    "admin_operation_id": "019b20b0-5ff0-73ad-b8ee-00f815076349",
+    "approvals": [],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": false,
+    "expires_at": "2099-01-01T00:05:05Z",
+    "issued_at": "2099-01-01T00:00:05Z",
+    "kind": "command",
+    "nonce": "EBESExQVFhcYGRobHB0eIA",
+    "operation": "world.maintenance.control",
+    "operation_version": 1,
+    "params": {
+      "action": "RESTART",
+      "expected_build_revision": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "expected_owner_epoch": "1",
+      "expected_runtime_revision": "1",
+      "maintenance_window_id": "0d000000-0000-7000-8000-000000000001",
+      "plan_digest": "4bh4XQpBhuyoYeoeYECLnXDJezxCpC0SSrw_QSbDaRY",
+      "plan_expires_at": "2099-01-01T01:00:00Z",
+      "preview_digest": "9DgD4X0ZvoooErSwqAf80x4Gj7vKDj_JmsHpfGsD3A0",
+      "readiness_ref": null,
+      "stage_ids": [
+        "019b20b0-5ff0-7000-8000-000000000301",
+        "019b20b0-5ff0-7000-8000-000000000302",
+        "019b20b0-5ff0-7000-8000-000000000303",
+        "019b20b0-5ff0-7000-8000-000000000304",
+        "019b20b0-5ff0-7000-8000-000000000305"
+      ]
+    },
+    "reason": {
+      "code": "PLANNED_MAINTENANCE",
+      "text": "Approved Game maintenance window",
+      "ticket_ref": "GPO-1"
+    },
+    "request_id": "019b20b0-5ff0-7000-8000-0000000003f1",
+    "risk_class": "R4",
+    "signature": "hF7Ahyh5hbyQc6sBiPXn6Q-UbZkArAI7hyAHB2VW9b7LlL1wV3MEhCA6LS_I5yZqq5EibJ-sKrpWDCLFtjqzAA",
+    "signer_key_id": "gpo-job-plan-vector-ed25519",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": "2a020304-0506-7008-800a-0b0c0d0e0f2b",
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+    }
+  },
+  "plan": {
+    "contract": "oteryn.admin-effect-job.v1",
+    "expires_at": "2099-01-01T01:00:00Z",
+    "job_id": "019b20b0-5ff0-73ad-b8ee-00f815076349",
+    "stages": [
+      {
+        "deadline": "2099-01-01T01:00:00Z",
+        "expected_revision_digest": "_THXZILZgPH4kCZLcxUsbgPYPwIsQYJtWQny_c7KFvc",
+        "operation": "world.maintenance.close_admission",
+        "params": {
+          "action": "RESTART",
+          "maintenance_window_id": "0d000000-0000-7000-8000-000000000001",
+          "permission": "game.world.drain",
+          "readiness_ref": null
+        },
+        "stage_id": "019b20b0-5ff0-7000-8000-000000000301",
+        "targets": [
+          {
+            "account_ref": null,
+            "character_id": null,
+            "node_id": "2a020304-0506-7008-800a-0b0c0d0e0f2b",
+            "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+          }
+        ]
+      },
+      {
+        "deadline": "2099-01-01T01:00:00Z",
+        "expected_revision_digest": "N2CdxAxdCihDxQjij2Kqszjo2GLfOJVDt_LPpUJLEIg",
+        "operation": "world.maintenance.drain",
+        "params": {
+          "action": "RESTART",
+          "maintenance_window_id": "0d000000-0000-7000-8000-000000000001",
+          "permission": "game.world.drain",
+          "readiness_ref": null
+        },
+        "stage_id": "019b20b0-5ff0-7000-8000-000000000302",
+        "targets": [
+          {
+            "account_ref": null,
+            "character_id": null,
+            "node_id": "2a020304-0506-7008-800a-0b0c0d0e0f2b",
+            "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+          }
+        ]
+      },
+      {
+        "deadline": "2099-01-01T01:00:00Z",
+        "expected_revision_digest": "tKCPDnkBZ1pGvwELQ5Av_-i6VjOFyc8l5Gu3VThBG-w",
+        "operation": "world.maintenance.save",
+        "params": {
+          "action": "RESTART",
+          "maintenance_window_id": "0d000000-0000-7000-8000-000000000001",
+          "permission": "game.world.restart",
+          "readiness_ref": null
+        },
+        "stage_id": "019b20b0-5ff0-7000-8000-000000000303",
+        "targets": [
+          {
+            "account_ref": null,
+            "character_id": null,
+            "node_id": "2a020304-0506-7008-800a-0b0c0d0e0f2b",
+            "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+          }
+        ]
+      },
+      {
+        "deadline": "2099-01-01T01:00:00Z",
+        "expected_revision_digest": "yS0aKg434toBQZZ43vdTtBAm71FP9KzdQe3zvrHQmxA",
+        "operation": "world.maintenance.restart",
+        "params": {
+          "action": "RESTART",
+          "maintenance_window_id": "0d000000-0000-7000-8000-000000000001",
+          "permission": "game.world.restart",
+          "readiness_ref": null
+        },
+        "stage_id": "019b20b0-5ff0-7000-8000-000000000304",
+        "targets": [
+          {
+            "account_ref": null,
+            "character_id": null,
+            "node_id": "2a020304-0506-7008-800a-0b0c0d0e0f2b",
+            "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+          }
+        ]
+      },
+      {
+        "deadline": "2099-01-01T01:00:00Z",
+        "expected_revision_digest": "sYUc2oZ9UVoBend0LVEWlf4mXL-rpu2IKwNZ4Pk2FRI",
+        "operation": "world.maintenance.verify_readiness",
+        "params": {
+          "action": "RESTART",
+          "maintenance_window_id": "0d000000-0000-7000-8000-000000000001",
+          "permission": "game.world.restart",
+          "readiness_ref": null
+        },
+        "stage_id": "019b20b0-5ff0-7000-8000-000000000305",
+        "targets": [
+          {
+            "account_ref": null,
+            "character_id": null,
+            "node_id": "2a020304-0506-7008-800a-0b0c0d0e0f2b",
+            "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+          }
+        ]
+      }
+    ]
+  },
+  "preview": {
+    "contract": "oteryn.admin-effect-preview.v1",
+    "impact": {
+      "kind": "world_maintenance",
+      "plan": {
+        "action": "RESTART",
+        "build_revision": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+        "channels": [
+          {
+            "active_sessions": 0,
+            "admission_revision": null,
+            "admission_state": "open",
+            "channel_id": "2b020304-0506-7008-800a-0b0c0d0e0f2b",
+            "node_id": "01020304-0506-7008-800a-0b0c0d0e0f01",
+            "ready": true,
+            "reconnecting_sessions": 1,
+            "registration_revision": "1",
+            "runtime_revision": "1",
+            "scope_ownership_generation": "1"
+          }
+        ],
+        "node_id": "01020304-0506-7008-800a-0b0c0d0e0f01",
+        "stages": [
+          {
+            "deadline_unix_us": "4070995200000000",
+            "permission": "game.world.drain",
+            "stage": "close_admission"
+          },
+          {
+            "deadline_unix_us": "4070995200000000",
+            "permission": "game.world.drain",
+            "stage": "drain"
+          },
+          {
+            "deadline_unix_us": "4070995200000000",
+            "permission": "game.world.restart",
+            "stage": "save"
+          },
+          {
+            "deadline_unix_us": "4070995200000000",
+            "permission": "game.world.restart",
+            "stage": "restart"
+          },
+          {
+            "deadline_unix_us": "4070995200000000",
+            "permission": "game.world.restart",
+            "stage": "verify_readiness"
+          }
+        ],
+        "window": {
+          "ends_at_unix_us": "4070995200000000",
+          "starts_at_unix_us": "4070908800000000",
+          "window_id": "0d000000-0000-7000-8000-000000000001"
+        },
+        "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+      }
+    },
+    "intent_digest": "WrKPY4a_jOyFmhy33iVBr8Ps2LrlibLR98d0PpGCy08",
+    "operation": "world.maintenance.control",
+    "operation_version": 1,
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": "2a020304-0506-7008-800a-0b0c0d0e0f2b",
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+    }
+  },
+  "preview_request": {
+    "actor": {
+      "admin_id": "gpo-window-requester",
+      "ip_hash": "fixture-operator",
+      "mfa_at": "2099-01-01T00:00:05Z",
+      "permission": "game.world.restart",
+      "roles": [
+        "game_operator"
+      ],
+      "session_ref": "fixture-session",
+      "step_up_at": "2099-01-01T00:00:05Z"
+    },
+    "admin_operation_id": "0197b300-8000-7000-8000-000000000052",
+    "approvals": [],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": true,
+    "expires_at": "2099-01-01T00:05:05Z",
+    "issued_at": "2099-01-01T00:00:05Z",
+    "kind": "command",
+    "nonce": "KSkpKSkpKSkpKSkpKSkpKQ",
+    "operation": "world.maintenance.control",
+    "operation_version": 1,
+    "params": {
+      "action": "RESTART",
+      "expected_build_revision": "0.1.0+ac52c0586270e526d53253754d965a860103e9bf",
+      "expected_owner_epoch": "1",
+      "expected_runtime_revision": "1",
+      "maintenance_window_id": "0d000000-0000-7000-8000-000000000001",
+      "plan_digest": "4bh4XQpBhuyoYeoeYECLnXDJezxCpC0SSrw_QSbDaRY",
+      "plan_expires_at": "2099-01-01T01:00:00Z",
+      "preview_digest": null,
+      "readiness_ref": null,
+      "stage_ids": [
+        "019b20b0-5ff0-7000-8000-000000000301",
+        "019b20b0-5ff0-7000-8000-000000000302",
+        "019b20b0-5ff0-7000-8000-000000000303",
+        "019b20b0-5ff0-7000-8000-000000000304",
+        "019b20b0-5ff0-7000-8000-000000000305"
+      ]
+    },
+    "reason": {
+      "code": "PLANNED_MAINTENANCE",
+      "text": "Approved Game maintenance window",
+      "ticket_ref": "GPO-1"
+    },
+    "request_id": "0197b300-8000-7000-8000-000000000051",
+    "risk_class": "R4",
+    "signature": "JAFh-WUzhLfFqXnHQvWwhyMVRXzWM8BZbUIP5xAK0x715uVK6EVKN3bRCi8KKElMNcjlSIdD8HPk9HI9zrGBCQ",
+    "signer_key_id": "gpo-job-plan-vector-ed25519",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": "2a020304-0506-7008-800a-0b0c0d0e0f2b",
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+    }
+  },
+  "trusted_signers": [
+    {
+      "key_id": "gpo-job-plan-vector-ed25519",
+      "public_key": "4oqJcHUzMr1y_vQT5rCy7xtKrdp6osFB8jNxKmh2s1E"
+    }
+  ]
+}

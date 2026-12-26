@@ -307,6 +307,7 @@ async fn exercise(database: &Database, scenario: Scenario) -> TestResult {
             true,
             false,
             false,
+            false,
             None,
         )),
         &stop,

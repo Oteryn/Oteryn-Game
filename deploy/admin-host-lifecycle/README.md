@@ -208,6 +208,33 @@ enqueue (for example, the host has rebooted since submission).
 Use the attempt UUID recorded in `game_node_bootstrap_authorizations.host_start_attempt`
 for that binding. A quiescent unit alone cannot establish the outcome.
 
+## Host relay
+
+`oteryn-host-relay` connects Platform with the supervisor socket. It only calls
+out: it asks Platform for the pending command of its `host_id`, passes the
+received bytes to the supervisor and returns the signed receipt unchanged,
+signed refusals included. It holds no signing key and no state. Platform
+repeats a command until it has the receipt, and the supervisor answers a
+repeated command from its journal.
+
+The relay is off by default. Without `enabled = true` in
+`/etc/oteryn/host-relay/relay.toml` it reads nothing else and exits
+successfully. To install it on a test or staging host:
+
+1. Create the account and group `oteryn-host-relay`. Set `relay_uid`,
+   `relay_gid` and `relay_cgroup = "/system.slice/oteryn-host-relay.service"`
+   in the supervisor inventory.
+2. Install `oteryn-host-relay.toml.template` as `relay.toml`. It names the
+   Platform origin, the `host_id`, the supervisor's receipt public key and the
+   client certificate whose DNS name Platform binds to this `host_id`. Use a
+   certificate that serves no other purpose. The private key must not be
+   writable by the group or accessible to others.
+3. Install `oteryn-host-relay.service`, set `enabled = true` and start it.
+
+A refused configuration ends the service with status 3 and no restart. After a
+failed attempt the relay waits up to 60 seconds and logs `host_relay_failed`
+once for each change of the failing step.
+
 ## PostgreSQL socket qualification
 
 With PostgreSQL listening, run the probe as a separate transient service
@@ -456,8 +483,8 @@ detect a delegated request that was signed as a direct one.
   cannot establish the current drain generation or saved revision. The
   deferred-stage reader checks the admitted plan, authorization revision and
   current owner without closing or reissuing a Game stage.
-- No runtime issues the drain receipt: `node.drain`, `world.save_now` and
-  `world.restart` are not active node operations yet. `stop`, `restart` and
+- No runtime issues the drain receipt: `node.drain` is active, but
+  `world.save_now` and `world.restart` are not active node operations yet. `stop`, `restart` and
   `deploy` stay refused on an installed host until they are.
 - No ADM-01 path issues a host delegation yet. Host audit export also remains
   pending. Real infrastructure provisioning is outside ADM-03.

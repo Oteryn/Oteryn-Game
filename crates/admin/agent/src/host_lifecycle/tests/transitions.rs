@@ -314,7 +314,9 @@ impl Bench {
         Ok(value)
     }
 
+    /// Sign the draft as a command of its own: a refused command id is never usable again.
     pub fn sign(&self, mut value: serde_json::Value) -> Result<Vec<u8>, WireError> {
+        value["command_id"] = json!(Uuid::now_v7());
         value["signature"] = sign(&value, &self.authority.signer)?.into();
         Ok(serde_json::to_vec(&value)?)
     }
@@ -578,7 +580,8 @@ async fn a_changed_host_or_action_invalidates_the_preview() -> Result<(), WireEr
     assert!(stale(&outcome), "{outcome:?}");
     host.sessions.set(0);
     host.unit.replace(UnitState::Running("invocation-9".into()));
-    let outcome = bench.send(&mut state, &host, &sessions).await;
+    let reissued = bench.sign(parse_json(&sessions)?)?;
+    let outcome = bench.send(&mut state, &host, &reissued).await;
     assert!(stale(&outcome), "{outcome:?}");
     host.unit.replace(UnitState::Running("invocation-1".into()));
 

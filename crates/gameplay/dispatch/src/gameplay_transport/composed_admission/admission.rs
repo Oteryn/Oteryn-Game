@@ -223,6 +223,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     _ => Unavailable,
                 })?;
+            // A client that cannot offer the in-game vocation choice would strand a Character that
+            // has no other way to get one. Clients with the capability cost no read here.
+            if !attempt.supported_capabilities.contains(
+                &oteryn_protocol_oteryn::tutorial_vocation::CAPABILITY_TUTORIAL_VOCATION_V1,
+            ) && budget
+                .retry_unavailable(async || {
+                    settle_admission_step(
+                        self.root
+                            .vocation_choice_pending(
+                                *attempt.character_id.as_bytes(),
+                                *self.world_id.as_bytes(),
+                            )
+                            .await,
+                    )
+                })
+                .await?
+                .map_err(|reason| refuse_permanently("vocation_choice", reason))?
+            {
+                return Err(Classified(N8::AdmissionCapabilityRequired));
+            }
             // LOOP-MAP-1: initialize selection and home-spawn factors before a player is admitted.
             // Its epoch pass takes the shared holder too, so a busy holder is retried (DEFLAKE-3);
             // stored World pins that this node can never match are refused at once.

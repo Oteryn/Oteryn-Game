@@ -72,3 +72,54 @@ closed!(IncidentTimelinePage {
     cut_state: IncidentCutState,
     next_cursor: Option<String>,
 });
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum IncidentActivityFamily {
+    SanctionTransition,
+    SessionTransition,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum IncidentSanctionKind {
+    BanCharacter,
+    Jail,
+    Mute,
+    Namelock,
+    Notation,
+    StaffDisconnect,
+    StaffMute,
+    StaffWarning,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "UPPERCASE", deny_unknown_fields)]
+pub enum IncidentActivityTransition {
+    Started { session_generation: String },
+    Ended {},
+    Applied { sanction_kind: IncidentSanctionKind },
+    Revoked { sanction_kind: IncidentSanctionKind },
+    Expired { sanction_kind: IncidentSanctionKind },
+}
+
+closed!(IncidentActivityEvent {
+    event_id: String,
+    event_type: IncidentActivityFamily,
+    transition: IncidentActivityTransition,
+    occurred_at: String,
+    redaction: IncidentRedaction,
+    evidence_epoch: String,
+    source_revision: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    restricted: Option<IncidentRestrictedRefs>,
+});
+
+closed!(IncidentActivityPage {
+    events: Vec<IncidentActivityEvent>,
+    watermark: IncidentWatermark,
+    cut_state: IncidentCutState,
+    // Also tells an empty page from an empty receipt timeline.
+    covered_from: String,
+    next_cursor: Option<String>,
+});

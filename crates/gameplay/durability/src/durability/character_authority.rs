@@ -1,13 +1,16 @@
 //! Canonical first-slice Character owner/world authority.
 mod bootstrap_character;
 mod creation_integrity;
+pub mod creation_policy;
 
 use crate::durability::db::commit_semantic_read;
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
 use super::{DurabilityError, DurabilityRoot};
 use crate::admission_evidence::{Facts, Request, Response, decode_response};
-use crate::character_bootstrap_intent::{CharacterBootstrapIntentV1, CharacterInterpretationV1};
+use crate::character_bootstrap_intent::{
+    BootstrapVersion, CharacterBootstrapIntentV1, CharacterInterpretationV1,
+};
 use crate::character_recovery_fence::{
     CharacterRecoveryFenceV1, CharacterRecoveryTransition, SealedCharacterRecoveryFence,
     recovery_record_digest,
@@ -186,14 +189,42 @@ pub(super) async fn starter_revision_is_current_or_registered(
         .bind(world).bind(starter).fetch_one(&mut **tx).await?)
 }
 
+/// Whether a stored receipt answers an operation of `version`. Version 5 and the retired
+/// version 3 have the same binding layout, so only a receipt that holds 5 answers version 5.
+/// `NULL` is a receipt from before migration 5239 or from an older binary.
+fn committed_as(
+    row: &sqlx::postgres::PgRow,
+    version: BootstrapVersion,
+) -> std::result::Result<bool, DurabilityError> {
+    let stored: Option<i16> = row.try_get("intent_contract_version")?;
+    let without = i16::from(BootstrapVersion::WithoutVocation.number());
+    Ok((stored == Some(without)) == (version == BootstrapVersion::WithoutVocation))
+}
+
 impl DurabilityRoot {
-    /// Reconcile an uncertain bootstrap outcome by its operation identity alone,
-    /// without re-authorizing: the committed result, or `None` if nothing
-    /// committed. An expired intent can therefore still be reconciled.
+    /// [`Self::reconcile_character_bootstrap_version`] for contract version 4.
     pub async fn reconcile_character_bootstrap(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         operation_id: [u8; 16],
+    ) -> Result<Option<CharacterAuthorityRecord>> {
+        self.reconcile_character_bootstrap_version(
+            authority,
+            operation_id,
+            BootstrapVersion::WithVocation,
+        )
+        .await
+    }
+
+    /// Reconcile an uncertain bootstrap outcome by its operation identity and
+    /// contract version, without re-authorizing: the committed result, or `None`
+    /// if nothing committed. An expired intent can therefore still be reconciled.
+    /// An operation committed in the other version is a conflict.
+    pub async fn reconcile_character_bootstrap_version(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        operation_id: [u8; 16],
+        version: BootstrapVersion,
     ) -> Result<Option<CharacterAuthorityRecord>> {
         if !uuid_v7_shape(&operation_id) {
             return Err(CharacterAuthorityError::Rejected);
@@ -202,9 +233,12 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            let row = sqlx::query("SELECT o.account_id::text, o.world_id::text, o.character_id::text, o.event_id::text, o.transaction_id::text FROM game_character_operation_receipts o WHERE o.operation_id = encode($1, 'hex')::uuid")
+            let row = sqlx::query("SELECT o.account_id::text, o.world_id::text, o.character_id::text, o.event_id::text, o.transaction_id::text, o.intent_contract_version FROM game_character_operation_receipts o WHERE o.operation_id = encode($1, 'hex')::uuid")
                 .bind(operation_id.as_slice()).fetch_optional(&mut *tx).await?;
             let record = match row {
+                Some(row) if !committed_as(&row, version)? => {
+                    return Ok(Err(CharacterAuthorityError::Conflict));
+                }
                 Some(row) => Some(read_record_row(&row, uuid_text(row.try_get("account_id")?)?, uuid_text(row.try_get("world_id")?)?)?),
                 None => None,
             };

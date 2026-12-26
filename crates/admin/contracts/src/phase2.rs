@@ -93,6 +93,12 @@ bounded_text!(StaffNote, 1, 1024);
 mod backup;
 pub use backup::*;
 
+impl MessageText {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// Exact nonnegative amount or count, including values outside JSON's safe integer range.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[schemars(!try_from)]

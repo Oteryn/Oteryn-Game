@@ -338,7 +338,7 @@ fn store_error(error: RaidStoreError) -> Reply {
     }
 }
 
-fn auth_error(error: AuthorityError) -> Reply {
+pub(super) fn auth_error(error: AuthorityError) -> Reply {
     match error {
         AuthorityError::Forbidden => refused(E::AdmForbidden),
         AuthorityError::Expired => refused(E::AdmExpired),
@@ -385,6 +385,7 @@ pub(crate) async fn dispatch_fixture(
         raid: Some(context),
         staff_rename_recovery: None,
         value_changes: None,
+        messages: None,
     };
     h.root.await_ready().await?;
     Ok(super::execute(&h.root, &scope, envelope).await)
