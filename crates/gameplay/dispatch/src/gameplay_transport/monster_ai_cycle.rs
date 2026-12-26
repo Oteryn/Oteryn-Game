@@ -920,14 +920,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             &super::monster_profile_cycle::native_think_root(content),
                             &revisions,
                             &candidates,
-                            |key| {
-                                !matches!(
-                                    key,
-                                    "oteryn:creature.outburst"
-                                        | "oteryn:creature.omrafir"
-                                        | "oteryn:creature.gaz_haragoth"
-                                )
-                            },
+                            |key| !AI.callbacks.contains(&key),
                         ))
                         .await;
                     (
@@ -2503,4 +2496,26 @@ mod tests {
         assert_eq!(think_candidates(&runtime, &states, 0, &targets).len(), 1);
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AiContent {
+    callbacks: Vec<&'static str>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static AI: std::sync::LazyLock<AiContent> = std::sync::LazyLock::new(|| {
+    let content: AiContent = serde_json::from_str(include_str!(
+        "../../../../../content/encounters/think-callbacks.json"
+    ))
+    .expect("invalid encounters/think-callbacks content");
+
+    content
+});
+
+#[test]
+fn load_ai_content() {
+    assert!(!AI.callbacks.is_empty());
 }

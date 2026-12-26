@@ -4,20 +4,57 @@
 use crate::durability::activity_handoff::boss_room::BossRoomDefinition;
 
 pub(super) fn matches_source_policy(definition: &BossRoomDefinition) -> bool {
-    const MAGMA: &str = "oteryn:creature.magma_bubble";
-    const TIMIRA: &str = "oteryn:creature.timira_the_many_headed";
-    let expected_creature = match definition.boss_key.as_str() {
-        "oteryn:boss.magma_bubble" => MAGMA,
-        "oteryn:boss.timira_the_many_headed" => TIMIRA,
-        _ => return !matches!(definition.boss_creature_key.as_str(), MAGMA | TIMIRA),
+    let Some(&(_, expected_creature)) = LEVERS
+        .bosses
+        .iter()
+        .find(|&&(boss, _)| definition.boss_key == boss)
+    else {
+        return !LEVERS
+            .bosses
+            .iter()
+            .any(|&(_, creature)| definition.boss_creature_key == creature);
     };
     let policy = &definition.policy;
     definition.boss_creature_key == expected_creature
-        && policy.minimum_level == 250
-        && policy.minimum_players == 1
-        && policy.maximum_players == 5
-        && definition.lever_positions.len() == 5
-        && policy.cooldown_ms == 72_000_000
-        && policy.time_limit_ms == 1_200_000
-        && definition.after_kill_ms == 60_000
+        && policy.minimum_level == LEVERS.minimum_level
+        && policy.minimum_players == LEVERS.minimum_players
+        && policy.maximum_players == LEVERS.maximum_players
+        && definition.lever_positions.len() == LEVERS.maximum_players
+        && policy.cooldown_ms == LEVERS.cooldown_ms
+        && policy.time_limit_ms == LEVERS.time_limit_ms
+        && definition.after_kill_ms == LEVERS.after_kill_ms
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LeversContent {
+    bosses: [(&'static str, &'static str); 2],
+    minimum_level: u32,
+    minimum_players: usize,
+    maximum_players: usize,
+    cooldown_ms: u64,
+    time_limit_ms: u64,
+    after_kill_ms: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static LEVERS: std::sync::LazyLock<LeversContent> = std::sync::LazyLock::new(|| {
+    let content: LeversContent = serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/staged-levers.json"
+    ))
+    .expect("invalid encounters/staged-levers content");
+    assert!(
+        content.minimum_players > 0
+            && content.minimum_players <= content.maximum_players
+            && content.time_limit_ms > 0
+            && content.cooldown_ms > 0
+            && content.after_kill_ms > 0
+    );
+    content
+});
+
+#[test]
+fn load_levers_content() {
+    assert_ne!(LEVERS.bosses[0], LEVERS.bosses[1]);
 }

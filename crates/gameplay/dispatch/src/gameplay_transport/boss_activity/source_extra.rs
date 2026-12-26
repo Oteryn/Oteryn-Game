@@ -13,10 +13,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         request: &ActivityEnterRequest,
         wire: [u8; 32],
     ) -> Result<Result<Option<QualifiedBossPadPrefix>, ActivityRefusal>, ()> {
-        if !matches!(
-            definition.boss_key.as_str(),
-            "oteryn:boss.goshnar_s_hatred" | "oteryn:boss.outburst"
-        ) {
+        if !PADS.bosses.contains(&definition.boss_key.as_str()) {
             return Ok(Ok(None));
         }
         if !(definition.policy.minimum_players..=definition.policy.maximum_players)
@@ -211,4 +208,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Ok(prefix.refusal())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PadsContent {
+    bosses: Vec<&'static str>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PADS: std::sync::LazyLock<PadsContent> = std::sync::LazyLock::new(|| {
+    let content: PadsContent = serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/extra-pads.json"
+    ))
+    .expect("invalid encounters/extra-pads content");
+
+    content
+});
+
+#[test]
+fn load_pads_content() {
+    assert!(!PADS.bosses.is_empty());
 }

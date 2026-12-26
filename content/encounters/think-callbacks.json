@@ -1,0 +1,7 @@
+{
+  "callbacks": [
+    "oteryn:creature.outburst",
+    "oteryn:creature.omrafir",
+    "oteryn:creature.gaz_haragoth"
+  ]
+}

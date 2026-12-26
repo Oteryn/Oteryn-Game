@@ -251,14 +251,11 @@ fn pity_loot_table(
 }
 
 fn phosphorus_loot_table(table: &LootTableDefinition, level: u8) -> Option<LootTableDefinition> {
-    if level < 5 {
+    if level < PHOSPHORUS.drops[0].1 {
         return None;
     }
     let mut table = table.clone();
-    for (key, minimum, probability_ppm) in [
-        ("oteryn:item.tibia.i54640", 5, 200_000),
-        ("oteryn:item.tibia.i54651", 15, 3_000),
-    ] {
+    for (key, minimum, probability_ppm) in PHOSPHORUS.drops {
         if level >= minimum {
             table.entries.push(LootTableEntry {
                 item: LootDefinitionRef::new("Item", key, "definition-r1"),
@@ -273,8 +270,9 @@ fn phosphorus_loot_table(table: &LootTableDefinition, level: u8) -> Option<LootT
 }
 
 fn roll_phosphorus_sigil(death: [u8; 16], character: [u8; 16], level: u8) -> bool {
-    let chance = 12_500 + u64::from(level.saturating_sub(25)) * 500;
-    level >= 25
+    let chance = PHOSPHORUS.base_ppm
+        + u64::from(level.saturating_sub(PHOSPHORUS.sigil_minimum)) * PHOSPHORUS.step_ppm;
+    level >= PHOSPHORUS.sigil_minimum
         && oteryn_gameplay_items::reward_bag::reward_bag_bounded_draw(
             death, 0, character, b'A', 1_000_000,
         )
@@ -699,4 +697,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _ = entry.boss_reward_plan.set(plan);
         Ok(true)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PhosphorusContent {
+    drops: [(&'static str, u8, u32); 2],
+    sigil_minimum: u8,
+    base_ppm: u64,
+    step_ppm: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PHOSPHORUS: std::sync::LazyLock<PhosphorusContent> = std::sync::LazyLock::new(|| {
+    let content: PhosphorusContent = serde_json::from_str(include_str!(
+        "../../../../../content/loot/phosphorus-rewards.json"
+    ))
+    .expect("invalid loot/phosphorus-rewards content");
+    assert!(content.drops[0].1 <= content.drops[1].1);
+    content
+});
+
+#[test]
+fn load_phosphorus_content() {
+    assert!(PHOSPHORUS.drops.iter().all(|r| r.2 <= 1_000_000));
 }
