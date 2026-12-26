@@ -31,6 +31,8 @@ mod ground;
 #[path = "consume_transform_planting.rs"]
 mod planting;
 mod encounter_item;
+mod mimar;
+mod personal;
 mod talisman;
 mod watering;
 mod world_contribution;

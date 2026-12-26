@@ -1074,6 +1074,7 @@ fn room_lever(callback: &Callback) -> Option<SourceBossLever> {
             BossCharge::Kill | BossCharge::Room => 0,
         },
         replaces: false,
+        at_kill: false,
         max_party: u8::try_from(encounter.players.len()).ok()?,
         gate: room
             .gate
@@ -1115,6 +1116,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             creature: charge.creature,
                             cooldown_s: charge.cooldown_s,
                             replaces: charge.replaces,
+                            at_kill: true,
                             max_party: 1,
                             gate: None,
                         }),
@@ -1176,6 +1178,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     creature: call.creature,
                     cooldown_s: call.cooldown_s,
                     replaces: false,
+                    at_kill: false,
                     max_party: 1,
                     gate: None,
                 }),

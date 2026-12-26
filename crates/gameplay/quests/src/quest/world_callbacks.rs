@@ -36,6 +36,8 @@ const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
 pub const MAX_EFFECTS: usize = 8;
+/// So many rows may share one selector, each for a part of what a player can bring to it.
+const MAX_SELECTOR_PEERS: usize = 16;
 pub const MAX_SELECTOR_POSITIONS: usize = 8;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -1680,12 +1682,43 @@ pub(super) fn shared_definition_target(callbacks: &[Callback]) -> Option<(&str, 
     None
 }
 
+/// Whether two rows of one selector never answer the same use.
+fn answer_apart(peer: &Callback, callback: &Callback) -> bool {
+    let coffin_pair = peer.vampire_coffin_fallback() == Some(callback.key.as_str())
+        || callback.vampire_coffin_fallback() == Some(peer.key.as_str());
+    let separate_mounds = spike_mound::chances(peer)
+        .zip(spike_mound::chances(callback))
+        .is_some_and(|(a, b)| a.end() < b.start() || b.end() < a.start());
+    let distinct_live_appearances = peer
+        .effects
+        .source_appearance
+        .zip(callback.effects.source_appearance)
+        .is_some_and(|(first, second)| first != second);
+    coffin_pair
+        || effects::disjoint_operands(peer, callback)
+        || separate_mounds
+        || distinct_live_appearances
+        || random_outcome::paired(peer, callback)
+        || harm::separate_bands(peer, callback)
+        || target_range::separate_targets(peer, callback)
+        || phase::exclusive(peer, callback)
+        || puzzle::distinct_forms(peer, callback)
+        || civic_alternatives(peer, callback)
+        || phase::disjoint(peer, callback)
+        || phase::hoard_reentry_pair(peer, callback)
+        || guarded_routes::disjoint(callback, peer)
+        || (selector_gates::disjoint(peer, callback)
+            && selector_partitions::disjoint(peer, callback))
+}
+
 fn validate_entry_ownership<'a>(
     callback: &Callback,
     peers: impl Iterator<Item = &'a Callback>,
 ) -> Result<(), String> {
     for peer in peers {
-        if shares_ownership(callback, peer) || shares_event(callback, peer) {
+        // The runtime tells rows of one selector apart by the same rules as within one file.
+        let apart = callback.selector == peer.selector && answer_apart(peer, callback);
+        if shares_ownership(callback, peer) || (shares_event(callback, peer) && !apart) {
             return Err(format!(
                 "callback {} conflicts with {}",
                 callback.key, peer.key
@@ -1878,36 +1911,10 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
         ))
         .map_err(|error| error.to_string())?;
         let peers = selectors.entry(selector).or_default();
-        let rival = if peers.len() >= MAX_EFFECTS {
+        let rival = if peers.len() >= MAX_SELECTOR_PEERS {
             peers.first()
         } else {
-            peers.iter().find(|&peer| {
-                let coffin_pair = peer.vampire_coffin_fallback() == Some(callback.key.as_str())
-                    || callback.vampire_coffin_fallback() == Some(peer.key.as_str());
-                let separate_mounds = spike_mound::chances(peer)
-                    .zip(spike_mound::chances(callback))
-                    .is_some_and(|(a, b)| a.end() < b.start() || b.end() < a.start());
-                let distinct_live_appearances = peer
-                    .effects
-                    .source_appearance
-                    .zip(callback.effects.source_appearance)
-                    .is_some_and(|(first, second)| first != second);
-                !coffin_pair
-                    && !effects::disjoint_operands(peer, callback)
-                    && !separate_mounds
-                    && !distinct_live_appearances
-                    && !random_outcome::paired(peer, callback)
-                    && !harm::separate_bands(peer, callback)
-                    && !target_range::separate_targets(peer, callback)
-                    && !phase::exclusive(peer, callback)
-                    && !puzzle::distinct_forms(peer, callback)
-                    && !civic_alternatives(peer, callback)
-                    && !phase::disjoint(peer, callback)
-                    && !phase::hoard_reentry_pair(peer, callback)
-                    && !guarded_routes::disjoint(callback, peer)
-                    && !(selector_gates::disjoint(peer, callback)
-                        && selector_partitions::disjoint(peer, callback))
-            })
+            peers.iter().find(|&&peer| !answer_apart(peer, callback))
         };
         if let Some(rival) = rival {
             return Err(format!(

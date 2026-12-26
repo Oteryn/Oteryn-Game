@@ -4,6 +4,7 @@
 //! A creature looks for an enemy only while it perceives a player, so nobody pays for a fight
 //! that nobody sees, and it looks in the areas around it and not at the whole Channel.
 use super::near_players::NearPlayers;
+use super::profile_schedule::ScheduleList;
 use super::targeting::{self, TargetCandidate};
 use super::*;
 use crate::foundation::ChannelRuntimeV1;
@@ -99,19 +100,33 @@ impl CreatureAiTable {
         }
     }
 
-    /// Takes the spells meant for a creature out of `proposals`; [`Self::take_creature_casts`]
-    /// hands them to their owner.
+    /// Hands the spells that may hit a creature to their owner, by [`Self::take_creature_casts`].
+    /// Crystal combat.cpp:542-560: an area hits the players and the creatures on it, whomever the
+    /// monster aimed at. So a spell stays in `proposals`, whose owner hits the players, when the
+    /// monster fights players, and one aimed at a player goes to the creatures too.
     pub(super) fn set_creature_casts_aside(
         &mut self,
         actor: ExactActorRef,
         proposals: &mut Vec<ProfileAbilityProposal>,
     ) {
-        let (aside, kept) = std::mem::take(proposals)
-            .into_iter()
-            .partition::<Vec<_>, _>(|proposal: &ProfileAbilityProposal| {
-                self.is_companion(proposal.target) || self.are_enemies(actor, proposal.target)
-            });
-        *proposals = kept;
+        let profile = self.state(actor).map(|state| &state.profile);
+        let fights_players = profile.is_some_and(|profile| profile.fights_players());
+        let meets_creatures = (fights_players && self.has_companions())
+            || profile.is_some_and(|profile| profile.fights_creatures());
+        let attacks = |proposal: &ProfileAbilityProposal| proposal.list == ScheduleList::Attack;
+        let on_creature = |proposal: &ProfileAbilityProposal| {
+            self.is_companion(proposal.target) || self.are_enemies(actor, proposal.target)
+        };
+        let aside: Vec<_> = proposals
+            .iter()
+            .filter(|proposal| {
+                on_creature(proposal)
+                    || (meets_creatures && attacks(proposal) && proposal.target != actor)
+            })
+            .cloned()
+            .collect();
+        proposals
+            .retain(|proposal| !on_creature(proposal) || (fights_players && attacks(proposal)));
         if aside.is_empty() {
             self.creature_casts.remove(&actor.actor_local_id());
         } else {

@@ -59,6 +59,10 @@ const MAX_HELD: usize = 32_768;
 /// themselves.
 pub(super) const MOST_STORED_CORPSES: usize =
     crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE - 1_024;
+/// So many may be stored when a session that ends leaves its bodies: nobody could take from them
+/// otherwise, so they may use half of the places kept for the other writers.
+const MOST_CORPSES_WHEN_LEFT: usize =
+    crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE - 512;
 /// So many unsaved corpses may wait when a session that ends adds the bodies that it leaves. A MINT
 /// takes a few milliseconds, so these are saved long before the clock of the list stops play. When a
 /// whole Channel leaves at once, the others end after them.
@@ -926,7 +930,7 @@ impl List {
                 }
             }
             // The rest goes when the session tries to end again, unless the store is full.
-            if waits && self.may_store_corpse() {
+            if waits && self.may_store_corpse(MOST_CORPSES_WHEN_LEFT) {
                 self.save_early();
                 return None;
             }
@@ -1470,7 +1474,7 @@ impl List {
                 return Err(NotRecorded::Differs);
             }
             let (session, change) = (held.item.session, Change::Item(Arc::clone(&held.item)));
-            if !self.may_store_corpse() {
+            if !self.may_store_corpse(MOST_STORED_CORPSES) {
                 return Err(NotRecorded::Full);
             }
             self.may_push(&[session], &change, now)?;
@@ -1496,9 +1500,9 @@ impl List {
 
     /// Whether the store has a place for one more corpse. Its MINT counts them again and must find
     /// room, or the play of the killer would go back.
-    fn may_store_corpse(&self) -> bool {
+    fn may_store_corpse(&self, most: usize) -> bool {
         let unsaved = self.entries().filter_map(Entry::corpse).count();
-        self.stored_corpses.saturating_add(unsaved) < MOST_STORED_CORPSES
+        self.stored_corpses.saturating_add(unsaved) < most
     }
 
     /// `corpse` becomes an entry because its session or the list ends. Nobody plays here, so the
@@ -1508,7 +1512,7 @@ impl List {
             return Ok(());
         };
         let (session, change) = (held.item.session, Change::Item(Arc::clone(&held.item)));
-        if !self.may_store_corpse() {
+        if !self.may_store_corpse(MOST_CORPSES_WHEN_LEFT) {
             return Err(NotRecorded::Full);
         }
         self.may_join(&[session], &change)?;

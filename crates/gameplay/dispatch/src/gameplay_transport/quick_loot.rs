@@ -418,8 +418,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if stored == StoredItems::Saved {
             self.quick_loot_is_stored(actor, command).await;
         }
-        if input.takes_loot() && !Box::pin(self.near_corpses_are_stored(actor)).await {
-            return refused(Refusal::Busy);
+        if input.takes_loot() {
+            let table = view.map(SessionItemView::table);
+            let named = {
+                let runtime = self.runtime.lock().await;
+                clicked_corpse(&input, command_type, table, |identity| {
+                    let corpse = runtime.bound_corpse(identity)?;
+                    Some(corpse.item.item_instance_id)
+                })
+            };
+            if !Box::pin(self.near_corpses_are_stored(actor, named)).await {
+                return refused(Refusal::Busy);
+            }
         }
         // The transaction finds the corpses itself, so none may be looted from memory meanwhile.
         let Some(_corpse_write) = self.states.corpse_write_when_saved(Corpses::Any).await else {
@@ -576,6 +586,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => None,
         }
     }
+}
+
+/// The corpse that a Click is for, or an item in it. `None` for a command on all near bodies.
+fn clicked_corpse(
+    input: &QuickLootInput<'_>,
+    command_type: u32,
+    table: Option<&ItemHandleTable>,
+    bound_corpse: impl FnOnce([u8; 16]) -> Option<[u8; 16]>,
+) -> Option<[u8; 16]> {
+    let request = match input {
+        QuickLootInput::Legacy(request) | QuickLootInput::LegacyWire(request, _) => *request,
+        QuickLootInput::Managed { request, .. } => (*request)?,
+    };
+    if request.action != wire::QuickLootAction::Click {
+        return None;
+    }
+    if command_type == wire::COMMAND_TYPE_QUICK_LOOT_V2 {
+        return resolve_targets(table, request, bound_corpse)?.corpse;
+    }
+    let identity = request.corpse?;
+    Some(bound_corpse(identity).unwrap_or(identity))
 }
 
 pub(super) fn resolve_targets(

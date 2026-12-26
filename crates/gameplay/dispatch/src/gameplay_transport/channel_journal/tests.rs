@@ -2889,6 +2889,27 @@ async fn a_take_without_a_place_for_its_corpse_changes_nothing() {
     assert_eq!(journal.unsaved_corpses().len(), 1);
 }
 
+/// The store holds as many corpses as takes may fill. The bodies of a killer who leaves still get a
+/// place: nobody could loot them otherwise.
+#[tokio::test(start_paused = true)]
+async fn the_bodies_of_a_leaving_killer_are_stored_beside_a_full_store() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    load(&journal, B);
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), MOST_STORED_CORPSES).expect("memory has room");
+    assert_eq!(take_now(&journal, 2, B, 81), Err(NotRecorded::Full));
+    beside(&journal, &store, &owner, async {
+        journal
+            .leave(session(A), Instant::now() + Duration::from_secs(20))
+            .await
+            .expect("saved")
+            .released(session(A));
+    })
+    .await;
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(1)]);
+    assert!(!lies_in_memory(&journal));
+}
+
 /// Body `number`, on a cell of its own for every four of them, with one item in it.
 fn lying(number: u16) -> ([u8; 16], [u8; 16], Vec<u8>, QueuedItem) {
     let bytes = number.to_be_bytes();

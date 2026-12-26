@@ -222,10 +222,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Before the stored corpses beside `actor` are looted: one that lies in memory alone is saved,
     /// and loot from them too. `false` when it is not in time. A body that nobody can save any more
-    /// does not keep the others back. The caller holds no lane.
+    /// does not keep the others back, and neither does one that finds no place in the store, unless
+    /// the command is for it: `named` is that corpse or an item in it. The caller holds no lane.
     pub(in crate::gameplay_transport) async fn near_corpses_are_stored(
         &self,
         actor: ExactActorRef,
+        named: Option<[u8; 16]>,
     ) -> bool {
         let Some(journal) = self.states.journal.get() else {
             return true;
@@ -233,11 +235,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut near = corpses_in_reach(&*self.runtime.lock().await, actor).unwrap_or_default();
         let shown = near.len();
         near.retain(|corpse| !journal.is_left_behind(*corpse));
+        if let Some(named) = named.filter(|named| near.contains(named)) {
+            near = vec![named];
+        }
         if near.is_empty() {
             return shown == 0;
         }
         let deadline = Instant::now() + SAVED_BEFORE_COMMAND;
-        journal.loot_saved(Corpses::These(&near), deadline).await
+        let stored = journal.store_corpses(&near);
+        // An item in an open body has its body stored with it.
+        let named_waits = named.is_some_and(|named| journal.store_corpses(&[named]).is_empty());
+        if stored.is_empty() || named_waits {
+            return false;
+        }
+        journal.loot_saved(Corpses::These(&stored), deadline).await
     }
 
     /// The settings of the Character. The first command that needs them reads them.

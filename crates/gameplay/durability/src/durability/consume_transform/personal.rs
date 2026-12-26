@@ -4,7 +4,7 @@ use super::{
     ActionPlan, ConsumeTransformResult, CurrentCharacterItemFence, DurabilityError, UseDisposition,
 };
 use oteryn_gameplay_items::novelty_items::PersonalUse;
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::Row;
 
 /// A refusal with the text that its user reads. Nothing is written.

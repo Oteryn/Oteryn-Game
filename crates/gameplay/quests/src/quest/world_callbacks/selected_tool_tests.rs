@@ -49,11 +49,16 @@ fn selected_tool_routes_share_a_selector_only_when_storage_guards_are_disjoint()
     b.storage[0].maximum = 0;
     b.storage[0].set = 1;
     assert!(validate_registry(&[a.clone(), b.clone()]).is_ok());
+    assert!(
+        validate_entry_ownership(&b, [&a].into_iter()).is_ok(),
+        "the same holds for rows of two files"
+    );
     b.storage[0].minimum = -1;
     assert!(
         validate_registry(&[a.clone(), b.clone()]).is_err(),
         "overlapping branches remain ambiguous"
     );
+    assert!(validate_entry_ownership(&b, [&a].into_iter()).is_err());
     b.storage[0].minimum = 0;
     b.requires_world_admission = false;
     assert!(

@@ -258,7 +258,7 @@ mod tests {
                 return crate::map::boot::tests::door_items(key);
             }
             let open = crate::map::boot::tests::door_items("oteryn:item.tibia.i1630")?;
-            Some(crate::map::boot::ItemDefinition {
+            Some(crate::map::facts::ItemDefinition {
                 reference: std::num::NonZeroU32::new(15711)?,
                 ..open
             })

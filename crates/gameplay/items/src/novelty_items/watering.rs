@@ -179,13 +179,8 @@ pub fn plan_watering(
         Watered::Pot { after, text, done } => (after, text, done),
     };
     // A carried pot has no tile, so the donor's effect at its place shows nowhere.
-    let mut effects = effects(
-        NoveltyKind::Transform,
-        650,
-        DONOR,
-        ground,
-        ground.is_some().then_some(LOSE_ENERGY),
-    );
+    let cue = ground.is_some().then_some(LOSE_ENERGY);
+    let mut effects = effects(NoveltyKind::Transform, 650, DONOR, ground, cue);
     effects.speech = Some(text.into());
     if done {
         effects.achievement_progress = vec![AchievementProgress {

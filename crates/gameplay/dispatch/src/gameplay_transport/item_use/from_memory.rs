@@ -354,6 +354,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // First the gate, then the save: no shot comes between the two.
         if let Some((journal, session)) = self.journal_of(fence) {
             journal.begin_command(session.game_session);
+            // The command may take the worn weapon out of the equipment, and the store finds the
+            // charges of its swings only on a worn or carried item. So they are saved before it.
+            self.states
+                .timed_items
+                .weapon_charges
+                .record(fence, journal);
             // What a kill reads of this Character may change with the command.
             self.states.kill_copies.forget(session.game_session);
             self.states

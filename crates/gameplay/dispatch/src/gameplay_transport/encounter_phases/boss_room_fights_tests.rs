@@ -29,6 +29,8 @@ struct Fight {
     /// The objects of the map that matter, with the turns of the fight.
     objects: BTreeSet<(Position, u16)>,
     shown: usize,
+    /// Something stands on every tile.
+    full: bool,
 }
 
 fn key(name: &str) -> String {
@@ -99,6 +101,7 @@ fn enter(row: &str, creatures: &[(&str, i64)]) -> Result<Fight, CarrierError> {
         hit: 0,
         objects: BTreeSet::new(),
         shown: 0,
+        full: false,
     })
 }
 
@@ -204,7 +207,8 @@ impl Fight {
             })
         };
         let dead = |_| false;
-        let walkable = |_: &ChannelRuntimeV1, _: MovementLocalPosition| true;
+        let full = self.full;
+        let walkable = |_: &ChannelRuntimeV1, _: MovementLocalPosition| !full;
         let eject = |_: &mut ChannelRuntimeV1,
                      players: Vec<Player>,
                      to: MovementLocalPosition|
@@ -447,6 +451,34 @@ fn the_world_devourer_waits_for_three_dead_bosses() -> Result<(), CarrierError> 
     assert!(fight.tick(73)?);
     assert_eq!(fight.actors("spark_of_destruction").len(), 4, "refilled");
     assert!(fight.kill("world_devourer", 74));
+    Ok(())
+}
+
+/// The last boss finds no free tile: he comes as soon as there is one, and only once.
+#[test]
+fn a_boss_without_a_free_tile_comes_later() -> Result<(), CarrierError> {
+    let mut fight = enter(
+        "world-devourer",
+        &[
+            ("world_devourer", 25_000),
+            ("the_hunger", 60_000),
+            ("the_destruction", 60_000),
+            ("the_rage", 60_000),
+            ("spark_of_destruction", 1_000),
+        ],
+    )?;
+    assert!(fight.tick(1)?);
+    assert!(fight.tick(31)?);
+    for name in ["the_hunger", "the_destruction", "the_rage"] {
+        assert!(!fight.kill(name, 40));
+    }
+    fight.full = true;
+    fight.run(61..=64)?;
+    assert!(fight.actors("world_devourer").is_empty());
+    fight.full = false;
+    fight.run(65..=66)?;
+    assert_eq!(fight.actors("world_devourer").len(), 1);
+    assert!(fight.kill("world_devourer", 67));
     Ok(())
 }
 
