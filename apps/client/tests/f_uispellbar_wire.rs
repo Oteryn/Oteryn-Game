@@ -18,7 +18,7 @@ const WAIT: Duration = Duration::from_secs(5);
 const HEAL: NonZeroU32 = NonZeroU32::MIN;
 const PRIOR_CAST: NonZeroU32 = NonZeroU32::MIN.saturating_add(2);
 /// Item definition ref of the Sudden Death rune in the active item catalogue.
-const RUNE: NonZeroU32 = NonZeroU32::MIN.saturating_add(18937);
+const RUNE: NonZeroU32 = NonZeroU32::MIN.saturating_add(18938);
 /// Its Tibia source id, which the spell catalogue names as `rune_item`.
 const RUNE_SOURCE: u32 = 3155;
 const UNKNOWN: NonZeroU32 = NonZeroU32::MIN.saturating_add(98);
