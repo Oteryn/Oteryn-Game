@@ -4,8 +4,26 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-pub const QUEST: &str = "oteryn:quest.dark_trails_quest";
-pub const TRACK_PREFIX: &str = "oteryn:quest-progress/quest/u10_50/dark_trails/";
+// The public keys are used even without a Book. Read its header at compile
+// time and let the strict Data decoder below validate the whole document.
+const HEADER: (&str, &str, &str) = {
+    let mut reader = super::const_facts::Reader(EMBEDDED);
+    reader.token("{");
+    reader.field("schema");
+    reader.text();
+    reader.token(",");
+    reader.field("quest");
+    let quest = reader.text();
+    reader.token(",");
+    reader.field("track_prefix");
+    let tracks = reader.text();
+    reader.token(",");
+    reader.field("transition_prefix");
+    (quest, tracks, reader.text())
+};
+pub const QUEST: &str = HEADER.0;
+pub const TRACK_PREFIX: &str = HEADER.1;
+const TRANSITION_PREFIX: &str = HEADER.2;
 pub const EMBEDDED: &str = include_str!("../../../../../content/quests/dark-trails.json");
 pub const DIALOGUE: &str = include_str!("../../../../../content/dialogues/quests/dark-trails.json");
 
@@ -70,6 +88,8 @@ pub fn load() -> Result<Book, String> {
     struct Data {
         schema: String,
         quest: String,
+        track_prefix: String,
+        transition_prefix: String,
         tracks: Vec<Track>,
         rules: Vec<Rule>,
         branches: BTreeMap<String, Vec<String>>,
@@ -84,6 +104,9 @@ pub fn load() -> Result<Book, String> {
     let text: Dialogue = serde_json::from_str(DIALOGUE).map_err(|e| e.to_string())?;
     if data.schema != "OTERYN_DARK_TRAILS_V1"
         || data.quest != QUEST
+        || data.track_prefix != TRACK_PREFIX
+        || data.transition_prefix != TRANSITION_PREFIX
+        || !super::valid_quest_key(&data.quest)
         || text.schema != "OTERYN_DARK_TRAILS_DIALOGUE_V1"
     {
         return Err("Dark Trails schema".into());
@@ -100,7 +123,7 @@ pub fn load() -> Result<Book, String> {
 
 #[must_use]
 pub fn transition_key(rule: &str) -> String {
-    format!("oteryn:quest-transition/dark-trails/{rule}")
+    format!("{TRANSITION_PREFIX}{rule}")
 }
 
 #[must_use]

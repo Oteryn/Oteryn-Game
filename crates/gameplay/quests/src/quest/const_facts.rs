@@ -58,6 +58,13 @@ impl Reader {
         value
     }
 
+    pub(super) const fn boolean(&mut self) -> bool {
+        self.space();
+        let value = matches!(self.0.as_bytes().first(), Some(b't'));
+        self.token(if value { "true" } else { "false" });
+        value
+    }
+
     pub(super) const fn number(&mut self) -> &'static str {
         self.space();
         let start = matches!(self.0.as_bytes().first(), Some(b'-')) as usize;
@@ -73,6 +80,7 @@ impl Reader {
 }
 
 macro_rules! read {
+    ($r:ident, bool) => { $r.boolean() };
     ($r:ident, Key) => { $r.text() };
     ($r:ident, Position) => {{
         let (x,y,floor) = $crate::quest::const_facts::read!($r, (u16,u16,i8));

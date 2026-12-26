@@ -1,0 +1,13 @@
+{
+  "prefix": "oteryn:quest-callback/rottin-repair-",
+  "quest": "oteryn:quest.rottin_wood_and_the_married_men_quest",
+  "reset_after_ms": 120000,
+  "use_range": 1,
+  "maximum": 5,
+  "increment": 1,
+  "hammer": "oteryn:item.tibia.i3460",
+  "count": 1,
+  "success": "You fixed this broken wall.",
+  "failure": "You already fixed many broken walls today.",
+  "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/hammer.lua:13-20,64-101"
+}
