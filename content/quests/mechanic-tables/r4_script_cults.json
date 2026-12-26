@@ -1,0 +1,3512 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/barkless_object_32740",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/barkless_object_32740"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 49,
+                "positions": [
+                  {
+                    "x": 32731,
+                    "y": 31531,
+                    "floor": -9
+                  },
+                  {
+                    "x": 32739,
+                    "y": 31489,
+                    "floor": -9
+                  },
+                  {
+                    "x": 32739,
+                    "y": 31507,
+                    "floor": -9
+                  },
+                  {
+                    "x": 32761,
+                    "y": 31518,
+                    "floor": -9
+                  },
+                  {
+                    "x": 32720,
+                    "y": 31545,
+                    "floor": -8
+                  },
+                  {
+                    "x": 32745,
+                    "y": 31423,
+                    "floor": -8
+                  },
+                  {
+                    "x": 32742,
+                    "y": 31410,
+                    "floor": -8
+                  },
+                  {
+                    "x": 32685,
+                    "y": 31430,
+                    "floor": -8
+                  },
+                  {
+                    "x": 32746,
+                    "y": 31462,
+                    "floor": -8
+                  },
+                  {
+                    "x": 32683,
+                    "y": 31537,
+                    "floor": -9
+                  },
+                  {
+                    "x": 32740,
+                    "y": 31494,
+                    "floor": -9
+                  },
+                  {
+                    "x": 32741,
+                    "y": 31494,
+                    "floor": -9
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "message": {
+                "text": "The strange symbol in the wall in the back glows violently."
+              }
+            },
+            {
+              "message": {
+                "text": "The cult object just lies there quietly. The dangerous area around it has been all but dissolved."
+              }
+            },
+            {
+              "message": {
+                "text": "As you reach out to touch the cult object, a surge of energy burst from the skull. You banished its power."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_last_object.lua:1-33",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1369-1375",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:104"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/barkless_object_32741",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/barkless_object_32741"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 49,
+                "positions": [
+                  {
+                    "x": 32731,
+                    "y": 31531,
+                    "floor": -9
+                  },
+                  {
+                    "x": 32739,
+                    "y": 31489,
+                    "floor": -9
+                  },
+                  {
+                    "x": 32739,
+                    "y": 31507,
+                    "floor": -9
+                  },
+                  {
+                    "x": 32761,
+                    "y": 31518,
+                    "floor": -9
+                  },
+                  {
+                    "x": 32720,
+                    "y": 31545,
+                    "floor": -8
+                  },
+                  {
+                    "x": 32745,
+                    "y": 31423,
+                    "floor": -8
+                  },
+                  {
+                    "x": 32742,
+                    "y": 31410,
+                    "floor": -8
+                  },
+                  {
+                    "x": 32685,
+                    "y": 31430,
+                    "floor": -8
+                  },
+                  {
+                    "x": 32746,
+                    "y": 31462,
+                    "floor": -8
+                  },
+                  {
+                    "x": 32683,
+                    "y": 31537,
+                    "floor": -9
+                  },
+                  {
+                    "x": 32740,
+                    "y": 31494,
+                    "floor": -9
+                  },
+                  {
+                    "x": 32741,
+                    "y": 31494,
+                    "floor": -9
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "message": {
+                "text": "The strange symbol in the wall in the back glows violently."
+              }
+            },
+            {
+              "message": {
+                "text": "The cult object just lies there quietly. The dangerous area around it has been all but dissolved."
+              }
+            },
+            {
+              "message": {
+                "text": "As you reach out to touch the cult object, a surge of energy burst from the skull. You banished its power."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_last_object.lua:1-33",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1369-1375",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:104"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/barkless_threshold_32682",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/barkless_threshold_32682"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "You were killed by something evil and others."
+              }
+            },
+            {
+              "message": {
+                "text": "You are still blessed with Wisdom of Solitude, Spark of the Phoenix, Fire of the Suns, Spiritual Shielding, Embrace of Tibia, Heart of the Mountain, Blood of the Mountain, and Twist of Fate."
+              }
+            },
+            {
+              "message": {
+                "text": "You lost 0 experience and 0.00% of all of your skills."
+              }
+            },
+            {
+              "message": {
+                "text": "You did not lose any items."
+              }
+            },
+            {
+              "message": {
+                "text": "The cold has all but disappeared from your body and you're getting warmer. You need to renew all preparations for purification."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice_death.lua:1-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1341-1350"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/barkless_threshold_32683",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/barkless_threshold_32683"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "You were killed by something evil and others."
+              }
+            },
+            {
+              "message": {
+                "text": "You are still blessed with Wisdom of Solitude, Spark of the Phoenix, Fire of the Suns, Spiritual Shielding, Embrace of Tibia, Heart of the Mountain, Blood of the Mountain, and Twist of Fate."
+              }
+            },
+            {
+              "message": {
+                "text": "You lost 0 experience and 0.00% of all of your skills."
+              }
+            },
+            {
+              "message": {
+                "text": "You did not lose any items."
+              }
+            },
+            {
+              "message": {
+                "text": "The cold has all but disappeared from your body and you're getting warmer. You need to renew all preparations for purification."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice_death.lua:1-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1341-1350"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/barkless_threshold_32684",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/barkless_threshold_32684"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "You were killed by something evil and others."
+              }
+            },
+            {
+              "message": {
+                "text": "You are still blessed with Wisdom of Solitude, Spark of the Phoenix, Fire of the Suns, Spiritual Shielding, Embrace of Tibia, Heart of the Mountain, Blood of the Mountain, and Twist of Fate."
+              }
+            },
+            {
+              "message": {
+                "text": "You lost 0 experience and 0.00% of all of your skills."
+              }
+            },
+            {
+              "message": {
+                "text": "You did not lose any items."
+              }
+            },
+            {
+              "message": {
+                "text": "The cold has all but disappeared from your body and you're getting warmer. You need to renew all preparations for purification."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice_death.lua:1-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1341-1350"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/carlin_torch_32395",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/carlin_torch_32395"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "cults_of_tibia/humans/wall_decaying",
+              "scope": "shared"
+            }
+          },
+          "not": false,
+          "effect": 3
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "lock": {
+                "lock": "cults_of_tibia/humans/wall_decaying",
+                "scope": "shared",
+                "for_ms": 306000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_torch.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1293-1299",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/carlin_torch_32400",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/carlin_torch_32400"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "cults_of_tibia/humans/wall_decaying",
+              "scope": "shared"
+            }
+          },
+          "not": false,
+          "effect": 3
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "lock": {
+                "lock": "cults_of_tibia/humans/wall_decaying",
+                "scope": "shared",
+                "for_ms": 306000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_torch.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1293-1299",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/carlin_vortex_decaying",
+      "on": {
+        "step": {
+          "area": {
+            "from": {
+              "x": 32256,
+              "y": 31488,
+              "floor": -10
+            },
+            "to": {
+              "x": 32511,
+              "y": 31743,
+              "floor": -8
+            }
+          },
+          "appearance": 32415
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/decaying",
+              "minimum": 0,
+              "maximum": 9
+            }
+          },
+          "message": "The power of these souls is now within you. You cannot absorb any more souls."
+        }
+      ],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "effect": {
+                "effect": 178
+              }
+            },
+            {
+              "remove": {
+                "appearance": 32415
+              }
+            },
+            {
+              "say": {
+                "text": "You absorb the energetic remains of this decaying soul. Its power is very fragile and fleeting"
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/carlin_vortex_decaying"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_task_teleport.lua:1-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_carlin_vortex_spawn.lua:1-11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:146"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/carlin_vortex_spawn",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.cult_believer",
+            "oteryn:creature.cult_enforcer",
+            "oteryn:creature.cult_scholar"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 2,
+                  "die": 0
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "appearance": 32414,
+                "for_ms": 60000
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 2,
+                  "die": 0
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "appearance": 32415,
+                "for_ms": 60000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_carlin_vortex_spawn.lua:1-15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/cult_believer.lua:17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/cult_enforcer.lua:17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/cult_scholar.lua:17"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/carlin_vortex_vaporized",
+      "on": {
+        "step": {
+          "area": {
+            "from": {
+              "x": 32256,
+              "y": 31488,
+              "floor": -10
+            },
+            "to": {
+              "x": 32511,
+              "y": 31743,
+              "floor": -8
+            }
+          },
+          "appearance": 32414
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/vaporized",
+              "minimum": 0,
+              "maximum": 9
+            }
+          },
+          "message": "The power of these souls is now within you. You cannot absorb any more souls."
+        }
+      ],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "effect": {
+                "effect": 176
+              }
+            },
+            {
+              "remove": {
+                "appearance": 32414
+              }
+            },
+            {
+              "say": {
+                "text": "You absorb the energetic remains of this whitering soul. Its power is very fragile and fleeting."
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/carlin_vortex_vaporized"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_task_teleport.lua:1-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_carlin_vortex_spawn.lua:1-11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:144"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/counteragent_32276_4597",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/counteragent_32276_4597"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33488,
+                    "y": 32234,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33488,
+                    "y": 32235,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33482,
+                    "y": 32229,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33483,
+                    "y": 32228,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33481,
+                    "y": 32235,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33482,
+                    "y": 32234,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33492,
+                    "y": 32234,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33491,
+                    "y": 32227,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33492,
+                    "y": 32226,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "message": {
+                "text": "A sandstorm has destroyed almost all pillars. The effect of the counteragent worked different than expected."
+              }
+            },
+            {
+              "message": {
+                "text": "The sandstorm has not only destroyed the oasis, but also revealed some paving tiles and a lever."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_counter_agent.lua:1-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/counteragent_32277_4597",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/counteragent_32277_4597"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33488,
+                    "y": 32234,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33488,
+                    "y": 32235,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33482,
+                    "y": 32229,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33483,
+                    "y": 32228,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33481,
+                    "y": 32235,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33482,
+                    "y": 32234,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33492,
+                    "y": 32234,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33491,
+                    "y": 32227,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33492,
+                    "y": 32226,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "message": {
+                "text": "A sandstorm has destroyed almost all pillars. The effect of the counteragent worked different than expected."
+              }
+            },
+            {
+              "message": {
+                "text": "The sandstorm has not only destroyed the oasis, but also revealed some paving tiles and a lever."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_counter_agent.lua:1-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/counteragent_32278_4597",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/counteragent_32278_4597"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33488,
+                    "y": 32234,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33488,
+                    "y": 32235,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33482,
+                    "y": 32229,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33483,
+                    "y": 32228,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33481,
+                    "y": 32235,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33482,
+                    "y": 32234,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33492,
+                    "y": 32234,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33491,
+                    "y": 32227,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33492,
+                    "y": 32226,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "message": {
+                "text": "A sandstorm has destroyed almost all pillars. The effect of the counteragent worked different than expected."
+              }
+            },
+            {
+              "message": {
+                "text": "The sandstorm has not only destroyed the oasis, but also revealed some paving tiles and a lever."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_counter_agent.lua:1-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/counteragent_32278_4638",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/counteragent_32278_4638"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33488,
+                    "y": 32234,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33488,
+                    "y": 32235,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33482,
+                    "y": 32229,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33483,
+                    "y": 32228,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33481,
+                    "y": 32235,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33482,
+                    "y": 32234,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33492,
+                    "y": 32234,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33491,
+                    "y": 32227,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33492,
+                    "y": 32226,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "message": {
+                "text": "A sandstorm has destroyed almost all pillars. The effect of the counteragent worked different than expected."
+              }
+            },
+            {
+              "message": {
+                "text": "The sandstorm has not only destroyed the oasis, but also revealed some paving tiles and a lever."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_counter_agent.lua:1-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/entrance_essence_of_malice",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/entrance_essence_of_malice"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.essence_of_malice"
+            }
+          },
+          "message": "You need to wait {time} before facing Essence of Malice again."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_boss_timer.lua:1-110",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/entrance_ravenous_hunger",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/entrance_ravenous_hunger"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.ravenous_hunger"
+            }
+          },
+          "message": "You need to wait {time} before facing Ravenous Hunger again."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_boss_timer.lua:1-110",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/entrance_the_armored_voidborn",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/entrance_the_armored_voidborn"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.the_armored_voidborn"
+            }
+          },
+          "message": "You need to wait {time} before facing The Armored Voidborn again."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_boss_timer.lua:1-110",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/entrance_the_false_god",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/entrance_the_false_god"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.the_false_god"
+            }
+          },
+          "message": "You need to wait {time} before facing The False God again."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_boss_timer.lua:1-110",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/entrance_the_souldespoiler",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/entrance_the_souldespoiler"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.the_souldespoiler"
+            }
+          },
+          "message": "You need to wait {time} before facing The Souldespoiler again."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_boss_timer.lua:1-110",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/entrance_the_source_of_corruption",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/entrance_the_source_of_corruption"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.the_source_of_corruption"
+            }
+          },
+          "message": "You need to wait {time} before facing The Source Of Corruption again."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_boss_timer.lua:1-110",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/fence_return",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.cult_believer",
+            "oteryn:creature.cult_enforcer",
+            "oteryn:creature.cult_scholar",
+            "oteryn:creature.misguided_bully",
+            "oteryn:creature.misguided_shadow",
+            "oteryn:creature.misguided_thief",
+            "oteryn:creature.vicious_squire",
+            "oteryn:creature.vile_grandmaster"
+          ],
+          "positions": [
+            {
+              "x": 32327,
+              "y": 31692,
+              "floor": -9
+            },
+            {
+              "x": 32328,
+              "y": 31692,
+              "floor": -9
+            },
+            {
+              "x": 32329,
+              "y": 31692,
+              "floor": -9
+            },
+            {
+              "x": 32350,
+              "y": 31657,
+              "floor": -8
+            },
+            {
+              "x": 32351,
+              "y": 31657,
+              "floor": -8
+            },
+            {
+              "x": 32352,
+              "y": 31657,
+              "floor": -8
+            },
+            {
+              "x": 32353,
+              "y": 31657,
+              "floor": -8
+            },
+            {
+              "x": 32528,
+              "y": 32468,
+              "floor": -10
+            },
+            {
+              "x": 32529,
+              "y": 32468,
+              "floor": -10
+            },
+            {
+              "x": 32530,
+              "y": 32468,
+              "floor": -10
+            },
+            {
+              "x": 32531,
+              "y": 32468,
+              "floor": -10
+            },
+            {
+              "x": 32532,
+              "y": 32468,
+              "floor": -10
+            },
+            {
+              "x": 32533,
+              "y": 32468,
+              "floor": -10
+            },
+            {
+              "x": 32534,
+              "y": 32468,
+              "floor": -10
+            },
+            {
+              "x": 32535,
+              "y": 32468,
+              "floor": -10
+            },
+            {
+              "x": 32536,
+              "y": 32468,
+              "floor": -10
+            },
+            {
+              "x": 32537,
+              "y": 32468,
+              "floor": -10
+            },
+            {
+              "x": 32538,
+              "y": 32468,
+              "floor": -10
+            },
+            {
+              "x": 32539,
+              "y": 32468,
+              "floor": -10
+            }
+          ],
+          "appearance": 25726
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "send_back": {}
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_energy_fence.lua:1-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1397-1420",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/cult_believer.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/cult_enforcer.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/cult_scholar.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/misguided_bully.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/misguided_shadow.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/misguided_thief.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/humans/vicious_squire.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/humans/vile_grandmaster.lua:1"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/misguided_charge",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.misguided_bully",
+            "oteryn:creature.misguided_thief"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/misguided_charge",
+                "killers": "top_party",
+                "wearing": [
+                  "oteryn:item.tibia.i25296"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_glowing_rubbish_amulet.lua:3-35",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/misguided_bully.lua:49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/misguided_thief.lua:49"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/misguided_equip",
+      "on": {
+        "worn": {
+          "items": [
+            "oteryn:item.tibia.i25296",
+            "oteryn:item.tibia.i25297"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/misguided_equip"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_begin_task.lua:23-45"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/museum_document",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/museum_document"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "Dear curator, this recently opened museum is a really nice place to be."
+              }
+            },
+            {
+              "message": {
+                "text": "But wait! What about the empty space in front of you? What a pity!"
+              }
+            },
+            {
+              "message": {
+                "text": "It seems that somebody has removed one of the beautiful pictures. But come on! You have the money and we need it."
+              }
+            },
+            {
+              "message": {
+                "text": "So for a small expense allowance you'll get it back. Just talk to Iwar in Kazordoon for further information. "
+              }
+            },
+            {
+              "message": {
+                "text": "Ask him: Has the cat got your tongue?"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_document.lua:1-20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1281-1286"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/museum_genuine",
+      "on": {
+        "tool": {
+          "items": [
+            "oteryn:item.tibia.i25306"
+          ],
+          "targets": [
+            2622,
+            2601,
+            2596,
+            2612,
+            2618
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "Nothing special. This picture looks genuine."
+              }
+            },
+            {
+              "effect": {
+                "effect": 3
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_magnifier.lua:1-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/museum_lever_33299",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/museum_lever_33299"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/mot_a/mission",
+              "minimum": 12,
+              "maximum": 13
+            }
+          },
+          "effect": 3
+        }
+      ],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33300,
+                    "y": 32144,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33301,
+                    "y": 32144,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33302,
+                    "y": 32144,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33303,
+                    "y": 32144,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33304,
+                    "y": 32144,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33305,
+                    "y": 32144,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33300,
+                    "y": 32146,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33301,
+                    "y": 32146,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33302,
+                    "y": 32146,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33303,
+                    "y": 32146,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33304,
+                    "y": 32146,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33305,
+                    "y": 32146,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33300,
+                    "y": 32148,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33301,
+                    "y": 32148,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33302,
+                    "y": 32148,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33303,
+                    "y": 32148,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33304,
+                    "y": 32148,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33305,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 6,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33300,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33300,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_0"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 6,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33301,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33301,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_1"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 6,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33302,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33302,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_2"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 4,
+                  "to": 4,
+                  "of": 6,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33303,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33303,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_3"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 5,
+                  "to": 5,
+                  "of": 6,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33304,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33304,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_4"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 6,
+                  "to": 6,
+                  "of": 6,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33305,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33305,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_5"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 6,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33300,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33300,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_0"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 6,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33301,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33301,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_1"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 6,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33302,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33302,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_2"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 4,
+                  "to": 4,
+                  "of": 6,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33303,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33303,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_3"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 5,
+                  "to": 5,
+                  "of": 6,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33304,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33304,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_4"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 6,
+                  "to": 6,
+                  "of": 6,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33305,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33305,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_5"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 6,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33300,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33300,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_0"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 6,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33301,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33301,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_1"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 6,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33302,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33302,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_2"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 4,
+                  "to": 4,
+                  "of": 6,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33303,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33303,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_3"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 5,
+                  "to": 5,
+                  "of": 6,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33304,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33304,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_4"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 6,
+                  "to": 6,
+                  "of": 6,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33305,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33305,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_5"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_lever_mota.lua:1-68",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:64-69",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/museum_lever_33302",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/museum_lever_33302"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/mot_a/mission",
+              "minimum": 12,
+              "maximum": 13
+            }
+          },
+          "effect": 3
+        }
+      ],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33300,
+                    "y": 32144,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33301,
+                    "y": 32144,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33302,
+                    "y": 32144,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33303,
+                    "y": 32144,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33304,
+                    "y": 32144,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33305,
+                    "y": 32144,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33300,
+                    "y": 32146,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33301,
+                    "y": 32146,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33302,
+                    "y": 32146,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33303,
+                    "y": 32146,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33304,
+                    "y": 32146,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33305,
+                    "y": 32146,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33300,
+                    "y": 32148,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33301,
+                    "y": 32148,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33302,
+                    "y": 32148,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33303,
+                    "y": 32148,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33304,
+                    "y": 32148,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33305,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 6,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33300,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33300,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_0"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 6,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33301,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33301,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_1"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 6,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33302,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33302,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_2"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 4,
+                  "to": 4,
+                  "of": 6,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33303,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33303,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_3"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 5,
+                  "to": 5,
+                  "of": 6,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33304,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33304,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_4"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 6,
+                  "to": 6,
+                  "of": 6,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33305,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33305,
+                    "y": 32144,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_5"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 6,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33300,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33300,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_0"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 6,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33301,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33301,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_1"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 6,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33302,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33302,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_2"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 4,
+                  "to": 4,
+                  "of": 6,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33303,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33303,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_3"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 5,
+                  "to": 5,
+                  "of": 6,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33304,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33304,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_4"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 6,
+                  "to": 6,
+                  "of": 6,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33305,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33305,
+                    "y": 32146,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_5"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 6,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33300,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33300,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_0"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 6,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33301,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33301,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_1"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 6,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33302,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33302,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_2"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 4,
+                  "to": 4,
+                  "of": 6,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33303,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33303,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_3"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 5,
+                  "to": 5,
+                  "of": 6,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33304,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33304,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_4"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 6,
+                  "to": 6,
+                  "of": 6,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33305,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "appearance": 15487
+              }
+            },
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 33305,
+                    "y": 32148,
+                    "floor": -10
+                  }
+                ],
+                "effect": 3
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_5"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_lever_mota.lua:1-68",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:64-69",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/museum_loupe",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/museum_loupe"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/mot_a/mission",
+              "minimum": 0,
+              "maximum": 7
+            }
+          },
+          "not": false,
+          "message": "You already took the magnifier."
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/mot_a/mission",
+              "minimum": 7,
+              "maximum": 7
+            }
+          },
+          "not": false,
+          "message": "This crate belongs to Angelo. You should talk to him before taking something out."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_crate.lua:1-20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1287-1292"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/orc_rift_33128",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/orc_rift_33128"
+      },
+      "require": [
+        {
+          "check": {
+            "outfit": {
+              "looks": [
+                2
+              ]
+            }
+          },
+          "message": "You need the might of an orc warlod to pass this rift."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_looktype.lua:1-50",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1376-1390"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/orc_rift_33129",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/orc_rift_33129"
+      },
+      "require": [
+        {
+          "check": {
+            "outfit": {
+              "looks": [
+                2
+              ]
+            }
+          },
+          "message": "You need the might of an orc warlod to pass this rift."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_looktype.lua:1-50",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1376-1390"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/orc_rift_33135",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/orc_rift_33135"
+      },
+      "require": [
+        {
+          "check": {
+            "outfit": {
+              "looks": [
+                5
+              ]
+            }
+          },
+          "message": "You need the strength of an orc to pass this rift."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_looktype.lua:1-50",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1376-1390"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/orc_rift_33136",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/orc_rift_33136"
+      },
+      "require": [
+        {
+          "check": {
+            "outfit": {
+              "looks": [
+                5
+              ]
+            }
+          },
+          "message": "You need the strength of an orc to pass this rift."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_looktype.lua:1-50",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1376-1390"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/orc_rift_33175",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/orc_rift_33175"
+      },
+      "require": [
+        {
+          "check": {
+            "outfit": {
+              "looks": [
+                6
+              ]
+            }
+          },
+          "message": "You need the wisdom of an orc shaman to pass this rift."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_looktype.lua:1-50",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1376-1390"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/orc_rift_33176",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/orc_rift_33176"
+      },
+      "require": [
+        {
+          "check": {
+            "outfit": {
+              "looks": [
+                6
+              ]
+            }
+          },
+          "message": "You need the wisdom of an orc shaman to pass this rift."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_looktype.lua:1-50",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1376-1390"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/orc_rift_33177",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/orc_rift_33177"
+      },
+      "require": [
+        {
+          "check": {
+            "outfit": {
+              "looks": [
+                6
+              ]
+            }
+          },
+          "message": "You need the wisdom of an orc shaman to pass this rift."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_looktype.lua:1-50",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1376-1390"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/river_oasis",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/river_oasis"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.the_sandking"
+            }
+          },
+          "message": "You need to wait for 10 hours to face this boss again."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_river_teleport.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:32-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/river_sandking",
+      "on": {
+        "callback": "oteryn:quest-callback/cults_of_tibia/river_sandking"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.the_sandking"
+            }
+          },
+          "message": "You need to wait for 10 hours to face this boss again."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_river_teleport.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:32-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    }
+  ]
+}
