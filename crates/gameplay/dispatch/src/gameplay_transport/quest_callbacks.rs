@@ -442,6 +442,13 @@ fn callbacks() -> &'static [Callback] {
 /// and broken callback content refuses the boot instead of leaving no callbacks.
 pub fn load_step_content() -> Result<(), String> {
     world_callbacks::embedded_callbacks()?;
+    if ROUTES.first_unique > ROUTES.last_unique
+        || CLEARING.min.floor != CLEARING.max.floor
+        || CLEARING.min.x > CLEARING.max.x
+        || CLEARING.min.y > CLEARING.max.y
+    {
+        return Err("invalid quest placement range".to_owned());
+    }
     crate::movement::speed::StepSpeedTable::embedded()
         .map(|_| ())
         .ok_or_else(|| "step speed table".to_owned())
@@ -699,15 +706,9 @@ pub(super) fn native(p: MovementLocalPosition) -> Option<TilePos> {
         floor: i8::try_from(p.floor).ok()?.checked_neg()?,
     })
 }
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MerchantCallbacks {
-    schema: u32,
-    callbacks: Vec<Callback>,
-}
 
 pub(super) struct MerchantClearing {
-    pub(super) merchant: String,
+    pub(super) merchant: &'static str,
     pub(super) net: u16,
     pub(super) corpse: u16,
     min: Position,
@@ -718,12 +719,7 @@ pub(super) struct MerchantClearing {
 #[allow(clippy::expect_used)]
 pub(super) static CLEARING: std::sync::LazyLock<MerchantClearing> =
     std::sync::LazyLock::new(|| {
-        let document: MerchantCallbacks = serde_json::from_str(include_str!(
-            "../../../../../content/quests/world-callbacks/rottin-wood.json"
-        ))
-        .expect("invalid merchant callbacks");
-        assert_eq!(document.schema, 1);
-        let rows = document.callbacks;
+        let rows = world_callbacks::embedded_callbacks().expect("invalid merchant callbacks");
         let wave = rows
             .iter()
             .find(|row| row.starts_merchant_wave())
@@ -744,7 +740,7 @@ pub(super) static CLEARING: std::sync::LazyLock<MerchantClearing> =
                 .first()
                 .expect("missing merchant")
                 .creature
-                .clone(),
+                .as_str(),
             net: wave.effects.place_item.expect("missing merchant net"),
             corpse,
             min: room.room_min,

@@ -40,6 +40,9 @@ struct KeywordRule<'a> {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RewardDialogue<'a> {
+    mission_keyword: &'a str,
+    sinatuki_keyword: &'a str,
+    grave_report: &'a str,
     wayland: &'a str,
     storehouse_ready: &'a str,
     storehouse_acknowledgement: &'a str,
@@ -55,6 +58,7 @@ struct RewardDialogue<'a> {
     yeo_position: (u16, u16, i8),
     guardian: &'a str,
     yeo: &'a str,
+    // Crystal ruprecht.lua:136-149, after the independent offer and exchange branches.
     ruprecht_story: Vec<&'a str>,
     openings: Vec<Opening<'a>>,
     reports: std::collections::BTreeMap<&'a str, Vec<&'a str>>,
@@ -150,14 +154,21 @@ static DIALOGUE: std::sync::LazyLock<RewardDialogue<'static>> = std::sync::LazyL
 #[test]
 fn loads_reward_dialogue() {
     assert!(
-        !DIALOGUE.openings.is_empty()
-            && DIALOGUE.first_quote <= DIALOGUE.last_quote
-            && DIALOGUE.amulet_seconds > 0
+        DIALOGUE
+            .openings
+            .iter()
+            .all(|opening| !opening.authored.is_empty())
+            && !DIALOGUE.parcel_replies.is_empty()
+            && !DIALOGUE.ruprecht_story.is_empty()
     );
 }
 
 pub fn validate_quest_reward_offers() -> bool {
     offers::embedded().is_some()
+        && !DIALOGUE.openings.is_empty()
+        && DIALOGUE.first_quote <= DIALOGUE.last_quote
+        && DIALOGUE.friends_first <= DIALOGUE.friends_last
+        && DIALOGUE.amulet_seconds > 0
 }
 
 #[derive(Deserialize)]
@@ -904,7 +915,7 @@ pub(super) fn prepare(
                     }
                 }
                 let topic = if amulet
-                    || text == "mission"
+                    || text == DIALOGUE.mission_keyword
                         && matches!(
                             context.2.as_str(),
                             oteryn_gameplay_quests::quest::classic_talk::ROTTIN | storkus::NPC
@@ -1190,7 +1201,7 @@ pub(super) fn prepare(
                 let mut choice = offer.choice();
                 choice.transition.clone_from(&offer.transition);
                 if context.2 == storkus::NPC
-                    && text == "mission"
+                    && text == DIALOGUE.mission_keyword
                     && offer.next_topic == storkus::COLLECTION_TOPIC
                 {
                     choice.reply = storkus::collection_prompt(&offer.reply, inventory?);
@@ -2064,7 +2075,7 @@ fn callback_keyword(
     use oteryn_gameplay_quests::quest::classic_talk;
     if npc == crate::durability::npc_trade::sinatuki_exchange::NPC {
         if super::npc_item_exchanges::sinatuki_default_keyword(&admission.states.chat, text) {
-            return "nupi".into();
+            return DIALOGUE.sinatuki_keyword.into();
         }
         return String::new();
     }
@@ -2085,7 +2096,7 @@ fn callback_keyword(
     }
     use oteryn_gameplay_quests::quest::grave_danger;
     if npc == grave_danger::NPC && grave_danger::matches_report(text) {
-        return "report".into();
+        return DIALOGUE.grave_report.into();
     }
     if npc == storkus::NPC {
         return storkus::keyword(admission, command, text)

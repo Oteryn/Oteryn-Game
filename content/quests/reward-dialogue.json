@@ -235,5 +235,8 @@
   "friends_last": 15,
   "wait_reply": "Sorry, you have to wait {} seconds before this task gets available again.",
   "range_reply": "Sorry, you are not on the required range of levels [{level}-{max}].",
-  "minimum_reply": "Sorry, you are not on the required minimum level [{level}]."
+  "minimum_reply": "Sorry, you are not on the required minimum level [{level}].",
+  "mission_keyword": "mission",
+  "sinatuki_keyword": "nupi",
+  "grave_report": "report"
 }
