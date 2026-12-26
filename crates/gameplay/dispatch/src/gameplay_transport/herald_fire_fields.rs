@@ -185,8 +185,16 @@ fn red_floors(map: &crate::map::boot::BundleMap) -> Option<[Plate; 3]> {
         view::{self, EntrySource},
     };
     let plate = |(x, y)| {
-        let tile =
-            view::compose_tile(&map.overlay, &map.facts, TilePos { x, y, floor: -15 }).ok()??;
+        let tile = view::compose_tile(
+            &map.overlay,
+            &map.facts,
+            TilePos {
+                x,
+                y,
+                floor: -HERALD_AREA.z,
+            },
+        )
+        .ok()??;
         tile.entries.into_iter().find_map(|entry| {
             let EntrySource::Base { placement_key, .. } = entry.source else {
                 return None;
@@ -223,7 +231,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let Some(index) = HeraldRedFloors::PLATES
             .iter()
-            .position(|cell| pos.floor == -15 && *cell == (pos.x, pos.y))
+            .position(|cell| pos.floor == -HERALD_AREA.z && *cell == (pos.x, pos.y))
         else {
             return false;
         };
@@ -258,7 +266,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             speaker: actor,
             position: pos,
             talk_type: 36,
-            text: "Click!".into(),
+            text: HERALD_AREA.speech.into(),
             captured_name: self.states.chat.speaker_name(session).and_then(|name| {
                 oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(&name).ok()
             }),
@@ -328,10 +336,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         }
         for (pos, entry) in map.facts.movement_item_entries() {
-            if pos.floor == -15
-                && (32487..=32504).contains(&pos.x)
-                && (32649..=32664).contains(&pos.y)
-                && matches!(entry.facts.appearance_id, 2118..=2120)
+            if pos.floor == -HERALD_AREA.z
+                && (HERALD_AREA.x[0]..=HERALD_AREA.x[1]).contains(&pos.x)
+                && (HERALD_AREA.y[0]..=HERALD_AREA.y[1]).contains(&pos.y)
+                && HERALD_AREA.fires.contains(&entry.facts.appearance_id)
                 && let EntrySource::Added(item) = entry.source
             {
                 let _ = map
@@ -341,9 +349,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         for creature in runtime.visible_entities().creatures {
             let at = creature.position;
-            if at.floor == 15
-                && at.x.abs_diff(32496) <= 12
-                && at.y.abs_diff(32656) <= 12
+            if at.floor == i16::from(HERALD_AREA.z)
+                && at.x.abs_diff(HERALD_AREA.center_x) <= HERALD_AREA.radius
+                && at.y.abs_diff(HERALD_AREA.center_y) <= HERALD_AREA.radius
                 && !runtime.matches_live_creature_identity(
                     creature.actor,
                     HeraldFireFieldAttack::CREATURE.as_bytes(),
@@ -355,4 +363,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         states.herald_field_schedule.floor_reset = None;
         true
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HeraldAreaContent {
+    z: i8,
+    x: [u16; 2],
+    y: [u16; 2],
+    fires: Vec<u16>,
+    center_x: i32,
+    center_y: i32,
+    radius: u32,
+    speech: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static HERALD_AREA: std::sync::LazyLock<HeraldAreaContent> = std::sync::LazyLock::new(|| {
+    let content: HeraldAreaContent = serde_json::from_str(include_str!(
+        "../../../../../content/encounters/herald-floor-reset.json"
+    ))
+    .expect("invalid encounters/herald-floor-reset content");
+    assert!(content.z > 0 && content.x[0] <= content.x[1] && content.y[0] <= content.y[1]);
+    content
+});
+
+#[test]
+fn load_herald_area_content() {
+    assert!(!HERALD_AREA.fires.is_empty());
 }

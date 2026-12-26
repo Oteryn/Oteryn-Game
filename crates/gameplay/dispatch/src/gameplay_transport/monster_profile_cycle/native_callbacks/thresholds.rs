@@ -17,12 +17,7 @@ impl std::fmt::Debug for NativeThresholds {
     }
 }
 fn is_callback(p: &ProfileAbilityProposal) -> bool {
-    matches!(
-        p.ability.key.as_str(),
-        "oteryn:ability.creature.lisa.field-fill-lisa_heal"
-            | "oteryn:ability.creature.tyrn.field-fill-tyrn_heal"
-            | "oteryn:ability.spell.glooth_fairy_healing"
-    )
+    HEAL.abilities.contains(&p.ability.key.as_str())
 }
 fn present(
     runtime: &ChannelRuntimeV1,
@@ -32,7 +27,7 @@ fn present(
     complete: bool,
 ) {
     if let Ok(Some(line))=oteryn_gameplay_encounters::bosses::source_callbacks::callback_speech::CallbackSpeech::threshold_heal(runtime,actor,key,complete){spawns::emit_speech(room,vec![line]);}
-    if complete && key != "oteryn:creature.tyrn" {
+    if complete && key != HEAL.silent {
         use crate::map::boot::BundleCollisionIndexExt;
         if let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
             room.movement_cells().index()
@@ -41,7 +36,7 @@ fn present(
                 .ok()
                 .and_then(|p| super::visual_position(p.position()))
         {
-            index.map().facts.emit_movement_effect(at, 13);
+            index.map().facts.emit_movement_effect(at, HEAL.effect);
         }
     }
 }
@@ -186,4 +181,28 @@ impl NativeThresholds {
         }
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HealContent {
+    abilities: Vec<&'static str>,
+    silent: &'static str,
+    effect: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static HEAL: std::sync::LazyLock<HealContent> = std::sync::LazyLock::new(|| {
+    let content: HealContent = serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/threshold-healing.json"
+    ))
+    .expect("invalid encounters/threshold-healing content");
+
+    content
+});
+
+#[test]
+fn load_heal_content() {
+    assert!(!HEAL.abilities.is_empty());
 }
