@@ -13,9 +13,29 @@ const _: &str = DATA.source;
 pub const BOSS: &str = DATA.boss;
 pub const BOSS_AT: Position = DATA.boss_at;
 pub const HARPY: &str = DATA.harpy;
-pub const RAID_CHANCE_PERCENT: u8 = 50;
-pub const REFILL_MS: u64 = 60_000;
-pub const HARPIES_PER_BLOCK: usize = 3;
+
+mod settings {
+    use crate::quest::native_facts::facts;
+    facts! {
+        "../../../../../../content/quests/native-facts/stag-raid.json",
+        pub RAID_CHANCE_PERCENT: u8,
+        pub REFILL_MS: u64,
+        pub HARPIES_PER_BLOCK: usize,
+    }
+}
+pub use settings::{HARPIES_PER_BLOCK, RAID_CHANCE_PERCENT, REFILL_MS};
+
+#[test]
+fn loads_stag_raid() -> Result<(), serde_json::Error> {
+    let parsed: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/native-facts/stag-raid.json"
+    ))?;
+    assert_eq!(
+        parsed,
+        serde_json::json!({"RAID_CHANCE_PERCENT":RAID_CHANCE_PERCENT,"REFILL_MS":REFILL_MS,"HARPIES_PER_BLOCK":HARPIES_PER_BLOCK})
+    );
+    Ok(())
+}
 
 pub const BLOCKS: [Position; 15] = DATA.blocks;
 

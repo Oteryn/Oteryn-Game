@@ -4,6 +4,32 @@
 //! the category, and shrine use independently requires quest and Premium checks.
 //! The reference content tier enum (Two/Three/Ten) is not a runtime tier codec.
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/imbuement-costs.json"),
+    imbuement_clear_gold: u64,
+    imbuement_etcher_item_id: u32,
+    blank_imbuement_scroll_item_id: u32,
+    blank_imbuement_scroll_gold: u64,
+    blank_imbuement_scroll_tomes: u32,
+);
+
+#[test]
+fn loads_imbuement_costs() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../content/items/imbuement-costs.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "imbuement_clear_gold": PROFILE.imbuement_clear_gold,
+            "imbuement_etcher_item_id": PROFILE.imbuement_etcher_item_id,
+            "blank_imbuement_scroll_item_id": PROFILE.blank_imbuement_scroll_item_id,
+            "blank_imbuement_scroll_gold": PROFILE.blank_imbuement_scroll_gold,
+            "blank_imbuement_scroll_tomes": PROFILE.blank_imbuement_scroll_tomes,
+        })
+    );
+    Ok(())
+}
+
 use oteryn_gameplay_content::content::item_abilities::AbilitySkill;
 
 /// Twenty hours of eligible equipped time, never wall-clock/offline time.
@@ -57,15 +83,15 @@ pub fn imbuement_bonus(category: u8, tier: u8) -> Option<ImbuementBonus> {
 
 // Single-slot shrine removal; the 30,000-gold cleansing item in news 8396 is separate.
 // Reference: imports/canary/imbuements-xml/imbuements.xml (47dfd51f).
-pub const IMBUEMENT_CLEAR_GOLD: u64 = 15_000;
+pub const IMBUEMENT_CLEAR_GOLD: u64 = PROFILE.imbuement_clear_gold;
 
 /// Global item ids used by the item lifecycle.  These are deliberately kept beside the
 /// recipe catalogue: callers must not infer scroll meaning from a contiguous id range (the
 /// upstream order is not the recipe/family order).
-pub const IMBUEMENT_ETCHER_ITEM_ID: u32 = 51_443;
-pub const BLANK_IMBUEMENT_SCROLL_ITEM_ID: u32 = 51_442;
-pub const BLANK_IMBUEMENT_SCROLL_GOLD: u64 = 25_000;
-pub const BLANK_IMBUEMENT_SCROLL_TOMES: u32 = 5;
+pub const IMBUEMENT_ETCHER_ITEM_ID: u32 = PROFILE.imbuement_etcher_item_id;
+pub const BLANK_IMBUEMENT_SCROLL_ITEM_ID: u32 = PROFILE.blank_imbuement_scroll_item_id;
+pub const BLANK_IMBUEMENT_SCROLL_GOLD: u64 = PROFILE.blank_imbuement_scroll_gold;
+pub const BLANK_IMBUEMENT_SCROLL_TOMES: u32 = PROFILE.blank_imbuement_scroll_tomes;
 
 /// The recipe carried by a filled scroll.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

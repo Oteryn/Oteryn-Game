@@ -1,10 +1,62 @@
 //! The seven tutorial transitions in runtime coordinates (Tibia z, 0..=15).
 //! Membership and current Character facts come from owners.
 
-pub const ISLET_TEMPLE: (i32, i32, i16) = (32534, 32513, 7);
-pub const ISLET_HOLE: (i32, i32, i16) = (32533, 32513, 7);
-pub const FORCEFIELD_ARRIVAL: (i32, i32, i16) = (32544, 32515, 7);
-pub const HOLE_TEXT: &str = "I should not climb down again but rather venture forth.";
+// These coordinates also appear in dispatch patterns. Use the same fixed-schema
+// const reader as the quest module without adding a dependency on its runtime.
+#[path = "../quest/const_facts.rs"]
+#[allow(unused_macros, unused_imports, dead_code)]
+mod islet_json;
+type Point = (i32, i32, i16);
+const ISLET: (Point, Point, Point, &str) = {
+    const fn point(r: &mut islet_json::Reader, field: &str) -> Point {
+        r.field(field);
+        r.token("[");
+        let Ok(x) = i32::from_str_radix(r.number(), 10) else {
+            unreachable!()
+        };
+        r.token(",");
+        let Ok(y) = i32::from_str_radix(r.number(), 10) else {
+            unreachable!()
+        };
+        r.token(",");
+        let Ok(z) = i16::from_str_radix(r.number(), 10) else {
+            unreachable!()
+        };
+        r.token("]");
+        r.token(",");
+        (x, y, z)
+    }
+    let mut r = islet_json::Reader(include_str!(
+        "../../../../../content/starter/tutorial-islet.json"
+    ));
+    r.token("{");
+    let temple = point(&mut r, "islet_temple");
+    let hole = point(&mut r, "islet_hole");
+    let arrival = point(&mut r, "forcefield_arrival");
+    r.field("hole_text");
+    let text = r.text();
+    r.finish();
+    (temple, hole, arrival, text)
+};
+pub const ISLET_TEMPLE: (i32, i32, i16) = ISLET.0;
+pub const ISLET_HOLE: (i32, i32, i16) = ISLET.1;
+pub const FORCEFIELD_ARRIVAL: (i32, i32, i16) = ISLET.2;
+pub const HOLE_TEXT: &str = ISLET.3;
+
+#[test]
+fn loads_tutorial_islet() -> Result<(), serde_json::Error> {
+    let data: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/starter/tutorial-islet.json"
+    ))?;
+    assert_eq!(
+        data,
+        serde_json::json!({
+            "islet_temple": ISLET_TEMPLE, "islet_hole": ISLET_HOLE,
+            "forcefield_arrival": FORCEFIELD_ARRIVAL, "hole_text": HOLE_TEXT
+        })
+    );
+    Ok(())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TutorialStep {
@@ -38,16 +90,36 @@ pub struct TutorialTransition {
     pub grant_corruptor_loot: bool,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Hints<'a> {
+    #[serde(borrow)]
+    vocations: [(&'a str, &'a str, u8); 5],
+    forcefield: u8,
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static HINTS: std::sync::LazyLock<Hints<'static>> = std::sync::LazyLock::new(|| {
+    let data: Hints = serde_json::from_str(include_str!(
+        "../../../../../content/starter/tutorial-hints.json"
+    ))
+    .expect("invalid tutorial-hints content");
+    assert!(data.vocations.iter().all(|row| row.2 > 0) && data.forcefield > 0);
+    data
+});
+
+#[test]
+fn loads_hints() {
+    std::sync::LazyLock::force(&HINTS);
+}
+
 /// Base and promoted vocation keys share the client's existing hint IDs.
 pub(super) fn vocation_hint(vocation: &str) -> Option<u8> {
-    match vocation {
-        "knight" | "elite_knight" => Some(3),
-        "paladin" | "royal_paladin" => Some(4),
-        "sorcerer" | "master_sorcerer" => Some(5),
-        "druid" | "elder_druid" => Some(6),
-        "monk" | "exalted_monk" => Some(11),
-        _ => None,
-    }
+    HINTS
+        .vocations
+        .iter()
+        .find_map(|&(base, promoted, id)| (vocation == base || vocation == promoted).then_some(id))
 }
 
 /// `enabled` is the Newhaven-start gate, independent of the player's current position.
@@ -91,7 +163,7 @@ pub fn tutorial_transition(
                 hunting: true,
                 corruptor: true,
             };
-            next.hint = vocationless.then_some(2);
+            next.hint = vocationless.then_some(HINTS.forcefield);
         }
         TutorialEvent::Hunting if next.progress.hunting => {
             next.hint = vocation_hint(vocation);

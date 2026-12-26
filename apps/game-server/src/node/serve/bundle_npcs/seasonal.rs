@@ -80,6 +80,11 @@ pub(super) struct SeasonalNpcSpawns {
     placements: Vec<SeasonalPlacement>,
 }
 
+pub(in crate::node::serve) fn is_brutus_tile(position: TilePos) -> bool {
+    let (x, y, z) = SEASONAL.brutus_position;
+    (position.x, position.y, position.floor) == (x, y, -z)
+}
+
 impl SeasonalNpcSpawns {
     pub(super) fn admit(
         boot: Option<&NpcBoot>,

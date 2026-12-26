@@ -1,0 +1,9 @@
+{
+  "druid": "oteryn:creature.druid_s_apparition",
+  "knight": "oteryn:creature.knight_s_apparition",
+  "paladin": "oteryn:creature.paladin_s_apparition",
+  "sorcerer": "oteryn:creature.sorcerer_s_apparition",
+  "monk": "oteryn:creature.monk_s_apparition",
+  "draw": 200,
+  "own": 140
+}

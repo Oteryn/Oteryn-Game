@@ -4,10 +4,158 @@
 //! Pure: the plan is a function of the backpack's durable coin stacks and the fee only, never of
 //! client order or ItemInstanceId. Worth is in gold units; arithmetic is exact and checked.
 
+/// Fixed JSON records for public constants (including match patterns and const fns).
+/// Like the quest facts reader, require the declared field order, exact array sizes,
+/// unescaped nonempty strings and decimal integers within the destination type.
+/// Runtime catalogues should use serde instead.
+#[macro_export]
+macro_rules! content_profile {
+    ($json:expr, $first:ident: $first_ty:tt $(, $name:ident: $ty:tt)* $(,)?) => {
+        #[allow(dead_code)]
+        type Key = &'static str;
+        struct ContentProfile { $first: $first_ty, $($name: $ty),* }
+        const PROFILE: ContentProfile = {
+            struct Reader(&'static str);
+
+            impl Reader {
+                const fn space(&mut self) {
+                    while matches!(
+                        self.0.as_bytes().first(),
+                        Some(b' ' | b'\n' | b'\t' | b'\r')
+                    ) {
+                        self.0 = self.0.split_at(1).1;
+                    }
+                }
+
+                const fn token(&mut self, token: &str) {
+                    self.space();
+                    let (head, rest) = self.0.split_at(token.len());
+                    let mut i = 0;
+                    while i < token.len() {
+                        assert!(
+                            head.as_bytes()[i] == token.as_bytes()[i],
+                            "unexpected content field or delimiter"
+                        );
+                        i += 1;
+                    }
+                    self.0 = rest;
+                }
+
+                const fn field(&mut self, name: &str) {
+                    self.space();
+                    let field = self.text();
+                    assert!(field.len() == name.len(), "unexpected content field");
+                    let mut check = Self(field);
+                    check.token(name);
+                    self.token(":");
+                }
+
+                const fn finish(self) {
+                    let mut rest = self;
+                    rest.token("}");
+                    rest.space();
+                    assert!(rest.0.is_empty());
+                }
+
+                const fn text(&mut self) -> &'static str {
+                    self.token("\"");
+                    let mut i = 0;
+                    while self.0.as_bytes()[i] != b'"' {
+                        let byte = self.0.as_bytes()[i];
+                        assert!(byte >= 32 && byte != b'\\');
+                        i += 1;
+                    }
+                    assert!(i > 0);
+                    let (value, rest) = self.0.split_at(i);
+                    self.0 = rest.split_at(1).1;
+                    value
+                }
+
+                #[allow(dead_code)]
+                const fn number(&mut self) -> &'static str {
+                    self.space();
+                    let start = matches!(self.0.as_bytes().first(), Some(b'-')) as usize;
+                    let mut end = start;
+                    while end < self.0.len() && self.0.as_bytes()[end].is_ascii_digit() {
+                        end += 1;
+                    }
+                    assert!(end > start && (end == start + 1 || self.0.as_bytes()[start] != b'0'));
+                    let (value, rest) = self.0.split_at(end);
+                    self.0 = rest;
+                    value
+                }
+            }
+
+            let mut reader = Reader($json);
+            reader.token("{");
+            reader.field(stringify!($first));
+            let $first = $crate::content_profile!(@read reader, $first_ty);
+            $(
+                reader.token(",");
+                reader.field(stringify!($name));
+                let $name = $crate::content_profile!(@read reader, $ty);
+            )*
+            reader.finish();
+            ContentProfile { $first, $($name),* }
+        };
+    };
+    (@read $r:ident, Key) => { $r.text() };
+    (@read $r:ident, ($first:tt, $($next:tt),+)) => {{
+        $r.token("[");
+        let values = ($crate::content_profile!(@read $r, $first), $({
+            $r.token(",");
+            $crate::content_profile!(@read $r, $next)
+        }),+);
+        $r.token("]");
+        values
+    }};
+    (@read $r:ident, [$ty:tt; $n:literal]) => {{
+        $r.token("[");
+        let mut values = [$crate::content_profile!(@read $r, $ty); $n];
+        let mut i = 1;
+        while i < $n {
+            $r.token(",");
+            values[i] = $crate::content_profile!(@read $r, $ty);
+            i += 1;
+        }
+        $r.token("]");
+        values
+    }};
+    (@read $r:ident, $ty:ident) => {{
+        let Ok(value) = <$ty>::from_str_radix($r.number(), 10) else {
+            unreachable!()
+        };
+        value
+    }};
+}
+
+crate::content_profile!(include_str!("../../../../../content/items/coins.json"),
+    coin_stack_maximum: u32,
+    gold: (Key,u64),
+    platinum: (Key,u64),
+    crystal: (Key,u64),
+);
+
+#[test]
+fn loads_coins() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../../content/items/coins.json"))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "coin_stack_maximum": PROFILE.coin_stack_maximum,
+            "gold": PROFILE.gold,
+            "platinum": PROFILE.platinum,
+            "crystal": PROFILE.crystal,
+        })
+    );
+    Ok(())
+}
+
 /// Every coin is an ItemInstance of this definition family.
 pub const COIN_DEFINITION_FAMILY: &str = "Item";
 /// D176: the stack maximum of each coin definition (within `GAMEITEM01-STACK-QUANTITY-MAX`).
-pub const COIN_STACK_MAXIMUM: u32 = 100;
+pub const COIN_STACK_MAXIMUM: u32 = PROFILE.coin_stack_maximum;
 /// §4.2 step 5: a plan needing more inputs is rejected (`CAPACITY_EXCEEDED`).
 pub const FEE_INPUTS_MAX: usize = 20;
 /// §4.2 step 4 and the §2 interpretation: at most one platinum and one gold change stack.
@@ -30,9 +178,9 @@ impl Coin {
     #[must_use]
     pub const fn production_key(self) -> &'static str {
         match self {
-            Self::Gold => "oteryn:item.tibia.i3031",
-            Self::Platinum => "oteryn:item.tibia.i3035",
-            Self::Crystal => "oteryn:item.tibia.i3043",
+            Self::Gold => PROFILE.gold.0,
+            Self::Platinum => PROFILE.platinum.0,
+            Self::Crystal => PROFILE.crystal.0,
         }
     }
 
@@ -40,9 +188,9 @@ impl Coin {
     #[must_use]
     pub const fn worth(self) -> u64 {
         match self {
-            Self::Gold => 1,
-            Self::Platinum => 100,
-            Self::Crystal => 10_000,
+            Self::Gold => PROFILE.gold.1,
+            Self::Platinum => PROFILE.platinum.1,
+            Self::Crystal => PROFILE.crystal.1,
         }
     }
 

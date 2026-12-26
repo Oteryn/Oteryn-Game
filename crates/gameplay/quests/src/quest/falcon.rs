@@ -1,9 +1,28 @@
 //! Falcon Bastion's six accepted 24-hour random reward sources.
 use sha2::{Digest, Sha256};
 
-pub const COOLDOWN_MS: i64 = 86_400_000;
-pub const CLAIM_PREFIX: &str =
-    "oteryn:reward-claim.quest.u11_80.the_secret_library.falcon_bastion.chests_timer.";
+mod settings {
+    use crate::quest::native_facts::facts;
+    facts! {
+        "../../../../../content/quests/native-facts/falcon-claims.json",
+        pub COOLDOWN_MS: i64,
+        pub CLAIM_PREFIX: text,
+    }
+}
+pub use settings::{CLAIM_PREFIX, COOLDOWN_MS};
+
+#[test]
+fn loads_falcon_claims() -> Result<(), serde_json::Error> {
+    let parsed: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/quests/native-facts/falcon-claims.json"
+    ))?;
+    assert_eq!(
+        parsed,
+        serde_json::json!({"COOLDOWN_MS":COOLDOWN_MS,"CLAIM_PREFIX":CLAIM_PREFIX})
+    );
+    Ok(())
+}
+
 crate::quest::const_facts::facts!(include_str!("../../../../../content/quests/falcon-chests.json"),
     source: Key,
     rewards: [(u16,u32);7],

@@ -21,9 +21,32 @@ crate::quest::const_facts::facts!(include_str!("../../../../../content/quests/ba
 );
 const _: &str = DATA.source;
 
-pub const KICK_AFTER_SECONDS: u64 = 600;
 pub const KICK_POSITION: [i32; 3] = DATA.kick_position;
 pub const REWARD_POSITION: [i32; 3] = DATA.reward_position;
+
+mod settings {
+    use crate::quest::native_facts::facts;
+    facts! {
+        "../../../../../content/quests/native-facts/arena-victory.json",
+        pub KICK_AFTER_SECONDS: u64,
+        pub(super) RADIUS: u32,
+        pub(super) VICTORY: text,
+    }
+}
+pub use settings::KICK_AFTER_SECONDS;
+use settings::{RADIUS, VICTORY};
+
+#[test]
+fn loads_arena_victory() -> Result<(), serde_json::Error> {
+    let parsed: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/quests/native-facts/arena-victory.json"
+    ))?;
+    assert_eq!(
+        parsed,
+        serde_json::json!({"KICK_AFTER_SECONDS":KICK_AFTER_SECONDS,"RADIUS":RADIUS,"VICTORY":VICTORY})
+    );
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
@@ -174,8 +197,8 @@ impl PitLayout {
     /// Occupancy uses the source's 5-tile spectator radius, not its smaller reset box.
     pub fn contains_occupant(self, at: [i32; 3]) -> bool {
         at[2] == self.center[2]
-            && at[0].abs_diff(self.center[0]) <= 5
-            && at[1].abs_diff(self.center[1]) <= 5
+            && at[0].abs_diff(self.center[0]) <= RADIUS
+            && at[1].abs_diff(self.center[1]) <= RADIUS
     }
 }
 
@@ -215,7 +238,7 @@ pub fn death_plan(
             portal_item: DATA.portal_item,
             portal_action: DATA.portal_action,
         }),
-        speech: "Victory! Head through the new teleporter into the next room.",
+        speech: VICTORY,
     })
 }
 

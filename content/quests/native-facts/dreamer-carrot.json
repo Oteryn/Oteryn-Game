@@ -1,0 +1,11 @@
+{
+  "KEY": "oteryn:quest-callback/dreamers-challenge-carrot-entry",
+  "ITEM": "oteryn:item.tibia.i3595",
+  "PREMIUM_SPEECH": "It seems that Hugo doesn't like free accounts",
+  "X": 32861,
+  "Y": 32235,
+  "FLOOR": -9,
+  "UNIQUE": 2241,
+  "EFFECT": 11,
+  "COST": 1
+}
