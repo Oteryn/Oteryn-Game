@@ -76,6 +76,9 @@ impl DurabilityRoot {
     ) -> Result<bool, DurabilityError> {
         self.run_unfenced_look(move |tx| {
                 Box::pin(async move {
+                    // Capacity is an advisory preflight. Give the connection back on a
+                    // contended relation so admission can retry within its budget.
+                    super::db::bound_periodic_lock_wait(tx).await?;
                     let full = sqlx::query_scalar(
                         "SELECT game_channel_full(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid)",
                     )

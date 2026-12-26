@@ -2,6 +2,7 @@ use super::super::{
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
     db::{begin_semantic_transaction, commit_semantic_transaction},
 };
+use super::ownership::CutPass;
 use super::*;
 use oteryn_gameplay_native_admission_source::{
     SourceError,
@@ -24,6 +25,7 @@ async fn current(
     tx: &mut Transaction<'_, Postgres>,
     stream: &ReadGameJournalCursorV1,
     generation: u64,
+    pass: CutPass,
 ) -> Result<bool> {
     if stream.recovery_generation != generation.to_string() {
         return Ok(false);
@@ -34,7 +36,7 @@ async fn current(
     if !live {
         return Ok(false);
     }
-    super::ownership::approved_cut(tx, stream).await
+    super::ownership::approved_cut(tx, stream, pass).await
 }
 /// The rows that `game_journal_claim` would claim for one source.
 const STREAM_DUE: &str = "SELECT EXISTS(SELECT 1 FROM game_journal_streams s WHERE s.active AND NOT s.quarantined AND s.family='ITEMS' AND s.source_authority=$1 \
@@ -63,7 +65,7 @@ impl JournalOutbox for ProducerStore<'_, '_, '_> {
         let generation = recovery.recovery_generation;
         self.root
             .run_look_in_turn(recovery, move |tx| {
-                Box::pin(async move { current(tx, &stream, generation).await })
+                Box::pin(async move { current(tx, &stream, generation, CutPass::Look).await })
             })
             .await
             .map_err(transport_error)
@@ -79,7 +81,7 @@ impl JournalOutbox for ProducerStore<'_, '_, '_> {
         let stream = stream.clone();
         let generation = recovery.recovery_generation;
         self.root.run_look_in_turn(recovery,move|tx|Box::pin(async move {
-            if !current(tx,&stream,generation).await? {return Err(DurabilityError::InvalidStoredState);}
+            if !current(tx,&stream,generation,CutPass::Look).await? {return Err(DurabilityError::InvalidStoredState);}
             let row=sqlx::query("SELECT export_bytes,export_sha256,(export_bytes IS NOT NULL AND payload_expires_at>clock_timestamp()) AS replayable FROM game_journal_outbox WHERE stream_key=$1 AND source_revision=1")
                 .bind(stream.encode().map_err(invalid)?).fetch_optional(&mut **tx).await?;
             row.map(|row|->Result<StoredPublication>{
@@ -103,7 +105,7 @@ impl JournalOutbox for ProducerStore<'_, '_, '_> {
         let cursor = cursor.clone();
         self.root.issue_semantic_pass_in_turn().await.map_err(transport_error)?.run(move|holder,deadline|Box::pin(async move {
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
-   if !current(&mut tx,&stream,recovery.recovery_generation).await? {return Err(DurabilityError::InvalidStoredState);}
+   if !current(&mut tx,&stream,recovery.recovery_generation,CutPass::Write).await? {return Err(DurabilityError::InvalidStoredState);}
    cursor.encode().map_err(invalid)?;let key=stream.encode().map_err(invalid)?;
    let after:u64=cursor.after_source_revision.parse().map_err(invalid)?;
    // A nonzero remote cursor must name the exact retained local identity.
@@ -150,7 +152,14 @@ impl JournalOutbox for ProducerStore<'_, '_, '_> {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    if !current(&mut tx, &stream, recovery.recovery_generation).await? {
+                    if !current(
+                        &mut tx,
+                        &stream,
+                        recovery.recovery_generation,
+                        CutPass::Write,
+                    )
+                    .await?
+                    {
                         return Err(DurabilityError::InvalidStoredState);
                     }
                     let _: bool = sqlx::query_scalar(

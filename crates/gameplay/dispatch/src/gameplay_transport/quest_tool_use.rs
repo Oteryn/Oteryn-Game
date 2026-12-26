@@ -507,8 +507,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let target_appearance = if let Some(corpse) = corpse
             && !bound.is_empty()
+            // Without a World map no body has a known appearance: the row's own target decides.
+            && let Some(map) = self.bundle_map()
         {
-            let map = self.bundle_map().ok_or(())?;
             let index = {
                 let runtime = self.runtime.lock().await;
                 super::item_ref_admission::pinned_index(&runtime, self.active_generation)
@@ -521,13 +522,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         // A row for one body does not take the tool away from every other body: a knife with
-        // a quest corpse still skins the ordinary ones.
+        // a quest corpse still skins the ordinary ones. A body this row already transformed
+        // stays with the row, so a repeated command finds its receipt.
         if let Some(appearance) = target_appearance {
             bound.retain(|callback| {
-                callback
-                    .corpse_target
-                    .as_ref()
-                    .is_none_or(|target| target.appearance == appearance)
+                callback.corpse_target.as_ref().is_none_or(|target| {
+                    target.appearance == appearance
+                        || target
+                            .transform
+                            .as_ref()
+                            .is_some_and(|spec| spec.replacement == appearance)
+                })
             });
         }
         if bound.is_empty() {

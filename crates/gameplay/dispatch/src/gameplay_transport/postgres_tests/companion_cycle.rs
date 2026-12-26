@@ -105,6 +105,11 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
                 0,
             )
             .map_err(debug)?;
+        // The first population pass may turn the only spawn into a fiendish creature with full
+        // health; it runs before the scenario sets the health it needs.
+        runtime
+            .drive_spawn_respawns(10_000_000, |_, _| false)
+            .map_err(debug)?;
         let (wild_health, summon_health) = match case {
             Case::Attack => (2, STURDY),
             Case::Bitten => (STURDY, 1),

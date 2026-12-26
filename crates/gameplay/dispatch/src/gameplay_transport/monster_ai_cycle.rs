@@ -1679,6 +1679,7 @@ fn think_candidates(
 
 /// SPAWN-1a (CREATURE-AI-0 §6.3): runs the respawn occurrences due at `now` with the MOVE-RL-11
 /// reference view. It needs no melee content. A refusal leaves the occurrences pending.
+#[cfg(any(test, feature = "test-support"))]
 pub fn drive_owner_spawns(runtime: &mut ChannelRuntimeV1, now: u64) {
     let _ = crate::monster_owner_cycle::respawn_job::drive_owner_spawns(runtime, now, None);
 }

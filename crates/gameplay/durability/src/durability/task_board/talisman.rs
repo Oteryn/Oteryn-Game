@@ -174,8 +174,9 @@ pub(in crate::durability) async fn observe_board(
     };
     let statements = [levels_sql!(), item_sql!()];
     let talisman = read_talisman(tx, character, world, &data, statements).await?;
+    // The reader may be a read-only look, which cannot take the lock of `game_task_board_period`.
     let period: Option<i64> = if data.weekly.as_ref().is_some_and(|board| !board.finished) {
-        sqlx::query_scalar("SELECT game_task_board_period(encode($1,'hex')::uuid)")
+        sqlx::query_scalar("SELECT game_task_board_period_observed(encode($1,'hex')::uuid)")
             .bind(world.as_slice())
             .fetch_one(&mut **tx)
             .await?

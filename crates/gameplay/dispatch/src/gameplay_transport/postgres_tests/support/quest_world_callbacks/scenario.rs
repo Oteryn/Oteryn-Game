@@ -2465,9 +2465,10 @@ fn scenario_case(
             _ if rookie_pile => Some(5),
             // Senja’s trapped corridor damages the walker before the lever.
             _ if alawars_vault => Some(150),
-            // Koshei has 3000 health (Fandom); the starter staff must wear it down through his
-            // defence and armor within the fixture's bounded rounds.
-            _ if koshei => Some(300),
+            // Koshei has 3000 health and heals himself for 67 health a second on average
+            // (koshei_the_deathless.lua: 30 percent a second for 150 to 300). The starter staff
+            // must deal clearly more than that through his resistance, defence and armor.
+            _ if koshei => Some(1_900),
             // The trapped Senja corridor damages the walker before the lever.
             _ if alawars_vault => Some(150),
             _ if magnolia || full_shards => Some(550),
@@ -3176,10 +3177,13 @@ fn scenario_case(
         }
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
-        use crate::durability::DurabilityError::{CommitOutcomeUnknown, RootNotReady};
+        // A read that ran out of its pass on a stalled host wrote nothing and is read once more.
+        use crate::durability::DurabilityError::{
+            CommitOutcomeUnknown, RootNotReady, RootPassDeadlineExceeded,
+        };
         let read_fence = || owner.current_quest_fence_durable(admitted.game_session_id);
         let fence = match read_fence().await {
-            Err(CommitOutcomeUnknown | RootNotReady) => {
+            Err(CommitOutcomeUnknown | RootNotReady | RootPassDeadlineExceeded) => {
                 owner.root.await_ready().await?;
                 read_fence().await
             }

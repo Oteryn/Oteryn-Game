@@ -29,6 +29,7 @@ impl DurabilityRoot {
         after: Option<[u8; 16]>,
     ) -> Result<Vec<HouseSettlementRequest>> {
         self.run_unfenced_look(move |tx| Box::pin(async move {
+                crate::durability::db::bound_periodic_lock_wait(tx).await?;
                 let page = scan_due(tx, world, after).await?;
                 Ok(page)
             }))
