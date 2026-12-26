@@ -254,7 +254,7 @@ pub(super) async fn drain_through(
     let outcomes = spells.run_windup_due_current_through_with(
         runtime,
         stamp,
-        &mut super::super::super::attack::charm_combat::source_vitals::CharmSourceVitals {
+        &mut CharmSourceVitals {
             states,
             attack,
             catalogue: charms,
@@ -351,7 +351,7 @@ pub(super) async fn drain_through(
     let outcomes = chains.run_due_current_through_with(
         runtime,
         stamp,
-        &mut super::super::super::attack::charm_combat::source_vitals::CharmSourceVitals {
+        &mut CharmSourceVitals {
             states,
             attack,
             catalogue: charms,
