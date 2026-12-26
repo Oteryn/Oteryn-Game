@@ -43,3 +43,21 @@ pub fn source_bestiary_candidates()
         .iter()
         .map(|index| &catalogue::MONSTERS[*index])
 }
+
+#[cfg(test)]
+#[path = "source_bestiary_loader.rs"]
+mod loader;
+
+#[cfg(test)]
+#[test]
+fn the_embedded_document_equals_the_generated_table() {
+    assert_eq!(
+        loader::SOURCE_BESTIARY_ROSTER_SHA256,
+        catalogue::SOURCE_BESTIARY_ROSTER_SHA256
+    );
+    assert_eq!(loader::MONSTERS.len(), catalogue::MONSTERS.len());
+    for (json, generated) in loader::MONSTERS.iter().zip(catalogue::MONSTERS) {
+        assert_eq!(json, generated);
+    }
+    assert_eq!(loader::BESTIARY_INDICES, catalogue::BESTIARY_INDICES);
+}
