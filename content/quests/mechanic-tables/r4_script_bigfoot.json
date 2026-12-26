@@ -17,8 +17,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -55,7 +54,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -75,8 +74,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -113,7 +111,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -133,8 +131,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -171,7 +168,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -191,8 +188,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -229,7 +225,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -249,8 +245,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -287,7 +282,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -307,8 +302,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -345,7 +339,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -365,8 +359,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -403,7 +396,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -423,8 +416,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -461,7 +453,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -481,8 +473,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -519,7 +510,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -539,8 +530,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -577,7 +567,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -597,8 +587,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -635,7 +624,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -655,8 +644,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -693,7 +681,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -713,8 +701,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -751,7 +738,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -771,8 +758,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -809,7 +795,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -829,8 +815,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -867,7 +852,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -887,8 +872,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -925,7 +909,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -945,8 +929,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -983,7 +966,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -1003,8 +986,7 @@
             }
           },
           "not": false,
-          "message": "You have hit enough targets. Report back!",
-          "effect": 0
+          "message": "You have hit enough targets. Report back!"
         }
       ],
       "then": [
@@ -1041,7 +1023,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:54,66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
       ]
     },
@@ -1057,31 +1039,37 @@
           "after_ms": 4000,
           "only_if": [
             {
-              "inside": {
-                "from": {
-                  "x": 32767,
-                  "y": 31771,
-                  "floor": -10
-                },
-                "to": {
-                  "x": 32767,
-                  "y": 31771,
-                  "floor": -10
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  },
+                  "to": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  }
                 }
               }
             },
             {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
-                "minimum": 2,
-                "maximum": 2
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+                  "minimum": 2,
+                  "maximum": 2
+                }
               }
             },
             {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
-                "minimum": 10,
-                "maximum": 10
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+                  "minimum": 10,
+                  "maximum": 10
+                }
               }
             }
           ],
@@ -1089,36 +1077,12 @@
           "do": [
             {
               "message": {
-                "text": "Gnomedix: Now! Now! Don't panic! It's all over soon!",
-                "area": {
-                  "from": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  },
-                  "to": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  }
-                }
+                "text": "Gnomedix: Now! Now! Don't panic! It's all over soon!"
               }
             },
             {
               "credit": {
-                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-2",
-                "area": {
-                  "from": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  },
-                  "to": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  }
-                }
+                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-2"
               }
             }
           ]
@@ -1127,40 +1091,8 @@
           "after_ms": 8000,
           "only_if": [
             {
-              "inside": {
-                "from": {
-                  "x": 32767,
-                  "y": 31771,
-                  "floor": -10
-                },
-                "to": {
-                  "x": 32767,
-                  "y": 31771,
-                  "floor": -10
-                }
-              }
-            },
-            {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
-                "minimum": 3,
-                "maximum": 3
-              }
-            },
-            {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
-                "minimum": 10,
-                "maximum": 10
-              }
-            }
-          ],
-          "otherwise": "skip",
-          "do": [
-            {
-              "message": {
-                "text": "Gnomedix: Let me try a bigger chisel!",
-                "area": {
+              "check": {
+                "inside": {
                   "from": {
                     "x": 32767,
                     "y": 31771,
@@ -1172,6 +1104,32 @@
                     "floor": -10
                   }
                 }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+                  "minimum": 3,
+                  "maximum": 3
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+                  "minimum": 10,
+                  "maximum": 10
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "Gnomedix: Let me try a bigger chisel!"
               }
             },
             {
@@ -1189,19 +1147,7 @@
             },
             {
               "credit": {
-                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-3",
-                "area": {
-                  "from": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  },
-                  "to": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  }
-                }
+                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-3"
               }
             }
           ]
@@ -1210,31 +1156,37 @@
           "after_ms": 12000,
           "only_if": [
             {
-              "inside": {
-                "from": {
-                  "x": 32767,
-                  "y": 31771,
-                  "floor": -10
-                },
-                "to": {
-                  "x": 32767,
-                  "y": 31771,
-                  "floor": -10
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  },
+                  "to": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  }
                 }
               }
             },
             {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
-                "minimum": 4,
-                "maximum": 4
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+                  "minimum": 4,
+                  "maximum": 4
+                }
               }
             },
             {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
-                "minimum": 10,
-                "maximum": 10
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+                  "minimum": 10,
+                  "maximum": 10
+                }
               }
             }
           ],
@@ -1242,36 +1194,12 @@
           "do": [
             {
               "message": {
-                "text": "Gnomedix: We're almost don... holy gnome! What's THIS???",
-                "area": {
-                  "from": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  },
-                  "to": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  }
-                }
+                "text": "Gnomedix: We're almost don... holy gnome! What's THIS???"
               }
             },
             {
               "credit": {
-                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-4",
-                "area": {
-                  "from": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  },
-                  "to": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  }
-                }
+                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-4"
               }
             }
           ]
@@ -1280,31 +1208,37 @@
           "after_ms": 16000,
           "only_if": [
             {
-              "inside": {
-                "from": {
-                  "x": 32767,
-                  "y": 31771,
-                  "floor": -10
-                },
-                "to": {
-                  "x": 32767,
-                  "y": 31771,
-                  "floor": -10
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  },
+                  "to": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  }
                 }
               }
             },
             {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
-                "minimum": 5,
-                "maximum": 5
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+                  "minimum": 5,
+                  "maximum": 5
+                }
               }
             },
             {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
-                "minimum": 10,
-                "maximum": 10
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+                  "minimum": 10,
+                  "maximum": 10
+                }
               }
             }
           ],
@@ -1312,36 +1246,12 @@
           "do": [
             {
               "message": {
-                "text": "Gnomedix: I need a drill! Gnomenursey, quick!",
-                "area": {
-                  "from": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  },
-                  "to": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  }
-                }
+                "text": "Gnomedix: I need a drill! Gnomenursey, quick!"
               }
             },
             {
               "credit": {
-                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-5",
-                "area": {
-                  "from": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  },
-                  "to": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  }
-                }
+                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-5"
               }
             }
           ]
@@ -1350,40 +1260,8 @@
           "after_ms": 20000,
           "only_if": [
             {
-              "inside": {
-                "from": {
-                  "x": 32767,
-                  "y": 31771,
-                  "floor": -10
-                },
-                "to": {
-                  "x": 32767,
-                  "y": 31771,
-                  "floor": -10
-                }
-              }
-            },
-            {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
-                "minimum": 6,
-                "maximum": 6
-              }
-            },
-            {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
-                "minimum": 10,
-                "maximum": 10
-              }
-            }
-          ],
-          "otherwise": "skip",
-          "do": [
-            {
-              "message": {
-                "text": "Gnomedix: Hold still now! This might tickle a little..",
-                "area": {
+              "check": {
+                "inside": {
                   "from": {
                     "x": 32767,
                     "y": 31771,
@@ -1395,6 +1273,32 @@
                     "floor": -10
                   }
                 }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+                  "minimum": 6,
+                  "maximum": 6
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+                  "minimum": 10,
+                  "maximum": 10
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "Gnomedix: Hold still now! This might tickle a little.."
               }
             },
             {
@@ -1412,19 +1316,7 @@
             },
             {
               "credit": {
-                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-6",
-                "area": {
-                  "from": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  },
-                  "to": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  }
-                }
+                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-6"
               }
             }
           ]
@@ -1433,31 +1325,37 @@
           "after_ms": 24000,
           "only_if": [
             {
-              "inside": {
-                "from": {
-                  "x": 32767,
-                  "y": 31771,
-                  "floor": -10
-                },
-                "to": {
-                  "x": 32767,
-                  "y": 31771,
-                  "floor": -10
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  },
+                  "to": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  }
                 }
               }
             },
             {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
-                "minimum": 7,
-                "maximum": 7
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+                  "minimum": 7,
+                  "maximum": 7
+                }
               }
             },
             {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
-                "minimum": 10,
-                "maximum": 10
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+                  "minimum": 10,
+                  "maximum": 10
+                }
               }
             }
           ],
@@ -1465,36 +1363,12 @@
           "do": [
             {
               "message": {
-                "text": "Gnomedix: Take this, you evil ... whatever you are!",
-                "area": {
-                  "from": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  },
-                  "to": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  }
-                }
+                "text": "Gnomedix: Take this, you evil ... whatever you are!"
               }
             },
             {
               "credit": {
-                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-7",
-                "area": {
-                  "from": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  },
-                  "to": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  }
-                }
+                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-7"
               }
             }
           ]
@@ -1503,40 +1377,8 @@
           "after_ms": 28000,
           "only_if": [
             {
-              "inside": {
-                "from": {
-                  "x": 32767,
-                  "y": 31771,
-                  "floor": -10
-                },
-                "to": {
-                  "x": 32767,
-                  "y": 31771,
-                  "floor": -10
-                }
-              }
-            },
-            {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
-                "minimum": 8,
-                "maximum": 8
-              }
-            },
-            {
-              "track": {
-                "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
-                "minimum": 10,
-                "maximum": 10
-              }
-            }
-          ],
-          "otherwise": "skip",
-          "do": [
-            {
-              "message": {
-                "text": "Gnomedix: I got it! Yikes! What was that? Uhm, well ... you passed the ear examination. Talk to Gnomaticus for your next test.",
-                "area": {
+              "check": {
+                "inside": {
                   "from": {
                     "x": 32767,
                     "y": 31771,
@@ -1548,6 +1390,32 @@
                     "floor": -10
                   }
                 }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+                  "minimum": 8,
+                  "maximum": 8
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+                  "minimum": 10,
+                  "maximum": 10
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "Gnomedix: I got it! Yikes! What was that? Uhm, well ... you passed the ear examination. Talk to Gnomaticus for your next test."
               }
             },
             {
@@ -1577,19 +1445,7 @@
             },
             {
               "credit": {
-                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-8",
-                "area": {
-                  "from": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  },
-                  "to": {
-                    "x": 32767,
-                    "y": 31771,
-                    "floor": -10
-                  }
-                }
+                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-8"
               }
             }
           ]
@@ -1617,8 +1473,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -1643,8 +1498,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -1669,8 +1523,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -1695,8 +1548,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -1721,8 +1573,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -1747,8 +1598,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -1773,8 +1623,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -1799,8 +1648,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -1825,8 +1673,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -1851,8 +1698,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -1877,8 +1723,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -1903,8 +1748,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         },
         {
           "check": {
@@ -1941,8 +1785,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         },
         {
           "check": {
@@ -1979,8 +1822,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         },
         {
           "check": {
@@ -2017,8 +1859,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         },
         {
           "check": {
@@ -2055,8 +1896,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         },
         {
           "check": {
@@ -2093,8 +1933,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         },
         {
           "check": {
@@ -2131,8 +1970,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -2157,8 +1995,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -2183,8 +2020,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -2209,8 +2045,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -2235,8 +2070,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         }
       ],
       "then": [],
@@ -2261,8 +2095,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         },
         {
           "check": {
@@ -2299,8 +2132,7 @@
             }
           },
           "not": false,
-          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
-          "effect": 3
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
         },
         {
           "check": {

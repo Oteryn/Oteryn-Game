@@ -4,7 +4,7 @@
     {
       "key": "oteryn:quest-callback/bigfoot-burden/ear-credit-2",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "step_in",
+      "trigger": "use",
       "selector": {
         "position": {
           "x": 32767,
@@ -34,12 +34,14 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_ear.lua:12-34,44-56"
       ],
-      "requires_world_admission": true
+      "effects": {
+        "storage_branch": true
+      }
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/ear-credit-3",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "step_in",
+      "trigger": "use",
       "selector": {
         "position": {
           "x": 32767,
@@ -69,12 +71,14 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_ear.lua:12-34,44-56"
       ],
-      "requires_world_admission": true
+      "effects": {
+        "storage_branch": true
+      }
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/ear-credit-4",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "step_in",
+      "trigger": "use",
       "selector": {
         "position": {
           "x": 32767,
@@ -104,12 +108,14 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_ear.lua:12-34,44-56"
       ],
-      "requires_world_admission": true
+      "effects": {
+        "storage_branch": true
+      }
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/ear-credit-5",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "step_in",
+      "trigger": "use",
       "selector": {
         "position": {
           "x": 32767,
@@ -139,12 +145,14 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_ear.lua:12-34,44-56"
       ],
-      "requires_world_admission": true
+      "effects": {
+        "storage_branch": true
+      }
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/ear-credit-6",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "step_in",
+      "trigger": "use",
       "selector": {
         "position": {
           "x": 32767,
@@ -174,12 +182,14 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_ear.lua:12-34,44-56"
       ],
-      "requires_world_admission": true
+      "effects": {
+        "storage_branch": true
+      }
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/ear-credit-7",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "step_in",
+      "trigger": "use",
       "selector": {
         "position": {
           "x": 32767,
@@ -209,12 +219,14 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_ear.lua:12-34,44-56"
       ],
-      "requires_world_admission": true
+      "effects": {
+        "storage_branch": true
+      }
     },
     {
       "key": "oteryn:quest-callback/bigfoot-burden/ear-credit-8",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "step_in",
+      "trigger": "use",
       "selector": {
         "position": {
           "x": 32767,
@@ -243,7 +255,98 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_ear.lua:12-34,44-56"
       ],
-      "requires_world_admission": true
+      "effects": {
+        "storage_branch": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/melody-reset",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32776,
+          "y": 31804,
+          "floor": -10
+        },
+        "position_aliases": [
+          {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          }
+        ]
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 1,
+          "maximum": 7,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-22,32-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:75"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/pig-credit",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32846,
+          "y": 31822,
+          "floor": -14
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_mushroom_digger",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mushroom_count",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_pig.lua:1-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:90",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_truffles.lua:8-25"
+      ]
     }
   ]
 }
