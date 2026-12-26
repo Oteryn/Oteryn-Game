@@ -152,7 +152,7 @@ impl DurabilityRoot {
             }
         }
         drop(keys);
-        let gates = &*SCHEDULE_GATES;
+        let schedule_gates = &*SCHEDULE_GATES;
         let requirements = crate::durability::world_event::changes::raid_requirements()?;
         let recovery = authority
             .record_for(self)
@@ -351,10 +351,10 @@ impl DurabilityRoot {
                     } else if let Some(lua_candidate) = &candidate.lua {
                         // The reset spawn can belong to another Channel. Its World clock
                         // is locked through the admission commit, including the first claim.
-                        if candidate.key.as_str() == gates.widow_raid
+                        if candidate.key.as_str() == schedule_gates.widow_raid
                             && request.now_ms >= before.next_check_at_ms
                             && super::super::boss_encounter::world_boss_is_active(
-                                &mut tx, request.world, gates.widow_creature,
+                                &mut tx, request.world, schedule_gates.widow_creature,
                             ).await.map_err(|_| DurabilityError::Unavailable)?
                         {
                             continue 'checks;
@@ -398,13 +398,13 @@ impl DurabilityRoot {
                         // Crystal globalevents_cake_raids.lua:9-29 registers 24
                         // absolute daily slots: four minutes past each hour, including Server Save.
                         // Its config:388-405 requires stage1 at the actual firing.
-                        let interval_due = if candidate.key.as_str() == gates.cake_raid {
+                        let interval_due = if candidate.key.as_str() == schedule_gates.cake_raid {
                             let phase = crate::durability::raid_runner::cake::phase_one_in_transaction(
                                 &mut tx, request.world, request.reset_epoch).await?;
-                            clock.minute_of_day % 60 == gates.cake_minute
+                            clock.minute_of_day % 60 == schedule_gates.cake_minute
                                 && before.last_fired_at_ms.is_none_or(|last| last < clock.minute_started_at_ms)
                                 && phase.is_some_and(|progress| progress.phase_one_active())
-                        } else if candidate.key.as_str() == gates.bewitched_raid {
+                        } else if candidate.key.as_str() == schedule_gates.bewitched_raid {
                             crate::durability::world_event::rounds::bewitched_wave_due(
                                 &mut tx, request.now_ms, before.last_fired_at_ms,
                             ).await?
