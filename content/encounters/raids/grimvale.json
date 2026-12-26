@@ -1,0 +1,34 @@
+{
+  "room_x": [
+    33412,
+    33448
+  ],
+  "room_y": [
+    31519,
+    31555
+  ],
+  "raid": "raid:edron.feroxa",
+  "entry": "oteryn:quest-callback/grimvale-full-moon-entry",
+  "closed": 1949,
+  "open": 22761,
+  "return_after_ms": 60000,
+  "capture_at": [
+    1800000,
+    2700000
+  ],
+  "exit": [
+    33419,
+    31539,
+    10
+  ],
+  "portal": [
+    33430,
+    31537,
+    -11
+  ],
+  "origin": [
+    33415,
+    31522,
+    11
+  ]
+}

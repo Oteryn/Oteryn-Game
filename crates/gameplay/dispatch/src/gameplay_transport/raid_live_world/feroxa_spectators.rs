@@ -2,9 +2,6 @@
 use super::*;
 use crate::foundation::{ExactActorRef, GameSessionId, ScopeOwnershipGeneration};
 
-const CAPTURE_AT: [u64; 2] = [1_800_000, 2_700_000];
-const RETURN_AFTER_MS: u64 = 60_000;
-
 struct SavedReturn {
     actor: ExactActorRef,
     session: GameSessionId,
@@ -45,9 +42,13 @@ impl FeroxaSpectators {
             self.pending.clear();
             // Recovery can resume upcoming callbacks, but has no authority to
             // invent the historical positions of already elapsed callbacks.
-            self.captured = CAPTURE_AT.iter().enumerate().fold(0, |mask, (index, at)| {
-                mask | if elapsed_ms > *at { 1 << index } else { 0 }
-            });
+            self.captured = GRIMVALE
+                .capture_at
+                .iter()
+                .enumerate()
+                .fold(0, |mask, (index, at)| {
+                    mask | if elapsed_ms > *at { 1 << index } else { 0 }
+                });
         }
         let closed = crate::map::floor::BundleDoors(map.facts.doors());
         let mut moves = Vec::new();
@@ -87,13 +88,13 @@ impl FeroxaSpectators {
             ));
         }
         // Process due returns before a later capture: source31m precedes45m.
-        for (index, at) in CAPTURE_AT.iter().enumerate() {
+        for (index, at) in GRIMVALE.capture_at.iter().enumerate() {
             let bit = 1 << index;
             if self.captured & bit != 0 || elapsed_ms < *at {
                 continue;
             }
             let due_ms = elapsed_ms
-                .checked_add(RETURN_AFTER_MS)
+                .checked_add(GRIMVALE.return_after_ms)
                 .ok_or(DurabilityError::InvalidStoredState)?;
             let players = runtime
                 .positioned_melee_census()
@@ -103,9 +104,9 @@ impl FeroxaSpectators {
             for (actor, position, session) in players {
                 let at = position.position();
                 if let Some(session) = session
-                    && at.floor == 11
-                    && (33412..=33448).contains(&at.x)
-                    && (31519..=31555).contains(&at.y)
+                    && at.floor == GRIMVALE.origin.2
+                    && (GRIMVALE.room_x.0..=GRIMVALE.room_x.1).contains(&at.x)
+                    && (GRIMVALE.room_y.0..=GRIMVALE.room_y.1).contains(&at.y)
                 {
                     self.pending.push(SavedReturn {
                         actor,
@@ -122,7 +123,8 @@ impl FeroxaSpectators {
             .iter()
             .map(|saved| saved.due_ms)
             .chain(
-                CAPTURE_AT
+                GRIMVALE
+                    .capture_at
                     .iter()
                     .enumerate()
                     .filter(|(index, _)| self.captured & (1 << index) == 0)
@@ -211,7 +213,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &mut tx,
                         owner.world_id,
                         owner.reset_epoch,
-                        "oteryn:quest-callback/grimvale-full-moon-entry",
+                        GRIMVALE.entry,
                     )
                     .await?
                     {

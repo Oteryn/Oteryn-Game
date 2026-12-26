@@ -146,10 +146,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // world, reset, content, Channel generation and native action body above.
                 let raid_key: String = sqlx::query_scalar("SELECT raid_key FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid")
                     .bind(step.identity.firing_id.as_slice()).fetch_one(&mut *tx).await?;
-                let grimvale = raid_key == "raid:edron.feroxa";
+                let grimvale = raid_key == GRIMVALE.raid;
                 if grimvale && !crate::durability::world_event::changes::callbacks::require(
                     &mut tx, owner.world_id, owner.reset_epoch,
-                    "oteryn:quest-callback/grimvale-full-moon-entry",
+                    GRIMVALE.entry,
                 ).await? {
                     // Refusal is denial-only: revoke a retained local entry too.
                     let _ = project_grimvale_portal(index.map(), false);
@@ -258,7 +258,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         (selected, seed): (&SelectedRaid, [u8; 32]),
         raid_key: &str,
     ) -> Result<(Vec<RaidPlacementOutcome>, Vec<RaidEjection>), DurabilityError> {
-        let grimvale = raid_key == "raid:edron.feroxa";
+        let grimvale = raid_key == GRIMVALE.raid;
         let random = RaidRandom::new(seed, step.identity.firing_id);
         let stamp = runtime
             .issue_owner_work()
@@ -351,18 +351,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let at = position.position();
                     session
                         .filter(|_| {
-                            at.floor == 11
-                                && (33412..=33448).contains(&at.x)
-                                && (31519..=31555).contains(&at.y)
+                            at.floor == GRIMVALE.origin.2
+                                && (GRIMVALE.room_x.0..=GRIMVALE.room_x.1).contains(&at.x)
+                                && (GRIMVALE.room_y.0..=GRIMVALE.room_y.1).contains(&at.y)
                         })
                         .map(|session| (actor, position, session))
                 })
                 .collect();
             let closed = crate::map::floor::BundleDoors(bundle.facts.doors());
             let destination = MovementLocalPosition {
-                x: 33419,
-                y: 31539,
-                floor: 10,
+                x: GRIMVALE.exit.0,
+                y: GRIMVALE.exit.1,
+                floor: GRIMVALE.exit.2,
             };
             let proofs = players
                 .iter()
@@ -434,7 +434,7 @@ type RaidEjection = (
 
 /// Crystal grimvale.lua final() ejects players and opens entry even if
 /// Game.createMonster subsequently fails. A failed spawn remains a failed receipt.
-/// Until-reset completion retains this projection; revocation restores1949 travel.
+/// Until-reset completion retains this projection; revocation restores closed travel.
 fn is_final_wave(selected: &SelectedRaid, wave: u16) -> bool {
     usize::from(wave).checked_add(1) == Some(selected.definition.waves.len())
 }
@@ -444,22 +444,22 @@ fn grimvale_portal_is_open(bundle: &crate::map::boot::BundleMap) -> bool {
         .facts
         .base_entry(
             crate::map::overlay::TilePos {
-                x: 33430,
-                y: 31537,
-                floor: -11,
+                x: GRIMVALE.portal.0,
+                y: GRIMVALE.portal.1,
+                floor: GRIMVALE.portal.2,
             },
             1,
-            1949,
+            GRIMVALE.closed,
         )
-        .is_some_and(|entry| entry.appearance_id == 22761)
+        .is_some_and(|entry| entry.appearance_id == GRIMVALE.open)
 }
 
 pub(super) fn project_grimvale_portal(bundle: &crate::map::boot::BundleMap, open: bool) -> bool {
     use crate::map::view::placement_key;
     let at = crate::map::overlay::TilePos {
-        x: 33430,
-        y: 31537,
-        floor: -11,
+        x: GRIMVALE.portal.0,
+        y: GRIMVALE.portal.1,
+        floor: GRIMVALE.portal.2,
     };
     if bundle.facts.house_tile(at) {
         return false;
@@ -467,7 +467,7 @@ pub(super) fn project_grimvale_portal(bundle: &crate::map::boot::BundleMap, open
     let Some(tile) = bundle.overlay.base().tile(at.x, at.y, at.floor) else {
         return false;
     };
-    // Native B3: ground11038, then the bound1949 source teleport at ordinal1.
+    // Native B3: ground11038, then the bound closed source teleport at ordinal1.
     let ordinal = 1;
     let Some((&id, _)) = tile
         .ids()
@@ -487,10 +487,10 @@ pub(super) fn project_grimvale_portal(bundle: &crate::map::boot::BundleMap, open
     let Some(before) = bundle.facts.base_entry(at, ordinal, id) else {
         return false;
     };
-    if !matches!(before.appearance_id, 1949 | 22761) {
+    if ![GRIMVALE.closed, GRIMVALE.open].contains(&before.appearance_id) {
         return false;
     }
-    let appearance = if open { 22761 } else { 1949 };
+    let appearance = if open { GRIMVALE.open } else { GRIMVALE.closed };
     if before.appearance_id == appearance {
         return true;
     }
@@ -656,4 +656,34 @@ impl PlacementContext<'_> {
             }
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Grimvale<'a> {
+    room_x: (i32, i32),
+    room_y: (i32, i32),
+    raid: &'a str,
+    entry: &'a str,
+    closed: u16,
+    open: u16,
+    return_after_ms: u64,
+    capture_at: [u64; 2],
+    exit: (i32, i32, i16),
+    portal: (u16, u16, i8),
+    origin: (i32, i32, i16),
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static GRIMVALE: std::sync::LazyLock<Grimvale<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/raids/grimvale.json"
+    ))
+    .expect("invalid grimvale content")
+});
+
+#[test]
+fn loads_grimvale() {
+    assert!(GRIMVALE.capture_at[0] < GRIMVALE.capture_at[1]);
 }
