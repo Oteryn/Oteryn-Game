@@ -14,6 +14,7 @@ use crate::durability::character_last_position::{HouseLastPosition, LastPosition
 use crate::durability::consume_transform::HouseActionContext;
 use crate::durability::house_scope_handoff::HouseId;
 use crate::foundation::{ExactActorRef, GameSessionId, WorldId};
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::bed_sleep_production::bed_part_reachable;
 use oteryn_protocol_oteryn::{bed::BedSleepIntent, world_object::UseDisposition};
 
 #[cfg(any(test, feature = "test-support"))]
@@ -540,15 +541,6 @@ fn bed_placement_part(
             .ok()
             .map_or(0, |at| changes[at].revision),
     }
-}
-
-pub fn bed_part_reachable(
-    position: crate::foundation::LocalPosition,
-    part: crate::map::overlay::TilePos,
-) -> bool {
-    position.floor == -i16::from(part.floor)
-        && position.x.abs_diff(i32::from(part.x)) <= 1
-        && position.y.abs_diff(i32::from(part.y)) <= 1
 }
 
 struct BundleBedPair {

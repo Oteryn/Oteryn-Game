@@ -12,7 +12,7 @@ pub(super) mod offer;
 use super::connection::UseCommand;
 use super::*;
 use crate::content::native_gameplay::NativeCosmeticsView;
-use crate::domain::appearance::{AppearanceContent, AppearanceSelection, Sex};
+use crate::domain::appearance::{AppearanceContent, AppearanceSelection};
 use crate::durability::character_appearance::{
     AppearanceChangeOccurrence, AppearanceChangeOutcome, AppearanceChangeRequest,
     AppearanceValidationContext, AppearanceWriteError, CurrentCharacterAppearance,
@@ -20,21 +20,6 @@ use crate::durability::character_appearance::{
 };
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use oteryn_protocol_oteryn::{appearance as wire, refusal_detail::RefusalDetail};
-use std::collections::BTreeMap;
-
-pub(crate) struct PreparedChange {
-    command: u64,
-    change: wire::Change,
-    fence: CurrentCharacterGameplayFence,
-    request: AppearanceChangeRequest,
-    sex: Sex,
-    content: NativeCosmeticsView,
-}
-#[derive(Default)]
-pub struct AppearanceCommands(
-    std::sync::Mutex<BTreeMap<GameSessionId, PreparedChange>>,
-    std::sync::Mutex<BTreeMap<GameSessionId, u64>>,
-);
 
 #[cfg(test)]
 tokio::task_local! {
@@ -50,44 +35,6 @@ pub(crate) async fn dispatch_mount<A: super::connection::FreshAdmissionAuthority
     let riding = oteryn_protocol_oteryn::actor_motion::decode_mount(payload)
         .map_err(|_| RefusalDetail::InvalidRequest)?;
     authority.mount(actor, command, riding).await
-}
-
-impl AppearanceCommands {
-    #[cfg(test)]
-    pub(in crate::gameplay_transport) fn prepared_for_test(&self, session: GameSessionId) -> bool {
-        self.0.lock().is_ok_and(|commands| commands.contains_key(&session))
-    }
-
-    pub(super) fn forget(&self, session: GameSessionId) {
-        if let Ok(mut commands) = self.0.lock() {
-            commands.remove(&session);
-        }
-        self.settle_projection(session, u64::MAX);
-    }
-
-    fn remember_projection(&self, session: GameSessionId, command: u64) {
-        if let Ok(mut projections) = self.1.lock() {
-            projections.entry(session).and_modify(|pending| *pending = (*pending).max(command)).or_insert(command);
-        }
-    }
-
-    fn settle_projection(&self, session: GameSessionId, command: u64) {
-        if let Ok(mut projections) = self.1.lock()
-            && projections.get(&session).is_some_and(|pending| *pending <= command)
-        {
-            projections.remove(&session);
-        }
-    }
-
-    fn settle(&self, session: GameSessionId, command: u64) {
-        if let Ok(mut commands) = self.0.lock()
-            && commands
-                .get(&session)
-                .is_some_and(|pending| pending.command == command)
-        {
-            commands.remove(&session);
-        }
-    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -667,3 +614,6 @@ macro_rules! composed_methods {
     };
 }
 pub(super) use composed_methods;
+
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::AppearanceCommands;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::PreparedChange;

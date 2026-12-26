@@ -134,6 +134,8 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callback
     matches, native, tile,
 };
 
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::CorpseExpiryProbe;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::Pending;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::PendingCallbacks;
 

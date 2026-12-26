@@ -5,43 +5,9 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 use super::{ComposedFreshAdmission, owner::Root};
 use crate::durability::store::canonical_hireling_name;
 use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure, connection::AdmittedSession};
-use oteryn_protocol_oteryn::{
-    CommandStatus,
-    server_modal::{
-        Answer, Dialog, HIRELING_STORE_UNSUBMITTED_SELECT, Reply,
-        input::{CAPABILITY_SERVER_MODAL_INPUT_V1, DialogInput, InputKind, InputValue},
-    },
-    store::{self as wire, StoreHirelingCustomization, StorePurchaseRequest},
-};
+use oteryn_protocol_oteryn::{CommandStatus, server_modal::{Answer, Dialog, HIRELING_STORE_UNSUBMITTED_SELECT, Reply, input::{CAPABILITY_SERVER_MODAL_INPUT_V1, DialogInput, InputKind, InputValue}}, store::{self as wire, StoreHirelingCustomization}};
 
-#[derive(Clone, PartialEq, Eq)]
-pub(super) struct Selection {
-    request: StorePurchaseRequest,
-    customization: Option<StoreHirelingCustomization>,
-    identities: Vec<[u8; 16]>,
-    // The hub compares selections before replaying an existing descriptor.
-    select_button: u8,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub(super) struct RenamePrompt {
-    selector: Dialog,
-    selection: Selection,
-}
-
-impl Selection {
-    pub(super) fn same_request(&self, other: &Self) -> bool {
-        self.request == other.request
-            && self.customization == other.customization
-            && self.select_button == other.select_button
-    }
-}
-
-impl RenamePrompt {
-    pub(super) fn same_request(&self, other: &Self) -> bool {
-        self.selection.same_request(&other.selection)
-    }
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::store::{RenamePrompt, Selection};
 
 fn selected(admitted: AdmittedSession) -> bool {
     [

@@ -2,6 +2,7 @@
 
 pub mod bounty_talisman;
 pub mod host;
+pub mod soulseals;
 
 use crate::durability::task_board::TaskBoardCatalogue;
 use std::sync::Arc;
