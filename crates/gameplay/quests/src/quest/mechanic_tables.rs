@@ -2,9 +2,9 @@
 //! `content/quests/mechanic-tables/r4_<name>.json`. Each mechanic keeps its rules in its own module.
 use super::{
     KEY_PREFIX, carried_step, creature_steps, elemental_arrival, elemental_spheres,
-    fire_feathered_native, koshei_amulet, lions_rock, quest_scripts, rotten_blood, rottin_walls,
-    shared_switches, source_world_objects, step_hazards, threatened_dreams, valid_quest_key,
-    world_callbacks::ground_add,
+    fire_feathered_native, harm_wards, koshei_amulet, lions_rock, quest_scripts, rotten_blood,
+    rottin_walls, shared_switches, side_passages, source_world_objects, staggers, step_hazards,
+    threatened_dreams, use_starts, valid_quest_key, world_callbacks::ground_add,
 };
 use crate::r4_entries::{R4_MECHANIC_TABLES, parse_rows};
 use serde::{Deserialize, Deserializer};
@@ -87,6 +87,7 @@ enum Row {
     CreatureStep(creature_steps::CreatureStep),
     FireFeatheredOrb(fire_feathered_native::Orb),
     GroundAdd(Box<ground_add::GroundAdd>),
+    HarmWard(harm_wards::HarmWard),
     KeyList(KeyList),
     KosheiStatue(koshei_amulet::Statue),
     LightVessel(threatened_dreams::LightVessel),
@@ -100,8 +101,11 @@ enum Row {
     RottinWall(rottin_walls::Wall),
     SharedGate(shared_switches::Gate),
     SharedSwitch(shared_switches::Recipe),
+    SidePassage(side_passages::SidePassage),
+    Stagger(staggers::Stagger),
     StepHazard(step_hazards::StepHazard),
     TimedToggle(creature_steps::TimedToggle),
+    UseStart(use_starts::UseStart),
 }
 
 /// The validated rows by kind, each in the order of the files and their rows.
@@ -112,6 +116,7 @@ pub(super) struct Table {
     pub(super) creature_steps: Vec<creature_steps::CreatureStep>,
     pub(super) fire_feathered_orbs: Vec<fire_feathered_native::Orb>,
     pub(super) ground_adds: Vec<ground_add::GroundAdd>,
+    pub(super) harm_wards: Vec<harm_wards::HarmWard>,
     pub(super) koshei_statues: Vec<koshei_amulet::Statue>,
     pub(super) light_vessels: Vec<threatened_dreams::LightVessel>,
     pub(super) lion_objects: Vec<source_world_objects::LionObject>,
@@ -123,8 +128,11 @@ pub(super) struct Table {
     pub(super) rottin_walls: Vec<rottin_walls::Wall>,
     pub(super) shared_gates: Vec<shared_switches::Gate>,
     pub(super) shared_switches: Vec<shared_switches::Recipe>,
+    pub(super) side_passages: Vec<side_passages::SidePassage>,
+    pub(super) staggers: Vec<staggers::Stagger>,
     pub(super) step_hazards: Vec<step_hazards::StepHazard>,
     pub(super) timed_toggles: Vec<creature_steps::TimedToggle>,
+    pub(super) use_starts: Vec<use_starts::UseStart>,
     lists: Vec<(List, Vec<Key>)>,
 }
 
@@ -137,6 +145,7 @@ impl Table {
             creature_steps: Vec::new(),
             fire_feathered_orbs: Vec::new(),
             ground_adds: Vec::new(),
+            harm_wards: Vec::new(),
             koshei_statues: Vec::new(),
             light_vessels: Vec::new(),
             lion_objects: Vec::new(),
@@ -148,8 +157,11 @@ impl Table {
             rottin_walls: Vec::new(),
             shared_gates: Vec::new(),
             shared_switches: Vec::new(),
+            side_passages: Vec::new(),
+            staggers: Vec::new(),
             step_hazards: Vec::new(),
             timed_toggles: Vec::new(),
+            use_starts: Vec::new(),
             lists: Vec::new(),
         }
     }
@@ -185,6 +197,17 @@ impl Table {
                     return Err(format!("duplicate key or place {}", row.key));
                 }
                 self.ground_adds.push(*row);
+            }
+            Row::HarmWard(row) => {
+                row.check()?;
+                if self
+                    .harm_wards
+                    .iter()
+                    .any(|known| known.key == row.key || known.creature == row.creature)
+                {
+                    return Err(format!("duplicate key or creature {}", row.key));
+                }
+                self.harm_wards.push(row);
             }
             Row::KeyList(row) => {
                 if self.lists.iter().any(|(list, _)| *list == row.list) {
@@ -234,6 +257,28 @@ impl Table {
             Row::RottinWall(row) => self.rottin_walls.push(row),
             Row::SharedGate(row) => self.shared_gates.push(row),
             Row::SharedSwitch(row) => self.shared_switches.push(row),
+            Row::SidePassage(row) => {
+                row.check()?;
+                if self
+                    .side_passages
+                    .iter()
+                    .any(|known| known.callback == row.callback)
+                {
+                    return Err(format!("duplicate callback {}", row.callback));
+                }
+                self.side_passages.push(row);
+            }
+            Row::Stagger(row) => {
+                row.check()?;
+                let taken = |known: &staggers::Stagger| {
+                    known.key == row.key
+                        || known.positions.iter().any(|at| row.positions.contains(at))
+                };
+                if self.staggers.iter().any(taken) {
+                    return Err(format!("duplicate key or tile {}", row.key));
+                }
+                self.staggers.push(row);
+            }
             Row::StepHazard(row) => {
                 row.check()?;
                 if self.step_hazards.iter().any(|known| known.key == row.key) {
@@ -248,13 +293,24 @@ impl Table {
                 }
                 self.timed_toggles.push(row);
             }
+            Row::UseStart(row) => {
+                row.check()?;
+                if self
+                    .use_starts
+                    .iter()
+                    .any(|known| known.key == row.key || known.shares_object(&row))
+                {
+                    return Err(format!("duplicate key or object {}", row.key));
+                }
+                self.use_starts.push(row);
+            }
         }
         Ok(())
     }
 
     /// A mechanic that addresses its rows by number needs exactly that many, and every kind but
-    /// `creature_step`, `ground_add`, `quest_script`, `step_hazard` and `timed_toggle` and every
-    /// list needs a row.
+    /// `creature_step`, `ground_add`, `quest_script`, `side_passage`, `stagger`, `step_hazard`,
+    /// `timed_toggle` and `use_start` and every list needs a row.
     fn check_complete(&self) -> Result<(), String> {
         for (kind, rows, wanted) in [
             (
@@ -317,6 +373,7 @@ impl Row {
                 (row.key.as_str(), "quest-transition/"),
                 (row.quest.as_str(), "quest."),
             ]),
+            Self::HarmWard(row) => check_key(&row.key, "harm-ward/"),
             Self::KeyList(row) => row
                 .keys
                 .iter()
@@ -357,8 +414,11 @@ impl Row {
             Self::SharedSwitch(row) => {
                 check_all([(row.key, CALLBACK), (row.group, "world-counter/")])
             }
+            Self::SidePassage(row) => check_key(row.callback, CALLBACK),
+            Self::Stagger(row) => check_key(&row.key, "stagger/"),
             Self::StepHazard(row) => check_key(&row.key, "step-hazard/"),
             Self::TimedToggle(row) => check_key(&row.key, "timed-toggle/"),
+            Self::UseStart(row) => check_key(&row.key, "use-start/"),
         }
     }
 }

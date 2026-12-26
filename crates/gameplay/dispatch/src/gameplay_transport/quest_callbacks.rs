@@ -34,10 +34,13 @@ pub(super) use encounter::room_contains;
 pub(super) mod erayo;
 mod execute;
 mod fireworks;
+#[cfg(test)]
+mod first_pull_tests;
 mod fuses;
 mod gathering;
 mod goblin_elevator;
 mod ground_stack;
+mod harm_wards;
 pub(super) mod maior;
 mod make_believe;
 pub(super) use make_believe::CARGO_CRATE_DISGUISE;
@@ -54,6 +57,7 @@ mod personal_trial;
 mod phase;
 pub(super) mod phosphorus;
 mod phosphorus_selection;
+mod plain_uses;
 pub(super) mod puzzle;
 mod pythius_portal;
 mod rafzane_elevator;
@@ -107,6 +111,7 @@ use crate::map::{
     view::{EntryFacts, MapFacts, placement_key},
 };
 use admission::{character_fence_required, stateless_observation_required};
+use oteryn_gameplay_quests::quest::first_pull;
 use oteryn_gameplay_quests::quest::quest_scripts;
 use oteryn_gameplay_quests::quest::source_world_objects::source_is_ready;
 use oteryn_gameplay_quests::quest::world_callbacks::{
@@ -208,6 +213,7 @@ pub(super) struct PendingCallbacks {
     target_lanes: std::sync::Mutex<target_range::Lanes>,
     fuses: std::sync::Mutex<fuses::Fuses>,
     scripts: std::sync::Mutex<scripts::Scripts>,
+    harm_wards_due_us: std::sync::atomic::AtomicU64,
     fireworks: std::sync::Mutex<fireworks::Fireworks>,
     shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
     gong: std::sync::Mutex<make_believe::GongPulses>,
@@ -518,6 +524,9 @@ fn unique_eligible_at<'a>(
         {
             return Some(native);
         }
+    }
+    if let Some(step) = first_pull::step(selected, alternative) {
+        return Some(step);
     }
     // The original east door also serves the earlier palace route. An admitted
     // Tides hunter on the Aster staging side may enter the current fight.
@@ -2866,8 +2875,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .unwrap_or(callback)
         } else {
+            let at = Position {
+                x: resolved.pos.x,
+                y: resolved.pos.y,
+                floor: resolved.pos.floor,
+            };
             if selected.is_empty() {
-                return None;
+                if selected_tool.is_some() {
+                    return None;
+                }
+                let object = (at, resolved.placement_key);
+                return self.start_unowned_use(actor, &command, map, object).await;
             }
             let database_now = if selected.iter().any(|callback| callback.key == ORCHID) {
                 let Ok(now) = self.root.quest_clock_seconds().await else {
@@ -2896,18 +2914,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Some(UseOutcome::rejected());
             };
-            let Some(callback) = unique_eligible_at(
+            let eligible = unique_eligible_at(
                 selected.iter().copied(),
                 &tracks,
                 Some(actor_at.position()),
                 database_now,
-            ) else {
-                return Some(UseOutcome::rejected());
+            );
+            drop(sessions);
+            let Some(callback) = eligible else {
+                if selected_tool.is_some() {
+                    return Some(UseOutcome::rejected());
+                }
+                return Some(self.start_missed_use(actor, &command, at, &selected).await);
             };
             callback
         };
         let today = self.boss_of_the_day(callback);
         let callback = today.as_ref().unwrap_or(callback);
+        let freed = first_pull::frees_lever(callback, selected.iter().copied()).then(|| {
+            let mut step = callback.clone();
+            step.reversible = true;
+            step
+        });
+        let callback = freed.as_ref().unwrap_or(callback);
         if !self.calendar_admits(callback) {
             self.states.chat.push_quest_feedback(
                 command.game_session_id,
@@ -3158,6 +3187,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(destination)=oteryn_gameplay_quests::quest::hive_access::destination(&callback.key,
                     Position {x:at.x,y:at.y,floor:at.floor}) else { return refused(); };
                 directional.teleport=Some(destination);
+                &directional
+            } else if let Some(passage) = oteryn_gameplay_quests::quest::side_passages::passage(&callback.key) {
+                let object = Position { x: resolved.pos.x, y: resolved.pos.y, floor: resolved.pos.floor };
+                let Some(destination) = passage.destination(object, actor_position) else { return refused(); };
+                directional = (*callback).clone();
+                directional.teleport = Some(destination);
                 &directional
             } else { callback };
             drop(runtime);
@@ -3621,7 +3656,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.step_demon_helmet_plates(actor, session, origin, entered)
             .await;
         let entered = self.step_gathering(actor, session, origin, entered).await;
-        self.step_scripts(actor, session, origin, entered).await
+        let entered = self.step_scripts(actor, session, origin, entered).await;
+        self.step_staggers(actor, session, origin, entered).await
     }
 
     #[allow(

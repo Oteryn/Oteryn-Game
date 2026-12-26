@@ -12,7 +12,35 @@ pub(in super::super) fn exercise(
     stage: Option<i64>,
     main_era_save: bool,
 ) -> TestResult {
-    exercise_case(callback, appearance, ordinal, stage, main_era_save, None)
+    exercise_case(
+        callback,
+        appearance,
+        ordinal,
+        stage,
+        main_era_save,
+        None,
+        None,
+    )
+}
+
+/// A passage that leads to both sides. The player beside the object lands on `beside`, and from
+/// there the next USE leads to the destination that the callback itself names.
+pub(in super::super) fn both_sides(
+    callback: Callback,
+    appearance: u16,
+    ordinal: u8,
+    beside: Position,
+) -> TestResult {
+    assert_ne!(callback.teleport, Some(beside));
+    exercise_case(
+        callback,
+        appearance,
+        ordinal,
+        None,
+        false,
+        None,
+        Some(beside),
+    )
 }
 
 pub(in super::super) fn postman_mailbox(
@@ -29,6 +57,7 @@ pub(in super::super) fn postman_mailbox(
         Some(stage),
         false,
         Some(selected),
+        None,
     )
 }
 
@@ -39,6 +68,7 @@ fn exercise_case(
     stage: Option<i64>,
     main_era_save: bool,
     mailbox_selection: Option<&str>,
+    beside: Option<Position>,
 ) -> TestResult {
     let started = std::time::Instant::now();
     let trigger = callback
@@ -436,13 +466,40 @@ fn exercise_case(
                 .map_err(debug)?
                 .position(),
             if allowed {
-                local(callback.teleport.ok_or("destination")?)
+                local(beside.or(callback.teleport).ok_or("destination")?)
             } else {
                 origin
             },
             "{} stage {stage:?}",
             callback.key,
         );
+        if beside.is_some() {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            let reply = wire(
+                &owner,
+                &mut admitted,
+                2,
+                2,
+                oteryn_protocol_oteryn::world_object::encode_use_intent(&target).map_err(debug)?,
+            )
+            .await?;
+            assert_eq!(
+                oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)?,
+                UseDisposition::Committed
+            );
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(deps.actor)
+                    .map_err(debug)?
+                    .position(),
+                local(callback.teleport.ok_or("destination")?),
+                "{} from the other side",
+                callback.key,
+            );
+        }
         if step_in && !allowed && callback.return_on_failure && callback.failure_teleport.is_none() {
             use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
             let runtime = owner.runtime.lock().await;

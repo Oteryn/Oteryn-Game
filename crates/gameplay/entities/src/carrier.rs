@@ -134,6 +134,7 @@ mod equipment_reflection;
 mod fixtures;
 
 mod forge_creature;
+mod harm_ward;
 mod hazard;
 #[path = "carrier/jail.rs"]
 mod jail;
