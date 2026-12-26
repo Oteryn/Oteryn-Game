@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "creature_step",
+      "key": "oteryn:creature-step/bigfoot/truffles",
+      "creature": "oteryn:creature.mushroom_sniffer",
+      "appearance": 15829,
+      "except_action": 100,
+      "outcomes": [
+        {
+          "weight": 2,
+          "effect": 3,
+          "becomes": {
+            "appearance": 15701,
+            "minimum_ms": 40000,
+            "maximum_ms": 40000
+          }
+        },
+        {
+          "weight": 1,
+          "effect": 35,
+          "becomes": {
+            "appearance": 15830,
+            "minimum_ms": 12000,
+            "maximum_ms": 12000
+          }
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_truffles.lua:3-27",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:33647-33651",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:33859-33866",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:90"
+      ]
+    }
+  ]
+}
