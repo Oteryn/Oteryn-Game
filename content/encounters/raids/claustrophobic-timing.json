@@ -1,0 +1,12 @@
+{
+  "restart_seconds": 10,
+  "warnings_ms": [
+    1000,
+    2000,
+    3000
+  ],
+  "spawn_ms": 3000,
+  "phase_ms": 20000,
+  "kick_ms": 5000,
+  "phases": 6
+}

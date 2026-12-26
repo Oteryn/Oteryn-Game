@@ -5,11 +5,31 @@ const SOLID_FLOOR_CHANGE: &[u16] = &[17230, 24806, 24810, 24812, 28655];
 
 // The Faceless Bane return anchor has this walkable floor decoration over its ground
 // and no native Item solidity profile. Tibia Fandom archive: /wiki/Ornate_Carpet.
-const FACELESS_BANE_RETURN_CARPET: &str = "oteryn:item.tibia.i17396";
-
 // The WorldObject catalogue marks the Cursed Crystal stair decoration as non-solid.
 // Its floor changes are action callbacks, so the ordinary floor mask has no entry.
-const CURSED_CRYSTAL_STAIR: &str = "oteryn:item.tibia.i19387";
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TilesData {
+    faceless_bane_return_carpet: String,
+    cursed_crystal_stair: String,
+    ladder: String,
+    bar_wall: [u16; 2],
+    bar_ground: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TILES: std::sync::LazyLock<TilesData> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/movement/palette-exceptions.json"
+    ))
+    .expect("invalid movement/palette-exceptions")
+});
+
+#[test]
+fn tiles_content_loads() {
+    assert!(TILES.bar_wall.is_sorted() && !TILES.ladder.is_empty());
+}
 
 // Non-solid Kazordoon WorldObjects represented by Item keys in the map.
 const KAZORDOON_ARCHWAY: [&str; 2] = ["oteryn:item.tibia.i1125", "oteryn:item.tibia.i1126"];
@@ -76,10 +96,10 @@ pub(super) fn wooden_bar_tile_projectile(entry: &PaletteEntry) -> Option<bool> {
         .or_else(|| entry.key.strip_prefix("oteryn:terrain.tibia.i"))?
         .parse::<u16>()
         .ok()?;
-    if !matches!(
-        (terrain.kind, appearance),
-        (TerrainKind::Wall, 2291..=2296) | (TerrainKind::Ground, 7593)
-    ) {
+    let [first, last] = TILES.bar_wall;
+    if !(terrain.kind == TerrainKind::Wall && (first..=last).contains(&appearance)
+        || terrain.kind == TerrainKind::Ground && appearance == TILES.bar_ground)
+    {
         return None;
     }
     oteryn_world_bundle::crystal_item_collision::for_key(&format!(
@@ -172,11 +192,11 @@ fn palette_facts(
         // It is a use ladder and has no native Item solidity profile to carry that fact.
         solid = definition
             .solid
-            .or_else(|| (entry.key == "oteryn:item.tibia.i1968").then_some(false))
+            .or_else(|| (entry.key == TILES.ladder).then_some(false))
             .unwrap_or_else(|| {
-                entry.key != CURSED_CRYSTAL_STAIR
+                entry.key != TILES.cursed_crystal_stair
                     && !KAZORDOON_ARCHWAY.contains(&entry.key.as_str())
-                    && entry.key != FACELESS_BANE_RETURN_CARPET
+                    && entry.key != TILES.faceless_bane_return_carpet
                     && !walkable_floor_change(&entry.key)
                     && !terrain_allows_item_passage(entry)
                     && !WALKABLE_TRAVERSAL_FIXTURES.contains(&facts.appearance_id)

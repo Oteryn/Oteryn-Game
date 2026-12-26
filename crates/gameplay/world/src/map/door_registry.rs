@@ -496,11 +496,31 @@ pub(super) fn plain_closed_of(open_id: u32) -> Option<u32> {
         .find_map(|&(closed, open)| (open == open_id).then_some(closed))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DoorData {
+    unblocked_counter: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DOOR: std::sync::LazyLock<DoorData> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/movement/door-collision.json"
+    ))
+    .expect("invalid movement/door-collision")
+});
+
+#[test]
+fn door_content_loads() {
+    assert!(DOOR.unblocked_counter > 0);
+}
+
 /// Explicit exceptions to the ordinary closed-door collision policy.
 pub(super) fn closed_collision(id: u32) -> (bool, bool) {
     // Crystal 201189f8 appearances.dat and items.xml: unblocked counter, sight-open gates.
     match id {
-        18025 => (false, false),
+        _ if id == DOOR.unblocked_counter => (false, false),
         2177 | 2179 | 5733 | 5735 | 39934..=39937 | 49684..=49686 => (true, false),
         _ => (true, true),
     }
