@@ -25,8 +25,7 @@ struct Lines<'a> {
 static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
     let source = include_str!("../../../../../content/items/watering.json");
     assert!(source.trim_start().starts_with('{'));
-    let lines: Lines = serde_json::from_str(source).expect("invalid watering text");
-    lines
+    serde_json::from_str(source).expect("invalid watering text")
 });
 
 #[test]

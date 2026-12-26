@@ -1,0 +1,8 @@
+{
+  "closed": "The season has closed. The infant returns to its mother.",
+  "sleeping": "The infant is still sleeping.",
+  "attention": "Use the infant to get its attention first.",
+  "wrong_target": "The infant refuses. Listen to its request.",
+  "satisfied": "The infant is satisfied and falls asleep.",
+  "ready": "The infant is pleased. Bring it back to its mother."
+}
