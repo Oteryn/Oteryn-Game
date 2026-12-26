@@ -1916,6 +1916,51 @@
       "note": "Measured with load_embedded_quest_state on d8c7b3cf7 and the BL integration at eda8d57af."
     },
     {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "current": "f6bfe8ab1b8544286544e7151d250780b00ec25eee0ca7591522f0dc48027814",
+      "previous": [
+        "9dd47c8d64750e0c2fb4c556cd0b1fe43a2369895afd56ae33d8924efb2cba81"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state at 9962af2c4 and 696ec1f9d."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "current": "8ac4e242686e4047796eb70cddcc074efed0a4c5a62659564115a85aa75ee6c8",
+      "previous": [
+        "bfe403f0bfa8f00e6f83a0da06bd2f07dd9a7ebc86eb4795db522d995081be44"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state at 9962af2c4 and 696ec1f9d."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "current": "6e7c8bd02acac8b37711b761ab0fab0c35be2b0dd884c2f1603860da052a1bd9",
+      "previous": [
+        "7223be0b04bcd846a2976f7f562fb8abceb9b22ca05c059fd01c7abcad9a6070"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state at 9962af2c4 and 696ec1f9d."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "current": "8dc1362c42fd61b07819e00936f2d43e87fc64c44b7a7f379c2557d7612832d5",
+      "previous": [
+        "2deb412a6f973a5c88e2915f18ca00b092cefb50ca825ac4fc3169759e19ef21"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state at 9962af2c4 and 696ec1f9d."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "current": "bb405e3afa076b5e00f3c7bca543c00d810b496c5f4864e0c7ba19f4dc60600a",
+      "previous": [
+        "94d55a22bc0ef6116c81a4bfb86cab5a1d8e69c11f0a81eec0464bf2702f78ab"
+      ],
+      "note": "Backlog integration. Measured with load_embedded_quest_state at 9962af2c4 and 696ec1f9d."
+    },
+    {
       "kind": "native_gameplay",
       "quest": "oteryn:quest.the_new_frontier_quest",
       "current": "61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f",
@@ -2728,6 +2773,55 @@
       "quest": "oteryn:quest.too_hot_to_handle_quest",
       "unit": "c627413423f62a744b8e64eb1b46b4789b123683cb7247e3c1689157c0002be0",
       "train": "14c9bb6975c626fdaf29e2df63ebf14b6361197767e6adf1790c8e3cdc15bd29"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "unit": "9dd47c8d64750e0c2fb4c556cd0b1fe43a2369895afd56ae33d8924efb2cba81",
+      "train": "f6bfe8ab1b8544286544e7151d250780b00ec25eee0ca7591522f0dc48027814",
+      "note": "Backlog integration. Measured with load_embedded_quest_state at 9962af2c4 and 696ec1f9d."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "unit": "bfe403f0bfa8f00e6f83a0da06bd2f07dd9a7ebc86eb4795db522d995081be44",
+      "train": "8ac4e242686e4047796eb70cddcc074efed0a4c5a62659564115a85aa75ee6c8",
+      "note": "Backlog integration. Measured with load_embedded_quest_state at 9962af2c4 and 696ec1f9d."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "unit": "c298cddb7a619c8b51be6e6df8a4ffa2e23fee4950aa2a7cfe46b5a0a83d776c",
+      "train": "8ac4e242686e4047796eb70cddcc074efed0a4c5a62659564115a85aa75ee6c8",
+      "note": "Backlog integration. Measured with load_embedded_quest_state at 9962af2c4 and 696ec1f9d."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "unit": "7223be0b04bcd846a2976f7f562fb8abceb9b22ca05c059fd01c7abcad9a6070",
+      "train": "6e7c8bd02acac8b37711b761ab0fab0c35be2b0dd884c2f1603860da052a1bd9",
+      "note": "Backlog integration. Measured with load_embedded_quest_state at 9962af2c4 and 696ec1f9d."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "unit": "2deb412a6f973a5c88e2915f18ca00b092cefb50ca825ac4fc3169759e19ef21",
+      "train": "8dc1362c42fd61b07819e00936f2d43e87fc64c44b7a7f379c2557d7612832d5",
+      "note": "Backlog integration. Measured with load_embedded_quest_state at 9962af2c4 and 696ec1f9d."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "unit": "2d9c2d53f7ad233d907fd87905dd9686aa5ba0c7b170e9a365b9ec056cec4a4a",
+      "train": "8dc1362c42fd61b07819e00936f2d43e87fc64c44b7a7f379c2557d7612832d5",
+      "note": "Backlog integration. Measured with load_embedded_quest_state at 9962af2c4 and 696ec1f9d."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "unit": "94d55a22bc0ef6116c81a4bfb86cab5a1d8e69c11f0a81eec0464bf2702f78ab",
+      "train": "bb405e3afa076b5e00f3c7bca543c00d810b496c5f4864e0c7ba19f4dc60600a",
+      "note": "Backlog integration. Measured with load_embedded_quest_state at 9962af2c4 and 696ec1f9d."
     },
     {
       "kind": "authored_gameplay",

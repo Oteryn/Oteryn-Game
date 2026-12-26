@@ -1,5 +1,5 @@
 // Generated only by tools/content-migration/boss_reward_yield_profiles.py.
 pub(super) const CAPTURE_SHA256: &str =
-    "f29dbde7931def2df353fa0aa255b938c3273faae27df31e81e2bbad21d0fb53";
+    "629c6df928660e73c00550393461064944f8fda409c0708dba464b4d639e1332";
 pub(super) const PACKET_SHA256: &str =
-    "b5f025f511e6b73ceb397ac7ec21d0f0889193fc56f35a8f38cf7e88e4668951";
+    "67969bf2babde7aa0a7469cdec305958700dabac2e31ce2c68be9f7230be4811";

@@ -596,9 +596,11 @@ def materialize_item_tree(
     from nrwicked_profiles import extend_records as extend_arbaziloth_fire
 
     extend_arbaziloth_fire(item_records, ROOT)
+    from forgotten_knowledge_reference import extend_records as forgotten_knowledge
     from galthen_door_reference import extend_records as extend_galthen_door_references
 
     extend_galthen_door_references(item_records)
+    forgotten_knowledge(item_records)
     from encounter_loot_item_admissions import (
         apply_admissions as apply_encounter_loot_admissions,
     )
@@ -1641,7 +1643,7 @@ def convert_tree(stage) -> int:
     service_records = [
         row for row in declarations["records"] if row.get("kind") == "Service"
     ]
-    if len(service_records) != 420:
+    if len(service_records) != 423:
         raise RuntimeError(f"SERVICE_SOURCE_COUNT_MISMATCH:{len(service_records)}")
 
     service_shards: dict[str, list[str]] = {}

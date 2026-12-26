@@ -144,12 +144,14 @@ fn mount_catalogue_includes_jaracal_and_radiant_nimbus() -> Result<(), Box<dyn s
     };
     let section = materialize(descriptor, &path)?;
     let catalogue = super::super::decode(&section.bytes)?.ok_or("native cosmetics unavailable")?;
-    assert_eq!(catalogue.mount_keys.len(), 252);
-    for (name, client_id) in [("jaracal", 1962), ("radiant_nimbus", 1975)] {
+    assert_eq!(catalogue.mount_keys.len(), 253);
+    let additions: std::collections::BTreeMap<String, (u32, u16, bool)> =
+        serde_json::from_str(include_str!("../../catalogue_only_mounts.json"))?;
+    for (name, metadata) in additions {
         let key = format!("oteryn:content.mount.{name}");
         assert_eq!(
             catalogue.content.mount_metadata(&key),
-            Some((client_id, 10, true)),
+            Some(metadata),
             "{key}"
         );
     }

@@ -1002,7 +1002,7 @@
     },
     "oteryn:creature.draken_elite": {
       "kills_per_hour_micros": 76089828,
-      "loot_per_kill_micros": 1947487826,
+      "loot_per_kill_micros": 1952187826,
       "tier": 3
     },
     "oteryn:creature.draken_spellweaver": {
@@ -1142,7 +1142,7 @@
     },
     "oteryn:creature.emerald_damselfly": {
       "kills_per_hour_micros": 21444527,
-      "loot_per_kill_micros": 15542331,
+      "loot_per_kill_micros": 15566471,
       "tier": 1
     },
     "oteryn:creature.emerald_tortoise": {
@@ -2992,7 +2992,7 @@
     },
     "oteryn:creature.rootthing_nutshell": {
       "kills_per_hour_micros": 26205641,
-      "loot_per_kill_micros": 2212125000,
+      "loot_per_kill_micros": 2288470000,
       "tier": 4
     },
     "oteryn:creature.rorc": {
@@ -3886,7 +3886,7 @@
       "tier": 2
     }
   },
-  "model_input_sha256": "ce79111f0eef4753eac8ef1a92b2e0990ddc984150057406f56167085a5b7bf7",
+  "model_input_sha256": "37516e78143ffc87a3543546aeac956cf9f558a76fda90c294bedf6694e76452",
   "npc_price_policy": "maximum_catalogue_offer",
   "npc_sell_prices": {
     "oteryn:item.tibia.i10196": 150,
@@ -5374,7 +5374,6 @@
     "oteryn:item.tibia.i7419": 15000,
     "oteryn:item.tibia.i7421": 22000,
     "oteryn:item.tibia.i7422": 25000,
-    "oteryn:item.tibia.i7423": 90,
     "oteryn:item.tibia.i7424": 5000,
     "oteryn:item.tibia.i7425": 500,
     "oteryn:item.tibia.i7426": 8000,

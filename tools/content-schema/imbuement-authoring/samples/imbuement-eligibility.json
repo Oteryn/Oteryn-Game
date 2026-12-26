@@ -138125,7 +138125,7 @@
       "binding_status": "CLIENT_AND_CANONICAL_NAME",
       "identity_evidence": {
         "canonical_path": "content/items/definitions/items-18500-18999.json",
-        "canonical_definition_sha256": "fefbc81c9f52e821a7f81eb8ff6b9165247736fa6d039ae26d17b7a7da316b75",
+        "canonical_definition_sha256": "a78110d4ff44a687f5df1dc7d2e3d9f1f380c92d1b2e8d4e12fc609426bc3973",
         "canonical_name": "mortal mace",
         "wiki_observations": [
           {
@@ -165813,19 +165813,27 @@
     },
     {
       "client_id": 53192,
-      "item_ref": null,
+      "item_ref": {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i53192",
+        "revision": "definition-r1"
+      },
       "name": "sailor's backpack",
       "slots": 1,
       "slot_source": "primary_client",
-      "binding_status": "CANONICAL_ITEM_ABSENT",
-      "identity_evidence": {},
+      "binding_status": "CLIENT_AND_CANONICAL_NAME",
+      "identity_evidence": {
+        "canonical_path": "content/items/definitions/items-34000-34241.json",
+        "canonical_definition_sha256": "667b20ebe12bc7e744cad02f28b2910f242b12756510362c33c4c53b1d2857ad",
+        "canonical_name": "sailor's backpack"
+      },
       "allowed_types": {
         "featherweight": 3
       },
       "eligibility_sources": [
         "tibiopedia_i53192"
       ],
-      "status": "CANONICAL_ITEM_ABSENT",
+      "status": "COMMUNITY_SINGLE_SOURCE",
       "evidence_status": "COMMUNITY_SINGLE_SOURCE",
       "selected_eligibility_source": "tibiopedia_i53192",
       "selected_type_amendments": [],
@@ -168285,15 +168293,14 @@
   ],
   "summary": {
     "primary_items": 663,
-    "canonical_bound_items": 662,
+    "canonical_bound_items": 663,
     "community_table_rows": 1160,
     "wiki_tool_table_rows": 553,
     "native_item_table_rows": 607,
     "community_named_matches": 629,
     "status_counts": {
-      "CANONICAL_ITEM_ABSENT": 1,
       "COMMUNITY_CORROBORATED": 430,
-      "COMMUNITY_SINGLE_SOURCE": 96,
+      "COMMUNITY_SINGLE_SOURCE": 97,
       "COMMUNITY_SINGLE_SOURCE_WITH_CORROBORATED_FIELD": 1,
       "DERIVED_SELECTED_OVER_STALE_HELPER": 101,
       "MISSING_ELIGIBILITY_EVIDENCE": 4,
@@ -168315,7 +168322,7 @@
       "WITHDRAWN_BEFORE_TARGET_EXCLUDED": 30
     },
     "target_candidate_typed_items": 629,
-    "target_candidate_bound_items": 628,
+    "target_candidate_bound_items": 629,
     "discrepancy_counts": {
       "COMMUNITY_TYPE_TIER_DISPUTE": 101,
       "DATED_ITEM_TYPE_TIER_AMENDMENT": 1,
@@ -168334,7 +168341,7 @@
       "dragon_hide": 108,
       "electrify": 209,
       "epiphany": 87,
-      "featherweight": 49,
+      "featherweight": 50,
       "frost": 209,
       "lich_shroud": 117,
       "precision": 108,

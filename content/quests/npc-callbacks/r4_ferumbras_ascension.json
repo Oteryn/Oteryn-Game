@@ -78,12 +78,6 @@
           "set": 1
         },
         {
-          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
-          "minimum": -1,
-          "maximum": 1,
-          "set": 1
-        },
-        {
           "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door",
           "minimum": -1,
           "maximum": 1,

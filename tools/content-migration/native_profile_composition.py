@@ -6,9 +6,9 @@ import json
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-# Match the production v2 Item section bounds in native_gameplay.rs.
+# Match the production v3 Item section bounds in native_gameplay.rs.
 MAX_ITEM_PROFILE_BYTES = 24 * 1024 * 1024
-MAX_ITEM_PROFILE_RECORDS = 12_639
+MAX_ITEM_PROFILE_RECORDS = 12_700
 
 _compact_native_profiles = ContextVar("compact_native_profiles", default=False)
 

@@ -1690,49 +1690,6 @@
         ]
       },
       "target_time_status": "PRE_TARGET_NAMED_OBSERVATION_CONTINUITY_UNVERIFIED"
-    },
-    {
-      "allowed_types": {
-        "featherweight": 3
-      },
-      "binding_status": "CANONICAL_ITEM_ABSENT",
-      "client_id": 53192,
-      "community_comparison": {
-        "tibiopedia_i53192": {
-          "allowed_types": {
-            "featherweight": 3
-          },
-          "slots": 1
-        }
-      },
-      "discrepancies": [],
-      "eligibility_sources": [
-        "tibiopedia_i53192"
-      ],
-      "engine_comparison": {
-        "canary": {
-          "status": "NO_ENGINE_ENTRY"
-        },
-        "crystal": {
-          "status": "NO_ENGINE_ENTRY"
-        }
-      },
-      "evidence_status": "COMMUNITY_SINGLE_SOURCE",
-      "identity_evidence": {},
-      "independent_field_corroborations": [],
-      "item_ref": null,
-      "name": "sailor's backpack",
-      "selected_eligibility_source": "tibiopedia_i53192",
-      "selected_type_amendments": [],
-      "slot_source": "primary_client",
-      "slots": 1,
-      "status": "CANONICAL_ITEM_ABSENT",
-      "target_time_evidence": {
-        "date": "2026-08-04",
-        "source_id": "tibiopedia_release_15_32_fc9100",
-        "version": "15.32.fc9100"
-      },
-      "target_time_status": "PRE_TARGET_RELEASE_CONTINUITY_UNVERIFIED"
     }
   ],
   "profiles": [
@@ -41313,7 +41270,7 @@
       },
       "evidence_status": "COMMUNITY_CORROBORATED",
       "identity_evidence": {
-        "canonical_definition_sha256": "fefbc81c9f52e821a7f81eb8ff6b9165247736fa6d039ae26d17b7a7da316b75",
+        "canonical_definition_sha256": "a78110d4ff44a687f5df1dc7d2e3d9f1f380c92d1b2e8d4e12fc609426bc3973",
         "canonical_name": "mortal mace",
         "canonical_path": "content/items/definitions/items-18500-18999.json",
         "wiki_observations": [
@@ -68949,6 +68906,57 @@
     },
     {
       "allowed_types": {
+        "featherweight": 3
+      },
+      "binding_status": "CLIENT_AND_CANONICAL_NAME",
+      "client_id": 53192,
+      "community_comparison": {
+        "tibiopedia_i53192": {
+          "allowed_types": {
+            "featherweight": 3
+          },
+          "slots": 1
+        }
+      },
+      "discrepancies": [],
+      "eligibility_sources": [
+        "tibiopedia_i53192"
+      ],
+      "engine_comparison": {
+        "canary": {
+          "status": "NO_ENGINE_ENTRY"
+        },
+        "crystal": {
+          "status": "NO_ENGINE_ENTRY"
+        }
+      },
+      "evidence_status": "COMMUNITY_SINGLE_SOURCE",
+      "identity_evidence": {
+        "canonical_definition_sha256": "667b20ebe12bc7e744cad02f28b2910f242b12756510362c33c4c53b1d2857ad",
+        "canonical_name": "sailor's backpack",
+        "canonical_path": "content/items/definitions/items-34000-34241.json"
+      },
+      "independent_field_corroborations": [],
+      "item_ref": {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i53192",
+        "revision": "definition-r1"
+      },
+      "name": "sailor's backpack",
+      "selected_eligibility_source": "tibiopedia_i53192",
+      "selected_type_amendments": [],
+      "slot_source": "primary_client",
+      "slots": 1,
+      "status": "COMMUNITY_SINGLE_SOURCE",
+      "target_time_evidence": {
+        "date": "2026-08-04",
+        "source_id": "tibiopedia_release_15_32_fc9100",
+        "version": "15.32.fc9100"
+      },
+      "target_time_status": "PRE_TARGET_RELEASE_CONTINUITY_UNVERIFIED"
+    },
+    {
+      "allowed_types": {
         "slash": 3,
         "strike": 3,
         "vampirism": 3,
@@ -71379,7 +71387,7 @@
   "runtime_admission": "BLOCKED",
   "schema": "OTERYN_IMBUEMENT_EQUIPMENT_DATA/v1",
   "source_summary": {
-    "canonical_bound_items": 662,
+    "canonical_bound_items": 663,
     "community_named_matches": 629,
     "community_table_rows": 1160,
     "discrepancy_counts": {
@@ -71413,7 +71421,7 @@
       "dragon_hide": 108,
       "electrify": 209,
       "epiphany": 87,
-      "featherweight": 49,
+      "featherweight": 50,
       "frost": 209,
       "lich_shroud": 117,
       "precision": 108,
@@ -71431,15 +71439,14 @@
       "void": 389
     },
     "status_counts": {
-      "CANONICAL_ITEM_ABSENT": 1,
       "COMMUNITY_CORROBORATED": 430,
-      "COMMUNITY_SINGLE_SOURCE": 96,
+      "COMMUNITY_SINGLE_SOURCE": 97,
       "COMMUNITY_SINGLE_SOURCE_WITH_CORROBORATED_FIELD": 1,
       "DERIVED_SELECTED_OVER_STALE_HELPER": 101,
       "MISSING_ELIGIBILITY_EVIDENCE": 4,
       "RETIRED_SOURCE_ITEM_EXCLUDED": 30
     },
-    "target_candidate_bound_items": 628,
+    "target_candidate_bound_items": 629,
     "target_candidate_typed_items": 629,
     "target_time_status_counts": {
       "PRE_TARGET_DERIVED_NAMED_RECORD_CONTINUITY_UNVERIFIED": 2,

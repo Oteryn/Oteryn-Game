@@ -129,8 +129,9 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // Scarlett alcove wall one. The Grave Danger ways back on the city graves add thirteen.
     // Ferumbras adds sixteen basin phases and one bone flute callback.
     // The per-entry World documents are counted from their files.
+    // Cults of Tibia adds twelve investigation and vortex callbacks.
     let entry_rows = crate::r4_entries::rows("world-callbacks", "callbacks")?.len();
-    assert_eq!(base.len(), 2_771 + entry_rows);
+    assert_eq!(base.len(), 2_783 + entry_rows);
     for key in [
         "oteryn:quest-callback/authored-make-believe-pocaro-approach",
         "oteryn:quest-callback/authored-windward-survey-entry",
@@ -177,7 +178,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // and Bewitched add the shared and bound rows counted above. The four
     // Grave Danger boss levers and the crackler room lever add five, the Scarlett
     // alcove wall one, the Grave Danger ways back thirteen.
-    assert_eq!(callbacks.len(), 3_211 + entry_rows + bound_rows);
+    assert_eq!(callbacks.len(), 3_223 + entry_rows + bound_rows);
     assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
     assert!(bindings.world_callbacks().next().is_some());
     // The authored ring reset replaces its base callback in the composed registry.

@@ -2,11 +2,12 @@
 import argparse
 import copy
 import importlib.util
+import itertools
 import json
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('full_spell_artifact', Path(__file__).with_name('build_full_spell_artifact.py'))
@@ -64,9 +65,11 @@ class CorpseSourceCohortTests(unittest.TestCase):
                 return pin
             return read_bytes(path)
 
-        with patch.object(Path, 'read_bytes', changed):
-            with self.assertRaisesRegex(ValueError, 'Elder terminal source capture authority mismatch'):
-                full.checked_boss_corpse_capture()
+        with (
+            patch.object(Path, 'read_bytes', changed),
+            self.assertRaisesRegex(ValueError, 'Elder terminal source capture authority mismatch'),
+        ):
+            full.checked_boss_corpse_capture()
 
     def test_changed_capture_pin_is_rejected(self):
         self.reject_capture(self.capture, matching_pin=False)
@@ -175,9 +178,11 @@ class SourceCompositionTests(unittest.TestCase):
                 value = copy.deepcopy(value)
                 value['outputs']['familiar-creature-profiles.json'] = '0' * 64
             return raw, value
-        with patch.object(full, 'read', side_effect=changed):
-            with self.assertRaisesRegex(ValueError, 'export pin mismatch'):
-                full.merged_profiles(FAMILIARS)
+        with (
+            patch.object(full, 'read', side_effect=changed),
+            self.assertRaisesRegex(ValueError, 'export pin mismatch'),
+        ):
+            full.merged_profiles(FAMILIARS)
 
     def test_unchanged_blob_without_definition_revision_rejects(self):
         original = full.read
@@ -187,9 +192,11 @@ class SourceCompositionTests(unittest.TestCase):
                 value = copy.deepcopy(value)
                 value['unchanged_full_definitions'][0]['definition_revision'] = full.CANARY
             return raw, value
-        with patch.object(full, 'read', side_effect=changed):
-            with self.assertRaisesRegex(ValueError, 'unchanged source proof mismatch'):
-                full.merged_profiles(FAMILIARS)
+        with (
+            patch.object(full, 'read', side_effect=changed),
+            self.assertRaisesRegex(ValueError, 'unchanged source proof mismatch'),
+        ):
+            full.merged_profiles(FAMILIARS)
 
 
 class NativeItemProviderBoundaryTests(unittest.TestCase):
@@ -247,13 +254,13 @@ class NativeItemProviderBoundaryTests(unittest.TestCase):
 
             provider = {'schema': 'OTERYN_NATIVE_ITEM_PROFILES/v1', 'records': [
                 {'production_definition': {'production_key': f'test:item.{index}'}}
-                for index in range(12_639)
+                for index in range(12_700)
             ]}
             args.items.write_bytes(full.encoded(provider))
             full.build(args)
             provider['records'].append({'production_definition': {'production_key': 'test:item.extra'}})
             args.items.write_bytes(full.encoded(provider))
-            with self.assertRaisesRegex(ValueError, r'ITEM_PROFILE_RECORD_BOUND 12640 > 12639'):
+            with self.assertRaisesRegex(ValueError, r'ITEM_PROFILE_RECORD_BOUND 12701 > 12700'):
                 full.build(args)
 
 
@@ -267,7 +274,7 @@ class ItemKeySetTests(unittest.TestCase):
         self.assertEqual('OTERYN_NATIVE_ITEM_KEYS/v1', document['schema'])
         keys = [key.encode('utf-8') for key, _ in document['records']]
         self.assertTrue(keys)
-        self.assertTrue(all(a < b for a, b in zip(keys, keys[1:])))
+        self.assertTrue(all(a < b for a, b in itertools.pairwise(keys)))
         self.assertLessEqual(len(raw), full.LIMITS['item_keys'])
 
     def test_non_item_record_and_duplicate_key_are_refused(self):
