@@ -63,7 +63,9 @@ pub(super) async fn select<C: ItemLoopContent>(
                i.definition_family, i.definition_production_key AS definition_key,
                i.definition_revision_ref AS definition_revision, i.quantity,
                to_jsonb(i) AS before_item,
-               NOT EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=i.item_instance_id)
+               -- A balance has no owner: a Store or daily reward item stays an item.
+               NOT EXISTS(SELECT 1 FROM game_item_bindings WHERE item_instance_id=i.item_instance_id)
+               AND NOT EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=i.item_instance_id)
                AND NOT EXISTS(SELECT 1 FROM game_item_tiers WHERE item_instance_id=i.item_instance_id)
                AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states WHERE item_instance_id=i.item_instance_id)
                AND NOT EXISTS(SELECT 1 FROM game_item_texts WHERE item_instance_id=i.item_instance_id)

@@ -25,6 +25,30 @@ pub(super) enum ActionCase {
     Quantity,
     Matching,
     Contents,
+    /// The chosen stack is a Store purchase.
+    BoundSource,
+    /// Another stack of the same kind is a Store purchase.
+    BoundSibling,
+}
+
+/// Bind one seeded stack to its Character, as a claimed Store purchase is.
+pub(super) async fn bind_store_purchase(pool: &sqlx::PgPool, item: [u8; 16]) -> TestResult {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let bound = sqlx::query(
+        "INSERT INTO game_item_bindings(item_instance_id,world_id,character_id,cause)
+         SELECT item_instance_id,world_id,encode($2,'hex')::uuid,'STORE_PURCHASE'
+         FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid AND lifecycle=1",
+    )
+    .bind(item.as_slice())
+    .bind(id(41).as_slice())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(bound.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
 }
 
 pub(super) async fn nest_contents(pool: &sqlx::PgPool, stacks: &[[u8; 16]]) -> TestResult {
@@ -53,6 +77,11 @@ pub(super) async fn actions(
     pool: &sqlx::PgPool,
     case: ActionCase,
 ) -> TestResult {
+    match case {
+        ActionCase::BoundSource => bind_store_purchase(pool, stacks[0]).await?,
+        ActionCase::BoundSibling => bind_store_purchase(pool, stacks[1]).await?,
+        _ => {}
+    }
     runtime_role(owner.root).await?;
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         owner.offered_capabilities(),
@@ -104,10 +133,37 @@ pub(super) async fn actions(
         assert_eq!(opened.outcome, StashOutcome::Opened);
         assert!(opened.rows.is_empty());
         command_id += 1;
+        if case == ActionCase::BoundSource {
+            for action in [
+                StashAction::Stow(handle),
+                StashAction::StowQuantity { handle, amount: 37 },
+                StashAction::StowMatching(handle),
+            ] {
+                let refused = conversion(&mut client, command_id, action, &mut deltas).await?;
+                assert_eq!(refused.outcome, StashOutcome::Unsupported);
+                command_id += 1;
+            }
+            let kept: (i64, i64, i64) = sqlx::query_as(
+                "SELECT (SELECT quantity FROM game_item_instances JOIN game_item_bindings USING(item_instance_id)
+                         WHERE item_instance_id=encode($1,'hex')::uuid AND lifecycle=1),
+                        (SELECT count(*) FROM game_item_instances
+                         WHERE item_instance_id IN (encode($2,'hex')::uuid,encode($3,'hex')::uuid) AND lifecycle=1),
+                        (SELECT count(*) FROM game_character_stash_balances)",
+            )
+            .bind(stacks[0].as_slice())
+            .bind(stacks[1].as_slice())
+            .bind(stacks[2].as_slice())
+            .fetch_one(pool)
+            .await?;
+            assert_eq!(kept, (100, 2, 0));
+            return Ok(());
+        }
         let action = match case {
-            ActionCase::Row | ActionCase::MarketReadFailure => StashAction::Stow(handle),
+            ActionCase::Row | ActionCase::MarketReadFailure | ActionCase::BoundSource => {
+                StashAction::Stow(handle)
+            }
             ActionCase::Quantity => StashAction::StowQuantity { handle, amount: 37 },
-            ActionCase::Matching => StashAction::StowMatching(handle),
+            ActionCase::Matching | ActionCase::BoundSibling => StashAction::StowMatching(handle),
             ActionCase::Contents => StashAction::StowContents(handle),
         };
         let stowed = conversion(&mut client, command_id, action, &mut deltas).await?;
@@ -130,10 +186,10 @@ pub(super) async fn actions(
         }
         let transaction = stowed.transaction.ok_or("conversion receipt")?;
         let expected = match case {
-            ActionCase::Row | ActionCase::MarketReadFailure => 100,
+            ActionCase::Row | ActionCase::MarketReadFailure | ActionCase::BoundSource => 100,
             ActionCase::Quantity => 37,
             ActionCase::Matching => 300,
-            ActionCase::Contents => 200,
+            ActionCase::Contents | ActionCase::BoundSibling => 200,
         };
         assert_eq!(stowed.stowed_quantity, expected);
         assert_eq!(
@@ -150,10 +206,13 @@ pub(super) async fn actions(
         assert_eq!(replay.transaction, Some(transaction));
         assert_eq!(replay.stowed_quantity, expected);
         let quantities = match case {
-            ActionCase::Row | ActionCase::MarketReadFailure => vec![0, 100, 100],
+            ActionCase::Row | ActionCase::MarketReadFailure | ActionCase::BoundSource => {
+                vec![0, 100, 100]
+            }
             ActionCase::Quantity => vec![63, 100, 100],
             ActionCase::Matching => vec![0, 0, 0],
             ActionCase::Contents => vec![0, 1, 0, 100],
+            ActionCase::BoundSibling => vec![0, 100, 0],
         };
         for (item, quantity) in stacks.iter().zip(quantities) {
             let actual: (i64,i16) = sqlx::query_as("SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
