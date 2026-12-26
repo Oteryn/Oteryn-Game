@@ -1,0 +1,2544 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/ambient-1-mazoran",
+      "on": {
+        "every": {
+          "every_ms": 3000,
+          "near": {
+            "from": {
+              "x": 33601,
+              "y": 32658,
+              "floor": -15
+            },
+            "to": {
+              "x": 33632,
+              "y": 32685,
+              "floor": -13
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33614,
+                    "y": 32671,
+                    "floor": -15
+                  },
+                  {
+                    "x": 33619,
+                    "y": 32672,
+                    "floor": -15
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_1.lua:6-7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_1.lua:19-31",
+        "crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:260-276"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/ambient-1-plagirath",
+      "on": {
+        "every": {
+          "every_ms": 3000,
+          "near": {
+            "from": {
+              "x": 33190,
+              "y": 31489,
+              "floor": -15
+            },
+            "to": {
+              "x": 33218,
+              "y": 31519,
+              "floor": -11
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33205,
+                    "y": 31502,
+                    "floor": -13
+                  },
+                  {
+                    "x": 33203,
+                    "y": 31506,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_1.lua:10-11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_1.lua:19-31",
+        "crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:260-276"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/ambient-1-ragiaz",
+      "on": {
+        "every": {
+          "every_ms": 3000,
+          "near": {
+            "from": {
+              "x": 33456,
+              "y": 32369,
+              "floor": -15
+            },
+            "to": {
+              "x": 33485,
+              "y": 32396,
+              "floor": -11
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33472,
+                    "y": 32383,
+                    "floor": -13
+                  },
+                  {
+                    "x": 33469,
+                    "y": 32382,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_1.lua:2-3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_1.lua:19-31",
+        "crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:260-276"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/ambient-1-razzagorn",
+      "on": {
+        "every": {
+          "every_ms": 3000,
+          "near": {
+            "from": {
+              "x": 33343,
+              "y": 32418,
+              "floor": -15
+            },
+            "to": {
+              "x": 33372,
+              "y": 32446,
+              "floor": -11
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33359,
+                    "y": 32431,
+                    "floor": -13
+                  },
+                  {
+                    "x": 33356,
+                    "y": 32433,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_1.lua:4-5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_1.lua:19-31",
+        "crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:260-276"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/ambient-1-shulgrax",
+      "on": {
+        "every": {
+          "every_ms": 3000,
+          "near": {
+            "from": {
+              "x": 33440,
+              "y": 32797,
+              "floor": -15
+            },
+            "to": {
+              "x": 33474,
+              "y": 32824,
+              "floor": -12
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33453,
+                    "y": 32811,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33461,
+                    "y": 32810,
+                    "floor": -14
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_1.lua:15-16",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_1.lua:19-31",
+        "crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:260-276"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/ambient-1-tarbaz",
+      "on": {
+        "every": {
+          "every_ms": 3000,
+          "near": {
+            "from": {
+              "x": 33413,
+              "y": 32828,
+              "floor": -15
+            },
+            "to": {
+              "x": 33447,
+              "y": 32862,
+              "floor": -11
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33426,
+                    "y": 32844,
+                    "floor": -13
+                  },
+                  {
+                    "x": 33427,
+                    "y": 32849,
+                    "floor": -13
+                  },
+                  {
+                    "x": 33434,
+                    "y": 32841,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_1.lua:12-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_1.lua:19-31",
+        "crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:260-276"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/ambient-1-zamulosh",
+      "on": {
+        "every": {
+          "every_ms": 3000,
+          "near": {
+            "from": {
+              "x": 33659,
+              "y": 32735,
+              "floor": -15
+            },
+            "to": {
+              "x": 33691,
+              "y": 32764,
+              "floor": -11
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33672,
+                    "y": 32748,
+                    "floor": -13
+                  },
+                  {
+                    "x": 33678,
+                    "y": 32751,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_1.lua:8-9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_1.lua:19-31",
+        "crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:260-276"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/ambient-2-mazoran",
+      "on": {
+        "every": {
+          "every_ms": 4000,
+          "near": {
+            "from": {
+              "x": 33595,
+              "y": 32656,
+              "floor": -15
+            },
+            "to": {
+              "x": 33624,
+              "y": 32689,
+              "floor": -13
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33608,
+                    "y": 32669,
+                    "floor": -15
+                  },
+                  {
+                    "x": 33611,
+                    "y": 32676,
+                    "floor": -15
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_2.lua:6-7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_2.lua:18-30",
+        "crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:260-276"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/ambient-2-plagirath",
+      "on": {
+        "every": {
+          "every_ms": 4000,
+          "near": {
+            "from": {
+              "x": 33185,
+              "y": 31491,
+              "floor": -15
+            },
+            "to": {
+              "x": 33224,
+              "y": 31519,
+              "floor": -11
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33198,
+                    "y": 31506,
+                    "floor": -13
+                  },
+                  {
+                    "x": 33211,
+                    "y": 31504,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_2.lua:10-11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_2.lua:18-30",
+        "crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:260-276"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/ambient-2-ragiaz",
+      "on": {
+        "every": {
+          "every_ms": 4000,
+          "near": {
+            "from": {
+              "x": 33450,
+              "y": 32372,
+              "floor": -15
+            },
+            "to": {
+              "x": 33481,
+              "y": 32400,
+              "floor": -11
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33463,
+                    "y": 32385,
+                    "floor": -13
+                  },
+                  {
+                    "x": 33468,
+                    "y": 32387,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_2.lua:2-3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_2.lua:18-30",
+        "crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:260-276"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/ambient-2-razzagorn",
+      "on": {
+        "every": {
+          "every_ms": 4000,
+          "near": {
+            "from": {
+              "x": 33341,
+              "y": 32422,
+              "floor": -15
+            },
+            "to": {
+              "x": 33376,
+              "y": 32450,
+              "floor": -11
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33363,
+                    "y": 32435,
+                    "floor": -13
+                  },
+                  {
+                    "x": 33354,
+                    "y": 32437,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_2.lua:4-5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_2.lua:18-30",
+        "crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:260-276"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/ambient-2-shulgrax",
+      "on": {
+        "every": {
+          "every_ms": 4000,
+          "near": {
+            "from": {
+              "x": 33445,
+              "y": 32800,
+              "floor": -15
+            },
+            "to": {
+              "x": 33477,
+              "y": 32830,
+              "floor": -12
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32813,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33464,
+                    "y": 32817,
+                    "floor": -14
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_2.lua:14-15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_2.lua:18-30",
+        "crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:260-276"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/ambient-2-tarbaz",
+      "on": {
+        "every": {
+          "every_ms": 4000,
+          "near": {
+            "from": {
+              "x": 33408,
+              "y": 32832,
+              "floor": -15
+            },
+            "to": {
+              "x": 33442,
+              "y": 32860,
+              "floor": -11
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33421,
+                    "y": 32847,
+                    "floor": -13
+                  },
+                  {
+                    "x": 33429,
+                    "y": 32845,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_2.lua:12-13",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_2.lua:18-30",
+        "crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:260-276"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/ambient-2-zamulosh",
+      "on": {
+        "every": {
+          "every_ms": 4000,
+          "near": {
+            "from": {
+              "x": 33662,
+              "y": 32740,
+              "floor": -15
+            },
+            "to": {
+              "x": 33697,
+              "y": 32767,
+              "floor": -11
+            }
+          }
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33675,
+                    "y": 32753,
+                    "floor": -13
+                  },
+                  {
+                    "x": 33684,
+                    "y": 32754,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_2.lua:8-9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/globalevents_ferumbras_ascendant_effect_2.lua:18-30",
+        "crates/gameplay/dispatch/src/gameplay_transport/player_typing.rs:260-276"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/bone-capsule",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.bone_capsule"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [],
+                "on_player": false
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.bone_capsule",
+                "positions": [
+                  {
+                    "x": 33485,
+                    "y": 32333,
+                    "floor": -14
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bone_capsule.lua:1-12",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/desperate-soul-32809",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.desperate_soul"
+          ],
+          "positions": [
+            {
+              "x": 33453,
+              "y": 32809,
+              "floor": -11
+            }
+          ],
+          "appearance": 10562
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.desperate_soul"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33453,
+                    "y": 32809,
+                    "floor": -11
+                  },
+                  "to": {
+                    "x": 33453,
+                    "y": 32809,
+                    "floor": -11
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33453,
+                    "y": 32809,
+                    "floor": -11
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-desperate-soul",
+                "behind": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_desperate_soul.lua:3-24",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2065-2068",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/desperate-soul-32810",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.desperate_soul"
+          ],
+          "positions": [
+            {
+              "x": 33453,
+              "y": 32810,
+              "floor": -11
+            }
+          ],
+          "appearance": 10564
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.desperate_soul"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33453,
+                    "y": 32810,
+                    "floor": -11
+                  },
+                  "to": {
+                    "x": 33453,
+                    "y": 32810,
+                    "floor": -11
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33453,
+                    "y": 32810,
+                    "floor": -11
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-desperate-soul",
+                "behind": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_desperate_soul.lua:3-24",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2065-2068",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-reset",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-flower/reset"
+      },
+      "require": [
+        {
+          "check": {
+            "inside": {
+              "from": {
+                "x": 33475,
+                "y": 32699,
+                "floor": -14
+              },
+              "to": {
+                "x": 33477,
+                "y": 32701,
+                "floor": -14
+              }
+            }
+          }
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33476,
+                "y": 32700,
+                "floor": -14
+              },
+              "appearance": 9111
+            }
+          }
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33476,
+                    "y": 32700,
+                    "floor": -14
+                  }
+                ],
+                "from": 9111,
+                "to": 9110
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_flower_puzzle_lever.lua:63-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:267-270"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34315-32665",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_frazzlemaw"
+          ],
+          "positions": [
+            {
+              "x": 33626,
+              "y": 32665,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33626,
+                    "y": 32665,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_frazzlemaw"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33626,
+                    "y": 32665,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33626,
+                    "y": 32665,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33609,
+                    "y": 32657,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33627,
+                    "y": 32675,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:2",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1047-1053",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34315-32666",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_frazzlemaw"
+          ],
+          "positions": [
+            {
+              "x": 33626,
+              "y": 32666,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33626,
+                    "y": 32666,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_frazzlemaw"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33626,
+                    "y": 32666,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33626,
+                    "y": 32666,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33609,
+                    "y": 32657,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33627,
+                    "y": 32675,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:2",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1047-1053",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34316-32665",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_deer"
+          ],
+          "positions": [
+            {
+              "x": 33633,
+              "y": 32665,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33633,
+                    "y": 32665,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_deer"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33633,
+                    "y": 32665,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33633,
+                    "y": 32665,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33632,
+                    "y": 32657,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33650,
+                    "y": 32675,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1055-1061",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34316-32666",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_deer"
+          ],
+          "positions": [
+            {
+              "x": 33633,
+              "y": 32666,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33633,
+                    "y": 32666,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_deer"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33633,
+                    "y": 32666,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33633,
+                    "y": 32666,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33632,
+                    "y": 32657,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33650,
+                    "y": 32675,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1055-1061",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34317-32683",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_rotworm"
+          ],
+          "positions": [
+            {
+              "x": 33626,
+              "y": 32683,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33626,
+                    "y": 32683,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_rotworm"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33626,
+                    "y": 32683,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33626,
+                    "y": 32683,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33609,
+                    "y": 32675,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33627,
+                    "y": 32693,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1063-1069",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34317-32684",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_rotworm"
+          ],
+          "positions": [
+            {
+              "x": 33626,
+              "y": 32684,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33626,
+                    "y": 32684,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_rotworm"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33626,
+                    "y": 32684,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33626,
+                    "y": 32684,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33609,
+                    "y": 32675,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33627,
+                    "y": 32693,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1063-1069",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34318-32683",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_scorpion"
+          ],
+          "positions": [
+            {
+              "x": 33633,
+              "y": 32683,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33633,
+                    "y": 32683,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_scorpion"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33633,
+                    "y": 32683,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33633,
+                    "y": 32683,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33632,
+                    "y": 32675,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33650,
+                    "y": 32693,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1071-1077",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34318-32684",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_scorpion"
+          ],
+          "positions": [
+            {
+              "x": 33633,
+              "y": 32684,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33633,
+                    "y": 32684,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_scorpion"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33633,
+                    "y": 32684,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33633,
+                    "y": 32684,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33632,
+                    "y": 32675,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33650,
+                    "y": 32693,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1071-1077",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34319-32701",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_snake"
+          ],
+          "positions": [
+            {
+              "x": 33626,
+              "y": 32701,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33626,
+                    "y": 32701,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_snake"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33626,
+                    "y": 32701,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33626,
+                    "y": 32701,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33609,
+                    "y": 32693,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33627,
+                    "y": 32711,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1079-1085",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34319-32702",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_snake"
+          ],
+          "positions": [
+            {
+              "x": 33626,
+              "y": 32702,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33626,
+                    "y": 32702,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_snake"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33626,
+                    "y": 32702,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33626,
+                    "y": 32702,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33609,
+                    "y": 32693,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33627,
+                    "y": 32711,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1079-1085",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34320-32701",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_polar_bear"
+          ],
+          "positions": [
+            {
+              "x": 33633,
+              "y": 32701,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33633,
+                    "y": 32701,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_polar_bear"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33633,
+                    "y": 32701,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33633,
+                    "y": 32701,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33632,
+                    "y": 32693,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33650,
+                    "y": 32711,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1087-1093",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34320-32702",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_polar_bear"
+          ],
+          "positions": [
+            {
+              "x": 33633,
+              "y": 32702,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33633,
+                    "y": 32702,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_polar_bear"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33633,
+                    "y": 32702,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33633,
+                    "y": 32702,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33632,
+                    "y": 32693,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33650,
+                    "y": 32711,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1087-1093",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34321-32719",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_souleater"
+          ],
+          "positions": [
+            {
+              "x": 33626,
+              "y": 32719,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33626,
+                    "y": 32719,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_souleater"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33626,
+                    "y": 32719,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33626,
+                    "y": 32719,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33609,
+                    "y": 32711,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33627,
+                    "y": 32729,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:8",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1095-1101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34321-32720",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_souleater"
+          ],
+          "positions": [
+            {
+              "x": 33626,
+              "y": 32720,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33626,
+                    "y": 32720,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_souleater"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33626,
+                    "y": 32720,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33626,
+                    "y": 32720,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33609,
+                    "y": 32711,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33627,
+                    "y": 32729,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:8",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1095-1101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34322-32719",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_yielothax"
+          ],
+          "positions": [
+            {
+              "x": 33633,
+              "y": 32719,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33633,
+                    "y": 32719,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_yielothax"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33633,
+                    "y": 32719,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33633,
+                    "y": 32719,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33632,
+                    "y": 32711,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33650,
+                    "y": 32729,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1103-1109",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/match-34322-32720",
+      "on": {
+        "creature_step": {
+          "creatures": [
+            "oteryn:creature.lovely_yielothax"
+          ],
+          "positions": [
+            {
+              "x": 33633,
+              "y": 32720,
+              "floor": -12
+            }
+          ],
+          "appearance": 417
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "That seemed correct!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33633,
+                    "y": 32720,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.lovely_yielothax"
+                ],
+                "area": {
+                  "from": {
+                    "x": 33633,
+                    "y": 32720,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33633,
+                    "y": 32720,
+                    "floor": -12
+                  }
+                },
+                "limit": 1
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/authored-ferumbras-habitat/match",
+                "area": {
+                  "from": {
+                    "x": 33632,
+                    "y": 32711,
+                    "floor": -12
+                  },
+                  "to": {
+                    "x": 33650,
+                    "y": 32729,
+                    "floor": -12
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1103-1109",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/restore-crystals",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.ferumbras_mortal_shell"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 120000,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33390,
+                    "y": 31468,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33394,
+                    "y": 31468,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33397,
+                    "y": 31471,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33397,
+                    "y": 31475,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33394,
+                    "y": 31478,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33390,
+                    "y": 31478,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33387,
+                    "y": 31475,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33387,
+                    "y": 31471,
+                    "floor": -14
+                  }
+                ],
+                "from": 14961,
+                "to": 14955
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:58-86",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:136-145"
+      ]
+    },
+    {
+      "kind": "use_start",
+      "key": "oteryn:use-start/ferumbras/flower-reset",
+      "appearances": [
+        9111
+      ],
+      "starts": "oteryn:quest-callback/authored-ferumbras-flower/reset",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_flower_puzzle_lever.lua:63-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:267-270"
+      ]
+    }
+  ]
+}
