@@ -159,6 +159,24 @@ fn m56_self_target_is_explicit_and_bounded() -> Result<(), String> {
     Ok(())
 }
 
+/// Crystal quests/forgotten_knowledge/actions_bird_cage.lua:15-20: the cage in the player's hand
+/// becomes the empty cage.
+#[test]
+fn a_self_target_exchange_gives_one_plain_item() -> Result<(), String> {
+    let mut document: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/npc-callbacks/m56-cursed-crystal-wax.json"
+    ))
+    .map_err(fail)?;
+    let mut give = document["callbacks"][0]["take"][0].clone();
+    give["item"] = "oteryn:item.tibia.i23812".into();
+    let reward = serde_json::json!({"item": give["item"], "count": 1});
+    document["callbacks"][0]["give"] = reward;
+    parse(&document.to_string())?;
+    document["callbacks"][0]["give"]["count"] = 2.into();
+    assert!(parse(&document.to_string()).is_err());
+    Ok(())
+}
+
 #[test]
 fn m56_wax_uses_source_protection_track_and_exact_crystal_bounds() -> Result<(), String> {
     let callbacks = load()?;

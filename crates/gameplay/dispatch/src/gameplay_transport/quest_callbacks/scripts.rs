@@ -1,0 +1,985 @@
+//! Runs the `quest_script` rows: conditions with their own refusal, timed locks and delayed steps.
+//!
+//! Locks and waiting steps are Channel memory. A restart drops both, and the map comes back as its
+//! file shows it, so a change that a later step would have undone is gone as well. Nothing that a
+//! player keeps waits here except a due credit, which is tried again while the Channel runs.
+use super::*;
+use crate::durability::quest_state::SourceStepOccurrence;
+use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
+use oteryn_gameplay_quests::quest::quest_scripts::{
+    self, Action, Area, Check, Condition, LockScope, Otherwise, Script,
+};
+use oteryn_protocol_oteryn::world_object::UseIntent;
+use std::collections::BTreeMap;
+
+const MAX_LOCKS: usize = 4_096;
+const MAX_RUNNING: usize = 1_024;
+const MAX_OWED: usize = 1_024;
+const MAX_PASSED: usize = 4_096;
+/// A credit that meets a busy Character or holder is tried again this often.
+const CREDIT_TRIES: u8 = 30;
+const SECOND_US: u64 = 1_000_000;
+
+/// Who started a script, and where.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Turn {
+    pub(super) actor: ExactActorRef,
+    pub(super) session: GameSessionId,
+    pub(super) command: CommandRef,
+    pub(super) at: Position,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum LockOwner {
+    Shared,
+    Tile(Position),
+    Player(GameSessionId),
+}
+
+type LockKey = (String, LockOwner);
+
+fn lock_key(lock: &str, scope: LockScope, turn: &Turn) -> LockKey {
+    let owner = match scope {
+        LockScope::Shared => LockOwner::Shared,
+        LockScope::Tile => LockOwner::Tile(turn.at),
+        LockScope::Player => LockOwner::Player(turn.session),
+    };
+    (lock.to_owned(), owner)
+}
+
+#[derive(Clone, Copy)]
+struct Running {
+    script: &'static Script,
+    turn: Turn,
+    step: usize,
+    start_us: u64,
+    due_us: u64,
+}
+
+#[derive(Clone)]
+struct Owed {
+    callback: &'static str,
+    session: GameSessionId,
+    command: CommandRef,
+    tries: u8,
+    due_us: u64,
+}
+
+/// The conditions of this command hold, so its repeat is not asked again.
+struct Passed {
+    command: CommandRef,
+    callback: String,
+    ran: bool,
+    locks: Vec<(LockKey, u64)>,
+}
+
+#[derive(Default)]
+pub(super) struct Scripts {
+    locks: BTreeMap<LockKey, u64>,
+    running: Vec<Running>,
+    owed: BTreeMap<u64, Owed>,
+    passed: BTreeMap<GameSessionId, Passed>,
+    next: u64,
+}
+
+impl Scripts {
+    fn is_locked(&self, key: &LockKey, now_us: u64) -> bool {
+        self.locks.get(key).is_some_and(|until| *until > now_us)
+    }
+
+    fn lock(&mut self, key: LockKey, for_ms: u32, now_us: u64) -> u64 {
+        if for_ms == 0 {
+            self.locks.remove(&key);
+            return now_us;
+        }
+        if self.locks.len() >= MAX_LOCKS {
+            self.locks.retain(|_, until| *until > now_us);
+        }
+        let until = now_us.saturating_add(u64::from(for_ms) * 1_000);
+        self.locks.insert(key, until);
+        until
+    }
+
+    /// Room for the later steps of one more script.
+    fn accepts(&self, script: &Script) -> bool {
+        !script.is_delayed() || self.running.len() < MAX_RUNNING
+    }
+
+    fn knows(&self, callback: &str, turn: &Turn) -> bool {
+        self.passed
+            .get(&turn.session)
+            .is_some_and(|passed| passed.command == turn.command && passed.callback == callback)
+    }
+
+    /// Takes the locks of the trigger, so that a second player who comes before the commit finds
+    /// them.
+    fn pass<'a>(
+        &mut self,
+        callback: &str,
+        turn: &Turn,
+        scripts: impl Iterator<Item = &'a Script>,
+        now_us: u64,
+    ) {
+        let mut locks = Vec::new();
+        for (lock, scope, for_ms) in scripts.flat_map(Script::first_locks) {
+            let key = lock_key(lock, scope, turn);
+            let until = self.lock(key.clone(), for_ms, now_us);
+            locks.push((key, until));
+        }
+        if self.passed.len() >= MAX_PASSED {
+            self.passed.clear();
+        }
+        self.passed.insert(
+            turn.session,
+            Passed {
+                command: turn.command,
+                callback: callback.to_owned(),
+                ran: false,
+                locks,
+            },
+        );
+    }
+
+    /// The row did not commit: its locks open again, unless somebody renewed them.
+    fn fail(&mut self, callback: &str, turn: &Turn) {
+        if !self.knows(callback, turn) {
+            return;
+        }
+        let Some(passed) = self.passed.remove(&turn.session) else {
+            return;
+        };
+        for (key, until) in passed.locks {
+            if self.locks.get(&key) == Some(&until) {
+                self.locks.remove(&key);
+            }
+        }
+    }
+
+    /// Whether the steps after this commit still have to run.
+    fn first_run(&mut self, callback: &str, turn: &Turn) -> bool {
+        match self.passed.get_mut(&turn.session) {
+            Some(passed) if passed.command == turn.command && passed.callback == callback => {
+                !std::mem::replace(&mut passed.ran, true)
+            }
+            _ => true,
+        }
+    }
+
+    fn has_due(&self, now_us: u64) -> bool {
+        self.running.iter().any(|running| running.due_us <= now_us)
+    }
+
+    fn take_due(&mut self, now_us: u64) -> Vec<Running> {
+        let (due, waiting) = std::mem::take(&mut self.running)
+            .into_iter()
+            .partition(|running| running.due_us <= now_us);
+        self.running = waiting;
+        due
+    }
+
+    fn owe(&mut self, owed: Owed) -> bool {
+        if self.owed.len() >= MAX_OWED {
+            return false;
+        }
+        self.next = self.next.wrapping_add(1);
+        self.owed.insert(self.next, owed);
+        true
+    }
+
+    fn next_due_us(&self) -> Option<u64> {
+        let running = self.running.iter().map(|running| running.due_us);
+        running
+            .chain(self.owed.values().map(|owed| owed.due_us))
+            .min()
+    }
+}
+
+impl PendingCallbacks {
+    pub(super) fn next_script_due_us(&self) -> Option<u64> {
+        self.scripts.lock().ok()?.next_due_us()
+    }
+}
+
+/// What the conditions look at.
+struct Look<'a> {
+    map: &'a BundleMap,
+    runtime: &'a ChannelRuntimeV1,
+    states: &'a ChannelSpellStates,
+    scripts: &'a Scripts,
+    track: &'a dyn Fn(&str) -> Option<i64>,
+    clock_s: Option<i64>,
+    now_us: u64,
+}
+
+fn place_of(runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> Option<Position> {
+    let at = native(runtime.read_actor_position(actor).ok()?.position())?;
+    Some(Position {
+        x: at.x,
+        y: at.y,
+        floor: at.floor,
+    })
+}
+
+/// The players and creatures in the area. A player has a session.
+fn inside(
+    runtime: &ChannelRuntimeV1,
+    area: &Area,
+) -> Vec<(ExactActorRef, Position, Option<GameSessionId>)> {
+    let (across, down) = (area.to.x - area.from.x, area.to.y - area.from.y);
+    let centre = local(Position {
+        x: area.from.x + across / 2,
+        y: area.from.y + down / 2,
+        floor: area.from.floor,
+    });
+    runtime
+        .positioned_actors_near(centre, across.max(down).div_ceil(2))
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|(actor, snapshot, session)| {
+                    let at = native(snapshot.position())?;
+                    let at = Position {
+                        x: at.x,
+                        y: at.y,
+                        floor: at.floor,
+                    };
+                    area.contains(at).then_some((*actor, at, *session))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The living players that an action reaches: those in the area, or the one of the script.
+fn reached(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    turn: &Turn,
+    area: Option<&Area>,
+) -> Vec<(ExactActorRef, GameSessionId)> {
+    let mut players = match area {
+        Some(area) => inside(runtime, area)
+            .into_iter()
+            .filter_map(|(actor, _, session)| Some((actor, session?)))
+            .collect(),
+        None => vec![(turn.actor, turn.session)],
+    };
+    players.retain(|(actor, session)| {
+        !states.is_dead(*actor) && runtime.player_control_facts(*actor, *session).is_ok()
+    });
+    players
+}
+
+/// The living creatures of these kinds in the area, with their keys.
+fn creatures_inside(
+    runtime: &ChannelRuntimeV1,
+    kinds: &[String],
+    area: &Area,
+) -> Vec<(ExactActorRef, Position, String)> {
+    inside(runtime, area)
+        .into_iter()
+        .filter(|(_, _, session)| session.is_none())
+        .filter_map(|(actor, at, _)| {
+            let key = runtime.current_live_creature_identity(actor).ok()?;
+            let key = std::str::from_utf8(key).ok()?;
+            (kinds.is_empty() || kinds.iter().any(|kind| kind == key))
+                .then(|| (actor, at, key.to_owned()))
+        })
+        .collect()
+}
+
+fn shows(map: &BundleMap, position: Position, appearance: u16) -> bool {
+    tile_entries(map, local(position)).is_some_and(|tile| {
+        tile.entries
+            .iter()
+            .any(|(_, entry)| entry.appearance_id == appearance)
+    })
+}
+
+fn between<T: PartialOrd>(value: T, minimum: Option<T>, maximum: Option<T>) -> bool {
+    minimum.is_none_or(|minimum| value >= minimum) && maximum.is_none_or(|maximum| value <= maximum)
+}
+
+/// Whether the time in this track is so many seconds old.
+fn elapsed(stored: i64, after_s: u32, clock_s: i64) -> bool {
+    stored <= 0 || clock_s >= stored.saturating_add(i64::from(after_s))
+}
+
+/// Nothing when the value cannot be read now. Then the condition fails, also with `not`.
+fn check(look: &Look<'_>, turn: &Turn, check: &Check) -> Option<bool> {
+    Some(match check {
+        Check::Track {
+            track,
+            minimum,
+            maximum,
+        } => between((look.track)(track)?, *minimum, *maximum),
+        Check::Timer { track, after_s } => elapsed((look.track)(track)?, *after_s, look.clock_s?),
+        Check::Level { minimum, maximum } => {
+            let state = look.states.get(look.runtime, turn.actor, turn.session)?;
+            between(state.character_facts().level, *minimum, *maximum)
+        }
+        Check::Inside(area) => area.contains(place_of(look.runtime, turn.actor)?),
+        Check::Object {
+            position,
+            appearance,
+        } => shows(look.map, *position, *appearance),
+        Check::Creatures {
+            creatures,
+            area,
+            at_least,
+        } => creatures_inside(look.runtime, creatures, area).len() >= usize::from(*at_least),
+        Check::Players { area, at_least } => {
+            reached(look.runtime, look.states, turn, Some(area)).len() >= usize::from(*at_least)
+        }
+        Check::Unlocked { lock, scope } => !look
+            .scripts
+            .is_locked(&lock_key(lock, *scope, turn), look.now_us),
+    })
+}
+
+/// The first condition that does not hold.
+fn failing<'a>(look: &Look<'_>, turn: &Turn, conditions: &'a [Condition]) -> Option<&'a Condition> {
+    conditions
+        .iter()
+        .find(|condition| check(look, turn, &condition.check).is_none_or(|on| on == condition.not))
+}
+
+/// At least one point, so that the hit is felt at any level.
+fn part_of(maximum: u32, percent: u8) -> u32 {
+    let part = u64::from(maximum) * u64::from(percent) / 100;
+    u32::try_from(part).unwrap_or(u32::MAX).max(1)
+}
+
+/// The tiles of an action; none written means the tile of the trigger.
+fn tiles<'a>(positions: &'a [Position], turn: &'a Turn) -> &'a [Position] {
+    if positions.is_empty() {
+        std::slice::from_ref(&turn.at)
+    } else {
+        positions
+    }
+}
+
+fn transform(map: &BundleMap, position: Position, from: u16, to: u16) -> bool {
+    let found = tile_entries(map, local(position)).and_then(|tile| {
+        tile.entries
+            .into_iter()
+            .find(|(_, entry)| entry.appearance_id == from)
+    });
+    let Some((key, _)) = found else { return false };
+    if key >> 62 == 2 {
+        return map
+            .facts
+            .compare_transform_movement_item(key, map.facts.object_revision(key), to);
+    }
+    map.facts
+        .quest_callback_replacement(key, to)
+        .is_some_and(|after| {
+            map.facts.apply_quest_callback(
+                key,
+                map.facts.object_revision(key),
+                after,
+                &[],
+                &[],
+                false,
+                None,
+            )
+        })
+}
+
+fn remove(map: &BundleMap, position: Position, appearance: u16) {
+    let entries = tile_entries(map, local(position)).map(|tile| tile.entries);
+    for (key, entry) in entries.unwrap_or_default() {
+        if key >> 62 == 2 && entry.appearance_id == appearance {
+            map.facts
+                .remove_movement_item(tile(position), key, appearance);
+        }
+    }
+}
+
+type Guards<'a, 'b> = (&'a mut ChannelRuntimeV1, &'b mut ChannelSpellStates);
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// The value that the player's current copy shows. The row itself reads the stored one again.
+    fn shown_track(&self, session: GameSessionId, track: &str) -> Option<i64> {
+        let sessions = self.states.quest_sessions.lock().ok()?;
+        let copy = sessions.get(&session)?.copy.as_ref()?;
+        copy.tracks().get(track).copied().or_else(|| {
+            self.quest_catalogue
+                .as_ref()?
+                .track(track)
+                .map(|track| track.initial)
+        })
+    }
+
+    fn world_seconds(&self) -> Option<i64> {
+        let clock =
+            crate::gameplay_transport::connection::FreshAdmissionAuthority::world_clock_utc_ms(
+                self,
+            );
+        i64::try_from(clock? / 1_000).ok()
+    }
+
+    fn first_failing<'a>(
+        &self,
+        map: &BundleMap,
+        (runtime, states): (&ChannelRuntimeV1, &ChannelSpellStates),
+        turn: &Turn,
+        conditions: &'a [Condition],
+    ) -> Result<(), Option<&'a Condition>> {
+        if conditions.is_empty() {
+            return Ok(());
+        }
+        let Ok(scripts) = self.states.quest_callbacks.scripts.lock() else {
+            return Err(None);
+        };
+        let look = Look {
+            map,
+            runtime,
+            states,
+            scripts: &scripts,
+            track: &|track| self.shown_track(turn.session, track),
+            clock_s: self.world_seconds(),
+            now_us: self.owner_now().get(),
+        };
+        failing(&look, turn, conditions).map_or(Ok(()), |condition| Err(Some(condition)))
+    }
+
+    /// Tells the player why, and answers whether the scripts let the trigger go on.
+    fn admits(
+        &self,
+        map: &BundleMap,
+        (runtime, states): (&ChannelRuntimeV1, &ChannelSpellStates),
+        turn: &Turn,
+        script: &Script,
+    ) -> bool {
+        let room = self
+            .states
+            .quest_callbacks
+            .scripts
+            .lock()
+            .is_ok_and(|scripts| scripts.accepts(script));
+        if !room {
+            super::super::operator_event("event=quest_script_refused reason=full");
+            return false;
+        }
+        match self.first_failing(map, (runtime, states), turn, &script.require) {
+            Ok(()) => true,
+            Err(refusal) => {
+                if let Some(message) = refusal.and_then(|refusal| refusal.message.as_deref()) {
+                    self.states.chat.push_quest_feedback(turn.session, message);
+                }
+                if let Some(effect) = refusal.and_then(|refusal| refusal.effect)
+                    && let Some(at) = place_of(runtime, turn.actor)
+                {
+                    map.facts.emit_movement_effect(tile(at), effect);
+                }
+                false
+            }
+        }
+    }
+
+    /// Asked before the callback row runs. The conditions only choose the refusal: the row keeps
+    /// its own storage guards, which its transaction reads again.
+    pub(super) async fn scripts_admit(&self, callback: &str, turn: &Turn) -> bool {
+        let scripts = quest_scripts::of_callback(callback);
+        if scripts.is_empty() {
+            return true;
+        }
+        let Some(map) = self.bundle_map() else {
+            return false;
+        };
+        let (runtime, states) = self.lock_callback_guards().await;
+        let known = self
+            .states
+            .quest_callbacks
+            .scripts
+            .lock()
+            .is_ok_and(|registry| registry.knows(callback, turn));
+        if known {
+            return true;
+        }
+        if !scripts
+            .iter()
+            .all(|script| self.admits(map, (&runtime, &states), turn, script))
+        {
+            return false;
+        }
+        let now = self.owner_now().get();
+        self.states
+            .quest_callbacks
+            .scripts
+            .lock()
+            .map(|mut registry| registry.pass(callback, turn, scripts.iter().copied(), now))
+            .is_ok()
+    }
+
+    /// Called with the result of the row that [`Self::scripts_admit`] let go on.
+    pub(super) async fn settle_scripts(&self, callback: &str, turn: &Turn, result: UseDisposition) {
+        let scripts = quest_scripts::of_callback(callback);
+        if scripts.is_empty() {
+            return;
+        }
+        let run = {
+            let Ok(mut registry) = self.states.quest_callbacks.scripts.lock() else {
+                return;
+            };
+            match result {
+                UseDisposition::Committed => registry.first_run(callback, turn),
+                // The row may still commit when the client repeats the command.
+                UseDisposition::StaleState => false,
+                _ => {
+                    registry.fail(callback, turn);
+                    false
+                }
+            }
+        };
+        if run && let Some(map) = self.bundle_map() {
+            let (mut runtime, mut states) = self.lock_callback_guards().await;
+            for script in scripts {
+                self.start_script((&mut runtime, &mut states), map, script, *turn);
+            }
+        }
+    }
+
+    /// Every step that no callback row owns.
+    pub(super) async fn step_scripts(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+    ) {
+        if origin.position() == entered.position() {
+            return;
+        }
+        let Some(at) = native(entered.position()) else {
+            return;
+        };
+        let at = Position {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        };
+        let scripts = quest_scripts::at_step(at);
+        if scripts.is_empty() {
+            return;
+        }
+        let (Some(map), Some(command)) = (
+            self.bundle_map(),
+            step_command(actor, session, entered.revision(), self.reset_epoch),
+        ) else {
+            return;
+        };
+        let turn = Turn {
+            actor,
+            session,
+            command,
+            at,
+        };
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
+        if states.is_dead(actor) || runtime.read_actor_position(actor) != Ok(entered) {
+            return;
+        }
+        for (step, script) in scripts {
+            if step.appearance.is_none_or(|shown| shows(map, at, shown))
+                && self.admits(map, (&runtime, &states), &turn, script)
+            {
+                self.start_script((&mut runtime, &mut states), map, script, turn);
+            }
+        }
+    }
+
+    /// An item used on an object that has no callback row for it. The first script that knows the
+    /// item and the object answers.
+    pub(in crate::gameplay_transport) async fn use_tool_script(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        source: Option<[u8; 16]>,
+        key: u64,
+    ) -> Option<UseOutcome> {
+        if quest_scripts::of_tools().is_empty() {
+            return None;
+        }
+        let map = self.bundle_map()?;
+        let at = match map.facts.movement_item(key) {
+            Some((at, _)) => at,
+            None => crate::map::view::placement_of(key)?.0,
+        };
+        let at = Position {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        };
+        let shown = tile_entries(map, local(at))?
+            .entries
+            .into_iter()
+            .find(|(entry, _)| *entry == key)?
+            .1
+            .appearance_id;
+        if !quest_scripts::of_tools()
+            .iter()
+            .any(|(tool, _)| tool.answers(at, shown))
+        {
+            return None;
+        }
+        let inventory = self.use_inventory(command.item_fence?).await.ok()?;
+        let index = self
+            .active_generation
+            .and_then(crate::content::ActiveGeneration::native_gameplay)
+            .and_then(|native| native.item_index());
+        let script = inventory
+            .backpack
+            .iter()
+            .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
+            .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
+            .chain(&inventory.equipment)
+            .filter(|item| {
+                let definition = index.and_then(|index| {
+                    index.definition_ref(
+                        &item.definition.family,
+                        &item.definition.production_key,
+                        &item.definition.revision_ref,
+                    )
+                });
+                crate::gameplay_transport::mount_taming::quest_objects::matches_source(
+                    &intent.target,
+                    source,
+                    item.item_instance_id,
+                    definition,
+                )
+            })
+            .find_map(|item| {
+                quest_scripts::of_tools()
+                    .iter()
+                    .find(|(tool, _)| tool.takes(&item.definition.production_key, at, shown))
+            })
+            .map(|(_, script)| *script)?;
+        let turn = Turn {
+            actor,
+            session: command.game_session_id,
+            command: CommandRef::new(
+                command.game_session_id,
+                CommandId::new(command.command_id).ok()?,
+            ),
+            at,
+        };
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
+        let near = place_of(&runtime, actor).is_some_and(|player| {
+            player.floor == at.floor && player.x.abs_diff(at.x) <= 1 && player.y.abs_diff(at.y) <= 1
+        });
+        if !near
+            || states.is_dead(actor)
+            || !states.spell_idle(&runtime, actor, turn.session)
+            || !self.admits(map, (&runtime, &states), &turn, script)
+        {
+            return Some(UseOutcome::rejected());
+        }
+        self.start_script((&mut runtime, &mut states), map, script, turn);
+        Some(UseOutcome {
+            disposition: UseDisposition::Committed,
+            ..UseOutcome::rejected()
+        })
+    }
+
+    fn start_script(
+        &self,
+        guards: Guards<'_, '_>,
+        map: &BundleMap,
+        script: &'static Script,
+        turn: Turn,
+    ) {
+        let start_us = self.owner_now().get();
+        self.play(
+            guards,
+            map,
+            Running {
+                script,
+                turn,
+                step: 0,
+                start_us,
+                due_us: start_us,
+            },
+        );
+    }
+
+    /// Runs every step that is due, and keeps the script when a later one waits.
+    fn play(&self, (runtime, states): Guards<'_, '_>, map: &BundleMap, mut running: Running) {
+        let now = self.owner_now().get();
+        while let Some(step) = running.script.then.get(running.step) {
+            let due_us = running
+                .start_us
+                .saturating_add(u64::from(step.after_ms) * 1_000);
+            if due_us > now {
+                running.due_us = due_us;
+                if let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() {
+                    scripts.running.push(running);
+                }
+                states.owner_wake.notify_one();
+                return;
+            }
+            let holds = self
+                .first_failing(map, (runtime, states), &running.turn, &step.only_if)
+                .is_ok();
+            if holds {
+                for (number, action) in step.actions.iter().enumerate() {
+                    self.act(
+                        (&mut *runtime, &mut *states),
+                        map,
+                        &running.turn,
+                        action,
+                        (running.step, number),
+                    );
+                }
+            } else if step.otherwise == Otherwise::Cancel {
+                return;
+            }
+            running.step += 1;
+        }
+    }
+
+    fn act(
+        &self,
+        (runtime, states): Guards<'_, '_>,
+        map: &BundleMap,
+        turn: &Turn,
+        action: &'static Action,
+        place: (usize, usize),
+    ) {
+        let now = self.owner_now().get();
+        match action {
+            Action::Effect {
+                effect,
+                positions,
+                on_player,
+            } => {
+                let player = on_player.then(|| place_of(runtime, turn.actor)).flatten();
+                let written: &[Position] = if *on_player && positions.is_empty() {
+                    &[]
+                } else {
+                    tiles(positions, turn)
+                };
+                for at in written.iter().chain(&player) {
+                    map.facts.emit_movement_effect(tile(*at), *effect);
+                }
+            }
+            Action::Message { text, area } => {
+                for (_, session) in reached(runtime, states, turn, area.as_ref()) {
+                    self.states.chat.push_quest_feedback(session, text);
+                }
+            }
+            Action::Say { text, position } => {
+                map.facts
+                    .emit_movement_speech(crate::map::facts::MovementSpeech {
+                        speaker: turn.actor,
+                        position: tile(position.unwrap_or(turn.at)),
+                        talk_type: 36,
+                        text: text.clone(),
+                        captured_name: None,
+                    });
+            }
+            Action::Transform {
+                positions,
+                from,
+                to,
+            } => {
+                for at in tiles(positions, turn) {
+                    transform(map, *at, *from, *to);
+                }
+            }
+            Action::Place {
+                positions,
+                appearance,
+                for_ms,
+            } => {
+                for at in tiles(positions, turn) {
+                    if let Some(for_ms) = for_ms {
+                        let until = now.saturating_add(u64::from(*for_ms) * 1_000);
+                        map.facts
+                            .create_timed_movement_item(tile(*at), *appearance, until);
+                    } else {
+                        map.facts.place_movement_item(tile(*at), *appearance);
+                    }
+                }
+            }
+            Action::Remove {
+                positions,
+                appearance,
+            } => {
+                for at in tiles(positions, turn) {
+                    remove(map, *at, *appearance);
+                }
+            }
+            Action::Spawn {
+                creature,
+                positions,
+            } => {
+                for at in tiles(positions, turn) {
+                    self.spawn_quest_creatures(runtime, local(*at), &[creature]);
+                }
+            }
+            Action::RemoveCreatures {
+                creatures,
+                area,
+                limit,
+                effect,
+            } => {
+                let limit = limit.map_or(usize::MAX, usize::from);
+                let content = runtime.content_pin().server_artifact_digest();
+                let Ok(stamp) = runtime.issue_owner_work() else {
+                    return;
+                };
+                for (actor, at, key) in creatures_inside(runtime, creatures, area)
+                    .into_iter()
+                    .take(limit)
+                {
+                    let removed = runtime
+                        .remove_current_native_encounter_subject(stamp, actor, &key, content)
+                        .is_ok();
+                    if removed && let Some(effect) = effect {
+                        map.facts.emit_movement_effect(tile(at), *effect);
+                    }
+                }
+            }
+            Action::Harm { harm, area } => {
+                let (step, number) = place;
+                let mut occurrence = turn.command.command_id().get().to_be_bytes().to_vec();
+                occurrence.extend_from_slice(&step.to_be_bytes());
+                occurrence.extend_from_slice(&number.to_be_bytes());
+                for player in reached(runtime, states, turn, area.as_ref()) {
+                    let at = place_of(runtime, player.0);
+                    let struck = vitals::hurt(states, runtime, player, harm, &occurrence, now);
+                    if let (true, Some(effect), Some(at)) = (struck, harm.effect, at) {
+                        map.facts.emit_movement_effect(tile(at), effect);
+                    }
+                }
+            }
+            Action::HarmPercent {
+                element,
+                percent,
+                effect,
+                area,
+            } => {
+                for player in reached(runtime, states, turn, area.as_ref()) {
+                    let Some(maximum) = states
+                        .get(runtime, player.0, player.1)
+                        .map(|state| state.character_facts().max_health)
+                    else {
+                        continue;
+                    };
+                    let at = place_of(runtime, player.0);
+                    let damage = part_of(maximum, *percent);
+                    let struck = vitals::take_life(states, runtime, player, *element, damage, now);
+                    if let (true, Some(effect), Some(at)) = (struck, *effect, at) {
+                        map.facts.emit_movement_effect(tile(at), effect);
+                    }
+                }
+            }
+            Action::Lock {
+                lock,
+                scope,
+                for_ms,
+            } => {
+                if let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() {
+                    scripts.lock(lock_key(lock, *scope, turn), *for_ms, now);
+                }
+            }
+            Action::Credit { callback, area } => {
+                let players = reached(runtime, states, turn, area.as_ref());
+                let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() else {
+                    return;
+                };
+                for (_, session) in players {
+                    let kept = scripts.owe(Owed {
+                        callback,
+                        session,
+                        command: turn.command,
+                        tries: CREDIT_TRIES,
+                        due_us: now,
+                    });
+                    if !kept {
+                        super::super::operator_event("event=quest_script_credit_lost reason=full");
+                    }
+                }
+                states.owner_wake.notify_one();
+            }
+        }
+    }
+
+    /// Called by the source owner cycle, bounded by the waiting scripts and credits.
+    pub(super) async fn run_due_scripts(&self) {
+        let now = self.owner_now().get();
+        let (steps, credits) = {
+            let Ok(scripts) = self.states.quest_callbacks.scripts.lock() else {
+                return;
+            };
+            let credits = scripts
+                .owed
+                .iter()
+                .filter(|(_, owed)| owed.due_us <= now)
+                .map(|(id, owed)| (*id, owed.clone()))
+                .collect::<Vec<_>>();
+            (scripts.has_due(now), credits)
+        };
+        if steps && let Some(map) = self.bundle_map() {
+            let (mut runtime, mut states) = self.lock_callback_guards().await;
+            let due = self
+                .states
+                .quest_callbacks
+                .scripts
+                .lock()
+                .map(|mut scripts| scripts.take_due(now))
+                .unwrap_or_default();
+            for running in due {
+                self.play((&mut runtime, &mut states), map, running);
+            }
+        }
+        for (id, owed) in credits {
+            let done = self.pay_script_credit(&owed).await;
+            let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() else {
+                return;
+            };
+            if done || owed.tries == 0 {
+                scripts.owed.remove(&id);
+            } else if let Some(owed) = scripts.owed.get_mut(&id) {
+                owed.tries -= 1;
+                owed.due_us = now.saturating_add(SECOND_US);
+            }
+        }
+    }
+
+    /// The player's own fenced transaction. A repeat for the same trigger writes nothing.
+    async fn pay_script_credit(&self, owed: &Owed) -> bool {
+        let Some(callback) = self
+            .callback_content()
+            .iter()
+            .find(|callback| callback.key == owed.callback)
+        else {
+            super::super::operator_event("event=quest_script_credit_lost reason=row");
+            return true;
+        };
+        if !self.meets_storage(callback, owed.session) {
+            return true;
+        }
+        let fence = match self.current_quest_fence_durable(owed.session).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return true,
+            Err(_) => return false,
+        };
+        let Some(slot) = self.revision_sequencer.try_acquire(fence.character_id) else {
+            return false;
+        };
+        let occurrence = SourceStepOccurrence::nearby_use(owed.command, owed.callback);
+        if !self.credit_player(callback, fence, slot, occurrence).await {
+            return false;
+        }
+        if let Some(message) = &callback.success_message {
+            self.states.chat.push_quest_feedback(owed.session, message);
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+#[path = "scripts_tests.rs"]
+mod tests;

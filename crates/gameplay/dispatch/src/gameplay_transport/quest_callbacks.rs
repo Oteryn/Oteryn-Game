@@ -67,6 +67,7 @@ mod scene;
 mod scene_actors;
 mod scene_items;
 mod scheduler;
+mod scripts;
 mod serpentine_lever;
 mod shared_gate;
 #[cfg(test)]
@@ -105,6 +106,7 @@ use crate::map::{
     view::{EntryFacts, MapFacts, placement_key},
 };
 use admission::{character_fence_required, stateless_observation_required};
+use oteryn_gameplay_quests::quest::quest_scripts;
 use oteryn_gameplay_quests::quest::source_world_objects::source_is_ready;
 use oteryn_gameplay_quests::quest::world_callbacks::{
     self, Callback, Position, Trigger, VampireCoffinKind,
@@ -204,6 +206,7 @@ pub(super) struct PendingCallbacks {
     endurance: std::sync::Mutex<endurance::Trials>,
     target_lanes: std::sync::Mutex<target_range::Lanes>,
     fuses: std::sync::Mutex<fuses::Fuses>,
+    scripts: std::sync::Mutex<scripts::Scripts>,
     fireworks: std::sync::Mutex<fireworks::Fireworks>,
     shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
     gong: std::sync::Mutex<make_believe::GongPulses>,
@@ -2462,6 +2465,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }))
                     && conditional_cells::matches(map, c)
                     && super::world_respawns::timira_water::shore_available(map, c)
+                    && !quest_scripts::credits(&c.key)
             })
             .collect::<Vec<_>>();
         if let [left, right] = candidates.as_slice()
@@ -2920,6 +2924,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Do not refuse here: exact historical receipts remain replayable.
             let _ = self.session_premium_gate(command.game_session_id).await;
         }
+        let script_turn = CommandId::new(command.command_id)
+            .ok()
+            .map(|id| scripts::Turn {
+                actor,
+                session: command.game_session_id,
+                command: CommandRef::new(command.game_session_id, id),
+                at: Position {
+                    x: resolved.pos.x,
+                    y: resolved.pos.y,
+                    floor: resolved.pos.floor,
+                },
+            });
+        let admitted = match &script_turn {
+            Some(turn) => Box::pin(self.scripts_admit(&callback.key, turn)).await,
+            None => quest_scripts::of_callback(&callback.key).is_empty(),
+        };
+        if !admitted {
+            return Some(UseOutcome::rejected());
+        }
         let deadline = selection_deadline
             .unwrap_or_else(|| tokio::time::Instant::now() + std::time::Duration::from_secs(10));
         let publication = std::sync::atomic::AtomicBool::new(false);
@@ -3294,6 +3317,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             self.light_fuse(callback, actor, command);
         }
+        if let Some(turn) = &script_turn {
+            Box::pin(self.settle_scripts(&callback.key, turn, result)).await;
+        }
         Some(UseOutcome {
             disposition: result,
             ..UseOutcome::rejected()
@@ -3595,7 +3621,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         self.step_demon_helmet_plates(actor, session, origin, entered)
             .await;
-        self.step_gathering(actor, session, origin, entered).await
+        let entered = self.step_gathering(actor, session, origin, entered).await;
+        self.step_scripts(actor, session, origin, entered).await;
+        entered
     }
 
     #[allow(
@@ -3646,6 +3674,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 && c.trigger == trigger
                                 && c.effects.gathering.is_none()
                                 && c.effects.blast_room.is_none()
+                                && !quest_scripts::credits(&c.key)
                                 && self.calendar_admits(c)
                                 && c.sources
                                     .iter()
@@ -3955,10 +3984,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = self.session_premium_gate(session).await;
         }
         let mut guarded_write_started = false;
+        let script_turn = scripts::Turn {
+            actor,
+            session,
+            command,
+            at: Position {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            },
+        };
         let operation = async {
             let step_allowed = self
                 .step_requirements_met(callback, origin, actor, session)
-                .await;
+                .await
+                && Box::pin(self.scripts_admit(&callback.key, &script_turn)).await;
             #[cfg(test)]
             let simulate_fence_failure = callback.key
                 == oteryn_gameplay_quests::quest::dreamer_death_ring::JOURNEY_RESET
@@ -4258,7 +4298,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (result, optional_pvp, final_position, gate_failure_message)
         };
         let operation = encounter::STEP_ORIGIN.scope(Some(origin.position()), operation);
-        match tokio::time::timeout_at(deadline, operation).await {
+        let outcome = tokio::time::timeout_at(deadline, operation).await;
+        if let Ok((result, ..)) = &outcome {
+            Box::pin(self.settle_scripts(&callback.key, &script_turn, *result)).await;
+        }
+        match outcome {
             Ok((UseDisposition::Committed, _, Some(position), _)) => position,
             Ok((result, optional_pvp, _, gate_failure_message)) => {
                 let unresolved =
