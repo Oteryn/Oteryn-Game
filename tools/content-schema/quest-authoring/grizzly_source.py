@@ -27,10 +27,8 @@ BLOBS = {
     MOVEMENT: "4220280abdca9db1c6d5b12113dcdcf9756de764",
     STORAGES: "1a9a7e931eb984a75b285be01df6b1dba36476d8",
     NPC: "5dacc4024d2574dd0bfa5ea69e88a0a6cd8ccc58",
-    "data-global/scripts/quests/killing_in_the_name_of/creaturescripts_monster_kill.lua":
-        "c740ef1297187fe6ec06f3419eafc4ac9605389e",
-    "data-global/scripts/quests/killing_in_the_name_of/creaturescripts_boss_kill.lua":
-        "444e23c65e62056c2ffd80cc63403470341545c0",
+    "data-global/scripts/quests/killing_in_the_name_of/creaturescripts_monster_kill.lua": "c740ef1297187fe6ec06f3419eafc4ac9605389e",
+    "data-global/scripts/quests/killing_in_the_name_of/creaturescripts_boss_kill.lua": "444e23c65e62056c2ffd80cc63403470341545c0",
     "data/libs/functions/functions.lua": "6aeb1fdb7891a45b3bb344b3728ebb0268c91e52",
     "data/libs/functions/party.lua": "1c177559978c8f7d4a1cc4bf71aba86e28e28d38",
 }
@@ -39,6 +37,7 @@ BLOBS = {
 def canonical_storage(name):
     def snake(part):
         return re.sub(r"(?<!^)(?=[A-Z])", "_", part).lower()
+
     return PREFIX + "/".join(snake(part) for part in name.split("."))
 
 
@@ -59,8 +58,14 @@ def storage_number(value, storages):
 
 
 def rewards(entries, storages):
-    result = {"experience": None, "points": None, "item": None,
-              "completion_storage": None, "achievement": None, "boss_storage": None}
+    result = {
+        "experience": None,
+        "points": None,
+        "item": None,
+        "completion_storage": None,
+        "achievement": None,
+        "boss_storage": None,
+    }
     for entry in entries:
         kind, values = entry["type"], entry["value"]
         if kind == "exp":
@@ -72,8 +77,10 @@ def rewards(entries, storages):
         elif kind == "achievement":
             result["achievement"] = values[0]
         elif kind == "storage" and len(values) == 2:
-            result["completion_storage"] = {"storage": storage_number(values[0], storages),
-                                             "value": values[1]}
+            result["completion_storage"] = {
+                "storage": storage_number(values[0], storages),
+                "value": values[1],
+            }
         elif kind == "storage" and len(values) == 4:
             if values[2:] != [1, 0]:
                 raise ValueError("unsupported boss admission values")
@@ -94,7 +101,9 @@ def flattened(values, prefix=""):
 
 def creatures():
     result = {}
-    for path in sorted((ROOT / "content/creatures/definitions").glob("creatures-*.json")):
+    for path in sorted(
+        (ROOT / "content/creatures/definitions").glob("creatures-*.json")
+    ):
         for record in json.loads(path.read_text())["records"]:
             name = record["authoring"]["profile"]["details"]["display_name"].lower()
             key = record["definition"]["identity"]["key"]
@@ -115,12 +124,21 @@ def read_sources(source_root):
     sources, evidence = {}, []
     for path, expected in BLOBS.items():
         content = (source_root / path).read_bytes()
-        blob = hashlib.sha1(b"blob " + str(len(content)).encode() + b"\0" + content).hexdigest()
+        blob = hashlib.sha1(
+            b"blob " + str(len(content)).encode() + b"\0" + content
+        ).hexdigest()
         if blob != expected:
-            raise ValueError(f"{path}: source blob differs from pinned Crystal {REVISION}")
+            raise ValueError(
+                f"{path}: source blob differs from pinned Crystal {REVISION}"
+            )
         sources[path] = content.decode("utf-8")
-        evidence.append({"path": path, "git_blob": blob,
-                         "sha256": hashlib.sha256(content).hexdigest()})
+        evidence.append(
+            {
+                "path": path,
+                "git_blob": blob,
+                "sha256": hashlib.sha256(content).hexdigest(),
+            }
+        )
     return sources, evidence
 
 
@@ -141,14 +159,26 @@ def shop_offers(text):
             raise ValueError("unknown Grizzly shop rank")
         if ("buy" in row) == ("sell" in row):
             raise ValueError("ambiguous Grizzly shop direction")
-        item_id = 11488 if row["itemName"] == "quara eye" and row["clientId"] == 11491 else row["clientId"]
-        offers.append({
-            "source_id": row["clientId"], "source_name": row["itemName"],
-            "item": {"family": "Item", "key": f"oteryn:item.tibia.i{item_id}", "revision": "definition-r1"},
-            "direction": "SellToPlayer" if "buy" in row else "BuyFromPlayer",
-            "unit_price": row.get("buy", row.get("sell")),
-            "minimum_points": row["storageValue"], "donor_line": field["line"],
-        })
+        item_id = (
+            11488
+            if row["itemName"] == "quara eye" and row["clientId"] == 11491
+            else row["clientId"]
+        )
+        offers.append(
+            {
+                "source_id": row["clientId"],
+                "source_name": row["itemName"],
+                "item": {
+                    "family": "Item",
+                    "key": f"oteryn:item.tibia.i{item_id}",
+                    "revision": "definition-r1",
+                },
+                "direction": "SellToPlayer" if "buy" in row else "BuyFromPlayer",
+                "unit_price": row.get("buy", row.get("sell")),
+                "minimum_points": row["storageValue"],
+                "donor_line": field["line"],
+            }
+        )
     # Global item-cyclopedia-capture-1/items.jsonl:1057 supersedes the
     # slingshot price in Crystal grizzly_adams.lua:70. Keep its rank gate.
     for offer in offers:
@@ -169,12 +199,20 @@ def shop_offers(text):
 
 def generate(source_root):
     sources, evidence = read_sources(source_root)
-    storage_table = lua_tables.as_python(lua_tables.assignments(sources[STORAGES], {"Storage"})["Storage"])
+    storage_table = lua_tables.as_python(
+        lua_tables.assignments(sources[STORAGES], {"Storage"})["Storage"]
+    )
     own_storages = storage_table["Quest"]["U8_5"]["KillingInTheNameOf"]
-    storage_lookup = {STORAGE_PREFIX + name: value for name, value in flattened(own_storages)}
+    storage_lookup = {
+        STORAGE_PREFIX + name: value for name, value in flattened(own_storages)
+    }
     names = {value: canonical_storage(name) for name, value in flattened(own_storages)}
     all_tasks = lua_tables.assignments(sources[LIBRARY], {"tasks"})["tasks"]
-    raw_tasks = next(field["value"] for field in all_tasks["fields"] if field["key"] == "GrizzlyAdams")
+    raw_tasks = next(
+        field["value"]
+        for field in all_tasks["fields"]
+        if field["key"] == "GrizzlyAdams"
+    )
     creature_keys = creatures()
     tasks, bosses_by_id = [], {}
     ids = {1500, 2500, 41300, 42167, 42168, 42169, 42170, 42171, 42179, 100157}
@@ -204,50 +242,97 @@ def generate(source_root):
         if reward["boss_storage"]:
             ids.update(reward["boss_storage"])
             bosses_by_id[task["bossId"]] = {
-                "task_id": number, "name": task["bossName"],
-                "achievement": reward["achievement"], "kill_storage": reward["boss_storage"][1],
+                "task_id": number,
+                "name": task["bossName"],
+                "achievement": reward["achievement"],
+                "kill_storage": reward["boss_storage"][1],
             }
         if task.get("rank") not in (None, {"expr": "RANK_ELITEHUNTER"}):
             raise ValueError("unsupported task rank")
-        tasks.append({
-            "id": number, "name": task["raceName"], "required": task["killsRequired"],
-            "minimum_level": task["level"][0], "maximum_level": task["level"][1],
-            "premium": task.get("premium", False), "minimum_rank": 6 if task.get("rank") else 0,
-            "repeat_limit": 1 if task.get("norepeatable") else None if task.get("repeatable") else 3,
-            "boss_id": task.get("bossId"), "creatures": members,
-            "experience": reward["experience"], "points": reward["points"],
-            "item": reward["item"], "completion_storage": reward["completion_storage"],
-            "donor_line": field["line"],
-        })
-    movement = lua_tables.assignments(lower_positions(sources[MOVEMENT]), {"bosses"})["bosses"]
+        tasks.append(
+            {
+                "id": number,
+                "name": task["raceName"],
+                "required": task["killsRequired"],
+                "minimum_level": task["level"][0],
+                "maximum_level": task["level"][1],
+                "premium": task.get("premium", False),
+                "minimum_rank": 6 if task.get("rank") else 0,
+                "repeat_limit": 1
+                if task.get("norepeatable")
+                else None
+                if task.get("repeatable")
+                else 3,
+                "boss_id": task.get("bossId"),
+                "creatures": members,
+                "experience": reward["experience"],
+                "points": reward["points"],
+                "item": reward["item"],
+                "completion_storage": reward["completion_storage"],
+                "donor_line": field["line"],
+            }
+        )
+    movement = lua_tables.assignments(lower_positions(sources[MOVEMENT]), {"bosses"})[
+        "bosses"
+    ]
     bosses = []
     for number, field in enumerate(movement["fields"][:30], 1):
         entry = lua_tables.as_python(field["value"])
         storage = storage_number(entry["storage"], storage_lookup)
-        task_fields = bosses_by_id.get(number, {
-            "task_id": None, "name": entry["bossName"], "achievement": None,
-            "kill_storage": storage_lookup[STORAGE_PREFIX + (
-                "BossKillCount.TiquandasCount" if number == 29 else "BossKillCount.DemodrasCount")],
-        })
+        task_fields = bosses_by_id.get(
+            number,
+            {
+                "task_id": None,
+                "name": entry["bossName"],
+                "achievement": None,
+                "kill_storage": storage_lookup[
+                    STORAGE_PREFIX
+                    + (
+                        "BossKillCount.TiquandasCount"
+                        if number == 29
+                        else "BossKillCount.DemodrasCount"
+                    )
+                ],
+            },
+        )
         name = entry["bossName"]
         key = creature_key(name, creature_keys)
         ids.update([storage, task_fields["kill_storage"]])
-        bosses.append({
-            "id": number, **task_fields, "creature_name": name, "creature_key": key,
-            "storage": storage, "portal": entry["teleportPosition"],
-            "player_position": entry["playerPosition"], "boss_position": entry["bossPosition"],
-            "center": entry["centerPosition"], "range_x": entry["rangeX"], "range_y": entry["rangeY"],
-            "donor_line": field["line"],
-        })
+        bosses.append(
+            {
+                "id": number,
+                **task_fields,
+                "creature_name": name,
+                "creature_key": key,
+                "storage": storage,
+                "portal": entry["teleportPosition"],
+                "player_position": entry["playerPosition"],
+                "boss_position": entry["bossPosition"],
+                "center": entry["centerPosition"],
+                "range_x": entry["rangeX"],
+                "range_y": entry["rangeY"],
+                "donor_line": field["line"],
+            }
+        )
     if [task["id"] for task in tasks] != list(range(1, 43)) or len(bosses) != 30:
         raise ValueError("pinned Grizzly task/boss coverage differs")
     # Derived facts only; source narrative and Lua callbacks are not redistributed.
     return {
-        "schema": "OTERYN_GRIZZLY_ADAMS/v1", "classification": "OTS_HYPOTHESIS_ONLY",
-        "source_repository": "zimbadev/crystalserver", "source_revision": REVISION,
-        "sources": evidence, "tasks": tasks, "bosses": bosses, "shop": shop_offers(sources[NPC]),
-        "storages": [{"id": number, "key": names.get(number, f"oteryn:quest-progress/storage/{number}")}
-                     for number in sorted(ids)],
+        "schema": "OTERYN_GRIZZLY_ADAMS/v1",
+        "classification": "OTS_HYPOTHESIS_ONLY",
+        "source_repository": "zimbadev/crystalserver",
+        "source_revision": REVISION,
+        "sources": evidence,
+        "tasks": tasks,
+        "bosses": bosses,
+        "shop": shop_offers(sources[NPC]),
+        "storages": [
+            {
+                "id": number,
+                "key": names.get(number, f"oteryn:quest-progress/storage/{number}"),
+            }
+            for number in sorted(ids)
+        ],
     }
 
 
@@ -256,10 +341,14 @@ def main():
     parser.add_argument("--source-root", type=Path, required=True)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    rendered = json.dumps(generate(args.source_root), indent=2, ensure_ascii=False) + "\n"
+    rendered = (
+        json.dumps(generate(args.source_root), indent=2, ensure_ascii=False) + "\n"
+    )
     if args.check:
         if not OUTPUT.is_file() or OUTPUT.read_text() != rendered:
-            raise SystemExit("Grizzly catalogue differs; run the generator without --check")
+            raise SystemExit(
+                "Grizzly catalogue differs; run the generator without --check"
+            )
         print("GRIZZLY_CATALOGUE_CHECK_OK")
     else:
         OUTPUT.write_text(rendered)

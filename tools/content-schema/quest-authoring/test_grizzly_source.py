@@ -35,13 +35,15 @@ class GrizzlySourceTests(unittest.TestCase):
             grizzly_source.shop_offers(text)
 
     def test_shop_keeps_source_prices_and_canonical_eye_identity(self):
-        text = '''npcConfig.shop = {
+        text = """npcConfig.shop = {
           {clientId=11491,sell=500,itemName="quara bone",storageKey=POINTSSTORAGE,storageValue=10},
           {clientId=11491,sell=350,itemName="quara eye",storageKey=POINTSSTORAGE,storageValue=10},
-        }'''
+        }"""
         offers = grizzly_source.shop_offers(text)
-        self.assertEqual([(x["item"]["key"], x["unit_price"]) for x in offers], [
-            ("oteryn:item.tibia.i11491", 500), ("oteryn:item.tibia.i11488", 350)])
+        self.assertEqual(
+            [(x["item"]["key"], x["unit_price"]) for x in offers],
+            [("oteryn:item.tibia.i11491", 500), ("oteryn:item.tibia.i11488", 350)],
+        )
         self.assertEqual([x["donor_line"] for x in offers], [2, 3])
 
     def test_shop_uses_global_slingshot_price_at_donor_rank(self):
@@ -61,7 +63,9 @@ class GrizzlySourceTests(unittest.TestCase):
                 definitions[identity["key"]] = identity["revision"]
         self.assertEqual(len(catalogue["shop"]), 56)
         for offer in catalogue["shop"]:
-            self.assertEqual(definitions[offer["item"]["key"]], offer["item"]["revision"])
+            self.assertEqual(
+                definitions[offer["item"]["key"]], offer["item"]["revision"]
+            )
 
 
 if __name__ == "__main__":

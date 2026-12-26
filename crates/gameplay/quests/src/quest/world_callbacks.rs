@@ -28,10 +28,8 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 pub const MAX_CALLBACKS: usize = 512;
 /// Completes the authored Braindeath quest at the coffin whose bag the Beregar chest owns.
 pub const BRAINDEATH_COFFIN: &str = "oteryn:quest-callback/authored-braindeath-coffin";
-// The published world, native, and restored Twenty Miles cohorts share a boot bound.
-// Standalone source documents retain the 512-callback bound above.
-// Five 512-callback documents: the merged q115 train outgrew the four-document bound.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 2560;
+// The merged world, native and per-entry callbacks need six document budgets at boot.
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 6 * MAX_CALLBACKS;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
@@ -1622,8 +1620,14 @@ fn load_callback_documents(
     }
     let named = |error| crate::r4_entries::name_entries(error, &owners);
     counterparts::apply(&mut callbacks, counterpart_entries).map_err(named)?;
-    for (index, callback) in callbacks.iter().enumerate().skip(shared_count) {
-        validate_entry_ownership(callback, callbacks[..index].iter()).map_err(named)?;
+    let mut start = shared_count;
+    for entry in owners.chunk_by(|a, b| a.1 == b.1) {
+        let end = start + entry.len();
+        for index in start..end {
+            validate_entry_ownership(&callbacks[index], &callbacks[..index], start)
+                .map_err(named)?;
+        }
+        start = end;
     }
     callbacks.sort_by(|left, right| left.key.cmp(&right.key));
     Ok(callbacks)
@@ -1664,12 +1668,17 @@ pub(super) fn shared_definition_target(callbacks: &[Callback]) -> Option<(&str, 
     None
 }
 
-fn validate_entry_ownership<'a>(
+fn validate_entry_ownership(
     callback: &Callback,
-    peers: impl Iterator<Item = &'a Callback>,
+    peers: &[Callback],
+    entry_start: usize,
 ) -> Result<(), String> {
-    for peer in peers {
-        if shares_ownership(callback, peer) || shares_event(callback, peer) {
+    for (index, peer) in peers.iter().enumerate() {
+        // Only one document can own a placement, including all its exclusive quest phases.
+        let exclusive = index >= entry_start
+            && callback.selector == peer.selector
+            && selector_partitions::disjoint(callback, peer);
+        if shares_ownership(callback, peer) || (shares_event(callback, peer) && !exclusive) {
             return Err(format!(
                 "callback {} conflicts with {}",
                 callback.key, peer.key
@@ -4094,6 +4103,9 @@ mod tests {
         phase_one.storage[0].minimum = 1;
         phase_one.storage[0].maximum = 1;
         validate_registry(&[phase_zero.clone(), phase_one.clone()])?;
+        let peers = std::slice::from_ref(&phase_zero);
+        validate_entry_ownership(&phase_one, peers, 0)?;
+        assert!(validate_entry_ownership(&phase_one, peers, 1).is_err());
         let mut repeated_zero = phase_zero.clone();
         repeated_zero.key.push_str("-repeated-zero");
         assert!(
@@ -4108,6 +4120,7 @@ mod tests {
                 3 => invalid.storage.clear(),
                 _ => invalid.actor_kind = ActorKind::Monster,
             }
+            assert!(validate_entry_ownership(&invalid, peers, 0).is_err());
             assert!(validate_registry(&[phase_zero.clone(), invalid]).is_err());
         }
         phase_zero.storage[0].at_least = true;

@@ -4020,6 +4020,7 @@ mod tests {
         // i53168-i53172).
         // The Global client Market adds 200 wares (market_ware_item_profiles.py), and the
         // Heart of Destruction the worn ring of Silversun i22170.
+        // The December client adds 73 further Market wares (additional_client).
         // The 24 new Global definitions enter through the Market packet. The client
         // admission packet adds i12904, i20182, i21323 and i21947 separately.
         assert_eq!(
@@ -4046,6 +4047,7 @@ mod tests {
                 + 5
                 + 19 // Digging and fishing terrain in gathering_item_profiles.CRAFT_TERRAIN.
                 + 200
+                + 73
                 + 1
                 + 24
                 + 4

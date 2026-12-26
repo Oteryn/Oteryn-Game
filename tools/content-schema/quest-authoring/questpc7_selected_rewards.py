@@ -655,7 +655,9 @@ def append_tokens(root, callbacks, offers, inputs):
     source_names = {item: name for name, item in replicas}
     menu_names = [source_names.get(item, name.title()) for name, _, _, item in JORGE]
     for start in range(0, len(menu_names), 8):
-        menu.append(", ".join("{" + name + "}" for name in menu_names[start : start + 8]))
+        menu.append(
+            ", ".join("{" + name + "}" for name in menu_names[start : start + 8])
+        )
     add(
         "replica-rewards",
         menu_words,

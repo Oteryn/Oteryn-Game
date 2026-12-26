@@ -120,7 +120,8 @@ def apply_grenade_parameters(parameters):
     # Fandom Divine Grenade (2026-06-20) gives the cooldowns and cast-time raw damage.
     if parameters["value_timing"] == "at_expiry":
         parameters["expiry_inputs"] = [
-            value for value in parameters["expiry_inputs"]
+            value
+            for value in parameters["expiry_inputs"]
             if value not in {"level", "magic_level", "wheel_stage"}
         ]
     parameters.update(
@@ -146,9 +147,7 @@ def apply_c18b_spell_policy(spell):
         )
     elif slug == "divine_grenade":
         # Keep the S22 Wheel unlock and the Global four-tile range.
-        apply_grenade_parameters(
-            spell["execution"]["native_behavior"]["parameters"]
-        )
+        apply_grenade_parameters(spell["execution"]["native_behavior"]["parameters"])
 
 
 def apply_c18b_death_echo_formula(parameters):
