@@ -2,12 +2,24 @@
 use crate::foundation::{
     ChannelContentPin, ChannelId, ChannelRuntimeV1, ExactActorRef, GameSessionId, NodeId, WorldId,
 };
+use crate::spell::Vocation;
+use crate::spell::cast::CharacterCastFacts;
 
 const fn uuid_v7(tag: u8) -> [u8; 16] {
     [
         0x01, 0x90, 0x00, 0x00, 0x00, tag, 0x70, 0x00, 0x80, 0x00, 0, 0, 0, 0, 0, tag,
     ]
 }
+
+/// Level 8 druid facts, as the Character owner would supply them.
+pub const FACTS: CharacterCastFacts = CharacterCastFacts {
+    vocation: Vocation::Druid,
+    level: 8,
+    magic_level: 0,
+    max_health: 185,
+    max_mana: 90,
+    max_soul: 100,
+};
 
 /// A Channel runtime with one committed player actor bound to the session `tag`.
 pub fn runtime_with_player(tag: u8) -> (ChannelRuntimeV1, ExactActorRef, GameSessionId) {

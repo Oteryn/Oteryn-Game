@@ -15,7 +15,7 @@ pub(super) use blocking::BlockedStepLog;
 pub(super) mod monster_trap;
 pub(super) mod special_movement;
 mod step_in_effect;
-pub(super) mod tile_mechanics;
+pub(super) use oteryn_gameplay_dispatch_movement::gameplay_transport::paced_movement::tile_mechanics;
 use special_movement::DoorClose;
 pub(super) use special_movement::door_step_out_destination;
 #[cfg(test)]
