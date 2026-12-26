@@ -30,7 +30,7 @@ impl Offer {
 
     pub(super) fn valid_travora_sharing(&self) -> bool {
         !self.shared_travora_ticket_dialogue
-            || (self.npc == "oteryn:npc.captain_breezelda"
+            || (self.npc == OFFER_DIALOGUE.travora_seller
                 && self.shared_with.is_none()
                 && self.transition.is_none()
                 && !self.any_topic
@@ -40,8 +40,12 @@ impl Offer {
                 && !self.source_dialogue
                 && self.reward_order.is_none()
                 && match (self.topic, self.next_topic) {
-                    (0, 3810) => self.keywords == ["ticket"],
-                    (3810, 0) => self.keywords == ["no"],
+                    (0, topic) if topic == OFFER_DIALOGUE.travora_topic => {
+                        self.keywords == [OFFER_DIALOGUE.ticket]
+                    }
+                    (topic, 0) if topic == OFFER_DIALOGUE.travora_topic => {
+                        self.keywords == [OFFER_DIALOGUE.decline]
+                    }
                     _ => false,
                 })
     }
@@ -55,7 +59,7 @@ impl Offer {
             return false;
         }
         if self.crystal_keyword {
-            if self.npc == "oteryn:npc.zalamon" && text == "wrath mission" {
+            if self.npc == OFFER_DIALOGUE.zalamon && text == OFFER_DIALOGUE.exact_phrase {
                 return self.keywords.iter().any(|word| word == text);
             }
             self.keywords
@@ -106,4 +110,30 @@ pub(super) fn rafzan_offers() -> Option<Offers> {
     ))
     .ok()?;
     (rows.schema == 1).then_some(rows)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfferDialogue<'a> {
+    travora_topic: u16,
+    ticket: &'a str,
+    decline: &'a str,
+    zalamon: &'a str,
+    exact_phrase: &'a str,
+    travora_seller: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static OFFER_DIALOGUE: std::sync::LazyLock<OfferDialogue<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../../content/quests/offer-dialogue.json"
+        ))
+        .expect("invalid offer-dialogue content")
+    });
+
+#[test]
+fn loads_offer_dialogue() {
+    assert!(OFFER_DIALOGUE.travora_topic > 0);
 }

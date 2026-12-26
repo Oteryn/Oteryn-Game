@@ -155,16 +155,23 @@ fn matches_phrase(offer: &Offer) -> bool {
     offer.keywords.iter().any(|word| {
         offer.msg_contains
             || offer.crystal_keyword
-            || matches!(
-                (offer.npc.as_str(), word.as_str()),
-                ("oteryn:npc.skjaar", _)
-                    | (
-                        "oteryn:npc.gnomargery",
-                        "deliver" | "delivery" | "temperature" | "report"
-                    )
-                    | ("oteryn:npc.gnomilly", "track" | "tracking" | "report")
-                    | ("oteryn:npc.jorge", "souvenir")
-            )
+            || offer.npc == OFFER_VALIDATION.skjaar
+            || (offer.npc == OFFER_VALIDATION.gnomargery
+                && [
+                    OFFER_VALIDATION.deliver,
+                    OFFER_VALIDATION.delivery,
+                    OFFER_VALIDATION.temperature,
+                    OFFER_VALIDATION.report,
+                ]
+                .contains(&word.as_str()))
+            || (offer.npc == OFFER_VALIDATION.gnomilly
+                && [
+                    OFFER_VALIDATION.track,
+                    OFFER_VALIDATION.tracking,
+                    OFFER_VALIDATION.report,
+                ]
+                .contains(&word.as_str()))
+            || (offer.npc == OFFER_VALIDATION.jorge && word == OFFER_VALIDATION.souvenir)
     })
 }
 
@@ -173,9 +180,9 @@ fn valid(offers: &[Offer], capacity: usize) -> bool {
         && !offers.iter().any(|offer| {
             // Only Rashid's offers follow a weekday. Only the two Explorer
             // Society leaders share these source offers.
-            (offer.weekday.is_some() && offer.npc != "oteryn:npc.rashid")
+            (offer.weekday.is_some() && offer.npc != OFFER_VALIDATION.rashid)
                 || offer.shared_with.as_deref().is_some_and(|other| {
-                    offer.npc != "oteryn:npc.angus" || other != "oteryn:npc.mortimer"
+                    offer.npc != OFFER_VALIDATION.angus || other != OFFER_VALIDATION.mortimer
                 })
                 || !offer.valid_travora_sharing()
                 || offer.requires.len() > 8
@@ -464,4 +471,38 @@ fn twenty_miles_assist_is_offered_only_at_the_confirmation_stage()
         }
     }
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfferValidation<'a> {
+    skjaar: &'a str,
+    gnomargery: &'a str,
+    gnomilly: &'a str,
+    jorge: &'a str,
+    rashid: &'a str,
+    angus: &'a str,
+    mortimer: &'a str,
+    deliver: &'a str,
+    delivery: &'a str,
+    temperature: &'a str,
+    report: &'a str,
+    track: &'a str,
+    tracking: &'a str,
+    souvenir: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static OFFER_VALIDATION: std::sync::LazyLock<OfferValidation<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../../content/quests/offer-validation.json"
+        ))
+        .expect("invalid offer-validation content")
+    });
+
+#[test]
+fn loads_offer_validation() {
+    assert!(OFFER_VALIDATION.angus != OFFER_VALIDATION.mortimer);
 }

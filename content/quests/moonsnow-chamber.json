@@ -1,0 +1,29 @@
+{
+  "jaracal": "oteryn:creature.furious_jaracal",
+  "flock_delay_us": 70000000,
+  "escape_x": [
+    33928,
+    33930
+  ],
+  "escape_y": [
+    32744,
+    32749
+  ],
+  "room_x": [
+    33924,
+    33934
+  ],
+  "room_y": [
+    32748,
+    32765
+  ],
+  "collapse": "The chamber collapses. Find a way out.",
+  "victory": "You have defeated me, come here and take your prize!",
+  "feast": "Come feast, my darlings!",
+  "song": "The old song... What is this? I strictly forbade anyone from playing it! ... Ah, the pain of remembering!",
+  "fiddle": "oteryn:item.tibia.i28493",
+  "ice_damage": 5000,
+  "effect": 43,
+  "flock_limit": 4,
+  "floor": 9
+}

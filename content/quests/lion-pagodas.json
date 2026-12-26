@@ -1,0 +1,43 @@
+{
+  "lion_strength": "oteryn:quest-callback/m07/lion-strength",
+  "lion_beauty": "oteryn:quest-callback/m07/lion-beauty",
+  "lion_tears": "oteryn:quest-callback/m07/lion-tears",
+  "waterskin_of_mead": "oteryn:quest-callback/l6/waterskin-of-mead",
+  "strength_item": "oteryn:item.tibia.i9634",
+  "beauty_item": "oteryn:item.tibia.i21389",
+  "tears_item": "oteryn:item.tibia.i21466",
+  "strength_source": [
+    33137,
+    32291
+  ],
+  "strength_target": [
+    33134,
+    32289
+  ],
+  "beauty_source": [
+    33138,
+    32369
+  ],
+  "beauty_target": [
+    33136,
+    32369
+  ],
+  "tears_source": [
+    33154,
+    32279
+  ],
+  "tears_target": [
+    33156,
+    32279
+  ],
+  "strength_ordinal": 1,
+  "strength_appearance": 21390,
+  "beauty_ordinal": 3,
+  "beauty_appearance": 2110,
+  "tears_ordinal": 2,
+  "tears_appearance": 21391,
+  "unlit": 2074,
+  "lit": 2075,
+  "reset_ms": 15000,
+  "floor": -8
+}

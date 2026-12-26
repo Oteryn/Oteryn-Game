@@ -9,38 +9,38 @@ use crate::map::{
 // pagoda without consuming its offering or advancing personal state.
 fn lion_busy_source(callback: &Callback) -> Option<Position> {
     let (source, ordinal, appearance, pagoda, item) = match callback.key.as_str() {
-        "oteryn:quest-callback/m07/lion-strength" => (
-            (33137, 32291),
-            1,
-            21390,
-            (33134, 32289),
-            "oteryn:item.tibia.i9634",
+        key if key == PAGODAS.lion_strength => (
+            PAGODAS.strength_source,
+            PAGODAS.strength_ordinal,
+            PAGODAS.strength_appearance,
+            PAGODAS.strength_target,
+            PAGODAS.strength_item,
         ),
-        "oteryn:quest-callback/m07/lion-beauty" => (
-            (33138, 32369),
-            3,
-            2110,
-            (33136, 32369),
-            "oteryn:item.tibia.i21389",
+        key if key == PAGODAS.lion_beauty => (
+            PAGODAS.beauty_source,
+            PAGODAS.beauty_ordinal,
+            PAGODAS.beauty_appearance,
+            PAGODAS.beauty_target,
+            PAGODAS.beauty_item,
         ),
-        "oteryn:quest-callback/m07/lion-tears" => (
-            (33154, 32279),
-            2,
-            21391,
-            (33156, 32279),
-            "oteryn:item.tibia.i21466",
+        key if key == PAGODAS.lion_tears => (
+            PAGODAS.tears_source,
+            PAGODAS.tears_ordinal,
+            PAGODAS.tears_appearance,
+            PAGODAS.tears_target,
+            PAGODAS.tears_item,
         ),
         _ => return None,
     };
     let source = Position {
         x: source.0,
         y: source.1,
-        floor: -8,
+        floor: PAGODAS.floor,
     };
     let pagoda = Position {
         x: pagoda.0,
         y: pagoda.1,
-        floor: -8,
+        floor: PAGODAS.floor,
     };
     let [requirement] = callback.world_requirements.as_slice() else {
         return None;
@@ -63,17 +63,17 @@ fn lion_busy_source(callback: &Callback) -> Option<Position> {
         && native.ordinal == ordinal
         && native.appearance == appearance
         && requirement.position == pagoda
-        && requirement.appearance == 2074
+        && requirement.appearance == PAGODAS.unlit
         && requirement.ground.is_none()
         && requirement.ground_stack.is_none()
         && passage.position == pagoda
-        && passage.appearance == 2074
-        && passage.replacement == Some(2075)
+        && passage.appearance == PAGODAS.unlit
+        && passage.replacement == Some(PAGODAS.lit)
         && !passage.if_present
         && passage.replacement_passable.is_none()
         && passage.create_on_close.is_none()
         && !passage.require_state
-        && callback.effects.passages_reset_after_ms == Some(15_000)
+        && callback.effects.passages_reset_after_ms == Some(PAGODAS.reset_ms)
         && tool.item == item
         && tool.count == 1
         && tool.alternatives.is_empty()
@@ -112,7 +112,7 @@ pub(super) fn lion_is_busy(map: &BundleMap, callback: &Callback) -> bool {
                     .nth(1)
                     .and_then(|(id, _)| map.facts.base_entry(position, 1, *id))
             })
-            .is_some_and(|entry| !entry.pickupable && entry.appearance_id == 2075)
+            .is_some_and(|entry| !entry.pickupable && entry.appearance_id == PAGODAS.lit)
 }
 
 pub(super) fn prepare(
@@ -245,7 +245,7 @@ mod tests {
         let map = index.map();
         let mut callback = world_callbacks::load()?
             .into_iter()
-            .find(|callback| callback.key == "oteryn:quest-callback/l6/waterskin-of-mead")
+            .find(|callback| callback.key == PAGODAS.waterskin_of_mead)
             .ok_or("native callback")?;
         callback.effects.passages_reset_after_ms = Some(7000);
         let source = placement_key(
@@ -340,4 +340,46 @@ mod tests {
         assert_eq!(passages, vec![remote]);
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pagodas<'a> {
+    lion_strength: &'a str,
+    lion_beauty: &'a str,
+    lion_tears: &'a str,
+    waterskin_of_mead: &'a str,
+    strength_item: &'a str,
+    beauty_item: &'a str,
+    tears_item: &'a str,
+    strength_source: (u16, u16),
+    strength_target: (u16, u16),
+    beauty_source: (u16, u16),
+    beauty_target: (u16, u16),
+    tears_source: (u16, u16),
+    tears_target: (u16, u16),
+    strength_ordinal: u8,
+    strength_appearance: u16,
+    beauty_ordinal: u8,
+    beauty_appearance: u16,
+    tears_ordinal: u8,
+    tears_appearance: u16,
+    unlit: u16,
+    lit: u16,
+    reset_ms: u32,
+    floor: i8,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PAGODAS: std::sync::LazyLock<Pagodas<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/lion-pagodas.json"
+    ))
+    .expect("invalid lion-pagodas content")
+});
+
+#[test]
+fn loads_pagodas() {
+    assert!(PAGODAS.unlit != PAGODAS.lit);
 }

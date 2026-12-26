@@ -3,8 +3,6 @@ use super::*;
 use oteryn_protocol_oteryn::{analyser::AnalyserDamageSource, zones_nologout::ServerMessage};
 
 pub(super) const ENTRY: &str = "oteryn:quest-callback/authored-shards/magnolia-entry";
-const JARACAL: &str = "oteryn:creature.furious_jaracal";
-const FLOCK_DELAY_US: u64 = 70_000_000;
 const FLOCK_CELLS: [(i32, i32); 8] = [
     (33927, 32761),
     (33931, 32761),
@@ -26,9 +24,9 @@ pub(super) struct Attempt {
 impl Attempt {
     pub(super) fn contains_escape_corridor(&self, at: MovementLocalPosition) -> bool {
         self.escape_open
-            && at.floor == 9
-            && (33928..=33930).contains(&at.x)
-            && (32744..=32749).contains(&at.y)
+            && at.floor == CHAMBER_RULES.floor
+            && (CHAMBER_RULES.escape_x.0..=CHAMBER_RULES.escape_x.1).contains(&at.x)
+            && (CHAMBER_RULES.escape_y.0..=CHAMBER_RULES.escape_y.1).contains(&at.y)
     }
 
     pub(super) fn new(
@@ -39,17 +37,16 @@ impl Attempt {
         let [boss, first, second] = *actors else {
             return Err(crate::foundation::CarrierError::PlanConflict);
         };
-        if ![first, second]
-            .iter()
-            .all(|actor| runtime.matches_live_creature_identity(*actor, JARACAL.as_bytes()))
-        {
+        if ![first, second].iter().all(|actor| {
+            runtime.matches_live_creature_identity(*actor, CHAMBER_RULES.jaracal.as_bytes())
+        }) {
             return Err(crate::foundation::CarrierError::CreatureTargetMismatch);
         }
         runtime.arm_moonsnow_magnolia(boss)?;
         Ok(Self {
             boss,
             initial_birds: [first, second],
-            birds_due: now.saturating_add(FLOCK_DELAY_US),
+            birds_due: now.saturating_add(CHAMBER_RULES.flock_delay_us),
             escape_open: false,
         })
     }
@@ -63,7 +60,7 @@ impl Attempt {
         {
             return false;
         }
-        self.birds_due = now.saturating_add(FLOCK_DELAY_US);
+        self.birds_due = now.saturating_add(CHAMBER_RULES.flock_delay_us);
         true
     }
 
@@ -76,14 +73,16 @@ impl Attempt {
         if self.birds_due > now || !runtime.moonsnow_first_life(self.boss) {
             return false;
         }
-        self.birds_due = now.saturating_add(FLOCK_DELAY_US);
+        self.birds_due = now.saturating_add(CHAMBER_RULES.flock_delay_us);
         creatures.retain(|actor| runtime.contains_live_creature(*actor));
         let living = creatures
             .iter()
-            .filter(|actor| runtime.matches_live_creature_identity(**actor, JARACAL.as_bytes()))
+            .filter(|actor| {
+                runtime.matches_live_creature_identity(**actor, CHAMBER_RULES.jaracal.as_bytes())
+            })
             .count();
-        let capacity = 4_usize.saturating_sub(living);
-        let Ok(policy) = runtime.companion_policy(JARACAL) else {
+        let capacity = CHAMBER_RULES.flock_limit.saturating_sub(living);
+        let Ok(policy) = runtime.companion_policy(CHAMBER_RULES.jaracal) else {
             return false;
         };
         let life = policy.maximum_health;
@@ -95,11 +94,18 @@ impl Attempt {
             if creatures.len() - before == capacity {
                 break;
             }
-            let at = MovementLocalPosition { x, y, floor: 9 };
+            let at = MovementLocalPosition {
+                x,
+                y,
+                floor: CHAMBER_RULES.floor,
+            };
             if runtime.native_summon_cell_free(at)
-                && let Ok(actor) = runtime.admit_encounter_actor(JARACAL, life, at)
+                && let Ok(actor) = runtime.admit_encounter_actor(CHAMBER_RULES.jaracal, life, at)
             {
-                if runtime.install_creature_policy(actor, JARACAL).is_ok() {
+                if runtime
+                    .install_creature_policy(actor, CHAMBER_RULES.jaracal)
+                    .is_ok()
+                {
                     creatures.push(actor);
                 } else {
                     let _ = runtime.remove_encounter_actor(actor);
@@ -145,7 +151,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             if !attempt.escape_open && runtime.retains_corpse_projection(attempt.boss) {
                 attempt.escape_open = true;
-                say(self, *session, "The chamber collapses. Find a way out.");
+                say(self, *session, CHAMBER_RULES.collapse);
             }
             show_escape |= attempt.escape_open;
             if runtime.moonsnow_revival_due(attempt.boss) {
@@ -154,7 +160,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         runtime,
                         *player,
                         *session,
-                        5000,
+                        CHAMBER_RULES.ice_damage,
                         crate::player_lethal::PlayerHitKind::Ice,
                         crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now),
                         AnalyserDamageSource::Creature(None),
@@ -162,21 +168,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_some()
                 {
                     runtime.finish_moonsnow_revival(attempt.boss);
-                    say(
-                        self,
-                        *session,
-                        "You have defeated me, come here and take your prize!",
-                    );
+                    say(self, *session, CHAMBER_RULES.victory);
                     if let Some(at) = runtime
                         .read_actor_position(*player)
                         .ok()
                         .and_then(|at| native(at.position()))
                     {
-                        map.facts.emit_movement_effect(at, 43);
+                        map.facts.emit_movement_effect(at, CHAMBER_RULES.effect);
                     }
                 }
             } else if attempt.bring_birds(runtime, &mut visit.creatures, now) {
-                say(self, *session, "Come feast, my darlings!");
+                say(self, *session, CHAMBER_RULES.feast);
             }
         }
         super::escape_sources::sync(map, show_escape);
@@ -213,11 +215,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .as_mut()
             .is_some_and(|attempt| attempt.delay_birds(runtime, self.owner_now().get()));
         if played {
-            say(
-                self,
-                session,
-                "The old song... What is this? I strictly forbade anyone from playing it! ... Ah, the pain of remembering!",
-            );
+            say(self, session, CHAMBER_RULES.song);
         }
         played
     }
@@ -236,12 +234,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let fence = command.item_fence?;
         if super::super::super::use_admission::rules_out(command, Some(item), |definition| {
-            definition.production_key == "oteryn:item.tibia.i28493"
+            definition.production_key == CHAMBER_RULES.fiddle
         }) {
             return None;
         }
         let in_room = |at: MovementLocalPosition| {
-            at.floor == 9 && (33924..=33934).contains(&at.x) && (32748..=32765).contains(&at.y)
+            at.floor == CHAMBER_RULES.floor
+                && (CHAMBER_RULES.room_x.0..=CHAMBER_RULES.room_x.1).contains(&at.x)
+                && (CHAMBER_RULES.room_y.0..=CHAMBER_RULES.room_y.1).contains(&at.y)
         };
         if !self
             .runtime
@@ -265,7 +265,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .chain(inventory.nested.iter().map(|(_, item)| item))
             .any(|entry| {
                 entry.item.item_instance_id == id
-                    && entry.item.definition.production_key == "oteryn:item.tibia.i28493"
+                    && entry.item.definition.production_key == CHAMBER_RULES.fiddle
             });
         if !selected {
             return None;
@@ -287,4 +287,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ..UseOutcome::rejected()
         })
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChamberRules<'a> {
+    jaracal: &'a str,
+    flock_delay_us: u64,
+    escape_x: (i32, i32),
+    escape_y: (i32, i32),
+    room_x: (i32, i32),
+    room_y: (i32, i32),
+    collapse: &'a str,
+    victory: &'a str,
+    feast: &'a str,
+    song: &'a str,
+    fiddle: &'a str,
+    ice_damage: u32,
+    effect: u16,
+    flock_limit: usize,
+    floor: i16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CHAMBER_RULES: std::sync::LazyLock<ChamberRules<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/quests/moonsnow-chamber.json"
+    ))
+    .expect("invalid moonsnow-chamber content")
+});
+
+#[test]
+fn loads_chamber_rules() {
+    assert!(CHAMBER_RULES.room_x.0 <= CHAMBER_RULES.room_x.1);
 }

@@ -1,0 +1,15 @@
+{
+  "hatred": "oteryn:creature.goshnar_s_hatred",
+  "boss": [
+    33744,
+    31599,
+    14
+  ],
+  "ashes": [
+    33743,
+    31599,
+    14
+  ],
+  "speech": "The fire of hatred fuels and empowers Goshnar's Hate!",
+  "empower_percent": 10
+}
