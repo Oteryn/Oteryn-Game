@@ -12,6 +12,15 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 };
 
 #[cfg(test)]
+use crate::content::NativeEntryMovementCells;
+#[cfg(test)]
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+#[cfg(test)]
+use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+#[cfg(test)]
+use crate::movement::CardinalStep;
+
+#[cfg(test)]
 #[allow(unused_imports)]
 use self::test_names::*;
 
@@ -19,14 +28,10 @@ use self::test_names::*;
 #[cfg(test)]
 #[allow(unused_imports)]
 mod test_names {
-    pub(super) use crate::content::{LogicalCell, NativeEntryMovementCells};
-    pub(super) use crate::foundation::{
-        ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
-        MovementPositionSnapshot,
-    };
-    pub(super) use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+    pub(super) use crate::content::LogicalCell;
+    pub(super) use crate::foundation::{MovementLocalPosition, MovementPositionSnapshot};
     pub(super) use crate::movement::speed::{EngineeringGroundSpeed, GroundSpeedSource};
-    pub(super) use crate::movement::{CardinalStep, MovementError};
+    pub(super) use crate::movement::MovementError;
     pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::{
         baseline_speed, cell, duration_onto, prepare_paced_bundle_step,
     };
