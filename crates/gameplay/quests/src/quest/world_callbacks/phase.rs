@@ -5,6 +5,20 @@ use super::{ActorKind, Callback, Storage, Trigger};
 use crate::quest::QuestStateCatalogue;
 use std::collections::BTreeMap;
 
+crate::quest::native_facts::objects::facts!("world-callbacks-phase.json",
+    sea_ear_track: &'static str => text,
+    sea_ear_item: &'static str => text,
+    shells_route: &'static str => text,
+    grounds_route: &'static str => text,
+    sea_quest: &'static str => text,
+    hoard_item: &'static str => text,
+    hoard_prefix: &'static str => text,
+    reentry_suffix: &'static str => text,
+    paid_stage: i64 => i64,
+    return_stage: i64 => i64,
+    return_maximum: i64 => i64,
+);
+
 /// One shrine exit flame has thirteen town phases and the home phase
 /// (Crystal movements/teleport/shrine_exit.lua:1-15).
 pub const MAX_STEP_PHASES: usize = 16;
@@ -63,14 +77,14 @@ pub fn select_storage_phase<'a>(
     }
     Ok(selected)
 }
-pub const SEA_EAR_TRACK: &str = "oteryn:quest-progress/qc/twenty_miles/ear_found";
-pub const SEA_EAR_ITEM: &str = "oteryn:item.tibia.i21754";
+pub const SEA_EAR_TRACK: &str = FACTS.sea_ear_track;
+pub const SEA_EAR_ITEM: &str = FACTS.sea_ear_item;
 
 /// Whether this stage-19–21 route requires the Sea Ear in current custody.
 pub fn sea_ear_route(callback: &Callback) -> Option<bool> {
     match callback.key.as_str() {
-        "oteryn:quest-callback/qc-twenty-miles-maelstrom-to-shells" => Some(false),
-        "oteryn:quest-callback/qc-twenty-miles-maelstrom-to-grounds-with-ear" => Some(true),
+        key if key == FACTS.shells_route => Some(false),
+        key if key == FACTS.grounds_route => Some(true),
         _ => None,
     }
 }
@@ -82,7 +96,7 @@ pub fn hoard_reentry_pair(left: &Callback, right: &Callback) -> bool {
     } else {
         (left, right)
     };
-    paid.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
+    paid.quest == FACTS.sea_quest
         && paid.quest == reentry.quest
         && paid.selector == reentry.selector
         && paid.trigger == Trigger::Use
@@ -91,17 +105,16 @@ pub fn hoard_reentry_pair(left: &Callback, right: &Callback) -> bool {
         && paid.teleport == reentry.teleport
         && paid.requires_world_admission
         && paid.item_on_target.as_ref().is_some_and(|item| {
-            item.selected_instance && !item.reusable && item.item == "oteryn:item.tibia.i21746"
+            item.selected_instance && !item.reusable && item.item == FACTS.hoard_item
         })
         && reentry.is_read_only()
         && reentry.item_on_target.is_none()
-        && reentry.key.strip_suffix("-reentry") == Some(paid.key.as_str())
-        && paid
-            .key
-            .starts_with("oteryn:quest-callback/qc-twenty-miles-hoard-")
+        && reentry.key.strip_suffix(FACTS.reentry_suffix) == Some(paid.key.as_str())
+        && paid.key.starts_with(FACTS.hoard_prefix)
         && matches!((paid.storage.as_slice(), reentry.storage.as_slice()), ([before], [after])
-            if before.track == after.track && before.minimum == 3 && before.maximum == 3
-                && before.set == 4 && after.minimum == 4 && after.maximum == 5)
+            if before.track == after.track && before.minimum == FACTS.paid_stage && before.maximum == FACTS.paid_stage
+                && before.set == FACTS.return_stage && after.minimum == FACTS.return_stage
+                && after.maximum == FACTS.return_maximum)
 }
 
 // STEP alternatives share geometry only when their personal phases are disjoint.
@@ -180,12 +193,10 @@ pub fn legacy_read_track(guard: &Storage) -> Option<&'static str> {
 /// Retained chosen-programme witness produced by questpc7's authoring tool at2caf6670.
 /// This is a historical source snapshot, not a claim about the moving definition shard.
 pub(super) fn authored_source(callback: &Callback, source: &str) -> bool {
-    callback.quest == "oteryn:quest.feaster_of_souls_quest"
-        && matches!(
-            callback.key.as_str(),
-            "oteryn:quest-callback/questpc7-feaster-entry"
-                | "oteryn:quest-callback/questpc7-feaster-purification-entry"
-        )
+    callback.quest == super::FACTS.feaster_quest
+        && super::FACTS
+            .feaster_entries
+            .contains(&callback.key.as_str())
         && source
             == "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:57af470e521006a832fbc046639ee4a5a5a455b2c6552335afff0a0131783f2c"
 }
