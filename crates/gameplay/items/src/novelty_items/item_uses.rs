@@ -6,7 +6,7 @@
 use super::{
     AchievementProgress, GroundEffect, NativeGameplayState, NoveltyCue, NoveltyEffects,
     NoveltyKind, NoveltyPlan, NoveltyRule, PersonalChange, PersonalCooldown, PersonalUse,
-    TimedOutput, TypedDefinitionRef, WornUse,
+    TimedOutput, TypedDefinitionRef, WornUse, fireworks,
 };
 use oteryn_gameplay_content::content::ReferenceItemField;
 use std::sync::OnceLock;
@@ -557,6 +557,15 @@ fn uses() -> &'static [ItemUse] {
         ]);
         uses.extend(mana_keg());
         uses.extend(blessing_charms());
+        uses.extend(fireworks::ids().map(|id| ItemUse {
+            id,
+            donor: fireworks::DONOR,
+            private: false,
+            outcomes: vec![Outcome {
+                fate: Fate::Removed,
+                ..NOTHING
+            }],
+        }));
         // water_pipe.lua:3-8.
         uses.extend([2974, 2980, 21_323].map(|id| ItemUse {
             id,
@@ -697,7 +706,7 @@ pub(super) fn plan(
     let on_ground = ground.is_some();
     let build = || {
         let outcome = item.outcome(draw(196, item.sides())?)?;
-        if on_ground && outcome.gift.is_some() {
+        if (on_ground && outcome.gift.is_some()) || !fireworks::may_start(id, on_ground) {
             return None;
         }
         let (next, decay, consumed) = match outcome.fate {

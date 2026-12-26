@@ -33,6 +33,7 @@ mod endurance;
 pub(super) use encounter::room_contains;
 pub(super) mod erayo;
 mod execute;
+mod fireworks;
 mod fuses;
 mod gathering;
 mod goblin_elevator;
@@ -201,6 +202,7 @@ pub(super) struct PendingCallbacks {
     endurance: std::sync::Mutex<endurance::Trials>,
     target_lanes: std::sync::Mutex<target_range::Lanes>,
     fuses: std::sync::Mutex<fuses::Fuses>,
+    fireworks: std::sync::Mutex<fireworks::Fireworks>,
     shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
     gong: std::sync::Mutex<make_believe::GongPulses>,
     source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,

@@ -47,6 +47,7 @@ enum Case {
     DefinitionLanternOn,
     EquippedLantern,
     GroundRocket,
+    GroundSpecialFirework,
     GroundTrumpet,
     NestedCostume,
     NestedTrumpet,
@@ -77,6 +78,7 @@ impl Case {
             Self::Dice | Self::DiceStreak | Self::GroundDice => "oteryn:item.tibia.i5792",
             Self::Trumpet | Self::LiveTrumpet | Self::RuntimeRoleTrumpet | Self::GroundTrumpet | Self::NestedTrumpet => "oteryn:item.tibia.i6572",
             Self::Rocket | Self::GroundRocket | Self::PendingLifecycle => "oteryn:item.tibia.i6576",
+            Self::GroundSpecialFirework => "oteryn:item.tibia.i37448",
             Self::Hat | Self::HatInBag => "oteryn:item.tibia.i6578",
             Self::VoodooSuccess
             | Self::VoodooFailure
@@ -107,6 +109,7 @@ impl Case {
                 | Self::GroundLanternOff
                 | Self::GroundLanternOn
                 | Self::GroundRocket
+                | Self::GroundSpecialFirework
                 | Self::GroundTrumpet
                 | Self::GroundCostume
                 | Self::GroundPresent
@@ -367,6 +370,10 @@ fn novelty_definition_lantern_toggles() -> TestResult {
 #[test]
 fn novelty_ground_rocket_consumes_without_health_loss() -> TestResult {
     run_case(Case::GroundRocket)
+}
+#[test]
+fn novelty_ground_special_firework_is_taken_from_its_tile_once() -> TestResult {
+    run_case(Case::GroundSpecialFirework)
 }
 #[test]
 fn novelty_ground_trumpet_keeps_ground_order_and_original_deadline() -> TestResult {

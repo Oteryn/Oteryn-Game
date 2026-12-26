@@ -399,6 +399,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             id,
         );
         let Some(plan) = plan else {
+            if novelty_items::is_special_firework(&item.definition.production_key) {
+                self.states
+                    .chat
+                    .push_quest_feedback(command.game_session_id, novelty_items::IN_A_CONTAINER);
+            }
             return Ok(Some(outcome(UseDisposition::NotPossible)));
         };
         let effects: NoveltyEffects = serde_json::from_value(plan.effects).map_err(|_| ())?;
@@ -537,6 +542,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states.settle_novelty_effect(&runtime, actor, request, &receipt)?
         {
             states.publish_novelty_visuals(&runtime, actor, position, &effects);
+            self.light_firework(&effects);
             self.states.chat.publish_item_speech(
                 &runtime,
                 actor,
