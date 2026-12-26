@@ -1,6 +1,8 @@
 //! The admitted runtime Store catalogue (`rulesets/economy/store/catalogue.json`).
 //! `tools/content-schema/store-authoring/build_runtime_catalogue.py` projects the pinned offer sources.
 use crate::content::blessing_catalogue::BlessingCatalogue;
+use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::store::FURNITURE_KIT;
 pub(super) use crate::durability::store::StoreService;
 use oteryn_gameplay_economy::store as rules;
 use serde::Deserialize;
@@ -28,6 +30,9 @@ struct Offer {
     enabled: bool,
     currency: String,
     item: Option<Item>,
+    /// Units after `item`: the further stacks of a pack over one stack.
+    #[serde(default)]
+    more_items: Vec<Item>,
     hireling: Option<HirelingOffer>,
     service: Option<serde_json::Value>,
     #[serde(default)]
@@ -51,13 +56,50 @@ struct Item {
     revision: String,
     #[serde(rename = "charges")]
     _charges: u32,
+    #[serde(default = "one_piece")]
+    count: u16,
 }
+
+fn one_piece() -> u16 {
+    1
+}
+
+/// One fulfilment unit of an Item offer: a stack of its own in the Store Inbox.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ItemUnit {
+    pub(super) key: String,
+    pub(super) revision: String,
+    pub(super) count: u16,
+}
+
+impl ItemUnit {
+    /// What the Store Inbox receives: the item itself, or the decoration kit around furniture.
+    /// Crystal data/modules/scripts/gamestore/init.lua:1761-1807.
+    pub(super) fn delivered(&self, offer: &str) -> (TypedDefinitionRef, Option<String>) {
+        let furniture = offer.starts_with(HOUSE_OFFER_PREFIX).then(|| self.key.clone());
+        let production_key = if furniture.is_some() { FURNITURE_KIT.into() } else { self.key.clone() };
+        (
+            TypedDefinitionRef {
+                family: "Item".into(),
+                production_key,
+                revision_ref: self.revision.clone(),
+            },
+            furniture,
+        )
+    }
+}
+
+/// The unit list of Platform's price list, and the largest stack of one unit.
+const MOST_ITEM_UNITS: usize = 8;
+const LARGEST_ITEM_UNIT: u16 = 100;
 
 pub(super) const PERMANENT_PREY_SLOT_UNLOCK: &str = "permanent-prey-slot";
 pub(super) const PREY_EXPANSION_UNLOCK: &str = "prey-list-expansion";
 pub(super) const CHARM_EXPANSION_UNLOCK: &str = "charm-expansion";
 pub(super) const BLESSING_CATEGORY: &str = "consumables.blessings";
 pub(super) const BLESSING_OFFER_PREFIX: &str = "store:blessing:";
+/// Offers whose units name furniture that arrives inside a decoration kit.
+pub(super) const HOUSE_OFFER_PREFIX: &str = "store:house:";
 const BLESSING_ENTITLEMENT_PREFIX: &str = "store-blessing:";
 
 pub(super) fn blessing_storage_key(entitlement: &str) -> Option<&str> {
@@ -89,7 +131,7 @@ pub(in crate::gameplay_transport) struct RuntimeCatalogue {
     keys: Vec<String>,
     previews: BTreeMap<String, (u8, String)>,
     offer_orders: BTreeMap<String, u16>,
-    item_revisions: BTreeMap<String, String>,
+    item_units: BTreeMap<String, Vec<ItemUnit>>,
     hirelings: BTreeMap<String, HirelingOffer>,
     services: BTreeMap<String, StoreService>,
 }
@@ -142,9 +184,15 @@ impl RuntimeCatalogue {
         let hirelings: Document = serde_json::from_slice(super::HIRELING_CATALOGUE_JSON).ok()?;
         let mut entries = Vec::new();
         for entry in document.get("offers")?.as_array()? {
-            let [unit] = entry.get("units")?.as_array()?.as_slice() else {
-                continue; // Platform-only offers may contain several units.
+            let units = entry.get("units")?.as_array()?.as_slice();
+            let (unit, more) = units.split_first()?;
+            let item_unit = |unit: &serde_json::Value| {
+                unit["unit_kind"] == "ITEM"
+                    && unit["grant_key"].as_str().is_some_and(|key| key.starts_with("oteryn:item."))
             };
+            if !more.is_empty() && !units.iter().all(item_unit) {
+                continue; // Platform-only offers may contain several units.
+            }
             let kind = unit.get("unit_kind")?.as_str()?;
             if kind == "PREMIUM_TIME" || entry["purchasable"] != true {
                 continue;
@@ -152,22 +200,23 @@ impl RuntimeCatalogue {
             if !matches!(kind, "ITEM" | "COSMETIC" | "SERVICE")
                 || entry["currency"] != "COINS"
                 || entry["max_quantity"] != 1
-                || unit["quantity"] != 1
+                || (unit["quantity"] != 1 && !item_unit(unit))
             {
                 return None;
             }
             let key = entry.get("offer_key")?.as_str()?;
             let grant = unit.get("grant_key")?.as_str()?;
             let is_item = grant.starts_with("oteryn:item.");
-            let item = if is_item {
+            let retained = |unit: &serde_json::Value| {
                 Some(Item {
-                    key: grant.into(),
+                    key: unit.get("grant_key")?.as_str()?.into(),
                     revision: format!("definition-r{}", unit.get("grant_revision")?.as_str()?),
                     _charges: 0,
+                    count: u16::try_from(unit.get("quantity")?.as_u64()?).ok()?,
                 })
-            } else {
-                None
             };
+            let item = if is_item { Some(retained(unit)?) } else { None };
+            let more_items = more.iter().map(retained).collect::<Option<Vec<_>>>()?;
             let hireling = hirelings
                 .offers
                 .iter()
@@ -202,6 +251,7 @@ impl RuntimeCatalogue {
                 enabled: true,
                 currency: "TIBIA_COIN".into(),
                 item,
+                more_items,
                 unlock_key,
                 hireling,
                 preview: None,
@@ -226,7 +276,7 @@ impl RuntimeCatalogue {
         let mut keys = Vec::new();
         let mut previews = BTreeMap::new();
         let mut offer_orders = BTreeMap::new();
-        let mut item_revisions = BTreeMap::new();
+        let mut item_units = BTreeMap::new();
         let mut hirelings = BTreeMap::new();
         let mut services = BTreeMap::new();
         let mut xp_tiers = std::collections::BTreeSet::new();
@@ -241,6 +291,26 @@ impl RuntimeCatalogue {
                 return None;
             }
             if offer.offer_order != character_service_order(&offer.key) {
+                return None;
+            }
+            let units: Vec<ItemUnit> = offer.item.iter().chain(&offer.more_items)
+                .map(|item| ItemUnit {
+                    key: item.key.clone(),
+                    revision: item.revision.clone(),
+                    count: item.count,
+                })
+                .collect();
+            if units.len() > MOST_ITEM_UNITS
+                || units.iter().any(|unit| !(1..=LARGEST_ITEM_UNIT).contains(&unit.count))
+                || (offer.item.is_none() && !offer.more_items.is_empty())
+                || (offer.hireling.is_some() && units.iter().any(|unit| unit.count != 1))
+                || (offer.hireling.is_some() && units.len() > 1)
+                || (offer.key.starts_with(HOUSE_OFFER_PREFIX)
+                    && (units.is_empty()
+                        || units.iter().any(|unit| {
+                            unit.count != 1 || !super::super::house_wrap::wrappable_furniture(&unit.key)
+                        })))
+            {
                 return None;
             }
             let (kind, delivery, eligibility) = if let Some(order) = offer.offer_order {
@@ -312,7 +382,8 @@ impl RuntimeCatalogue {
                         rules::OfferKind::Item,
                         rules::DeliveryKind::Item {
                             item_key: item.key.clone(),
-                            count: 1,
+                            count: units.iter().filter(|unit| unit.key == item.key)
+                                .map(|unit| u32::from(unit.count)).sum(),
                         },
                         rules::Eligibility::default(),
                     ),
@@ -367,8 +438,8 @@ impl RuntimeCatalogue {
             }
             keys.push(offer.key.clone());
             titles.insert(offer.key.clone(), offer.title);
-            if let Some(item) = offer.item.as_ref() {
-                item_revisions.insert(offer.key.clone(), item.revision.clone());
+            if !units.is_empty() {
+                item_units.insert(offer.key.clone(), units);
             }
             offers.push(rules::AdmittedOffer {
                 key: offer.key,
@@ -386,7 +457,7 @@ impl RuntimeCatalogue {
             keys,
             previews,
             offer_orders,
-            item_revisions,
+            item_units,
             hirelings,
             services,
         })
@@ -427,7 +498,12 @@ impl RuntimeCatalogue {
     }
 
     pub(super) fn item_revision(&self, offer: &str) -> Option<&str> {
-        self.item_revisions.get(offer).map(String::as_str)
+        self.item_units(offer).first().map(|unit| unit.revision.as_str())
+    }
+
+    /// Every stack the offer delivers, empty for an offer without an Item.
+    pub(super) fn item_units(&self, offer: &str) -> &[ItemUnit] {
+        self.item_units.get(offer).map_or(&[], Vec::as_slice)
     }
 }
 

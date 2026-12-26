@@ -241,11 +241,11 @@ fn scenario(scenario: Scenario) -> TestResult {
         let debits = match scenario {
             Scenario::Wildcards => {
                 wildcards(&h, &owner, admitted).await?;
-                vec![100, 100, 25, 25]
+                vec![200, 200, 50, 50]
             }
             Scenario::UnboundHold { old_quote } => {
                 unbound_hold(&h, &owner, admitted, &ledger, old_quote).await?;
-                vec![25]
+                vec![50]
             }
             Scenario::XpBoost => {
                 xp_boost(&h, &owner, admitted).await?;
@@ -354,17 +354,17 @@ async fn wildcards(
     admitted: AdmittedSession,
 ) -> TestResult {
     for (index, (seed, pack, price, expected)) in [
-        (60, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
-        (60, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
-        (61, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
+        (60, PACK_TWENTY, 200, wire::StorePurchaseCode::Accepted),
+        (60, PACK_TWENTY, 200, wire::StorePurchaseCode::Accepted),
+        (61, PACK_TWENTY, 200, wire::StorePurchaseCode::Accepted),
         (
             62,
             PACK_TWENTY,
-            100,
+            200,
             wire::StorePurchaseCode::OfferUnavailable,
         ),
-        (63, PACK_FIVE, 25, wire::StorePurchaseCode::Accepted),
-        (64, PACK_FIVE, 25, wire::StorePurchaseCode::Accepted),
+        (63, PACK_FIVE, 50, wire::StorePurchaseCode::Accepted),
+        (64, PACK_FIVE, 50, wire::StorePurchaseCode::Accepted),
     ]
     .into_iter()
     .enumerate()
@@ -416,7 +416,7 @@ async fn unbound_hold(
         purchase_request_id: id(70),
         offer_key: PACK_FIVE.into(),
         catalog_revision: active_catalogue_revision().into(),
-        price: 25,
+        price: 50,
         currency: "TIBIA_COIN".into(),
     })
     .map_err(debug)?;
@@ -436,7 +436,7 @@ async fn unbound_hold(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(hold, (true, 0, 0), "the paid hold stays unbound and uncredited");
-    assert_eq!(ledger.lock().map_err(|_| "ledger poisoned")?.debits, vec![25]);
+    assert_eq!(ledger.lock().map_err(|_| "ledger poisoned")?.debits, vec![50]);
 
     let (status, bytes) = if old_quote {
         execute_with_catalogue(owner, admitted, 2, &payload, |_| None).await

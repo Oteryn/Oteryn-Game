@@ -64,6 +64,15 @@ fn puzzle_effects_are_admitted_and_bounded() {
     )]));
     assert!(!accepted(&[step(json!({"requires_swap": "Bad Name"}))]));
     assert!(!accepted(&[step(json!({"reset_to": 1630}))]));
+    // Leaving a plate may drop a bridge and move off whoever stands on it. It opens no swap.
+    let mut leave = row("oteryn:quest-callback/t15/leave", "step_out");
+    leave["passages"] = json!([
+        {"position": {"x": 101, "y": 100, "floor": -7}, "appearance": 21477, "replacement": 1771}
+    ]);
+    leave["effects"] = json!({"eject_players": eject.clone()});
+    assert!(accepted(&[leave.clone()]));
+    leave["effects"]["timed_swap"] = swap(60_000, json!([775]));
+    assert!(!accepted(&[leave]));
     let mut inside = eject;
     inside["destination"] = json!({"x": 100, "y": 100, "floor": -7});
     assert!(!accepted(&[step(json!({"eject_players": inside}))]));
