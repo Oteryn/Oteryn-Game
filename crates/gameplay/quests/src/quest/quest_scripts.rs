@@ -610,6 +610,9 @@ pub struct ToolOnOther {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StepOn {
+    /// Spawn on the entering player's tile after admission. Only success starts the steps.
+    #[serde(default)]
+    pub spawn: Option<String>,
     #[serde(default)]
     pub positions: Vec<Position>,
     /// Every tile here that shows `appearance`, in place of `positions`.
@@ -1184,7 +1187,13 @@ impl On {
                     && area_or_none(&tool.area)
                     && (tool.area.is_some() || !tool.targets.is_empty())
             }
-            Self::Step(step) => tiles_of(&step.positions, &step.area, step.appearance),
+            Self::Step(step) => {
+                tiles_of(&step.positions, &step.area, step.appearance)
+                    && step
+                        .spawn
+                        .as_deref()
+                        .is_none_or(|key| name(key, "oteryn:creature."))
+            }
             Self::Reward(key) => name(key, "oteryn:quest-reward/"),
             Self::Use(on) => !on.items.is_empty() && item_names(&on.items),
             Self::Credited(key) | Self::Missed(key) => name(key, "oteryn:quest-callback/"),

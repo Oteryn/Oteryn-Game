@@ -4,7 +4,7 @@
 
 #[test]
 fn non_mint_command_9_sql_exhaustion_returns_replayable_rejection() {
-    let route = include_str!("connection/routing/item_move.rs");
+    let route = include_str!("../connection/routing/item_move.rs");
     let compact = route.split_whitespace().collect::<String>();
     // Only a command with no durable write may be refused; after a committed MINT the
     // retry resumes from the receipt (#3760 slice D).
@@ -19,7 +19,7 @@ fn non_mint_command_9_sql_exhaustion_returns_replayable_rejection() {
     assert!(compact.contains(
         "ItemMoveStep::IssuedUnknown=>Dispatch::Interrupted(WriteState::IssuedUnknown(original))"
     ));
-    let exit = include_str!("connection/serve/wake_exit.rs");
+    let exit = include_str!("../connection/serve/wake_exit.rs");
     assert!(exit.contains("WriteState::NotIssued | WriteState::ReceiptReadFailed(_) => {}"));
     assert!(exit.contains("WriteState::IssuedUnknown(pending) =>"));
     assert!(exit.contains("pending.matches(admitted.game_session_id, command)"));
@@ -28,10 +28,10 @@ fn non_mint_command_9_sql_exhaustion_returns_replayable_rejection() {
 
 #[test]
 fn non_mint_command_9_only_parks_for_holder_contention() {
-    let route = include_str!("connection/routing/item_move.rs");
+    let route = include_str!("../connection/routing/item_move.rs");
     // Holder contention dispatches Retry; serve/command.rs parks it (staging #3809).
     assert!(route.contains("ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy)"));
-    let serve = include_str!("connection/serve/command.rs");
+    let serve = include_str!("../connection/serve/command.rs");
     assert!(serve.contains(
         "Dispatch::Retry(busy) => {\n                    crate::gameplay_transport::park_command(busy);"
     ));
@@ -46,14 +46,14 @@ fn non_mint_command_9_only_parks_for_holder_contention() {
 
 #[test]
 fn non_mint_command_9_busy_exhaustion_parks_instead_of_disconnects() {
-    let route = include_str!("connection/routing/item_move.rs");
+    let route = include_str!("../connection/routing/item_move.rs");
     // Holder contention dispatches Retry; serve/command.rs parks it (staging #3809).
     assert!(route.contains("ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy)"));
-    let serve = include_str!("connection/serve/command.rs");
+    let serve = include_str!("../connection/serve/command.rs");
     assert!(serve.contains(
         "Dispatch::Retry(busy) => {\n                    crate::gameplay_transport::park_command(busy);"
     ));
-    let owner = include_str!("item_move.rs");
+    let owner = include_str!("../item_move.rs");
     assert!(owner.contains("LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale"));
     assert!(owner.contains("LoopMoveResult::HolderBusy(busy) => ItemMoveStep::HolderBusy(busy)"));
 }
@@ -111,7 +111,7 @@ fn committed_map_mint_with_unavailable_ground_retries_receipt_not_rejection() ->
     scenario_after_mint(AfterMint::UnavailableGround, false, 0, None)
 }
 
-#[path = "postgres_tests/loop_map_pickup/refused_checkout.rs"]
+#[path = "loop_map_pickup/refused_checkout.rs"]
 mod refused_checkout;
 
 #[test]
@@ -1481,5 +1481,5 @@ async fn footprint(pool: &sqlx::PgPool) -> TestResult<Vec<i64>> {
     Ok(vec![row.0, row.1, row.2, row.3, row.4])
 }
 
-#[path = "world_reset_map_pickup_postgres_tests.rs"]
+#[path = "../world_reset_map_pickup_postgres_tests.rs"]
 mod world_reset;

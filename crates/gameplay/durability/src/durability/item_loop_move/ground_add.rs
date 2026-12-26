@@ -244,6 +244,22 @@ impl DurabilityRoot {
                 if recipient_unavailable {
                     return Err(DurabilityError::Unavailable.into());
                 }
+                let distinct = ground_add::distinct_keys(rule);
+                if let Some(recipient) = recipient.filter(|_| !distinct.is_empty())
+                    && sqlx::query_scalar::<_, bool>(
+                        "SELECT EXISTS(SELECT 1 FROM game_quest_ground_add_receipts
+                          WHERE recipient=encode($1,'hex')::uuid AND transition_key=ANY($2::text[])
+                            AND input_before->'item'->>'definition_production_key'=$3)",
+                    )
+                    .bind(recipient.fence.character_id.as_bytes().as_slice())
+                    .bind(&distinct)
+                    .bind(input["item"]["definition_production_key"].as_str())
+                    .fetch_one(&mut **tx).await?
+                {
+                    // He gave this item before. It lies there as on any other tile.
+                    moved.floor_effect = shown(rule.mismatch_effect);
+                    return Ok(GroundAddReceipt { moved, deliver: false, notice: false, taken: false });
+                }
                 let (transaction, transaction_bytes, event, occurred): (String, Vec<u8>, String, i64) =
                     sqlx::query_as("SELECT t::text,uuid_send(t),game_character_uuid_v7()::text,floor(extract(epoch FROM clock_timestamp())*1000)::bigint FROM (SELECT game_character_uuid_v7() AS t OFFSET 0) q")
                         .fetch_one(&mut **tx).await?;

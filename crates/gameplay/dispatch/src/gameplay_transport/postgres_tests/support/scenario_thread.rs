@@ -41,7 +41,7 @@ where
     F: AsyncFnOnce(String) -> TestResult + Send + 'static,
 {
     run_with_stack("composed-postgres", stack_bytes, move || {
-        super::super::fixture::run(body)
+        super::fixture::run(body)
     })
 }
 
@@ -53,8 +53,8 @@ pub(crate) fn pin_future<F: Future>(make: impl FnOnce() -> F) -> Pin<Box<F>> {
 
 /// Run fixture cleanup after success, an error, or an assertion panic.
 pub(in crate::gameplay_transport) async fn with_fixture(
-    harness: super::super::fixture::Harness,
-    exercise: impl AsyncFnOnce(&super::super::fixture::Harness) -> TestResult,
+    harness: super::fixture::Harness,
+    exercise: impl AsyncFnOnce(&super::fixture::Harness) -> TestResult,
 ) -> TestResult {
     use std::future::{Future, poll_fn};
     use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};

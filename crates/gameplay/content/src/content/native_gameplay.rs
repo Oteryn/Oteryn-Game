@@ -4160,6 +4160,9 @@ mod tests {
         // The December client adds 73 further Market wares (additional_client).
         // The 24 new Global definitions enter through the Market packet. The client
         // admission packet adds i12904, i20182, i21323 and i21947 separately.
+        // Quest callbacks add six more (quest_callback_profiles.py: i22254, i23810, i25306
+        // and the ectoplasm buckets i29307-i29309), and the inventory grants four
+        // (inventory_grant_sources.py: i27498, i28709, i31370, i31372).
         assert_eq!(
             state.item_profiles().count(),
             10_818
@@ -4187,6 +4190,8 @@ mod tests {
                 + 73
                 + 1
                 + 24
+                + 4
+                + 6
                 + 4
         );
         for key in admitted {

@@ -1,5 +1,5 @@
 //! Confirmed NPC choice through the real dispatch, followed by replay and root reopen.
-#[path = "postgres_tests/client_e2e/s16a.rs"]
+#[path = "client_e2e/s16a.rs"]
 mod s16a;
 use super::fixture::{Harness, debug, id, run};
 use super::tutorial_vitals_fixture::admit;
