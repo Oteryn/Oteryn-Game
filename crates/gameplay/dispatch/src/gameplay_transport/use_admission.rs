@@ -15,7 +15,7 @@ use crate::foundation::{CommandId, CommandRef, RuntimeScopeRefV1};
 use std::sync::Arc;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::use_admission::{
-    ATTEMPT, Attempt, FreshUse, known_inventory,
+    ATTEMPT, Attempt, FreshUse,
 };
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::use_admission::{
     is_fresh, is_fresh_and_carried, rules_out, rules_out_torch,
@@ -27,23 +27,11 @@ pub(super) fn forget_use_inventory() {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// The carried tree as this attempt first read it, or a read that the next owner is handed.
     pub(super) async fn use_inventory(
         &self,
         fence: CurrentCharacterItemFence,
     ) -> Result<Arc<ItemUseInventory>, ItemUseError> {
-        if let Some(inventory) = known_inventory(fence) {
-            return Ok(inventory);
-        }
-        let inventory = Arc::new(
-            self.root
-                .read_item_use_inventory(self.character, self.holder, fence)
-                .await?,
-        );
-        let _ = ATTEMPT.try_with(|attempt| {
-            attempt.borrow_mut().inventory = Some((fence, Arc::clone(&inventory)));
-        });
-        Ok(inventory)
+        self.owners.use_inventory(fence).await
     }
 
     /// The one pass before the owners of a carried USE. An attempt that follows a write of

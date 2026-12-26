@@ -4,11 +4,6 @@ use super::*;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::MovementPositionSnapshot;
 
-// Retry briefly while STEP owns the spell lane. If the gate is still busy,
-// the next movement can retry from the portal's origin snapshot.
-const PORTAL_GATE_RETRY_DELAY: Duration = Duration::from_millis(5);
-const PORTAL_GATE_RETRIES: usize = 4;
-
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static ARENA_PORTAL_COMMIT_BARRIER:
@@ -190,15 +185,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.runtime.lock().await.read_actor_position(actor).ok()
     }
 
-    async fn await_arena_portal_gate(&self) -> bool {
-        for _ in 0..PORTAL_GATE_RETRIES {
-            if self.states.arena_matches.command.try_lock().is_ok() {
-                return true;
-            }
-            tokio::time::sleep(PORTAL_GATE_RETRY_DELAY).await;
-        }
-        self.states.arena_matches.command.try_lock().is_ok()
-    }
 }
 
 fn portal_open(owner: &ComposedFreshAdmission<'_, '_, '_>, state: &MatchState) -> bool {

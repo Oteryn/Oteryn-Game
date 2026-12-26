@@ -1,5 +1,7 @@
 //! Core part of `gameplay_transport::connection::routing`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod receipt;
+
 use super::AccountAchievementsReply;
 use super::AttackIntentDisposition;
 use super::ChatIntentResult;

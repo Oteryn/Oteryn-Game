@@ -1,8 +1,10 @@
 //! Core part of `gameplay_transport::equipment_move::equipment_effects_owner`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use super::super::timed_item_clock::ClockCheckpointError;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::imbuement::EquippedImbuement;
+use crate::gameplay_transport::AdmissionOwners;
 use crate::gameplay_transport::timed_item_content;
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
 use oteryn_gameplay_content::content::item_abilities::{
@@ -423,4 +425,16 @@ pub fn equipped_mantra(
         }
     }
     u32::try_from(total.max(0)).ok()
+}
+
+/// EQUIP-0 §4: read under the caller's spell lane, before its runtime lock.
+impl super::super::AdmissionOwners<'_, '_, '_> {
+    pub fn observe_clock_refusal(&self, error: ClockCheckpointError) {
+        use crate::durability::CheckoutOutcome;
+        match ClockCheckpointError::classify::<()>(Err(error)) {
+            CheckoutOutcome::Busy(busy) => super::super::flag_busy(busy),
+            CheckoutOutcome::Failed(error) => error.report(),
+            CheckoutOutcome::Acquired(()) => {}
+        }
+    }
 }

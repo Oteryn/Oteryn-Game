@@ -7,24 +7,7 @@ use crate::durability::staff::StaffLiveStatus;
 
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::staff_tools::world::WorldTools;
 
-#[derive(Clone, Copy)]
-struct StaffActorProof {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    control_revision: u64,
-}
-impl StaffActorProof {
-    fn current(self, runtime: &ChannelRuntimeV1) -> bool {
-        runtime
-            .bound_attacker_lease(self.actor, self.session)
-            .is_ok()
-            && runtime.player_control_revision(self.actor, self.session)
-                == Ok(self.control_revision)
-            && runtime
-                .player_control_facts(self.actor, self.session)
-                .is_ok_and(|f| f.control_loss.is_none())
-    }
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::staff_tools::world::StaffActorProof;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn refresh_staff(
@@ -143,8 +126,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 mod apply;
 #[path = "staff_world_tools/effects.rs"]
 mod effects;
-#[path = "staff_world_tools/lookup.rs"]
-mod lookup;
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::staff_tools::world::lookup;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "staff_world_tools/owner_flag_tests.rs"]
 mod owner_flag_tests;

@@ -25,14 +25,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         std::future::pending::<()>().await;
     }
 
-    pub(super) fn take_lost_items(&self) -> Vec<LostItem> {
-        // A busy owner is asked at the next look.
-        self.states.spell_states.try_lock().map_or_else(
-            |_| Vec::new(),
-            |states| states.encounter_phases.take_lost_items(),
-        )
-    }
-
     /// Repeats one commit until its answer is known. `false` when the Channel stops first.
     pub(super) async fn save_lost_item(
         &self,

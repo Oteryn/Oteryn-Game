@@ -1,9 +1,12 @@
 //! Core part of `gameplay_transport::novelty_item_use`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod pending;
+
 use crate::durability::consume_transform::ConsumeTransformRequest;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::ExactActorRef;
 use crate::foundation::MovementLocalPosition;
+use crate::gameplay_transport::AdmissionOwners;
 use oteryn_gameplay_items::novelty_items::NoveltyEffects;
 
 #[derive(Debug)]

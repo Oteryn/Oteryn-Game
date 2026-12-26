@@ -2,10 +2,14 @@
 
 use super::Copies;
 use super::OwnerCopies;
+use crate::durability::DurabilityError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::owner_watch::OrdinarySession;
 use crate::durability::owner_watch::TimerFacts;
 use crate::durability::owner_watch::enforcement_changes;
+use crate::foundation::GameSessionId;
+use crate::foundation::WorldId;
+use crate::gameplay_transport::AdmissionOwners;
 use oteryn_protocol_oteryn::guild_emblem::Emblem;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -119,5 +123,53 @@ impl OwnerCopies {
             emblems.push((*character, emblem));
         }
         Some(emblems)
+    }
+}
+
+/// Shorter than [`ORDINARY_FOR`] by the time a read may take before players read for themselves.
+pub(super) const ORDINARY_EVERY: Duration = Duration::from_millis(200);
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// Reads the timer facts of every positioned player once. After a failure the last ones
+    /// only grow old.
+    pub async fn refresh_timer_facts(&self, world: WorldId) -> Result<(), DurabilityError> {
+        let sessions = self.positioned_sessions().await?;
+        if sessions.is_empty() {
+            return Ok(());
+        }
+        let started = Instant::now();
+        let read = self
+            .root
+            .read_timer_facts(self.character, world, &sessions)
+            .await?;
+        self.states.owner_copies.install_facts(started, read);
+        Ok(())
+    }
+
+    /// Asks once for every positioned player whether staff enforcement has anything to say.
+    pub async fn refresh_ordinary(&self) -> Result<(), DurabilityError> {
+        let sessions = self.positioned_sessions().await?;
+        if sessions.is_empty() {
+            return Ok(());
+        }
+        let (started, changes) = (Instant::now(), enforcement_changes());
+        let read = self
+            .root
+            .read_ordinary_sessions(self.character, &sessions)
+            .await?;
+        self.states
+            .owner_copies
+            .install_ordinary(started, changes, read);
+        Ok(())
+    }
+
+    async fn positioned_sessions(&self) -> Result<Vec<GameSessionId>, DurabilityError> {
+        let runtime = self.runtime.lock().await;
+        Ok(runtime
+            .positioned_melee_player_census()
+            .map_err(|_| DurabilityError::Unavailable)?
+            .into_iter()
+            .map(|(_, _, session)| session)
+            .collect())
     }
 }

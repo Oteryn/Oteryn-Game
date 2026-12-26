@@ -5,6 +5,7 @@ use crate::content::QualifiedNativeEntryRoom;
 use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::foundation::ChannelContentPin;
 use crate::foundation::MovementLocalPosition;
+use crate::gameplay_transport::AdmissionOwners;
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 
 #[derive(Clone, Copy)]
@@ -73,5 +74,19 @@ impl WirePositionFrame {
                 wire.floor
             },
         })
+    }
+}
+
+impl super::AdmissionOwners<'_, '_, '_> {
+    pub fn wire_position_frame(
+        &self,
+        runtime: &crate::foundation::ChannelRuntimeV1,
+    ) -> Option<WirePositionFrame> {
+        WirePositionFrame::from_pin(
+            self.effective_rooms().gate_wire_position(),
+            self.effective_movement_cells(),
+            runtime.content_pin(),
+            runtime.content_pin().map_revision_digest(),
+        )
     }
 }

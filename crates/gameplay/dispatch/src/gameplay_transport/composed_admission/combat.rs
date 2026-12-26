@@ -261,22 +261,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    pub(in crate::gameplay_transport) async fn set_fight_modes(
-        &self,
-        actor: ExactActorRef,
-        game_session_id: GameSessionId,
-        modes: oteryn_protocol_oteryn::attack::FightModes,
-    ) -> oteryn_protocol_oteryn::attack::AttackIntentDisposition {
-        let (runtime, states, mut attack) = self.runtime_with_combat_states().await;
-        if states.get(&runtime, actor, game_session_id).is_some()
-            && attack.set_modes(&runtime, actor, game_session_id, modes)
-        {
-            oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
-        } else {
-            oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected
-        }
-    }
-
     pub(in crate::gameplay_transport) async fn observe_actor_combat_state(
         &self,
         actor: ExactActorRef,

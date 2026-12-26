@@ -6,7 +6,6 @@ pub mod gourmet;
 pub mod rotten_essence;
 pub mod soul_war_source;
 
-use super::AdmissionOwners;
 use super::actor_spell::ChannelSpellStates;
 use super::connection::UseCommand;
 use crate::content::native_gameplay::{ItemProfileRecord, NativeGameplayState};
@@ -25,6 +24,7 @@ use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 use crate::foundation::RuntimeScopeRefV1;
 use crate::foundation::{ConditionDefinition, DamageSchedule};
+use crate::gameplay_transport::AdmissionOwners;
 use crate::spell::Vocation;
 use sha2::Digest;
 use std::sync::Arc;

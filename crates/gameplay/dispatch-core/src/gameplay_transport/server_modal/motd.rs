@@ -1,8 +1,10 @@
+//! Core part of `gameplay_transport::server_modal::motd`, moved unchanged from `oteryn-gameplay-dispatch`.
+
 use oteryn_protocol_oteryn::server_modal::Dialog;
 
 const OK_BUTTON: u8 = 1;
 
-pub(in crate::gameplay_transport) fn dialog(text: &str) -> Option<Dialog> {
+pub fn dialog(text: &str) -> Option<Dialog> {
     (!text.is_empty()).then(|| Dialog {
         id: 1,
         title: "Message of the day".into(),

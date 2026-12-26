@@ -7,14 +7,18 @@ mod creature;
 mod megalomania;
 mod weeping;
 use super::{ComposedFreshAdmission, actor_spell::ChannelSpellStates};
-use crate::durability::character_progression::{
-    CharacterProgressionError, CurrentCharacterGameplayFence,
-};
+use crate::durability::character_progression::CharacterProgressionError;
+#[cfg(test)]
+#[allow(unused_imports)]
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
+#[cfg(test)]
+#[allow(unused_imports)]
+use crate::durability::quest_state::soul_war_source::step::SoulWarSourceStep;
 use crate::durability::quest_state::{
     QuestTransitionOutcome,
     soul_war_source::{
         SoulWarSourceAction,
-        step::{PreparedSpiteStep, SoulWarSourceStep, SourceStepKind},
+        step::{PreparedSpiteStep, SourceStepKind},
     },
 };
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -507,28 +511,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok_or(LaneStepError::Unavailable)?;
         *entry = pending;
         Ok(())
-    }
-
-    pub(super) async fn drain_spite_recovery_notices(&self) {
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        if runtime.owner_fence().is_err() {
-            return;
-        }
-        let now = self.owner_now().get();
-        states.spite_steps.recovery.retain(|(actor, session, due)| {
-            if runtime.player_control_facts(*actor, *session).is_err() {
-                return false;
-            }
-            if *due > now {
-                return true;
-            }
-            self.states.server_messages.send_current(
-                *session,
-                ServerMessage::Advance("Your soul has recovered!".into()),
-            );
-            false
-        });
     }
 }
 

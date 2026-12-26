@@ -4,7 +4,6 @@ use std::collections::HashMap;
 #[cfg(test)]
 #[allow(unused_imports)]
 use std::num::NonZeroU32;
-use std::sync::Arc;
 
 use crate::foundation::{ChannelRuntimeV1, GameSessionId};
 use oteryn_protocol_oteryn::analyser::AnalyserItemCount;

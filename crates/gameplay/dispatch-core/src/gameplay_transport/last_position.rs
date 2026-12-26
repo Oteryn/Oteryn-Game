@@ -2,7 +2,6 @@
 
 pub mod listed;
 
-use super::AdmissionOwners;
 use super::operator_event;
 use crate::domain::CharacterRevision;
 use crate::durability::bed_regen::BedPremiumGate;
@@ -10,6 +9,7 @@ use crate::durability::channel_batch::SaveSession;
 use crate::durability::character_build::BuildOccurrence;
 use crate::durability::character_death::ConsumedRespawn;
 use crate::durability::character_last_position::FinalLastPosition;
+use crate::durability::character_last_position::HouseLastPosition;
 use crate::durability::character_last_position::LastPositionCell;
 use crate::durability::character_last_position::LastPositionRecord;
 use crate::durability::character_last_position::LastVitals;
@@ -20,6 +20,7 @@ use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 use crate::foundation::MovementLocalPosition;
 use crate::foundation::WorldId;
+use crate::gameplay_transport::AdmissionOwners;
 use crate::map::boot::BundleCollisionIndexExt;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
@@ -330,7 +331,7 @@ impl AdmissionOwners<'_, '_, '_> {
 }
 
 /// §3.3: what the durable rows decide for a new runtime actor, read under its session fence
-/// before the first-entry Channel-owner step ([`AdmissionOwners::read_admission_position`]).
+/// before the first-entry Channel-owner step (`ComposedFreshAdmission::read_admission_position`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AdmissionPosition {
     /// Step 1: a pending respawn. The first-entry step places the actor at its cell; the
@@ -545,5 +546,64 @@ impl AdmissionOwners<'_, '_, '_> {
         );
         self.states.last_positions.played_as(session, &fence);
         true
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn has_training_to_flush(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+    ) -> bool {
+        // Exercise can take the runtime lock while holding its session owner.
+        if self.has_exercise_run(session, actor).await {
+            return true;
+        }
+        let runtime = self.runtime.lock().await;
+        if runtime.player_control_facts(actor, session).is_ok() {
+            // Proficiency progresses independently of spell training. Queued deaths may
+            // still owe this contributor credit when shutdown takes its first snapshot.
+            let pending = self.states.proficiencies.lock().map_or(true, |states| {
+                states
+                    .get(&session)
+                    .is_some_and(|state| state.checkpoint_due(self.owner_now().get(), true))
+            });
+            if pending
+                || !self
+                    .states
+                    .attack
+                    .lock()
+                    .await
+                    .kills()
+                    .proficiency_principals(session)
+                    .is_empty()
+            {
+                return true;
+            }
+        }
+        self.states
+            .spell_states
+            .lock()
+            .await
+            .has_training_to_flush(&runtime, actor, session)
+    }
+}
+
+/// One captured position: its record and the sequence it was captured with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Capture {
+    pub record: LastPositionRecord,
+    pub house: Option<HouseLastPosition>,
+    pub write_sequence: u64,
+    pub at: Instant,
+    pub pending_vocation_refill: Option<BuildOccurrence>,
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// One line for a session that ended while its last position kept an earlier state.
+    pub fn report_missing_final_position(missing: Option<&'static str>) {
+        if let Some(reason) = missing {
+            operator_event(&format!("event=release_without_position reason={reason}"));
+        }
     }
 }

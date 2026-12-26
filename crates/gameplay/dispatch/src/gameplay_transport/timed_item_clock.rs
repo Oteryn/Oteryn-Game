@@ -17,9 +17,7 @@ use std::collections::HashMap;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
 
-pub(super) fn clock_ms(owner: &super::ComposedFreshAdmission<'_, '_, '_>) -> u64 {
-    owner.owner_now().get() / 1_000
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::clock_ms;
 
 fn track_item<'a>(
     items: &'a mut HashMap<[u8; 16], ItemClock>,

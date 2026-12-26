@@ -3,6 +3,7 @@
 pub mod gate;
 pub mod ports;
 
+use crate::durability::item_use::ItemUseError;
 use crate::durability::item_use::ItemUseFlaskPlan;
 use crate::durability::item_use::ItemUseKind;
 use crate::durability::item_use::ItemUseRequest;
@@ -10,7 +11,11 @@ use crate::foundation::CommandRef;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 use crate::gameplay_transport::AdmissionOwners;
+use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::gameplay_transport::connection::UseCommand;
+use crate::gameplay_transport::connection::UseOutcome;
+use crate::gameplay_transport::connection::reject_unavailable_use;
+use crate::gameplay_transport::item_ref_admission::pinned_index;
 pub use gate::PendingCubeUse;
 use oteryn_gameplay_items::drome_cube::reward;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -106,6 +111,100 @@ impl AdmissionOwners<'_, '_, '_> {
                     oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(text),
                 );
             }
+        }
+    }
+}
+
+pub async fn retry_cube_read<T, Fut>(
+    budget: &AdmissionRetryBudget<'_>,
+    stage: &'static str,
+    mut read: impl FnMut() -> Fut,
+) -> Result<T, ItemUseError>
+where
+    Fut: std::future::Future<Output = Result<T, ItemUseError>>,
+{
+    budget
+        .retry_durability(stage, || {
+            let attempt = read();
+            async move {
+                match attempt.await {
+                    Err(ItemUseError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            }
+        })
+        .await?
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    // A failed preflight can settle a fresh USE. A retained attempt for this
+    // command still needs its receipt before the ingress ledger can settle it.
+    pub async fn drome_preflight_unavailable(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> Result<Option<UseOutcome>, ()> {
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if command.item_fence.is_some_and(|fence| {
+            !states.current_cooldown_transport(
+                actor,
+                command.game_session_id,
+                fence.connection_generation.get(),
+            )
+        }) {
+            return Err(());
+        }
+        let gate = states
+            .item_uses
+            .gate(&runtime, actor, command.game_session_id)
+            .ok_or(())?;
+        if let Some(pending) = &gate.cube_pending
+            && pending.request.command_id == command.command_id
+        {
+            return Err(());
+        }
+        if gate.last.is_some_and(|(id, _)| id >= command.command_id) {
+            return Err(());
+        }
+        Ok(Some(reject_unavailable_use()))
+    }
+
+    /// The same retained request still needs its live settlement after the
+    /// shared probe has proven the durable Kooldown Aid activation.
+    pub async fn pending_kooldown_aid(&self, actor: ExactActorRef, reference: CommandRef) -> bool {
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        states
+            .item_uses
+            .gate(&runtime, actor, reference.game_session_id())
+            .and_then(|gate| gate.cube_pending.as_ref())
+            .is_some_and(|pending| {
+                pending.request.command_id == reference.command_id().get()
+                    && pending.concoction_wire.is_some()
+            })
+    }
+
+    pub async fn cube_actor_live(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        runtime.owner_fence().is_ok()
+            && runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+            && !states.is_dead(actor)
+            && states.spell_idle(&runtime, actor, session)
+            && pinned_index(&runtime, self.active_generation).is_some()
+    }
+
+    pub async fn mark_cube_unknown(&self, actor: ExactActorRef, command: UseCommand) {
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if let Some(gate) = states
+            .item_uses
+            .gate(&runtime, actor, command.game_session_id)
+        {
+            gate.mark_cube_unknown(command.command_id);
         }
     }
 }

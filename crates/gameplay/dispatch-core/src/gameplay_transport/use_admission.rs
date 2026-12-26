@@ -5,7 +5,9 @@ use super::connection::UseCommand;
 use super::item_view::ItemKey;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_use::ItemUseError;
 use crate::durability::item_use::ItemUseInventory;
+use crate::gameplay_transport::AdmissionOwners;
 use std::cell::RefCell;
 use std::future::Future;
 use std::sync::Arc;
@@ -91,4 +93,25 @@ pub fn rules_out(
                 .definition_of(item)
                 .is_some_and(|definition| !takes(definition))
         })
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// The carried tree as this attempt first read it, or a read that the next owner is handed.
+    pub async fn use_inventory(
+        &self,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<Arc<ItemUseInventory>, ItemUseError> {
+        if let Some(inventory) = known_inventory(fence) {
+            return Ok(inventory);
+        }
+        let inventory = Arc::new(
+            self.root
+                .read_item_use_inventory(self.character, self.holder, fence)
+                .await?,
+        );
+        let _ = ATTEMPT.try_with(|attempt| {
+            attempt.borrow_mut().inventory = Some((fence, Arc::clone(&inventory)));
+        });
+        Ok(inventory)
+    }
 }

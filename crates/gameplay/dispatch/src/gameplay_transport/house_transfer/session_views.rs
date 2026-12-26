@@ -1,36 +1,13 @@
 //! Existing session projection owners follow a genuine committed House handoff.
 //! These are data and account pull registrations, never session/lease grants.
 use super::super::house_query::host::{
-    AdmissionRefusal, AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission,
-    QUEST_OBLIGATION_RETRY, item_fence_of,
+    AdmissionRefusal, AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission, item_fence_of,
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::house_scope_handoff::HouseId;
 use crate::foundation::{GameSessionId, GameSessionState, RuntimeScopeRefV1};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Run before COMMIT while the parent holds the current runtime lock.
-    /// Proficiency's native checkpoint creator takes that same lock, so an
-    /// unresolved original fence cannot appear between this gate and handoff.
-    pub(super) fn house_session_views_ready(
-        &self,
-        source: GameSessionId,
-        destination: GameSessionId,
-    ) -> bool {
-        source != destination
-            && self.states.proficiencies.lock().is_ok_and(|states| {
-                !states.contains_key(&destination)
-                    && !states
-                        .get(&source)
-                        .is_some_and(|state| state.checkpoint.is_some())
-            })
-            && self.states.chat.house_transfer_ready(source, destination)
-            && self
-                .states
-                .npc_conversations
-                .house_transfer_ready(source, destination)
-    }
-
     /// The native writer and carrier have already committed this exact edge.
     /// The source descriptor is historical input, not renewed authority.
     pub(super) async fn carry_house_session_views(
@@ -131,36 +108,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if !in_house {
             self.rearm_channel_quest_observations(destination.game_session_id)?;
-        }
-        Ok(())
-    }
-
-    /// A surviving deadline is kept exactly. A cold read-only House recovery
-    /// has no process clock to restore; only the next genuine Channel session
-    /// may schedule the existing obligation owner for its still-pending data.
-    fn rearm_channel_quest_observations(
-        &self,
-        session: GameSessionId,
-    ) -> Result<(), AdmissionRefusal> {
-        let bound = self
-            .states
-            .progression_sessions
-            .lock()
-            .map_err(|_| AdmissionRefusal::Unavailable)?
-            .contains_key(&session);
-        let mut quests = self
-            .states
-            .quest_sessions
-            .lock()
-            .map_err(|_| AdmissionRefusal::Unavailable)?;
-        if let Some(entry) = quests.get_mut(&session)
-            && entry.retry_at.is_none()
-            && entry.copy.as_ref().is_none_or(|copy| {
-                copy.pending_obligations().next().is_some()
-                    || (bound && !copy.xp_obligations().is_empty())
-            })
-        {
-            entry.retry_at = Some(std::time::Instant::now() + QUEST_OBLIGATION_RETRY);
         }
         Ok(())
     }

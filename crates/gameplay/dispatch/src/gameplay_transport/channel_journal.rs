@@ -74,12 +74,13 @@ use std::time::Duration;
 #[allow(unused_imports)]
 use tokio::time::Instant;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::KeptFreeze;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::new_id;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::{
     CarriedRead, CarriedWrite, ChannelJournal, CommitFirst, CorpseRead, CorpseWrite, Corpses,
     Ended, ExperienceStep, Kinds, NotReady, NotRecorded, Play, SavedCredits, Timing, Unsaved,
-};
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::{
-    KeptFreeze, new_id,
 };
 
 #[cfg(test)]

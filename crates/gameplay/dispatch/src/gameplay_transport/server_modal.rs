@@ -7,8 +7,9 @@ use oteryn_protocol_oteryn::server_modal::input::{
 };
 use oteryn_protocol_oteryn::server_modal::{CAPABILITY_SERVER_MODAL_V1, Dialog};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
-#[path = "server_modal/motd.rs"]
-pub(super) mod motd;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::motd;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::owner;
 #[path = "server_modal/rules.rs"]
@@ -73,24 +74,6 @@ pub(super) fn offer_bed_receipt(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn queue_login_notice(&self, admitted: AdmittedSession) {
-        if self.server_motd.is_empty()
-            || !admitted
-                .continuity
-                .selected_capabilities
-                .contains(CAPABILITY_SERVER_MODAL_V1)
-        {
-            return;
-        }
-        if let Some(root) = self.states.server_messages.connection_root(
-            admitted.game_session_id,
-            admitted.continuity.connection_generation,
-        ) && let Some(dialog) = motd::dialog(self.server_motd)
-        {
-            self.states.server_modals.queue_login_notice(root, dialog);
-        }
-    }
-
     async fn bed_receipt(
         &self,
         admitted: AdmittedSession,
@@ -119,13 +102,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             BedReceiptReply::Committed { slept_at_ms }
         });
         Some(ServerModalOutcome::Reply(reply.encode()))
-    }
-
-    pub(super) fn server_modal_dialog_pending(&self, admitted: AdmittedSession, dialog_id: u32) -> bool {
-        self.states.server_messages.connection_root(
-            admitted.game_session_id,
-            admitted.continuity.connection_generation,
-        ).is_some_and(|root| self.states.server_modals.pending_dialog(root, dialog_id))
     }
 
     pub(super) async fn read_training_book(

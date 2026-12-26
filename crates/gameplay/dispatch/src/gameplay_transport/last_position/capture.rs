@@ -305,11 +305,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         (store, missing)
     }
 
-    /// One line for a session that ended while its last position kept an earlier state.
     pub(super) fn report_missing_final_position(missing: Option<&'static str>) {
-        if let Some(reason) = missing {
-            operator_event(&format!("event=release_without_position reason={reason}"));
-        }
+        AdmissionOwners::report_missing_final_position(missing)
     }
 
     /// §3.3: the durable position of a new runtime actor, read under `fence` before the

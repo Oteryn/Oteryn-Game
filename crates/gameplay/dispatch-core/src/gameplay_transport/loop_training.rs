@@ -1,8 +1,8 @@
 //! Core part of `gameplay_transport::loop_training`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 pub mod exercise;
+pub mod multi_statue;
 
-use super::AdmissionOwners;
 use super::connection::AdmittedSession;
 use super::connection::FirstEntryOutcome;
 use super::connection::join_recovery::retain_entry_refusal;
@@ -14,6 +14,7 @@ use crate::durability::loop_training::TrainingContext;
 use crate::durability::loop_training::TrainingLogout;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
+use crate::gameplay_transport::AdmissionOwners;
 use oteryn_gameplay_progression::loop_training::TrainingRates;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -298,5 +299,24 @@ impl AdmissionOwners<'_, '_, '_> {
         }
         .ok()?;
         Some(store.with_training_logout(training))
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// Read the existing exercise owner; offline training already ends the online session
+    /// through ordinary logout and therefore cannot accrue online idle time.
+    pub async fn idle_training(&self, admitted: AdmittedSession) -> Option<bool> {
+        let Some(exercise) = self
+            .states
+            .training
+            .exercise_session(admitted.game_session_id)
+            .await
+        else {
+            return Some(false);
+        };
+        match &exercise.lock().await.run {
+            Some(run) => run.matches_session(admitted),
+            None => Some(false),
+        }
     }
 }

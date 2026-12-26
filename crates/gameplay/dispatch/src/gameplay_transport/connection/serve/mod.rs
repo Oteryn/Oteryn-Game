@@ -68,6 +68,8 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::se
     CommandFailure, ServeEnd,
 };
 
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::serve::reject_unavailable_use;
+
 mod use_effects;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -160,11 +162,6 @@ impl BufferedStep {
             wait_parked(root, self.holder_waiter.as_ref(), self.due, self.deadline).await
         }
     }
-}
-
-/// Routes a storage refusal through the ordinary sequenced USE result.
-pub(crate) fn reject_unavailable_use() -> UseOutcome {
-    UseOutcome::rejected()
 }
 
 /// Observe a slow owner without cancelling, retrying or extending its work. One pending

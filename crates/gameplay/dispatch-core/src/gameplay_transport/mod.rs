@@ -1,15 +1,18 @@
 //! Core part of `gameplay_transport`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 pub mod activity_content;
+pub mod activity_recovery;
 pub mod activity_recovery_admission;
 pub mod activity_runtime;
 pub mod actor_spell;
 pub mod admission_queue;
 pub mod adventurers_stone;
 pub mod analyser;
+pub mod analyser_catalogue;
 pub mod analyser_party;
 pub mod analytics_spool;
 pub mod appearance_change;
+pub mod arena_catalogue;
 pub mod arena_match;
 pub mod atelier;
 pub mod attack;
@@ -32,16 +35,20 @@ pub mod charm_progression;
 pub mod chat_intent;
 pub mod chat_relay;
 pub mod combat_lock_fact;
+pub mod combat_occurrences;
 pub mod command_write;
 pub mod composed_admission;
 pub mod connection;
 pub mod connection_source;
 pub mod container_sort;
 pub mod container_view;
+pub mod corpse_decay;
 pub mod cosmetic_item_use;
 pub mod creature_push;
 pub mod creature_death;
+pub mod cyclopedia_character;
 pub mod cyclopedia_tracker;
+pub mod daily_boost;
 pub mod daily_reward;
 pub mod dawnport_departure;
 pub mod death_followups;
@@ -53,6 +60,7 @@ pub mod encounter_phases;
 pub mod endgame_entry;
 pub mod equipment_move;
 pub mod equipment_reflection;
+pub mod first_vocation_vitals;
 pub mod fresh_evidence;
 pub mod furniture_catalog;
 pub mod game_reconnect_key;
@@ -66,6 +74,7 @@ pub mod herald_fire_fields;
 pub mod highscores;
 pub mod hireling;
 pub mod house_item_use;
+pub mod house_query;
 pub mod house_transfer;
 pub mod hosted;
 pub mod hotkey_equip;
@@ -75,6 +84,7 @@ pub mod imbuement;
 pub mod imbuement_clock;
 pub mod input_gate;
 pub mod inspection;
+pub mod inventory_capacity;
 pub mod item_craft;
 pub mod item_forge;
 pub mod item_look;
@@ -86,12 +96,15 @@ pub mod item_view;
 pub mod kill_reward;
 pub mod last_position;
 pub mod level_up_live;
+pub mod list_corpse;
 pub mod list_end;
+pub mod list_saver;
 pub mod list_training;
 pub mod listener;
 pub mod logout;
 pub mod loop_move;
 pub mod loop_training;
+pub mod lost_items;
 pub mod loyalty_skills;
 pub mod mail;
 pub mod map_door;
@@ -106,6 +119,7 @@ pub mod mount_taming;
 pub mod native_activity;
 pub mod native_activity_return;
 pub mod native_cue_offer;
+pub mod newhaven_arrival;
 pub mod newhaven_travel;
 pub mod node_metrics;
 pub mod novelty_item_use;
@@ -115,6 +129,7 @@ pub mod npc_talk;
 pub mod npc_trade_command;
 pub mod npc_travel;
 pub mod npc_voice;
+pub mod online_record;
 pub mod owner_copy;
 pub mod paced_movement;
 pub mod party_kill_settlement;
@@ -141,16 +156,19 @@ pub mod quest_kill_objectives;
 pub mod quest_kills;
 pub mod quest_log_source;
 pub mod quest_tool_use;
+pub mod quick_loot;
 pub mod raid_live_world;
 pub mod raid_notices;
 pub mod resting_area;
 pub mod rotten_blood_callbacks;
 pub mod rune_use_bridge;
+pub mod sanction_record;
 pub mod seam_rooms;
 pub mod server_modal;
 pub mod server_save_countdown;
 pub mod serving;
 pub mod session_ingress;
+pub mod skill_progress;
 pub mod soul_kill_live;
 pub mod soul_war_callbacks;
 pub mod soul_war_cloak_blood;
@@ -171,6 +189,8 @@ pub mod staff;
 pub mod staff_tools;
 pub mod stash;
 pub mod store;
+pub mod subarea;
+pub mod support_intake;
 pub mod task_board;
 pub mod tcp_tls;
 pub mod team_finder_leader;
@@ -181,6 +201,7 @@ pub mod timed_item_content;
 pub mod timed_item_save;
 pub mod timed_item_wire;
 pub mod tutorial_session;
+pub mod tutorial_vocation;
 pub mod use_admission;
 pub mod use_receipt_recovery;
 pub mod vip_presence;
@@ -196,6 +217,10 @@ pub mod world_required_capabilities;
 pub mod world_respawns;
 pub mod world_spatial;
 
+use oteryn_foundation::CancellationToken;
+use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+use crate::durability::fresh_admission::FreshReconciliation;
+use connection::UseOutcome;
 use crate::durability::runtime_scope_assignment::AssignmentState;
 use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -2721,5 +2746,11 @@ pub fn fixture_checkout<T>(
 impl AdmissionOwners<'_, '_, '_> {
     pub fn rooms(&self) -> &SeamRooms<'_> {
         &self.rooms
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub fn movement_cells(&self) -> &NativeEntryMovementCells {
+        &self.movement_cells
     }
 }

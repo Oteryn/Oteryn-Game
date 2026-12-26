@@ -73,7 +73,9 @@ use oteryn_protocol_oteryn::world_object::encode_use_result;
 use quest_log::QuestLogContinuity;
 use quest_log::QuestLogDomain;
 use routing::Dispatch;
+pub use routing::receipt::probed_wire;
 pub use serve::discarded_guard_refusal;
+pub use serve::reject_unavailable_use;
 pub use serve::step_clock_trace;
 use std::future::Future;
 

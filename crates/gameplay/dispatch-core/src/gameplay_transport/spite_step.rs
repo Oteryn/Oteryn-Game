@@ -9,6 +9,8 @@ use crate::durability::quest_state::soul_war_source::step::SoulWarSourceStep;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 use crate::foundation::SourceActorReservation;
+use crate::gameplay_transport::AdmissionOwners;
+use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use std::sync::Arc;
 
 #[derive(Debug, Default)]
@@ -34,5 +36,29 @@ pub struct PendingStep {
 impl SpiteStepState {
     pub fn next_due_us(&self) -> Option<u64> {
         self.recovery.iter().map(|(_, _, due)| *due).min()
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn drain_spite_recovery_notices(&self) {
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if runtime.owner_fence().is_err() {
+            return;
+        }
+        let now = self.owner_now().get();
+        states.spite_steps.recovery.retain(|(actor, session, due)| {
+            if runtime.player_control_facts(*actor, *session).is_err() {
+                return false;
+            }
+            if *due > now {
+                return true;
+            }
+            self.states.server_messages.send_current(
+                *session,
+                ServerMessage::Advance("Your soul has recovered!".into()),
+            );
+            false
+        });
     }
 }
