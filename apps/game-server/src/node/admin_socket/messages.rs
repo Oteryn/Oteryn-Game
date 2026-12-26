@@ -137,20 +137,8 @@ pub(super) async fn plan_world(
         .map_err(auth_error)?;
     // This node owns one Channel. Without a selected node the target is the
     // whole World, which a part of its Channels cannot satisfy.
-    if request.target.node_id.is_none() {
-        let elsewhere: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM game_runtime_scope_assignments
-              WHERE scope_kind=1 AND state=1 AND world_id=$1::text::uuid
-                AND channel_id<>$2::text::uuid)",
-        )
-        .bind(&scope.world)
-        .bind(&scope.channel)
-        .fetch_one(tx)
-        .await
-        .map_err(read_error)?;
-        if elsewhere {
-            return Err(refused(E::AdmTargetUnavailable));
-        }
+    if request.target.node_id.is_none() && other_channels(tx, scope).await? {
+        return Err(refused(E::AdmTargetUnavailable));
     }
     let planned = plan(context, request, params, None)?;
     Ok((
@@ -159,6 +147,23 @@ pub(super) async fn plan_world(
         }),
         planned,
     ))
+}
+
+/// Whether another Channel of the World runs too.
+pub(super) async fn other_channels(
+    tx: &mut PgConnection,
+    scope: &Scope<'_>,
+) -> Result<bool, Reply> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_runtime_scope_assignments
+          WHERE scope_kind=1 AND state=1 AND world_id=$1::text::uuid
+            AND channel_id<>$2::text::uuid)",
+    )
+    .bind(&scope.world)
+    .bind(&scope.channel)
+    .fetch_one(tx)
+    .await
+    .map_err(read_error)
 }
 
 fn admit<'s, 'a>(
@@ -291,6 +296,7 @@ pub(crate) async fn dispatch_messages_fixture(
             scope: assignment,
             generation: ScopeOwnershipGeneration::new(1)?,
         }),
+        saves: None,
     };
     h.root.await_ready().await?;
     Ok(super::execute(&h.root, &scope, envelope).await)

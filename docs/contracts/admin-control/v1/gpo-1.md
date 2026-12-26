@@ -92,10 +92,10 @@ The node of the plan looks for authorized stages every five seconds, runs at mos
 | `drain` | Waits until no durable session of the World remains. It never ends a session. When its authority ends first, the decision is `ADM_EXPIRED` and the World stays closed. When the World was opened again, the decision is `ADM_PRECONDITION_FAILED`. |
 | `verify_readiness` | Succeeds only for current Channel readiness of the exact owner. |
 | `open_admission` | Sets the World admission to `open`. |
-| `save` | Refused with `ADM_UNKNOWN_OPERATION`: Game has no authoritative World save yet. |
+| `save` | Refused with `ADM_UNKNOWN_OPERATION`: the stage executor is not connected to `world.save_now` yet. |
 | `restart` | Refused with `ADM_UNKNOWN_OPERATION`: the host supervisor has no delegation for a maintenance job yet. |
 
-A refused stage stops the job. `RESTART` therefore ends today after its drain, with the World closed until a separate `EXIT_MAINTENANCE` or `world.state.set`. `world.save_now` stays refused for the same reason as `save`.
+A refused stage stops the job. `RESTART` therefore ends today after its drain, with the World closed until a separate `EXIT_MAINTENANCE` or `world.state.set`. An operator runs `world.save_now` as its own command after the drain.
 
 The executor is off by default. An installation turns it on with `maintenance_stages_enabled = true` in the `[admin]` section of the node configuration, and with execution grants to the Game runtime role for `game_maintenance_stages_due_v1(uuid,uuid)`, `game_maintenance_stage_observe_v1(uuid,numeric)`, `game_maintenance_refuse_stage_v1(uuid,bigint,text,bigint,text)` and `game_lock_world_drain_population_v1(uuid,uuid)`.
 

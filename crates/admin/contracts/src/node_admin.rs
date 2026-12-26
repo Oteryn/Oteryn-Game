@@ -183,6 +183,7 @@ pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
     Operation::WorldMaintenanceControl,
     Operation::WorldRaidSchedule,
     Operation::WorldRaidTrigger,
+    Operation::WorldSaveNow,
     Operation::WorldSpawnCreature,
     Operation::WorldStateSet,
 ];

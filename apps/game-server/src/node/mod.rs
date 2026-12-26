@@ -9,6 +9,8 @@ pub(crate) use admin_socket::messages::dispatch_messages_fixture;
 #[cfg(test)]
 pub(crate) use admin_socket::raid::{dispatch_fixture, tick_schedule_fixture};
 #[cfg(test)]
+pub(crate) use admin_socket::save::dispatch_save_fixture;
+#[cfg(test)]
 pub(crate) use admin_socket::spawn::{
     dispatch_spawn_fixture, reconcile_spawn_fixture, reserve_pending_spawn_fixture,
 };

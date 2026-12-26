@@ -345,6 +345,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                                 | Operation::WorldBroadcast
                                 | Operation::WorldEventControl
                                 | Operation::WorldMaintenanceControl
+                                | Operation::WorldSaveNow
                                 | Operation::PlayerGmGrant
                                 | Operation::PlayerStatsSet
                         ) || self.config.environment_trust.is_some())

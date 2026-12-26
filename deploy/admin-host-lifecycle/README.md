@@ -47,9 +47,11 @@ A drain receipt comes from `game_admin_issue_host_drain_receipt` (migration
 World's closed admission revision and to the running incarnation. Both effects
 must follow the closing, and one drain has one receipt. Reopening
 admission or replacing the incarnation makes it stale. The supervisor holds
-admission closed in the database until the process has exited. No runtime path
-calls the issuer yet, so an installed host refuses `stop`, `restart` and
-`deploy` with `ADM_PRECONDITION_FAILED`.
+admission closed in the database until the process has exited. The Game node
+issues the receipt when it runs `world.save_now` on the drained World, and the
+result names its digest as `drain_receipt`. Both commands must name the
+`node_id`. Without a current receipt an installed host refuses `stop`,
+`restart` and `deploy` with `ADM_PRECONDITION_FAILED`.
 
 A successor launch is the only unused, unrevoked bootstrap authorization that
 supersedes the incarnation of the assigned launch. The owner also stages its
@@ -483,8 +485,7 @@ detect a delegated request that was signed as a direct one.
   cannot establish the current drain generation or saved revision. The
   deferred-stage reader checks the admitted plan, authorization revision and
   current owner without closing or reissuing a Game stage.
-- No runtime issues the drain receipt: `node.drain` is active, but
-  `world.save_now` and `world.restart` are not active node operations yet. `stop`, `restart` and
-  `deploy` stay refused on an installed host until they are.
+- `world.restart` is not an active node operation yet. An operator runs
+  `node.drain` and `world.save_now`, and gives the host the drain receipt.
 - No ADM-01 path issues a host delegation yet. Host audit export also remains
   pending. Real infrastructure provisioning is outside ADM-03.

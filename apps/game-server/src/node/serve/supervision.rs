@@ -185,7 +185,13 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             material.channel,
             generation,
         )
-        .into_scope(value_changes, admin_raid, admin_spawn, admin_messages),
+        .into_scope(
+            value_changes,
+            admin_raid,
+            admin_spawn,
+            admin_messages,
+            drain.saves().clone(),
+        ),
         rescue_map,
         outfit_correction.as_ref(),
         &loops_stop,

@@ -128,6 +128,7 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
             .is_err()
         {
             operator_event("event=channel_save_positions_late");
+            journal.values_left_out();
         }
         let training = self.owner.record_everybody_s_training(journal);
         if tokio::time::timeout(TRAINING_WITHIN, training)
@@ -135,10 +136,12 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
             .is_err()
         {
             operator_event("event=channel_save_training_late");
+            journal.values_left_out();
         }
         let wear = self.owner.record_everybody_s_wear(journal);
         if tokio::time::timeout(WEAR_WITHIN, wear).await.is_err() {
             operator_event("event=channel_save_wear_late");
+            journal.values_left_out();
         }
     }
 

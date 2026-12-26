@@ -50,6 +50,7 @@ pub async fn execute_character_rescue(
         staff_rename_recovery: None,
         value_changes: None,
         messages: None,
+        saves: None,
     };
     let input = match Input::decode(&scope, &envelope) {
         Ok(input) => input,

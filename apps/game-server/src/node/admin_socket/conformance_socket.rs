@@ -42,6 +42,7 @@ pub(crate) async fn projected_reply(
         staff_rename_recovery: None,
         value_changes: None,
         messages: None,
+        saves: None,
     };
     let (mut stream, _) = listener.accept().await?;
     let request = timeout(FRAME_TIMEOUT, read_request(&mut stream)).await??;

@@ -5236,6 +5236,12 @@
     "SaveReceipt": {
       "additionalProperties": false,
       "properties": {
+        "drain_receipt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "save_receipt_id": {
           "type": "string"
         },

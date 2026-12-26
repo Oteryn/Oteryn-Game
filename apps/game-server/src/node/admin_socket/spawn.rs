@@ -377,6 +377,7 @@ async fn reconcile_on_connection(
         staff_rename_recovery: None,
         value_changes: None,
         messages: None,
+        saves: None,
     };
     let locked: bool =
         sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))")
@@ -500,6 +501,7 @@ pub(crate) async fn dispatch_spawn_fixture(
         staff_rename_recovery: None,
         value_changes: None,
         messages: None,
+        saves: None,
     };
     h.root.await_ready().await?;
     Ok(super::execute(&h.root, &scope, envelope).await)

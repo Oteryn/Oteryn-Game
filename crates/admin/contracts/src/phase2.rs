@@ -182,7 +182,10 @@ closed!(MessageResult { delivered: bool });
 closed!(BroadcastResult { recipients: u32 });
 closed!(MotdParams { text: MotdText, preview_digest: Option<String> });
 closed!(MotdResult { text: MotdText });
+// `drain_receipt` is the digest of the ADM-03 host drain receipt, or null while the World is not
+// drained.
 closed!(SaveReceipt {
+    drain_receipt: Option<String>,
     save_receipt_id: String,
     saved_at: String
 });

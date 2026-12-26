@@ -1,9 +1,11 @@
 //! A planned reset signal carries only the durable owner's sealed RETIRING
 //! witness. Ordinary process shutdown cannot request it.
+use super::channel_journal::{ChannelJournal, SavedAll};
 use super::raid_notices::ChannelMessages;
 use crate::durability::world_reset::RetiringWorldReset;
 use oteryn_foundation::CancellationToken;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
+use tokio::time::Instant;
 
 #[derive(Default)]
 pub struct GameplayDrain {
@@ -11,6 +13,35 @@ pub struct GameplayDrain {
     epoch: u64,
     requested: CancellationToken,
     messages: ChannelMessages,
+    saves: ChannelSaves,
+}
+
+/// The way to the background save of the Channel, for the operator's save. Empty until the
+/// Channel is loaded; `None` inside while the background save is off.
+#[derive(Clone, Default)]
+pub struct ChannelSaves(Arc<OnceLock<Option<Arc<ChannelJournal>>>>);
+
+impl ChannelSaves {
+    pub(super) fn opened(&self, journal: Option<Arc<ChannelJournal>>) {
+        // One owner serves a Channel, and it opens its list once.
+        let _ = self.0.set(journal);
+    }
+
+    /// A loaded Channel whose background save is off.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn off_for_test() -> Self {
+        let saves = Self::default();
+        saves.opened(None);
+        saves
+    }
+
+    /// See [`ChannelJournal::save_all`]. `None`: the Channel is not loaded yet.
+    pub async fn save_all(&self, deadline: Instant) -> Option<SavedAll> {
+        match self.0.get()? {
+            Some(journal) => Some(journal.save_all(deadline).await),
+            None => Some(SavedAll::Off),
+        }
+    }
 }
 
 impl GameplayDrain {
@@ -25,6 +56,11 @@ impl GameplayDrain {
     /// The notification owner of the Channel this drain controls.
     pub fn messages(&self) -> &ChannelMessages {
         &self.messages
+    }
+
+    /// The background save of the Channel this drain controls.
+    pub fn saves(&self) -> &ChannelSaves {
+        &self.saves
     }
 
     pub(super) fn epoch(&self) -> u64 {

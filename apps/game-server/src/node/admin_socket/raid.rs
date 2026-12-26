@@ -386,6 +386,7 @@ pub(crate) async fn dispatch_fixture(
         staff_rename_recovery: None,
         value_changes: None,
         messages: None,
+        saves: None,
     };
     h.root.await_ready().await?;
     Ok(super::execute(&h.root, &scope, envelope).await)

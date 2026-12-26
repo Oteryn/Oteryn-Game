@@ -417,6 +417,9 @@ pub async fn serve_gameplay(
         .open_list(owners.background_save)
         .await
         .ok_or(GameplayServeError::OwnerUnavailable)?;
+    drain
+        .saves()
+        .opened(authority.states.journal.get().cloned());
     if let Some(map) = authority.bundle_map() {
         Box::pin(authority.restore_paid_quest_scene(map))
             .await

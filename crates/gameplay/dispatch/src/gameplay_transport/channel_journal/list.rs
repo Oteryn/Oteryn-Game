@@ -17,6 +17,7 @@
 //! sent when the earlier one is committed, or with it, and it does not matter which of the saves
 //! ends first.
 use super::held::{Held, HeldCorpses};
+use super::saver::SavedAll;
 use super::{Change, Corpses, Ended, Figures, Kinds, NotRecorded, Play, SavedCredits, Timing};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
@@ -510,6 +511,15 @@ pub(super) struct List {
     early: bool,
     stopping: bool,
     lost: bool,
+    /// How many callers asked for the save of everything, and how many of them a finished look at
+    /// the values of everybody has served.
+    asked: u64,
+    served: u64,
+    /// When that look ended, and whether it left somebody out.
+    looked: Option<(Instant, bool)>,
+    left_out: bool,
+    /// How many entries were refused for good.
+    refused: usize,
 }
 
 impl List {
@@ -558,6 +568,11 @@ impl List {
             early: false,
             stopping: false,
             lost: false,
+            asked: 0,
+            served: 0,
+            looked: None,
+            left_out: false,
+            refused: 0,
         }
     }
 
@@ -832,6 +847,64 @@ impl List {
     /// Whether another owner has this scope.
     pub(super) const fn is_lost(&self) -> bool {
         self.lost
+    }
+
+    /// Somebody waits until everything is saved, the present values of everybody included. Returns
+    /// the number of this ask and how many entries were refused so far.
+    pub(super) const fn ask_for_all(&mut self) -> (u64, usize) {
+        self.asked += 1;
+        self.early = true;
+        (self.asked, self.refused)
+    }
+
+    /// Whether an ask waits for the present values of everybody.
+    pub(super) const fn wants_values(&self) -> bool {
+        self.served < self.asked && !self.lost && !self.stopping
+    }
+
+    /// A look at the values of everybody begins. Returns the asks that it serves.
+    pub(super) const fn look_begins(&mut self) -> u64 {
+        self.left_out = false;
+        self.asked
+    }
+
+    /// The present look did not reach everybody.
+    pub(super) const fn leave_out(&mut self) {
+        self.left_out = true;
+    }
+
+    pub(super) const fn look_ended(&mut self, served: u64, now: Instant) {
+        self.served = served;
+        self.looked = Some((now, self.left_out));
+    }
+
+    pub(super) const fn count_refused(&mut self, entries: usize) {
+        self.refused += entries;
+    }
+
+    /// The end of an ask, or `None` while it goes on. A value that takes the place of an older one
+    /// keeps its age, so the age of the oldest entry tells whether anything from before the look is
+    /// left. What came later belongs to the next save.
+    pub(super) fn all_saved_since(&mut self, ask: u64, refused: usize) -> Option<SavedAll> {
+        if self.lost {
+            return Some(SavedAll::LostRight);
+        }
+        if self.refused != refused {
+            return Some(SavedAll::Refused(self.refused - refused));
+        }
+        let looked = self.looked.filter(|_| self.served >= ask);
+        if let Some((at, left_out)) = looked
+            && self.oldest.is_none_or(|born| born > at)
+        {
+            return Some(if left_out {
+                SavedAll::Unsaved(self.unsaved())
+            } else {
+                SavedAll::Saved { at }
+            });
+        }
+        // The next save starts at once, also for a value that was replaced meanwhile.
+        self.early = true;
+        None
     }
 
     /// Whether the present round has entries left.
