@@ -302,7 +302,7 @@ impl NativeQuestDeath {
             NativeDeathSource::QualifiedParty(source) => source.occurrence.runtime_scope() == fence.runtime_scope
                 && source.occurrence.scope_ownership_generation() == fence.scope_ownership_generation,
             NativeDeathSource::InstanceBoss { death, .. } => {
-                self.transition == "oteryn:quest-transition/native-kills/first-dragon-selected"
+                self.transition == ROOM_RULES.first_dragon_transition
                     && self.creature == ROOM_RULES.first_dragon
                     && matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. })
                     && death.runtime_scope() == fence.runtime_scope
@@ -555,7 +555,7 @@ impl NativeQuestDeath {
             } => Some((
                 death,
                 *died_at_unix_ms,
-                "oteryn:boss.the_first_dragon",
+                ROOM_RULES.first_dragon_boss,
                 None,
             )),
             NativeDeathSource::HeraldInstance {

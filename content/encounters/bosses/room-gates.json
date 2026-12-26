@@ -20,5 +20,10 @@
   "dragon_achievement": "oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/achievement",
   "trials_required": 2,
   "hazard_level": 11,
-  "primal_minimum_level": 500
+  "primal_minimum_level": 500,
+  "mimar_boss": "oteryn:boss.mimar_haffar",
+  "first_dragon_boss": "oteryn:boss.the_first_dragon",
+  "first_dragon_transition": "oteryn:quest-transition/native-kills/first-dragon-selected",
+  "primal_slots": 5,
+  "primal_first_kill": "oteryn:quest-progress/storage/47855"
 }

@@ -360,7 +360,7 @@ async fn read_definition(
     // W16: the generic room row cannot certify the first fight's lever,
     // cannon and portal bindings or its per-character quest predicate.
     // Refuse here for both the lever preview and the transactional admission.
-    if key == "oteryn:boss.mimar_haffar"
+    if key == ROOM_RULES.mimar_boss
         || creature_key == oteryn_gameplay_entities::carrier::mimar::BOSS
     {
         return Ok(None);
@@ -900,6 +900,11 @@ fn herald_victory_preserves_only_the_exact_rooms_original_timeout() -> Result<()
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::durability) struct RoomRules {
+    pub(in crate::durability) mimar_boss: &'static str,
+    pub(in crate::durability) first_dragon_boss: &'static str,
+    pub(in crate::durability) first_dragon_transition: &'static str,
+    pub(in crate::durability) primal_slots: usize,
+    pub(in crate::durability) primal_first_kill: &'static str,
     pub(in crate::durability) primal_minimum_level: u32,
     pub(in crate::durability) herald_creature: &'static str,
     pub(in crate::durability) herald_boss: &'static str,

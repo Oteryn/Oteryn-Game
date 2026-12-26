@@ -1,3 +1,4 @@
+use crate::durability::activity_handoff::boss_room::ROOM_RULES;
 use super::super::db::commit_semantic_read;
 use super::*;
 
@@ -709,7 +710,7 @@ impl DurabilityRoot {
                     if primal_killed {
                         let first_kill = copy
                             .tracks
-                            .entry("oteryn:quest-progress/storage/47855".into())
+                            .entry(ROOM_RULES.primal_first_kill.into())
                             .or_insert(1);
                         *first_kill = (*first_kill).max(1);
                     }

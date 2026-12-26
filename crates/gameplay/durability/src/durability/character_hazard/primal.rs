@@ -20,8 +20,6 @@ use sqlx::{Postgres, Row, Transaction};
 /// creaturescripts_the_primal_menace_killed.lua:10-12: completion is independent of Hazard gain.
 pub const PRIMAL_MENACE_KILLED_TRACK: &str =
     "oteryn:quest-progress/quest/u12_90/primal_ordeal/bosses/the_primal_menace_killed";
-// Crystal the_primal_manace.lua:8-14 has exactly five participant slots.
-const MAX_CONTRIBUTORS: usize = 5;
 type Result<T> = std::result::Result<T, CharacterProgressionError>;
 
 struct Contributor {
@@ -53,7 +51,8 @@ pub async fn apply_hazard_kill_in_transaction(
         .collect();
     fences.sort_by_key(|fence| fence.character_id);
     if fences.is_empty()
-        || fences.len() > MAX_CONTRIBUTORS
+        // Crystal the_primal_manace.lua:8-14 limits participant slots.
+        || fences.len() > ROOM_RULES.primal_slots
         || fences
             .windows(2)
             .any(|pair| pair[0].character_id == pair[1].character_id)
