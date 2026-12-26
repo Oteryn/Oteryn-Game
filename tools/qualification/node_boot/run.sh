@@ -332,7 +332,7 @@ node_boot_needs_pvp_world() {
   [[ -n "$node_boot_groups" ]] || return 0
   for group in ${node_boot_groups//,/ }; do
     case "$group" in
-      c19a|core|creature_sweep|f4|f7add|f7clock|f7forge|f7run|interaction_sweep|npc_sweep|quest_sweep) ;;
+      c19a|core|corerows|creature_sweep|f4|f7add|f7clock|f7forge|f7run|interaction_sweep|npc_sweep|quest_sweep) ;;
       rows)
         for row in S02.full P12c.full C20c.client S08.client; do
           [[ "$(NODE_BOOT_E2E_ONLY="$node_boot_groups" python3 \

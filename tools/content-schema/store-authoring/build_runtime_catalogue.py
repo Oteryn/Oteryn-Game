@@ -448,7 +448,8 @@ def with_mount_offers(
         }
     source = cosmetics["source"] | {"mount_looks": dict(sorted(looks.items()))}
     return (
-        cosmetics | {"source": source, "offers": [offers[key] for key in sorted(offers)]},
+        cosmetics
+        | {"source": source, "offers": [offers[key] for key in sorted(offers)]},
         list(retained.values()),
         missing,
     )
@@ -668,8 +669,7 @@ def check(platform_base: dict | None = None) -> list[str]:
     extract = json.loads(CRYSTAL_CHARGED.read_bytes())
     weights = extract["converter_weights"]
     profiles = {
-        row["production_definition"]["production_key"]: row
-        for row in profile_records()
+        row["production_definition"]["production_key"]: row for row in profile_records()
     }
     for item_id in sorted(crystal_converter_ids(extract)):
         profile = profiles[f"oteryn:item.tibia.i{item_id}"]
