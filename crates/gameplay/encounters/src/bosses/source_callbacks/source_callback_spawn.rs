@@ -226,6 +226,11 @@ struct SpawnsData {
     mazoran_count: u32,
     razzagorn_count: u32,
     shulgrax_count: u32,
+    thorn_offset: u32,
+    heart_offset: u32,
+    soulcatcher_offset: (i32, i32),
+    guardian_radius: u16,
+    landing_prefix: SpawnName,
 }
 
 // Invalid embedded content is a build defect.
@@ -1076,7 +1081,7 @@ impl CallbackSpawnOwner {
                 SPAWNS.thorn[0],
                 1,
                 false,
-                SourceSpawnPlacement::Offset(3),
+                SourceSpawnPlacement::Offset(SPAWNS.thorn_offset),
                 16,
             )),
             Kind::Plagirath if total < SPAWNS.plagirath_cap => requests.push((
@@ -1084,14 +1089,14 @@ impl CallbackSpawnOwner {
                 SPAWNS.plagirath_cap - total,
                 true,
                 s.location(SPAWNS.plagirath_room, true)?,
-                4,
+                SPAWNS.plagirath_cap,
             )),
             Kind::Maxxen => requests.push((
                 SPAWNS.maxxen[0],
                 1,
                 false,
                 s.location(
-                    &format!("generator_landing_{}", draw % SPAWNS.landings),
+                    &format!("{}{}", SPAWNS.landing_prefix, draw % SPAWNS.landings),
                     false,
                 )?,
                 16,
@@ -1143,7 +1148,10 @@ impl CallbackSpawnOwner {
                         SPAWNS.soulcatcher[0],
                         1,
                         false,
-                        SourceSpawnPlacement::Relative(0, -1),
+                        SourceSpawnPlacement::Relative(
+                            SPAWNS.soulcatcher_offset.0,
+                            SPAWNS.soulcatcher_offset.1,
+                        ),
                         16,
                     ));
                 }
@@ -1154,6 +1162,8 @@ impl CallbackSpawnOwner {
                     None => return Err(AttackError::MissingCombatFacts),
                     Some(false) => {}
                     Some(true) => {
+                        let radius = i32::from(SPAWNS.guardian_radius);
+                        let width = u64::from(SPAWNS.guardian_radius) * 2 + 1;
                         let name = if s.kind == Kind::Blazing {
                             SPAWNS.blazing[0]
                         } else {
@@ -1164,8 +1174,8 @@ impl CallbackSpawnOwner {
                             1,
                             false,
                             SourceSpawnPlacement::Relative(
-                                (draw % 5) as i32 - 2,
-                                ((draw / 5) % 5) as i32 - 2,
+                                (draw % width) as i32 - radius,
+                                ((draw / width) % width) as i32 - radius,
                             ),
                             16,
                         ));
@@ -1176,28 +1186,28 @@ impl CallbackSpawnOwner {
                 SPAWNS.destruction[0],
                 1,
                 false,
-                SourceSpawnPlacement::Offset(1),
+                SourceSpawnPlacement::Offset(SPAWNS.heart_offset),
                 16,
             )),
             Kind::Hunger if counter < SPAWNS.heart_cap && available => requests.push((
                 SPAWNS.hunger[0],
                 1,
                 false,
-                SourceSpawnPlacement::Offset(1),
+                SourceSpawnPlacement::Offset(SPAWNS.heart_offset),
                 16,
             )),
             Kind::Rage if counter < SPAWNS.heart_cap => requests.push((
                 SPAWNS.rage[0],
                 1,
                 false,
-                SourceSpawnPlacement::Offset(1),
+                SourceSpawnPlacement::Offset(SPAWNS.heart_offset),
                 16,
             )),
             Kind::Devourer if counter < SPAWNS.heart_cap => requests.push((
-                SPAWNS.devourer[(draw % 3) as usize],
+                SPAWNS.devourer[(draw % SPAWNS.devourer.len() as u64) as usize],
                 1,
                 false,
-                SourceSpawnPlacement::Offset(1),
+                SourceSpawnPlacement::Offset(SPAWNS.heart_offset),
                 16,
             )),
             _ => {}

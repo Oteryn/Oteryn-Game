@@ -153,5 +153,13 @@
   "plagirath_cap": 4,
   "mazoran_count": 4,
   "razzagorn_count": 4,
-  "shulgrax_count": 4
+  "shulgrax_count": 4,
+  "thorn_offset": 3,
+  "heart_offset": 1,
+  "soulcatcher_offset": [
+    0,
+    -1
+  ],
+  "guardian_radius": 2,
+  "landing_prefix": "generator_landing_"
 }

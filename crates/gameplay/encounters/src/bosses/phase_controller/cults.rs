@@ -16,6 +16,7 @@ oteryn_gameplay_world::map::content_constants! {
     mezlon_the_defiler: (Key,u64),
     dorokoll_the_mystic: (Key,u64),
     essence_of_malice: (Key,u64),
+    destroyed_pillar: Key,
 }
 
 use super::{Plan, Role};
@@ -170,7 +171,7 @@ impl CultsEncounter {
                         role,
                         self.guardians_at[i],
                         &[self.stops[i]],
-                        Some(("oteryn:creature.destroyed_pillar", self.pillars_at[i])),
+                        Some((FACTS.destroyed_pillar, self.pillars_at[i])),
                         &map_admits,
                     )?;
                 }

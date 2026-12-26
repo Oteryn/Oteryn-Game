@@ -49,5 +49,6 @@
   "essence_of_malice": [
     "oteryn:creature.essence_of_malice",
     992
-  ]
+  ],
+  "destroyed_pillar": "oteryn:creature.destroyed_pillar"
 }

@@ -1,15 +1,15 @@
 {
-  "casters": [
-    "oteryn:creature.charging_outburst",
-    "oteryn:creature.energy_pulse",
-    "oteryn:creature.eruption_of_destruction",
-    "oteryn:creature.foam_stalker",
-    "oteryn:creature.gaz_haragoth",
-    "oteryn:creature.lady_tenebris",
-    "oteryn:creature.plagirath",
-    "oteryn:creature.rootthing_amber_shaper",
-    "oteryn:creature.rootthing_nutshell"
-  ],
+  "casters": {
+    "charging_outburst": "oteryn:creature.charging_outburst",
+    "energy_pulse": "oteryn:creature.energy_pulse",
+    "eruption_of_destruction": "oteryn:creature.eruption_of_destruction",
+    "foam_stalker": "oteryn:creature.foam_stalker",
+    "gaz_haragoth": "oteryn:creature.gaz_haragoth",
+    "lady_tenebris": "oteryn:creature.lady_tenebris",
+    "plagirath": "oteryn:creature.plagirath",
+    "rootthing_amber_shaper": "oteryn:creature.rootthing_amber_shaper",
+    "rootthing_nutshell": "oteryn:creature.rootthing_nutshell"
+  },
   "restricted": [
     "oteryn:creature.gaz_haragoth",
     "oteryn:creature.eruption_of_destruction",

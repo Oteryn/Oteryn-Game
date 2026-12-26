@@ -11,13 +11,13 @@ oteryn_gameplay_world::map::content_constants! {
 // Actual source-specific ChatLine mailbox; no synthetic CHAT_INTENT or durable ledger.
 use crate::bosses::the_welter::native_owner::WelterCarrierExt;
 use crate::durability::chat_text::ChatText;
-use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
+use oteryn_gameplay_foundation::foundation::speech::{ChatPosition, SpeechMode, hears};
 pub use oteryn_gameplay_encounters::bosses::source_callbacks::callback_speech as callback;
-use oteryn_gameplay_entities::ChannelRuntimeV1;
-use oteryn_gameplay_entities::MovementLocalPosition;
+use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
 use oteryn_gameplay_foundation::foundation::ExactActorRef;
 use oteryn_gameplay_foundation::foundation::GameSessionId;
-use oteryn_gameplay_foundation::foundation::speech::{ChatPosition, SpeechMode, hears};
+use oteryn_gameplay_entities::ChannelRuntimeV1;
+use oteryn_gameplay_entities::MovementLocalPosition;
 use oteryn_protocol_oteryn::chat::{
     ChatLine, ChatSpeaker, ChatSpeechMode, ChatWireError, encode_chat_line,
 };
