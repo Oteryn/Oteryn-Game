@@ -93,6 +93,7 @@ fn edit(
     owner.settings.apply(preferences);
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::bevy_shell) fn project_manager(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
