@@ -293,13 +293,13 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         self.owners.read_prepared_native_health_names(permit, prepared).await
     }
 
-    async fn record_spell_kills<'r>(
+    async fn record_spell_kills(
         &self,
         runtime: &mut ChannelRuntimeV1,
         states: &ChannelSpellStates,
-        receipts: impl Iterator<Item = &'r CombatBatchReceipt>,
+        receipts: &[&CombatBatchReceipt],
     ) {
-        ComposedFreshAdmission::record_spell_kills(self, runtime, states, receipts).await;
+        ComposedFreshAdmission::record_spell_kills(self, runtime, states, receipts.iter().copied()).await;
     }
 
     fn record_spell_kills_locked<'r>(

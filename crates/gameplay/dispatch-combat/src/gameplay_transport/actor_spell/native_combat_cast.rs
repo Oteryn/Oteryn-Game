@@ -2739,7 +2739,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         ) {
             Ok(Some(replayed)) => {
                 self.host
-                    .record_spell_kills(&mut runtime, &states, std::iter::once(&replayed))
+                    .record_spell_kills(&mut runtime, &states, &[&replayed])
                     .await;
                 return NativeCastDispatch::Outcome(oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::SpellCastOutcome {
                     refusal_detail: None,
