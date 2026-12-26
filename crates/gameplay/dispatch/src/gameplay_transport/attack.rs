@@ -26,16 +26,15 @@ mod cyclopedia;
 mod drain;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use drain::CLEAR_RANGED_TARGET_AFTER_PAYMENT;
+#[cfg(test)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::entries;
 pub(super) mod equipped_offence;
-pub(super) use equipped_offence::HitModifiers;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::momentum;
 mod monk_shrines;
 mod perfect_shot;
 pub(super) mod player_block;
 pub(in crate::gameplay_transport) mod ranged;
 pub(super) mod skill_training;
-mod swing_inputs;
 
 #[cfg(test)]
 use oteryn_protocol_oteryn::attack::FightMode as WireFightMode;
@@ -58,7 +57,9 @@ use tokio::time::{Duration, Instant};
 use super::ComposedFreshAdmission;
 #[cfg(test)]
 use crate::ability::RevisionSet;
-use crate::combat_attack::{AttackConstants, BlockBudget, FightMode};
+#[cfg(test)]
+use crate::combat_attack::AttackConstants;
+use crate::combat_attack::FightMode;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::combat_attack::{TargetFacts, TargetRefusal};
@@ -70,14 +71,15 @@ use crate::durability::character_equipment::EquippedItem;
 #[allow(unused_imports)]
 use crate::foundation::CommandId;
 use crate::foundation::CommandRef;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
+#[cfg(test)]
+use crate::foundation::MovementLocalPosition;
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::movement::CardinalStep;
 
 pub use oteryn_gameplay_combat_rules::resolution::WEAPON_REFRESH_MICROS;
 
 pub use oteryn_gameplay_combat_rules::resolution::SwingWeapon;
 
-use oteryn_gameplay_social_rules::shared_experience::SharedExperienceActivity;
 pub use oteryn_gameplay_social_rules::shared_experience::SharedExperienceActivityObservation;
 
 pub use oteryn_gameplay_combat_rules::dispatch_target::in_protection_zone as in_protection_zone_rule;
@@ -97,11 +99,10 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{
 };
 
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::chase_path_tile;
+#[cfg(test)]
+use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::hex;
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::{
     COMBAT_REFRESH, swing_weapon,
-};
-use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::{
-    creature_mitigated, hex, swing_occurrence, swing_plan,
 };
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{

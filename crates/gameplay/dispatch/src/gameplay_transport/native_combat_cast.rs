@@ -19,7 +19,6 @@ use super::{ChannelSpellStates, stage_player_batch};
 use crate::ability::AbilityOccurrence;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::DurabilityError;
-use crate::durability::character_authority::CharacterAuthorityError;
 #[cfg(test)]
 use crate::durability::character_build::BuildOccurrence;
 use crate::durability::spell_owner_commit::{SpellLanePermit, UnresolvedLane};
@@ -31,7 +30,6 @@ use crate::spell::SpellDefinition;
 use crate::spell::cast::PlayerSpellState;
 #[cfg(test)]
 use crate::spell::chain::TilePosition;
-use crate::spell::combat_batch::CombatBatchReceipt;
 #[cfg(test)]
 use crate::spell::combat_batch::{Error, OwnerCombatBatch};
 #[cfg(test)]
@@ -57,7 +55,8 @@ use oteryn_protocol_oteryn::actor_spell::SpellCastIntent;
 #[cfg(test)]
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
 use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
-use oteryn_protocol_oteryn::actor_spell_v2::{ParameterSpellCastIntent, ParameterSpellCastResult};
+#[cfg(test)]
+use oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent;
 #[cfg(test)]
 use oteryn_simulation_determinism::SemanticTimeMicros;
 #[path = "native_companion_item_cast.rs"]
@@ -83,16 +82,15 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::source_intent;
-use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::{
-    ResolutionFence, log_unresolved_spell_commit, restore_parked_native,
-};
+#[cfg(test)]
+use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::ResolutionFence;
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::{
     direction, source_cast_intent, source_original_intent, source_parameter_intent,
     wheel_stage_without_owner,
 };
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::{CastCaller, ParkedMarker, ParkedMarkerKind, UnresolvedSpellCommit, dispatch_outcome_token, replay};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::{NativeCastDispatch, replay_with_rune};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::NativeCastDispatch;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::is_cast_contention;
 #[cfg(test)]
@@ -273,123 +271,13 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             })
         })
     }
-    /// Resumes the parked writer's own retained retry path under the lane (§1.6): it installs a
-    /// committed attempt, commits an uncommitted one in a new commit window, releases only on a
-    /// definite rejection that path proves, and parks again on any other exit. The resolvers
-    /// never call [`Self::spell_lane_permit`].
     async fn resolve_unresolved_spell_commit(
         &self,
         unresolved: UnresolvedLane,
     ) -> super::super::CheckoutResult<SpellLanePermit> {
-        use super::super::{CheckoutOutcome, CheckoutResult};
-        let acquired = |permit| CheckoutResult::from_outcome(CheckoutOutcome::Acquired(permit));
-        // Locked while the attempt is still parked in the lane, so a cancellation here keeps it
-        // there; the move into the caster's marker below has no await.
-        let mut states = self.states.spell_states.lock().await;
-        let (mut permit, attempt) = unresolved.into_resolution();
-        let attempt = match attempt.downcast::<UnresolvedSpellCommit>() {
-            Ok(attempt) => *attempt,
-            Err(other) => {
-                drop(states);
-                permit
-                    .open_commit_window(other, std::convert::identity)
-                    .park();
-                log_unresolved_spell_commit(self.emit, &permit, "unknown", "foreign_attempt");
-                return acquired(permit);
-            }
-        };
-        let marker = match attempt {
-            UnresolvedSpellCommit::ElementalArrival(pending) => {
-                drop(states);
-                self.resolve_elemental_arrival(&mut permit, *pending).await;
-                return acquired(permit);
-            }
-            UnresolvedSpellCommit::Enchanting(pending) => {
-                drop(states);
-                self.resolve_enchanting(&mut permit, *pending).await;
-                return acquired(permit);
-            }
-            UnresolvedSpellCommit::PlayerField(pending) => {
-                drop(states);
-                return CheckoutResult::classify(self.resolve_player_field(permit, *pending).await);
-            }
-            UnresolvedSpellCommit::FieldRemoval(removal) => {
-                drop(states);
-                return CheckoutResult::from_outcome(
-                    match self
-                        .resolve_field_removal(&mut permit, *removal)
-                        .await
-                        .checkout_outcome()
-                    {
-                        CheckoutOutcome::Acquired(()) => CheckoutOutcome::Acquired(permit),
-                        CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
-                        CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
-                    },
-                );
-            }
-            UnresolvedSpellCommit::Ranged(attempt) => {
-                drop(states);
-                self.resolve_ranged_shot(&mut permit, *attempt).await;
-                return acquired(permit);
-            }
-            UnresolvedSpellCommit::ConditionPotion(attempt) => {
-                drop(states);
-                return match self
-                    .resolve_condition_potion_attempt(&mut permit, *attempt)
-                    .await
-                {
-                    Ok(()) => acquired(permit),
-                    Err(error) => CheckoutResult::classify(Err(error)),
-                };
-            }
-            UnresolvedSpellCommit::KooldownAidReadCancelled => return acquired(permit),
-            UnresolvedSpellCommit::Pvp(hit) => {
-                drop(states);
-                self.resolve_pvp_hit(&mut permit, *hit).await;
-                return acquired(permit);
-            }
-            UnresolvedSpellCommit::Native(attempt) => restore_parked_native(&mut states, *attempt),
-            UnresolvedSpellCommit::WorldItem(attempt) => {
-                super::world_item_cast::restore_parked_world_items(&mut states, *attempt)
-            }
-            UnresolvedSpellCommit::Parameter(attempt) => {
-                super::parameter_cast::restore_parked_parameter(&mut states, *attempt)
-            }
-            UnresolvedSpellCommit::Familiar(attempt) => {
-                super::familiar_cast::restore_parked_familiar(&mut states, *attempt)
-            }
-            UnresolvedSpellCommit::InMarker(marker) => marker,
-        };
-        drop(states);
-        let mut fence = ResolutionFence {
-            permit: Some(permit),
-            marker: Some(marker),
-        };
-        let (actor, session) = (marker.actor, marker.session);
-        let lane = fence.permit();
-        let (writer, outcome) = match marker.kind {
-            ParkedMarkerKind::Native => (
-                "native",
-                self.resolve_parked_native(lane, actor, session).await,
-            ),
-            ParkedMarkerKind::WorldItem => (
-                "world_item",
-                self.resolve_parked_world_items(lane, actor, session).await,
-            ),
-            ParkedMarkerKind::Parameter => (
-                "parameter",
-                self.resolve_parked_parameter(lane, actor, session).await,
-            ),
-            ParkedMarkerKind::Familiar => (
-                "familiar",
-                self.resolve_parked_familiar(lane, actor, session).await,
-            ),
-        };
-        let permit = fence.finish();
-        if permit.has_unresolved() {
-            log_unresolved_spell_commit(self.emit, &permit, writer, outcome);
-        }
-        acquired(permit)
+        self.combat()
+            .resolve_unresolved_spell_commit(unresolved)
+            .await
     }
 }
 
@@ -432,51 +320,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    /// The resolver of a native attempt parked in `unresolved` (ARCH-SPELL-LOCK-2 §1.6): the
-    /// control-loss retry path with the original attempt, which the caller moved into the
-    /// caster's marker. An attempt the pass does not install or release goes back into
-    /// `unresolved`.
-    pub(in crate::gameplay_transport) async fn resolve_parked_native(
-        &self,
-        permit: &mut SpellLanePermit,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> &'static str {
-        let original = super::PendingSpellMarker::take_original(
-            &mut self.states.spell_states.lock().await.pending_native,
-            actor,
-            session,
-        );
-        let Some((command, (cast, rune, parameter, legacy))) = original else {
-            return "consumed";
-        };
-        let access = self.refresh_spell_access(actor, session).await;
-        let dispatch = self
-            .cast_native_combat_inner(
-                actor,
-                session,
-                command,
-                &cast,
-                rune,
-                legacy,
-                parameter,
-                &mut None,
-                &access,
-                true,
-                Some(permit),
-            )
-            .await;
-        let leftover = {
-            let mut states = self.states.spell_states.lock().await;
-            super::PendingSpellMarker::take_attempt(&mut states.pending_native, actor, session)
-        };
-        if let Some(attempt) = leftover {
-            permit
-                .open_commit_window(attempt, UnresolvedSpellCommit::park_native)
-                .park();
-        }
-        dispatch_outcome_token(&dispatch)
-    }
     pub(in crate::gameplay_transport) async fn cast_native_combat<
         A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
     >(
@@ -489,41 +332,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     ) -> NativeCastDispatch {
         self.combat()
             .cast_native_combat(actor, session, command_id, intent, access)
-            .await
-    }
-    pub(in crate::gameplay_transport) async fn read_cast_fence_in_turn(
-        &self,
-        session: GameSessionId,
-        waits: bool,
-    ) -> Result<
-        Option<crate::durability::character_progression::CurrentCharacterGameplayFence>,
-        CharacterAuthorityError,
-    > {
-        self.combat().read_cast_fence_in_turn(session, waits).await
-    }
-    pub(in crate::gameplay_transport) async fn settle_unreached_cast(
-        &self,
-        caller: CastCaller,
-        exit: &'static str,
-        error: &CharacterAuthorityError,
-        actor: ExactActorRef,
-        command: CommandRef,
-        native: &NativeGameplayState,
-    ) -> NativeCastDispatch {
-        self.combat()
-            .settle_unreached_cast(caller, exit, error, actor, command, native)
-            .await
-    }
-    pub(in crate::gameplay_transport) async fn settle_unreached_rune(
-        &self,
-        exit: &'static str,
-        error: &CharacterAuthorityError,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-    ) -> NativeCastDispatch {
-        self.combat()
-            .settle_unreached_rune(exit, error, actor, session, command_id)
             .await
     }
     pub(in crate::gameplay_transport) async fn refuse_unstarted_native_cast(
@@ -551,53 +359,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     ) -> NativeCastDispatch {
         self.combat()
             .cast_rune_item(actor, session, command_id, rune, legacy, access)
-            .await
-    }
-    pub(in crate::gameplay_transport) async fn cast_named_player_parameters<
-        A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
-    >(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-        parameter: &ParameterSpellCastIntent,
-        access: &A,
-    ) -> super::parameter_cast::ParameterCastDispatch {
-        self.combat()
-            .cast_named_player_parameters(actor, session, command_id, parameter, access)
-            .await
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::gameplay_transport) async fn cast_native_combat_inner<
-        A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
-    >(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-        intent: &SpellCastIntent,
-        rune: Option<ItemSpellCastIntent>,
-        legacy: Option<LegacyRuneUse>,
-        parameter: Option<ParameterSpellCastIntent>,
-        parameter_output: &mut Option<ParameterSpellCastResult>,
-        access: &A,
-        reconcile_only: bool,
-        lane: Option<&mut SpellLanePermit>,
-    ) -> NativeCastDispatch {
-        self.combat()
-            .cast_native_combat_inner(
-                actor,
-                session,
-                command_id,
-                intent,
-                rune,
-                legacy,
-                parameter,
-                parameter_output,
-                access,
-                reconcile_only,
-                lane,
-            )
             .await
     }
 }

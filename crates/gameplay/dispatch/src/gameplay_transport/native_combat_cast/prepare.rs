@@ -9,7 +9,6 @@ use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_com
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::preparation::{paid_combat, wheel_combat_footprint};
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::preparation::{prepare_from_owners};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::preparation::{prepare_strike_due};
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "aim_tests.rs"]

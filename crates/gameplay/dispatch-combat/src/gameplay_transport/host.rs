@@ -1,6 +1,9 @@
 //! What the spells and the combat use from the rest of the transport.
 
-use crate::content::NativeEntryMovementCells;
+use crate::combat::CapturedRewardPrincipal;
+use crate::content::creature_reward::CreatureRewardTable;
+use crate::content::native_gameplay::NativeGameplayState;
+use crate::content::{NativeEntryMovementCells, QualifiedNativeEntryRoom};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::SaveSession;
 use crate::durability::character_death::CommittedCharacterDeath;
@@ -13,11 +16,18 @@ use crate::durability::item_mint_audit::Type2Transaction;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::ItemUseInventory;
 use crate::durability::spell_item_transaction::StandingTileWrite;
-use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::spell_owner_commit::{SpellCommitWindow, SpellLanePermit};
 use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::durability::{CheckoutResult, DurabilityError, HolderBusy, character_equipment};
 use crate::foundation::runtime_actor_spell_types::CombatBatchReceipt;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementPositionSnapshot};
+use crate::foundation::{
+    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementPositionSnapshot,
+};
+use crate::gameplay_transport::attack::drain::{AttackOwners, PvpEquipment};
+use crate::gameplay_transport::attack::ranged::{
+    PendingShot, ShotImpact, ShotPayment, ShotPlayers, StagedShot,
+};
+use crate::gameplay_transport::pvp_live::{PreparedPvpTarget, PvpSwingTarget, StagedPvpEquipment};
 use crate::map::boot::BundleMap;
 use crate::spell::SpellDefinition;
 use crate::spell::chain::TilePosition;
@@ -29,12 +39,16 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{
     ChannelSpellStates, SpellCastOutcome,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::analytics_spool::Cause;
-use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
-use oteryn_gameplay_dispatch_core::gameplay_transport::attack::entries::SwingCaller;
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::SelectedSwing;
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{ActorAttack, ChannelAttackStates};
 use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJournal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::ImbuementAvailability;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::enchanting::PendingEnchanting;
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::condition_potions::PendingConditionPotion;
+use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::KillSink;
+use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::elemental_arrival::PendingElementalArrival;
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::StepDrainError;
 use oteryn_gameplay_dispatch_core::gameplay_transport::seam_rooms::SeamRooms;
 use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::UseReceipt;
@@ -69,13 +83,6 @@ pub trait CombatHost: Sync {
         fence: CurrentCharacterGameplayFence,
         death: &CommittedCharacterDeath,
     ) -> impl Future<Output = Result<(), CharacterProgressionError>>;
-
-    fn auto_attack_turn(
-        &self,
-        now: Option<SemanticTimeMicros>,
-        caller: SwingCaller,
-        starved: &mut bool,
-    ) -> impl Future<Output = ()> + Send;
 
     fn bind_use_receipt_owner(&self, command: UseCommand, receipt: Option<UseReceipt>) -> bool;
 
@@ -114,6 +121,8 @@ pub trait CombatHost: Sync {
         Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
     >;
 
+    fn charged_weapon_may_move(&self, session: GameSessionId) -> bool;
+
     fn commit_agent_jam(
         &self,
         permit: &SpellLanePermit,
@@ -121,6 +130,18 @@ pub trait CombatHost: Sync {
         tool: [u8; 16],
         intent: Vec<u8>,
     ) -> impl Future<Output = Result<UseOutcome, Option<HolderBusy>>>;
+
+    fn commit_ranged_shot(
+        &self,
+        window: &mut SpellCommitWindow<'_, PendingShot>,
+    ) -> impl std::future::Future<Output = ShotPayment>;
+
+    fn drain_cloak_blood_with_permit(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> impl Future<Output = Result<bool, KillDrainError>>;
+
+    fn drain_native_quest_hits(&self) -> impl Future<Output = bool>;
 
     fn drain_step_publication(
         &self,
@@ -136,6 +157,8 @@ pub trait CombatHost: Sync {
     ) -> bool;
 
     fn effective_rooms(&self) -> &SeamRooms<'_>;
+
+    fn ensure_source_map_initialized(&self) -> impl Future<Output = bool>;
 
     fn equipped_field_damage(
         &self,
@@ -170,6 +193,8 @@ pub trait CombatHost: Sync {
         force: bool,
         budget: &AdmissionRetryBudget<'_>,
     ) -> impl Future<Output = Option<TrainingSave>>;
+
+    fn lock_attack_owners(&self) -> impl Future<Output = AttackOwners<'_>>;
 
     fn lock_spell_cast_owners(
         &self,
@@ -220,10 +245,45 @@ pub trait CombatHost: Sync {
 
     fn owner_now(&self) -> SemanticTimeMicros;
 
+    #[allow(clippy::too_many_arguments)]
+    fn paid_shot_impact(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        room: &QualifiedNativeEntryRoom,
+        entry: &ActorAttack,
+        selected: &SelectedSwing,
+        staged: &StagedShot,
+        attempt: &PendingShot,
+        now: SemanticTimeMicros,
+    ) -> Option<ShotImpact>;
+
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_ranged_shot(
+        &self,
+        permit: &SpellLanePermit,
+        room: &QualifiedNativeEntryRoom,
+        content: &NativeGameplayState,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        selected: &SelectedSwing,
+        staged: &StagedShot,
+    ) -> impl Future<Output = Option<PendingShot>>;
+
     fn read_current_equipment(
         &self,
         game_session_id: GameSessionId,
     ) -> impl Future<Output = Option<character_equipment::EquipmentSnapshot>>;
+
+    fn read_impact_pvp_target<'a>(
+        &self,
+        permit: &SpellLanePermit,
+        room: &QualifiedNativeEntryRoom,
+        command: CommandRef,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        prepared: &PreparedPvpTarget,
+        equipment: Option<&'a StagedPvpEquipment>,
+    ) -> impl Future<Output = Result<Option<PvpSwingTarget<'a>>, DurabilityError>>;
 
     fn read_native_health_names(
         &self,
@@ -235,6 +295,38 @@ pub trait CombatHost: Sync {
         permit: &SpellLanePermit,
         prepared: PreparedNativeHealthNames,
     ) -> impl Future<Output = ReadNativeHealthNames>;
+
+    #[allow(clippy::too_many_arguments)]
+    fn read_shot_players(
+        &self,
+        permit: &SpellLanePermit,
+        room: &QualifiedNativeEntryRoom,
+        command: CommandRef,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        attempt: &PendingShot,
+        players: &mut ShotPlayers,
+        equipment: &PvpEquipment,
+    ) -> impl std::future::Future<Output = bool>;
+
+    fn read_swing_pvp_target<'a>(
+        &self,
+        permit: &SpellLanePermit,
+        room: &QualifiedNativeEntryRoom,
+        command: CommandRef,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        prepared: &PreparedPvpTarget,
+        equipment: Option<&'a StagedPvpEquipment>,
+    ) -> impl Future<Output = Result<Option<PvpSwingTarget<'a>>, DurabilityError>>;
+
+    fn record_creature_kill(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        sink: KillSink<'_>,
+        target: ExactActorRef,
+        lethal: CapturedRewardPrincipal,
+        now_ms: u64,
+        observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
+    );
 
     fn record_spell_kills(
         &self,
@@ -257,6 +349,32 @@ pub trait CombatHost: Sync {
         session: GameSessionId,
         expected_fence: Option<CurrentCharacterItemFence>,
     ) -> impl Future<Output = Result<CombatSnapshotReceipt, ()>>;
+
+    fn resolve_condition_potion_attempt(
+        &self,
+        permit: &mut SpellLanePermit,
+        attempt: PendingConditionPotion,
+    ) -> impl Future<Output = Result<(), DurabilityError>>;
+
+    fn resolve_elemental_arrival(
+        &self,
+        permit: &mut SpellLanePermit,
+        pending: PendingElementalArrival,
+    ) -> impl Future<Output = ()>;
+
+    fn resolve_enchanting(
+        &self,
+        permit: &mut SpellLanePermit,
+        pending: PendingEnchanting,
+    ) -> impl Future<Output = ()>;
+
+    fn resolve_ranged_shot(
+        &self,
+        permit: &mut SpellLanePermit,
+        attempt: PendingShot,
+    ) -> impl Future<Output = ()>;
+
+    fn reward_table(&self) -> &CreatureRewardTable;
 
     fn rooms(&self) -> &SeamRooms<'_>;
 
@@ -302,6 +420,16 @@ pub trait CombatHost: Sync {
 
     fn seasonal_regeneration_deadline(&self) -> Option<(std::time::Instant, u32)>;
 
+    fn shooter_items_free(&self, session: GameSessionId, selected: &SelectedSwing) -> bool;
+
+    fn shot_may_hit(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        shooter: ExactActorRef,
+        target: ExactActorRef,
+    ) -> bool;
+
     fn source_boss_publishing(&self, session: GameSessionId) -> bool;
 
     fn spell_lane_permit(
@@ -311,6 +439,18 @@ pub trait CombatHost: Sync {
     >;
 
     fn spend_weapon_charge(&self, session: GameSessionId);
+
+    #[allow(clippy::too_many_arguments)]
+    fn stage_shot(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        objects: &LocalObjectRuntime,
+        room: &QualifiedNativeEntryRoom,
+        content: &NativeGameplayState,
+        entry: &ActorAttack,
+        selected: &SelectedSwing,
+    ) -> Option<StagedShot>;
 
     fn stands_still(&self) -> bool;
 

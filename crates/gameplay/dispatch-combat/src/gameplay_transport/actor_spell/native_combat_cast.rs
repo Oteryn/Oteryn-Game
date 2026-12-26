@@ -11,6 +11,7 @@ use crate::content::SpellTileLookupError;
 use crate::durability::character_build::BuildOccurrence;
 use crate::durability::spell_item_transaction::read_spell_tile_in_transaction;
 use crate::durability::spell_owner_commit::SpellWriterPass;
+use crate::durability::spell_owner_commit::UnresolvedLane;
 use crate::gameplay_transport::actor_spell::native_combat_cast::cast_reads::{
     CastReads, cast_tile,
 };
@@ -3754,5 +3755,187 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 oteryn_gameplay_dispatch_core::gameplay_transport::durability_error_token(&error),
             ),
         }
+    }
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    /// Resumes the parked writer's own retained retry path under the lane (§1.6): it installs a
+    /// committed attempt, commits an uncommitted one in a new commit window, releases only on a
+    /// definite rejection that path proves, and parks again on any other exit. The resolvers
+    /// never call [`Self::spell_lane_permit`].
+    pub async fn resolve_unresolved_spell_commit(
+        &self,
+        unresolved: UnresolvedLane,
+    ) -> crate::durability::CheckoutResult<SpellLanePermit> {
+        use crate::durability::CheckoutOutcome;
+        use crate::durability::CheckoutResult;
+        let acquired = |permit| CheckoutResult::from_outcome(CheckoutOutcome::Acquired(permit));
+        // Locked while the attempt is still parked in the lane, so a cancellation here keeps it
+        // there; the move into the caster's marker below has no await.
+        let mut states = self.states.spell_states.lock().await;
+        let (mut permit, attempt) = unresolved.into_resolution();
+        let attempt = match attempt.downcast::<UnresolvedSpellCommit>() {
+            Ok(attempt) => *attempt,
+            Err(other) => {
+                drop(states);
+                permit
+                    .open_commit_window(other, std::convert::identity)
+                    .park();
+                log_unresolved_spell_commit(self.emit, &permit, "unknown", "foreign_attempt");
+                return acquired(permit);
+            }
+        };
+        let marker = match attempt {
+            UnresolvedSpellCommit::ElementalArrival(pending) => {
+                drop(states);
+                self.host
+                    .resolve_elemental_arrival(&mut permit, *pending)
+                    .await;
+                return acquired(permit);
+            }
+            UnresolvedSpellCommit::Enchanting(pending) => {
+                drop(states);
+                self.host.resolve_enchanting(&mut permit, *pending).await;
+                return acquired(permit);
+            }
+            UnresolvedSpellCommit::PlayerField(pending) => {
+                drop(states);
+                return CheckoutResult::classify(self.resolve_player_field(permit, *pending).await);
+            }
+            UnresolvedSpellCommit::FieldRemoval(removal) => {
+                drop(states);
+                return CheckoutResult::from_outcome(
+                    match self
+                        .resolve_field_removal(&mut permit, *removal)
+                        .await
+                        .checkout_outcome()
+                    {
+                        CheckoutOutcome::Acquired(()) => CheckoutOutcome::Acquired(permit),
+                        CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
+                        CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
+                    },
+                );
+            }
+            UnresolvedSpellCommit::Ranged(attempt) => {
+                drop(states);
+                self.host.resolve_ranged_shot(&mut permit, *attempt).await;
+                return acquired(permit);
+            }
+            UnresolvedSpellCommit::ConditionPotion(attempt) => {
+                drop(states);
+                return match self
+                    .host
+                    .resolve_condition_potion_attempt(&mut permit, *attempt)
+                    .await
+                {
+                    Ok(()) => acquired(permit),
+                    Err(error) => CheckoutResult::classify(Err(error)),
+                };
+            }
+            UnresolvedSpellCommit::KooldownAidReadCancelled => return acquired(permit),
+            UnresolvedSpellCommit::Pvp(hit) => {
+                drop(states);
+                self.resolve_pvp_hit(&mut permit, *hit).await;
+                return acquired(permit);
+            }
+            UnresolvedSpellCommit::Native(attempt) => restore_parked_native(&mut states, *attempt),
+            UnresolvedSpellCommit::WorldItem(attempt) => {
+                crate::gameplay_transport::actor_spell::world_item_cast::restore_parked_world_items(
+                    &mut states,
+                    *attempt,
+                )
+            }
+            UnresolvedSpellCommit::Parameter(attempt) => {
+                crate::gameplay_transport::actor_spell::parameter_cast::restore_parked_parameter(
+                    &mut states,
+                    *attempt,
+                )
+            }
+            UnresolvedSpellCommit::Familiar(attempt) => {
+                crate::gameplay_transport::actor_spell::familiar_cast::restore_parked_familiar(
+                    &mut states,
+                    *attempt,
+                )
+            }
+            UnresolvedSpellCommit::InMarker(marker) => marker,
+        };
+        drop(states);
+        let mut fence = ResolutionFence {
+            permit: Some(permit),
+            marker: Some(marker),
+        };
+        let (actor, session) = (marker.actor, marker.session);
+        let lane = fence.permit();
+        let (writer, outcome) = match marker.kind {
+            ParkedMarkerKind::Native => (
+                "native",
+                self.resolve_parked_native(lane, actor, session).await,
+            ),
+            ParkedMarkerKind::WorldItem => (
+                "world_item",
+                self.resolve_parked_world_items(lane, actor, session).await,
+            ),
+            ParkedMarkerKind::Parameter => (
+                "parameter",
+                self.resolve_parked_parameter(lane, actor, session).await,
+            ),
+            ParkedMarkerKind::Familiar => (
+                "familiar",
+                self.resolve_parked_familiar(lane, actor, session).await,
+            ),
+        };
+        let permit = fence.finish();
+        if permit.has_unresolved() {
+            log_unresolved_spell_commit(self.emit, &permit, writer, outcome);
+        }
+        acquired(permit)
+    }
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    /// The resolver of a native attempt parked in `unresolved` (ARCH-SPELL-LOCK-2 §1.6): the
+    /// control-loss retry path with the original attempt, which the caller moved into the
+    /// caster's marker. An attempt the pass does not install or release goes back into
+    /// `unresolved`.
+    pub async fn resolve_parked_native(
+        &self,
+        permit: &mut SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> &'static str {
+        let original = oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::PendingSpellMarker::take_original(
+            &mut self.states.spell_states.lock().await.pending_native,
+            actor,
+            session,
+        );
+        let Some((command, (cast, rune, parameter, legacy))) = original else {
+            return "consumed";
+        };
+        let access = self.refresh_spell_access(actor, session).await;
+        let dispatch = self
+            .cast_native_combat_inner(
+                actor,
+                session,
+                command,
+                &cast,
+                rune,
+                legacy,
+                parameter,
+                &mut None,
+                &access,
+                true,
+                Some(permit),
+            )
+            .await;
+        let leftover = {
+            let mut states = self.states.spell_states.lock().await;
+            oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::PendingSpellMarker::take_attempt(&mut states.pending_native, actor, session)
+        };
+        if let Some(attempt) = leftover {
+            permit
+                .open_commit_window(attempt, UnresolvedSpellCommit::park_native)
+                .park();
+        }
+        dispatch_outcome_token(&dispatch)
     }
 }

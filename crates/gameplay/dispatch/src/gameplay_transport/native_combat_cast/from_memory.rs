@@ -71,15 +71,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .cast_from_memory(actor, session, command_id, intent, access)
             .await
     }
-
-    pub(super) fn record_installed_cast(
-        &self,
-        arg1: CastGuards<'_>,
-        spell: &SpellDefinition,
-        prepared: &PreparedNativeCombatCast,
-        batch: &CombatBatchReceipt,
-    ) {
-        self.combat()
-            .record_installed_cast(arg1, spell, prepared, batch);
-    }
 }
