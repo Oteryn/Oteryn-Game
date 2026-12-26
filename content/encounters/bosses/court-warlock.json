@@ -1,0 +1,22 @@
+{
+  "raubritters": [
+    "oteryn:creature.poisoned_raubritter",
+    "oteryn:creature.frozen_raubritter",
+    "oteryn:creature.raging_raubritter",
+    "oteryn:creature.energised_raubritter"
+  ],
+  "falcons": [
+    "oteryn:creature.falcon_knight",
+    "oteryn:creature.falcon_paladin"
+  ],
+  "warlock": "oteryn:creature.court_warlock",
+  "offset": 3,
+  "raubritter_count": 7,
+  "falcon_count": 22,
+  "long_interval": 45,
+  "short_interval": 22,
+  "kill_percent": 60,
+  "final_second": 315,
+  "duration_us": 1800000000,
+  "exit_us": 60000000
+}

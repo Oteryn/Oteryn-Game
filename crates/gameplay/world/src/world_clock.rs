@@ -6,6 +6,11 @@
 //! SIM-DETERMINISM-01 §15); only `now_utc_ms` reads the wall clock, once per process. The wire
 //! payload is `oteryn_protocol_oteryn::world_clock`.
 
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../content/cosmetics/mount-light.json",
+    mount_lights: [(u32,u8,u8); 4],
+}
+
 use crate::foundation::WorldId;
 use oteryn_gameplay_node_files::secure_file::{self, FileClass, FileError};
 use oteryn_gameplay_quests::quest::world_callbacks::light_period::{self, Period};
@@ -118,14 +123,15 @@ pub const LIGHT_COLOR: u8 = 215;
 /// The light level and color of a ridden mount, by its look type (Crystal 201189f8
 /// data/XML/mounts.xml, the `light` children). Every other mount gives no light.
 pub const fn mount_light(look_type: u32) -> Option<(u8, u8)> {
-    match look_type {
-        // Blazebringer, Crystal Wolf, Manta Ray, Magma Crawler
-        376 => Some((7, 198)),
-        390 => Some((3, 33)),
-        450 => Some((5, 101)),
-        503 => Some((3, 198)),
-        _ => None,
+    let mut i = 0;
+    while i < FACTS.mount_lights.len() {
+        let (look, level, color) = FACTS.mount_lights[i];
+        if look_type == look {
+            return Some((level, color));
+        }
+        i += 1;
     }
+    None
 }
 
 /// The brightest of an actor's light sources. A later source wins only when it is brighter
