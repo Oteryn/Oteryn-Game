@@ -3,7 +3,7 @@
 use super::{
     KEY_PREFIX, carried_step, creature_steps, elemental_arrival, elemental_spheres,
     fire_feathered_native, koshei_amulet, lions_rock, rotten_blood, rottin_walls, shared_switches,
-    source_world_objects, step_hazards, threatened_dreams, valid_quest_key,
+    side_passages, source_world_objects, step_hazards, threatened_dreams, valid_quest_key,
     world_callbacks::ground_add,
 };
 use crate::r4_entries::{R4_MECHANIC_TABLES, parse_rows};
@@ -99,6 +99,7 @@ enum Row {
     RottinWall(rottin_walls::Wall),
     SharedGate(shared_switches::Gate),
     SharedSwitch(shared_switches::Recipe),
+    SidePassage(side_passages::SidePassage),
     StepHazard(step_hazards::StepHazard),
     TimedToggle(creature_steps::TimedToggle),
 }
@@ -121,6 +122,7 @@ pub(super) struct Table {
     pub(super) rottin_walls: Vec<rottin_walls::Wall>,
     pub(super) shared_gates: Vec<shared_switches::Gate>,
     pub(super) shared_switches: Vec<shared_switches::Recipe>,
+    pub(super) side_passages: Vec<side_passages::SidePassage>,
     pub(super) step_hazards: Vec<step_hazards::StepHazard>,
     pub(super) timed_toggles: Vec<creature_steps::TimedToggle>,
     lists: Vec<(List, Vec<Key>)>,
@@ -145,6 +147,7 @@ impl Table {
             rottin_walls: Vec::new(),
             shared_gates: Vec::new(),
             shared_switches: Vec::new(),
+            side_passages: Vec::new(),
             step_hazards: Vec::new(),
             timed_toggles: Vec::new(),
             lists: Vec::new(),
@@ -224,6 +227,17 @@ impl Table {
             Row::RottinWall(row) => self.rottin_walls.push(row),
             Row::SharedGate(row) => self.shared_gates.push(row),
             Row::SharedSwitch(row) => self.shared_switches.push(row),
+            Row::SidePassage(row) => {
+                row.check()?;
+                if self
+                    .side_passages
+                    .iter()
+                    .any(|known| known.callback == row.callback)
+                {
+                    return Err(format!("duplicate callback {}", row.callback));
+                }
+                self.side_passages.push(row);
+            }
             Row::StepHazard(row) => {
                 row.check()?;
                 if self.step_hazards.iter().any(|known| known.key == row.key) {
@@ -243,7 +257,8 @@ impl Table {
     }
 
     /// A mechanic that addresses its rows by number needs exactly that many, and every kind but
-    /// `creature_step`, `ground_add`, `step_hazard` and `timed_toggle` and every list needs a row.
+    /// `creature_step`, `ground_add`, `side_passage`, `step_hazard` and `timed_toggle` and every
+    /// list needs a row.
     fn check_complete(&self) -> Result<(), String> {
         for (kind, rows, wanted) in [
             (
@@ -345,6 +360,7 @@ impl Row {
             Self::SharedSwitch(row) => {
                 check_all([(row.key, CALLBACK), (row.group, "world-counter/")])
             }
+            Self::SidePassage(row) => check_key(row.callback, CALLBACK),
             Self::StepHazard(row) => check_key(&row.key, "step-hazard/"),
             Self::TimedToggle(row) => check_key(&row.key, "timed-toggle/"),
         }

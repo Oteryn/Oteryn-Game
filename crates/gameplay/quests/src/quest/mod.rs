@@ -107,6 +107,7 @@ pub mod sea_serpent;
 pub mod shards_laboratory;
 pub mod shared_switches;
 pub mod shared_world_progress;
+pub mod side_passages;
 pub mod soul_war;
 pub mod soul_war_dialogue;
 pub mod source_deaths;

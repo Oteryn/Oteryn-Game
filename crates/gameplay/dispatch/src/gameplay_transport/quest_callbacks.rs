@@ -3137,6 +3137,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Position {x:at.x,y:at.y,floor:at.floor}) else { return refused(); };
                 directional.teleport=Some(destination);
                 &directional
+            } else if let Some(passage) = oteryn_gameplay_quests::quest::side_passages::passage(&callback.key) {
+                let object = Position { x: resolved.pos.x, y: resolved.pos.y, floor: resolved.pos.floor };
+                let Some(destination) = passage.destination(object, actor_position) else { return refused(); };
+                directional = (*callback).clone();
+                directional.teleport = Some(destination);
+                &directional
             } else { callback };
             drop(runtime);
             let stations = if annihilator::owns(callback) {
