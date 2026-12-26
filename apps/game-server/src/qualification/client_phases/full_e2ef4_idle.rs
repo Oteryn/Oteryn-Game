@@ -165,8 +165,7 @@ async fn stay_idle(
                     "idle-warning: the session ended {removed:?} after the step without it: {end}"
                 )
             })?;
-            let closed = matches!(&error, oteryn_dev_client::SessionError::Io(error)
-                if error.kind() == std::io::ErrorKind::UnexpectedEof);
+            let closed = super::super::full_row_w05a::closed_transport(&error);
             if removed < REMOVAL_AFTER || !closed {
                 return Err(format!(
                     "idle-removal: not the removal after 16 minutes: warned={warned:?} ended={removed:?}: {end}"
