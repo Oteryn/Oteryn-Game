@@ -2060,6 +2060,32 @@
    "source": "tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:414 Loot Statistics:Draken Elite:29 (3/31933), docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:2104"
   },
   {
+   "after": [],
+   "before": [
+    [
+     1,
+     1,
+     2414
+    ]
+   ],
+   "creature": "oteryn:creature.emerald_damselfly",
+   "item": "oteryn:item.tibia.i50166",
+   "source": "Simple Jo Staff: Canary 47dfd51f data-otservbr-global/monster/vermins/emerald_damselfly.lua:82, tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:1757 (Loot Statistics line 15), docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5954. Retain the approved roll under the client ID."
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     2414
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.emerald_damselfly",
+   "item": "oteryn:item.tibia.i51119",
+   "source": "Simple Jo Staff: Canary 47dfd51f data-otservbr-global/monster/vermins/emerald_damselfly.lua:82, tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:1757 (Loot Statistics line 15), docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5954. Retain the approved roll under the client ID."
+  },
+  {
    "after": [
     [
      1,
@@ -2317,6 +2343,32 @@
    "creature": "oteryn:creature.pinata_dragon",
    "item": "oteryn:item.tibia.i6576",
    "source": "tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:476 (fireworks rocket), TibiaWiki BR Piñata Dragon revision 445021:61 (lootcomum), Oteryn median tools/content-schema/monster-authoring/samples/ctgap-crea-a/albino_dragon.json:560, docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:1204"
+  },
+  {
+   "after": [
+    [
+     1,
+     9,
+     160256
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.ratmiral_blackwhiskers",
+   "item": "oteryn:item.tibia.i49271",
+   "source": "Transcendence Potion: Canary 47dfd51f data-otservbr-global/monster/quests/a_pirates_tail_quest/ratmiral_blackwhiskers.lua:87, tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:879 (Loot Statistics line 16), docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5778. Retain the approved roll under the client ID."
+  },
+  {
+   "after": [],
+   "before": [
+    [
+     1,
+     9,
+     160256
+    ]
+   ],
+   "creature": "oteryn:creature.ratmiral_blackwhiskers",
+   "item": "oteryn:item.tibia.i51302",
+   "source": "Transcendence Potion: Canary 47dfd51f data-otservbr-global/monster/quests/a_pirates_tail_quest/ratmiral_blackwhiskers.lua:87, tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:879 (Loot Statistics line 16), docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5778. Retain the approved roll under the client ID."
   },
   {
    "after": [
@@ -3100,6 +3152,58 @@
    "creature": "oteryn:creature.sugar_daddy",
    "item": "oteryn:item.tibia.i48114",
    "source": "tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:290 Loot Statistics:Sugar Daddy:22 (2/546), docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5583"
+  },
+  {
+   "after": [
+    [
+     1,
+     8,
+     83333
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.tentugly_s_head",
+   "item": "oteryn:item.tibia.i49271",
+   "source": "Transcendence Potion: Canary 47dfd51f data-otservbr-global/monster/quests/a_pirates_tail_quest/tentuglys_head.lua:74, tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:880 (Loot Statistics line 17), docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5778. Retain the approved roll under the client ID."
+  },
+  {
+   "after": [],
+   "before": [
+    [
+     1,
+     8,
+     83333
+    ]
+   ],
+   "creature": "oteryn:creature.tentugly_s_head",
+   "item": "oteryn:item.tibia.i51302",
+   "source": "Transcendence Potion: Canary 47dfd51f data-otservbr-global/monster/quests/a_pirates_tail_quest/tentuglys_head.lua:74, tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:880 (Loot Statistics line 17), docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5778. Retain the approved roll under the client ID."
+  },
+  {
+   "after": [
+    [
+     4,
+     15,
+     120000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.the_dread_maiden",
+   "item": "oteryn:item.tibia.i49271",
+   "source": "Transcendence Potion: Canary 47dfd51f data-otservbr-global/monster/quests/feaster_of_souls/the_dread_maiden.lua:89, tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:1008 (Loot Statistics line 22), docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5778. Retain the approved roll under the client ID."
+  },
+  {
+   "after": [],
+   "before": [
+    [
+     4,
+     15,
+     120000
+    ]
+   ],
+   "creature": "oteryn:creature.the_dread_maiden",
+   "item": "oteryn:item.tibia.i51302",
+   "source": "Transcendence Potion: Canary 47dfd51f data-otservbr-global/monster/quests/feaster_of_souls/the_dread_maiden.lua:89, tools/content-schema/monster-authoring/samples/wiki-population-2026-09-27.json:1008 (Loot Statistics line 22), docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5778. Retain the approved roll under the client ID."
   },
   {
    "after": [

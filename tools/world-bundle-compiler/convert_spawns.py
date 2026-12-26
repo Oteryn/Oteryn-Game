@@ -180,14 +180,6 @@ def dump(value) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-# These points require the donor's shared Cobra Flask spawn effect or faction
-# targeting between world actors. Keep their exact positions in the capture.
-DELTA_HELD = {
-    "cobra assassin",
-    "cobra scout",
-    "quara kindler",
-    "rootthing conservator",
-}
 DELTA_FIXED_BOSSES = {"adlerauge", "clavius", "gorga", "michael the stalwart"}
 
 
@@ -313,7 +305,7 @@ def crystal_capture():
 def crystal_delta(known):
     raw = DELTA.read_bytes()
     capture = crystal_capture()
-    records, unsupported = [], []
+    records = []
     for group in capture["groups"]:
         cx, cy, cz = group["centre"]
         key = f"oteryn:spawn.crystal_201189f8.g{group['group']:05d}"
@@ -330,18 +322,11 @@ def crystal_delta(known):
                 "creature": creature,
                 "direction": DIRECTIONS[str(row["direction"])],
             }
-            # The donor XML owns world points with a respawn. Script ownership
-            # applies only to script-created points outside this capture.
-            if name in DELTA_HELD:
-                unsupported.append(
-                    {
-                        "source": key,
-                        "source_point_ordinal": row["point"],
-                        "point": {**point, "respawn_ms": seconds * 1000},
-                        "reason": "unsupported-source-behavior",
-                    }
-                )
-                continue
+            # Crystal 201189f8 data-global/world/world-monster.xml:8077,
+            # 13436,13441,13456,13462. The map owns these respawn clocks
+            # even though the creatures also bind the Cobra Bastion encounter.
+            if name in {"cobra assassin", "cobra scout"}:
+                point["owner"] = "World"
             if creature not in known:
                 sys.exit(f"{key}: `{name}` is not an admitted creature definition")
             if name in DELTA_FIXED_BOSSES:
@@ -381,7 +366,9 @@ def crystal_delta(known):
         (f"oteryn:creature.{slug(row['name'])}", tuple(row["cell"]))
         for row in removed["points"]
     )
-    return records, unsupported, provenance, removals
+    return records, provenance, removals
+
+
 def reconcile_cells(records, evidence):
     """Keep each original spawn and apply only the reviewed coordinate corrections."""
     moves = {}
@@ -670,7 +657,7 @@ def convert(xml: bytes) -> dict[str, str]:
     held_records = held_input["records"]
     held = {r["source_group_ordinal"] for r in held_records}
     known, seen, records = creature_keys(), {}, []
-    delta, unsupported, delta_source, removals = crystal_delta(known)
+    delta, delta_source, removals = crystal_delta(known)
     boss_keys = set()
     for path in sorted(CREATURES.glob("creatures-*.json")):
         for record in json.loads(path.read_text())["records"]:
@@ -940,7 +927,7 @@ def convert(xml: bytes) -> dict[str, str]:
         {
             "coordinate_frame": FRAME,
             "family": "Unsupported.Spawn.Point",
-            "records": unsupported,
+            "records": [],
         }
     )
     ward_name = "spawns-inquisition-wards.json"
@@ -1031,7 +1018,7 @@ def convert(xml: bytes) -> dict[str, str]:
             "source": SOURCE,
             "unsupported_crystal_delta": {
                 "path": f"content/world/spawns/{unsupported_name}",
-                "point_count": len(unsupported),
+                "point_count": 0,
                 "sha256": hashlib.sha256(
                     (files[unsupported_name] + "\n").encode()
                 ).hexdigest(),
