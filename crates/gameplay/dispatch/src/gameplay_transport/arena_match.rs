@@ -14,31 +14,6 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-impl super::quest_admission::QuestSession {
-    pub(super) fn publish_arena_journal(&mut self, action: A, result: &wire::ArenaResult) {
-        let paid_rank = if action == A::Enter && result.disposition == D::Applied {
-            result.state.active_rank
-        } else {
-            0
-        };
-        self.publish_arena_progress(paid_rank, result.state.completed_rank);
-    }
-
-    fn publish_arena_progress(&mut self, paid_rank: u8, completed_rank: u8) {
-        if self
-            .copy
-            .as_mut()
-            .is_some_and(|copy| copy.observe_arena_journal(paid_rank, completed_rank))
-        {
-            if let Some(version) = self.version.checked_add(1) {
-                self.version = version;
-            } else {
-                self.copy = None;
-            }
-        }
-    }
-}
-
 #[path = "arena_match/death_poll.rs"]
 mod death_poll;
 #[path = "arena_match/departure_poll.rs"]
