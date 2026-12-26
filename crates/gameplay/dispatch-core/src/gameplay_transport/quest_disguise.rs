@@ -3,6 +3,7 @@
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::domain::appearance::AppearanceContent;
 use crate::domain::appearance::AppearanceSelection;
+use oteryn_gameplay_items::novelty_items;
 
 /// Resolve the kit's authored colours against the Creature and palette in the active generation.
 pub fn carried_disguise_selection(
@@ -26,4 +27,25 @@ pub fn carried_disguise_selection(
     selection.addons = 0;
     selection.mount_key = None;
     Some(selection)
+}
+
+pub fn qualified_carried_disguise(
+    native: &NativeGameplayState,
+    look_type: u32,
+    selection: &AppearanceSelection<String>,
+) -> bool {
+    novelty_items::rules().is_some_and(|rules| {
+        rules.iter().flat_map(|rule| &rule.costumes).any(|costume| {
+            costume.look_type == look_type
+                && costume.colours == Some(selection.colours)
+                && carried_disguise_selection(
+                    native,
+                    &costume.monster,
+                    look_type,
+                    selection.colours,
+                )
+                .as_ref()
+                    == Some(selection)
+        })
+    })
 }

@@ -170,7 +170,7 @@ const INVENTORY: &[Worker] = &[
         name: "kill and task rewards",
         owner: "task_board_lane_after_kills",
         source: "crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs",
-        line: 1862,
+        line: 1841,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/task_reward_worker_liveness.rs",
             "task_reward_worker_discards_stale_lease_and_settles_current_death",
@@ -375,7 +375,7 @@ const INVENTORY: &[Worker] = &[
         name: "drain elemental altar boss unit",
         owner: "drain_elemental_altar_boss_unit",
         source: "crates/gameplay/dispatch/src/gameplay_transport/loop_move/elemental_arrival.rs",
-        line: 20,
+        line: 19,
         case: None,
         finding: "",
     },

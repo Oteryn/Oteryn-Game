@@ -24,11 +24,8 @@ use std::sync::{Mutex, PoisonError};
 use tokio::time::Instant;
 
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::QuickLooted;
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::{PLANS, SAVED_WITHIN, entry_of};
 
-/// How often one use is planned again because the carried items moved under it.
-pub(in crate::gameplay_transport) const PLANS: usize = 4;
-/// How long an action waits for the save of the actions before it. As one attempt of a save.
-pub(in crate::gameplay_transport) const SAVED_WITHIN: Duration = Duration::from_secs(5);
 /// How long the world bonuses of potions stand, and when they are too old to be used.
 const BONUS_FRESH: Duration = Duration::from_secs(30);
 const BONUS_LIMIT: Duration = Duration::from_secs(120);
@@ -148,20 +145,6 @@ enum Class<'a> {
     Food(Effect),
     Potion(&'a crate::content::ReferenceItemPotion),
     Fluid(u8),
-}
-
-/// An item in a carried bag, at any depth. A worn item is not found.
-pub(in crate::gameplay_transport) fn entry_of(
-    carried: &ItemUseInventory,
-    id: [u8; 16],
-) -> Option<&InventoryItem> {
-    carried
-        .backpack
-        .iter()
-        .flat_map(|backpack| &backpack.entries)
-        .chain(carried.nested.iter().map(|(_, entry)| entry))
-        .map(|entry| &entry.item)
-        .find(|item| item.item_instance_id == id)
 }
 
 /// `None` leaves the item to its own owner. As `use_backpack_consumable_impl`, which goes

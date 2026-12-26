@@ -23,6 +23,7 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::{
     MovementWitness, movement_failure, player_bundle_doors, unmoved_step_at_deadline,
 };
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::StepDrainError;
 pub(super) mod underwater_drown;
 
 #[cfg(test)]
@@ -179,15 +180,6 @@ pub(super) enum StepCallback {
     Cyclopedia,
     Speed,
     Done,
-}
-
-/// Why a pending STEP publication was not drained. Its phase stays pending either way.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum StepDrainError {
-    /// A guarded phase met a busy holder; retry outside the lane through the FIFO.
-    HolderBusy(super::HolderBusy),
-    /// Another drain is active, or the step's owner state is unavailable.
-    Unavailable,
 }
 
 enum StepDrainResult {

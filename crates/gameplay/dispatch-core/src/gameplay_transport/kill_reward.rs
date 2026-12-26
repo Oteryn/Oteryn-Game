@@ -1,5 +1,7 @@
 //! Core part of `gameplay_transport::kill_reward`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use crate::content::creature_reward::CreatureRewardTable;
+use crate::gameplay_transport::creature_death::DeathScene;
 pub mod boss_reward_contribution;
 pub mod list_experience;
 pub mod loot_notice;
@@ -2186,4 +2188,26 @@ pub enum DrainOutcome {
     Drained,
     /// An entry's outcome is unknown or its MINTs wait for capacity; it stays queued.
     Deferred,
+}
+
+/// Where a lethal arm appends: the Channel's queue and the active generation's reward rows.
+#[derive(Clone, Copy)]
+pub struct KillSink<'a> {
+    pub prey: Option<&'a crate::gameplay_transport::actor_spell::ChannelSpellStates>,
+    pub activity: &'a [oteryn_gameplay_social_rules::shared_experience::SharedExperienceActivity],
+    pub queue: &'a KillSettlementQueue,
+    pub rewards: &'a CreatureRewardTable,
+    /// The imported Charm catalogue the loot owner's Gut Charm resolves in (W22b).
+    pub charms: Option<&'a crate::content::charm_source::CanonicalCharmCatalogue>,
+}
+
+impl KillSink<'_> {
+    /// The scene of one subscriber call; `runtime` is lent for that call only.
+    pub fn scene<'r>(&'r self, runtime: &'r mut ChannelRuntimeV1) -> DeathScene<'r> {
+        DeathScene {
+            runtime,
+            queue: self.queue,
+            states: self.prey,
+        }
+    }
 }

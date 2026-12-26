@@ -1,10 +1,7 @@
 //! Cosmetic projection consumes only a fenced Quest copy and this generation's Creature policy.
 use super::{ComposedFreshAdmission, GameSessionId};
-use crate::content::native_gameplay::NativeGameplayState;
-use crate::domain::appearance::AppearanceSelection;
-use oteryn_gameplay_items::novelty_items;
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_disguise::carried_disguise_selection;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_disguise::qualified_carried_disguise;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn refresh_quest_disguise(&self, session: GameSessionId) -> bool {
@@ -119,25 +116,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => true,
         }
     }
-}
-
-pub(super) fn qualified_carried_disguise(
-    native: &NativeGameplayState,
-    look_type: u32,
-    selection: &AppearanceSelection<String>,
-) -> bool {
-    novelty_items::rules().is_some_and(|rules| {
-        rules.iter().flat_map(|rule| &rule.costumes).any(|costume| {
-            costume.look_type == look_type
-                && costume.colours == Some(selection.colours)
-                && carried_disguise_selection(
-                    native,
-                    &costume.monster,
-                    look_type,
-                    selection.colours,
-                )
-                .as_ref()
-                    == Some(selection)
-        })
-    })
 }

@@ -5,6 +5,7 @@ pub mod dreamer_puzzles;
 pub mod encounter;
 pub mod live_targets;
 pub mod maior;
+pub mod make_believe;
 pub mod party_transfer;
 pub mod personal_encounter;
 pub mod phosphorus;
