@@ -208,10 +208,39 @@ mod tests;
 pub const ITEM_LOOK_COMMANDS_PER_SECOND: usize = 10;
 
 /// Crystal spellbook.lua:54.
-const SPELLBOOK_ITEM_IDS: [u16; 19] = [
-    3059, 6120, 8072, 8073, 8074, 8075, 8076, 8090, 11691, 14769, 16107, 20088, 21400, 22755,
-    25699, 29431, 20089, 20090, 34153,
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ItemLookContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    spellbook_item_ids: [u16; 19],
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SPELLBOOK_ITEM_IDS_CONTENT: std::sync::LazyLock<ItemLookContent> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../../../../content/items/spellbooks.json"))
+            .expect("invalid item look content")
+    });
+
+#[test]
+fn item_look_content_invariants() {
+    assert_eq!(SPELLBOOK_ITEM_IDS_CONTENT.spellbook_item_ids.len(), 19);
+    assert!(
+        SPELLBOOK_ITEM_IDS_CONTENT
+            .spellbook_item_ids
+            .iter()
+            .enumerate()
+            .all(
+                |(i, row)| !SPELLBOOK_ITEM_IDS_CONTENT.spellbook_item_ids[..i]
+                    .iter()
+                    .any(|prior| prior == row)
+            )
+    );
+}
+
+static SPELLBOOK_ITEM_IDS: std::sync::LazyLock<&[u16]> =
+    std::sync::LazyLock::new(|| &SPELLBOOK_ITEM_IDS_CONTENT.spellbook_item_ids);
 
 pub(super) fn is_spellbook(production_key: &str) -> bool {
     production_key

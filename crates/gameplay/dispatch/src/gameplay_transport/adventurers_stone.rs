@@ -12,30 +12,29 @@ use std::sync::Mutex;
 
 // Crystal 201189f8 data-global/scripts/actions/adventurers_guild/adventurers_stone.lua:5-22,96.
 // Tibia Fandom, Adventurer's Stone: use from a city temple. Depot use is disabled.
-const ARRIVAL: MovementLocalPosition = MovementLocalPosition {
-    x: 32210,
-    y: 32300,
-    floor: 6,
-};
-pub(super) const TEMPLES: [(u32, i16, [i32; 4]); 17] = [
-    (5, 7, [32727, 31632, 32736, 31639]),
-    (6, 7, [32358, 31777, 32364, 31787]),
-    (7, 11, [32642, 31921, 32656, 31929]),
-    (8, 7, [32365, 32231, 32374, 32243]),
-    (9, 7, [32953, 32072, 32963, 32081]),
-    (10, 8, [33188, 32844, 33201, 32857]),
-    (11, 8, [33208, 31803, 33225, 31819]),
-    (12, 11, [33018, 31514, 33032, 31531]),
-    (13, 1, [33210, 32450, 33217, 32457]),
-    (14, 7, [32313, 32818, 32322, 32830]),
-    (15, 7, [32590, 32740, 32600, 32750]),
-    (16, 7, [32209, 31130, 32215, 31136]),
-    (17, 7, [32785, 31275, 32789, 31279]),
-    (18, 9, [33444, 31313, 33452, 31324]),
-    (20, 6, [33586, 31895, 33602, 31902]),
-    (21, 6, [33510, 32360, 33516, 32365]),
-    (22, 5, [33916, 31474, 33926, 31480]),
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AdventurersStoneContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    arrival: (i32, i32, i16),
+    temples: [(u32, i16, [i32; 4]); 17],
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static STONE: std::sync::LazyLock<AdventurersStoneContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/movement/adventurers-stone.json"
+    ))
+    .expect("invalid adventurers stone content")
+});
+
+#[test]
+fn adventurers_stone_content_invariants() {
+    assert_eq!(STONE.temples.len(), 17);
+    assert!(STONE.temples.windows(2).all(|w| w[0].0 < w[1].0));
+}
+
 // Pinned donor doNotTeleport, lines 48-58, with only temple admission enabled.
 const REFUSAL: &str =
     "Try to move more to the center of a temple to use the spiritual energy for a teleport.";
@@ -209,14 +208,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     z: i32::from(at.floor),
                 },
             );
-            let town = TEMPLES
-                .iter()
-                .find_map(|&(town, floor, [left, top, right, bottom])| {
-                    (floor == at.floor
-                        && (left..=right).contains(&at.x)
-                        && (top..=bottom).contains(&at.y))
-                    .then_some(town)
-                });
+            let town =
+                STONE
+                    .temples
+                    .iter()
+                    .find_map(|&(town, floor, [left, top, right, bottom])| {
+                        (floor == at.floor
+                            && (left..=right).contains(&at.x)
+                            && (top..=bottom).contains(&at.y))
+                        .then_some(town)
+                    });
             if fight.pve_in_fight_until.is_some()
                 || super::pvp_live::logout_blocked(&states, actor, session, self.owner_now())
                 || super::pvp_live::pz_blocked(&states, actor, session, self.owner_now())
@@ -245,7 +246,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fence,
                     command: CommandRef::new(session, id),
                     expected,
-                    destination: ARRIVAL,
+                    destination: MovementLocalPosition {
+                        x: STONE.arrival.0,
+                        y: STONE.arrival.1,
+                        floor: STONE.arrival.2,
+                    },
                     travel: GuildStoneTravel::Enter { item, town },
                 },
             )
