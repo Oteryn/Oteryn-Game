@@ -306,7 +306,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) fn report_missing_final_position(missing: Option<&'static str>) {
-        AdmissionOwners::report_missing_final_position(missing)
+        super::AdmissionOwners::report_missing_final_position(missing)
     }
 
     /// §3.3: the durable position of a new runtime actor, read under `fence` before the

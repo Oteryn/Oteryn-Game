@@ -195,8 +195,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         prepared: &PreparedPvpTarget,
         write: PvpSwingWrite<'_>,
     ) -> impl std::future::Future<Output = Result<bool, DurabilityError>> {
-        self.combat()
-            .commit_pvp_swing(window, room, prepared, write)
+        async move {
+            self.combat()
+                .commit_pvp_swing(window, room, prepared, write)
+                .await
+        }
     }
 
     pub(super) fn settle_pvp_swing(

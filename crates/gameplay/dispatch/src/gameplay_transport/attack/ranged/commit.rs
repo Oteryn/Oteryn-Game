@@ -376,7 +376,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (Vec::new(), ShotImpact::Ordinary),
             );
         }
-        let unit = held.and_then(|fence| self.unit_in_memory(room, content, staged, &fence));
+        let unit = held.and_then(|fence| self.combat().unit_in_memory(room, content, staged, &fence));
         if let Some(fence) = held
             && let Some(decided) = self
                 .decide_shot_from_memory(
