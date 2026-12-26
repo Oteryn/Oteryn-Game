@@ -46,8 +46,8 @@ pub(in crate::durability) fn check(value: &OneItemTimedRepairV1) -> Result<(), A
         || value.placement_ordinal == 0
         || from.family != "Item"
         || to.family != "Item"
-        || from.production_key != "oteryn:item.tibia.i6530"
-        || to.production_key != "oteryn:item.tibia.i6529"
+        || from.production_key != super::purchase_cause::PRICES.broken
+        || to.production_key != super::purchase_cause::PRICES.repaired
         || from.revision_ref.is_empty()
         || to.revision_ref.is_empty()
         || row_before.revision.checked_add(1) != Some(row_after.revision)

@@ -1,0 +1,86 @@
+{
+  "reveal": [
+    125000,
+    1000000,
+    6000000
+  ],
+  "switch_domain": [
+    125000,
+    250000,
+    500000
+  ],
+  "grade_up": [
+    2000000,
+    5000000,
+    30000000,
+    12000000,
+    75000000
+  ],
+  "reshape": [
+    125000,
+    1000000,
+    5000000
+  ],
+  "talisman": 5000,
+  "repair": 10000,
+  "broken": "oteryn:item.tibia.i6530",
+  "repaired": "oteryn:item.tibia.i6529",
+  "reshape_materials": [
+    [
+      1,
+      0,
+      1,
+      "oteryn:item.tibia.i46625"
+    ],
+    [
+      2,
+      1,
+      2,
+      "oteryn:item.tibia.i46625"
+    ],
+    [
+      3,
+      2,
+      3,
+      "oteryn:item.tibia.i46626"
+    ]
+  ],
+  "grade_up_materials": [
+    [
+      "Basic",
+      0,
+      5,
+      "oteryn:item.tibia.i46625"
+    ],
+    [
+      "Basic",
+      1,
+      15,
+      "oteryn:item.tibia.i46625"
+    ],
+    [
+      "Basic",
+      2,
+      30,
+      "oteryn:item.tibia.i46625"
+    ],
+    [
+      "Supreme",
+      1,
+      5,
+      "oteryn:item.tibia.i46626"
+    ],
+    [
+      "Supreme",
+      3,
+      15,
+      "oteryn:item.tibia.i46626"
+    ],
+    [
+      "Supreme",
+      4,
+      30,
+      "oteryn:item.tibia.i46626"
+    ]
+  ]
+}

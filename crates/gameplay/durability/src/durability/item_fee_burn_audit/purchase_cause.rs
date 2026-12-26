@@ -59,7 +59,7 @@ pub(super) fn check(value: &OneItemFeeBurnV1) -> Result<(), AuditError> {
                 && (value.fee_gold_units + 500000).is_multiple_of(300000) => check_uuid_v7(&cause.occurrence),
         Some(FeeBurnCauseV1::TaskBoardTalisman(cause))
             if cause.service_key == "oteryn:taskboard.talisman"
-                && value.fee_gold_units == 5_000 =>
+                && value.fee_gold_units == PRICES.talisman =>
         {
             check_uuid_v7(&cause.occurrence)
         }
@@ -96,7 +96,7 @@ pub(super) fn check(value: &OneItemFeeBurnV1) -> Result<(), AuditError> {
             check_uuid_v7(&cause.occurrence)
         }
         Some(FeeBurnCauseV1::NpcRepair(repair))
-            if value.fee_gold_units == 10_000
+            if value.fee_gold_units == PRICES.repair
                 && value.lines.len() <= 19
                 && repair.before.as_ref().is_some_and(|item| {
                     item.world_id == value.world_id
@@ -170,15 +170,46 @@ pub(super) fn check(value: &OneItemFeeBurnV1) -> Result<(), AuditError> {
             check_uuid_v7(&cause.occurrence)
         }
         Some(FeeBurnCauseV1::GemReveal(cause))
-            if cause.service_key == "oteryn:atelier.reveal" && [125_000, 1_000_000, 6_000_000].contains(&value.fee_gold_units) => atelier_cause::check(cause,value,"Reveal"),
+            if cause.service_key == "oteryn:atelier.reveal" && PRICES.reveal.contains(&value.fee_gold_units) => atelier_cause::check(cause,value,"Reveal"),
         Some(FeeBurnCauseV1::GemSwitchDomain(cause))
-            if cause.service_key == "oteryn:atelier.switch_domain" && [125_000, 250_000, 500_000].contains(&value.fee_gold_units) => atelier_cause::check_switch(cause,value),
+            if cause.service_key == "oteryn:atelier.switch_domain" && PRICES.switch_domain.contains(&value.fee_gold_units) => atelier_cause::check_switch(cause,value),
         Some(FeeBurnCauseV1::GemGradeUp(cause))
-            if cause.service_key == "oteryn:atelier.grade_up" && [2_000_000, 5_000_000, 30_000_000, 12_000_000, 75_000_000].contains(&value.fee_gold_units) => atelier_cause::check(cause,value,"GradeUp"),
+            if cause.service_key == "oteryn:atelier.grade_up" && PRICES.grade_up.contains(&value.fee_gold_units) => atelier_cause::check(cause,value,"GradeUp"),
         Some(FeeBurnCauseV1::GemReshape(cause))
-            if cause.service_key == "oteryn:atelier.reshape" && [125_000, 1_000_000, 5_000_000].contains(&value.fee_gold_units) => atelier_cause::check(cause,value,"Reshape"),
+            if cause.service_key == "oteryn:atelier.reshape" && PRICES.reshape.contains(&value.fee_gold_units) => atelier_cause::check(cause,value,"Reshape"),
         _ => Err(AuditError::InvalidInput),
     }
+}
+
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PurchaseFees {
+    pub(super) reveal: [u64; 3],
+    switch_domain: [u64; 3],
+    pub(super) grade_up: [u64; 5],
+    pub(super) reshape: [u64; 3],
+    talisman: u64,
+    repair: u64,
+    pub(super) broken: &'static str,
+    pub(super) repaired: &'static str,
+    // Selector, price index, fragment count and fragment item.
+    pub(super) reshape_materials: [(u64, usize, u64, &'static str); 3],
+    pub(super) grade_up_materials: [(&'static str, usize, u64, &'static str); 6],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(super) static PRICES: std::sync::LazyLock<PurchaseFees> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/services/crafting/purchase-fees.json"))
+        .expect("invalid services/crafting/purchase-fees.json")
+});
+
+#[test]
+fn loads_prices() {
+    assert!(PRICES.reshape_materials.iter().all(|row| row.1 < PRICES.reshape.len())
+        && PRICES.grade_up_materials.iter().all(|row| row.1 < PRICES.grade_up.len())
+        && PRICES.broken != PRICES.repaired);
 }
 
 #[cfg(test)]
