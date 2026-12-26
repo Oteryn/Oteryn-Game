@@ -33,6 +33,9 @@ mod endurance;
 pub(super) use encounter::room_contains;
 pub(super) mod erayo;
 mod execute;
+mod fireworks;
+mod fuses;
+mod gathering;
 mod goblin_elevator;
 mod ground_stack;
 pub(super) mod maior;
@@ -41,6 +44,7 @@ pub(super) use make_believe::CARGO_CRATE_DISGUISE;
 mod mead;
 pub(super) mod monsters;
 mod mummy;
+mod nearby_credit;
 #[cfg(test)]
 mod owner_tests;
 mod paid_projection;
@@ -69,6 +73,7 @@ pub(super) use shared_gate::TIMED_GATE_READ;
 mod shared_latch;
 mod soul_war_reward;
 mod source_transforms;
+mod staged_death;
 pub(super) mod startup_transforms;
 mod survey;
 mod target_range;
@@ -196,6 +201,8 @@ pub(super) struct PendingCallbacks {
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
     endurance: std::sync::Mutex<endurance::Trials>,
     target_lanes: std::sync::Mutex<target_range::Lanes>,
+    fuses: std::sync::Mutex<fuses::Fuses>,
+    fireworks: std::sync::Mutex<fireworks::Fireworks>,
     shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
     gong: std::sync::Mutex<make_believe::GongPulses>,
     source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,
@@ -3295,6 +3302,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             result
         })
         .await;
+        if result == UseDisposition::Committed {
+            self.credit_players_nearby(callback, resolved.pos, actor, command)
+                .await;
+            self.light_fuse(callback, actor, command);
+        }
         Some(UseOutcome {
             disposition: result,
             ..UseOutcome::rejected()
@@ -3596,7 +3608,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         self.step_demon_helmet_plates(actor, session, origin, entered)
             .await;
-        entered
+        self.step_gathering(actor, session, origin, entered).await
     }
 
     #[allow(
@@ -3645,6 +3657,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .filter(move |c| {
                             c.actor_kind == world_callbacks::ActorKind::Player
                                 && c.trigger == trigger
+                                && c.effects.gathering.is_none()
+                                && c.effects.blast_room.is_none()
                                 && self.calendar_admits(c)
                                 && c.sources
                                     .iter()
@@ -4249,6 +4263,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
             }
             self.apply_spike_transform(callback, result, session).await;
+            if result == UseDisposition::Committed
+                && let Some(home) = self.staged_death(map, callback, actor, session).await
+            {
+                final_position = Some(home);
+            }
             (result, optional_pvp, final_position, gate_failure_message)
         };
         let operation = encounter::STEP_ORIGIN.scope(Some(origin.position()), operation);

@@ -15,6 +15,7 @@ pub(super) use blocking::BlockedStepLog;
 pub(super) mod monster_trap;
 pub(super) mod special_movement;
 mod step_in_effect;
+pub(super) mod tile_mechanics;
 use special_movement::DoorClose;
 pub(super) use special_movement::door_step_out_destination;
 pub(super) mod underwater_drown;
@@ -2312,7 +2313,7 @@ impl channel_states::ChannelSessionStates {
     ) -> bool {
         use crate::map::door::DoorEntryRequirement;
         match requirement {
-            DoorEntryRequirement::MissingAction => false,
+            DoorEntryRequirement::MissingAction | DoorEntryRequirement::WalkBack => false,
             DoorEntryRequirement::Level(required) => level.is_some_and(|level| level >= required),
             DoorEntryRequirement::Storage(action) => self.door_storage_met(session, action),
         }

@@ -907,7 +907,11 @@ pub(super) async fn run(
             runtime,
             &mut states.native_self_heals,
             &mut states.native_self_heal_content,
-            native,
+            &source_heals::DefenceTurn {
+                native,
+                room,
+                now: execution_now,
+            },
             &proposals,
         );
         pending.finish_heals();

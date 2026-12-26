@@ -117,7 +117,10 @@ mod per_use_reward;
 pub mod personal_trial;
 pub mod phase;
 mod puzzle;
-pub use puzzle::{EjectPlayers, MAX_SWAP_ITEMS, MAX_SWAP_TILES, SwapTile, TimedSwap};
+pub use puzzle::{
+    BlastRoom, EjectPlayers, FUSE_ITEMS, FuseItem, Gathering, GatheringStation, MAX_SWAP_ITEMS,
+    MAX_SWAP_TILES, StagedDeath, SwapTile, TimedSwap,
+};
 #[cfg(test)]
 mod puzzle_tests;
 #[cfg(test)]
@@ -1897,6 +1900,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                     && !harm::separate_bands(peer, callback)
                     && !target_range::separate_targets(peer, callback)
                     && !phase::exclusive(peer, callback)
+                    && !puzzle::distinct_forms(peer, callback)
                     && !civic_alternatives(peer, callback)
                     && !phase::disjoint(peer, callback)
                     && !phase::hoard_reentry_pair(peer, callback)

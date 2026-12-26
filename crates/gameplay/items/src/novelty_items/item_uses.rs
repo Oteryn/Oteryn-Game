@@ -5,7 +5,8 @@
 //! first roll and a consumed item never exists beside its product.
 use super::{
     AchievementProgress, GroundEffect, NativeGameplayState, NoveltyCue, NoveltyEffects,
-    NoveltyKind, NoveltyPlan, NoveltyRule, TimedOutput, TypedDefinitionRef,
+    NoveltyKind, NoveltyPlan, NoveltyRule, PersonalChange, PersonalCooldown, PersonalUse,
+    TimedOutput, TypedDefinitionRef, WornUse, fireworks,
 };
 use oteryn_gameplay_content::content::ReferenceItemField;
 use std::sync::OnceLock;
@@ -14,8 +15,14 @@ pub(super) type Cue = (&'static str, u16);
 
 const LOSE_ENERGY: Cue = ("canary.appearance:effect/loseenergy", 2);
 const POFF: Cue = ("canary.appearance:effect/poff", 3);
+const EXPLOSION_HIT: Cue = ("canary.appearance:effect/explosionhit", 6);
+const FIRE_AREA: Cue = ("canary.appearance:effect/firearea", 7);
+const MAGIC_BLUE: Cue = ("canary.appearance:effect/magic-blue", 13);
 const MAGIC_RED: Cue = ("canary.appearance:effect/magic-red", 14);
+const MAGIC_GREEN: Cue = ("canary.appearance:effect/magic-green", 15);
 const SOUND_YELLOW: Cue = ("canary.appearance:effect/sound-yellow", 22);
+
+const DAY_MS: u64 = 86_400_000;
 
 /// What becomes of the used item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +48,35 @@ struct Outcome {
     achievement: Option<&'static str>,
     progress: Option<(&'static str, u32)>,
     blessing: Option<&'static str>,
+    damage: Option<u32>,
+    change: Option<PersonalChange>,
+    /// Key, milliseconds and the text of a use that comes too early.
+    cooldown: Option<(&'static str, u64, Option<&'static str>)>,
+    /// Slot and the text of a use from elsewhere.
+    worn: Option<(u8, Option<&'static str>)>,
+    /// A text for the user alone, beside a public `speech`.
+    notice: Option<&'static str>,
+}
+
+impl Outcome {
+    fn personal(&self) -> Option<PersonalUse> {
+        let personal = PersonalUse {
+            change: self.change,
+            cooldown: self
+                .cooldown
+                .map(|(key, duration_ms, waiting)| PersonalCooldown {
+                    key: key.into(),
+                    duration_ms,
+                    waiting: waiting.map(str::to_owned),
+                }),
+            worn: self.worn.map(|(slot, elsewhere)| WornUse {
+                slot,
+                elsewhere: elsewhere.map(str::to_owned),
+            }),
+            notice: self.notice.map(str::to_owned),
+        };
+        (personal != PersonalUse::default()).then_some(personal)
+    }
 }
 
 const NOTHING: Outcome = Outcome {
@@ -52,6 +88,11 @@ const NOTHING: Outcome = Outcome {
     achievement: None,
     progress: None,
     blessing: None,
+    damage: None,
+    change: None,
+    cooldown: None,
+    worn: None,
+    notice: None,
 };
 
 struct ItemUse {
@@ -95,8 +136,35 @@ fn doll(id: u32, active: Option<u32>, cue: Option<Cue>, phrases: &[&'static str]
     }
 }
 
+/// dolls.lua:15-22 and :123-133: this one coughs, burns and bites.
+fn burning_dragon() -> ItemUse {
+    let line = |speech, cue, damage| Outcome {
+        speech: Some(speech),
+        cue,
+        damage,
+        ..NOTHING
+    };
+    ItemUse {
+        outcomes: vec![
+            line("Fchhhhhh!", None, None),
+            line("Zchhhhhh!", None, None),
+            line("Grooaaaaar*cough*", Some(POFF), None),
+            line("Aaa... CHOO!", Some(FIRE_AREA), None),
+            line("You... will.... burn!!", Some(EXPLOSION_HIT), Some(1)),
+        ],
+        ..doll(6566, None, None, &[])
+    }
+}
+
 fn dolls() -> Vec<ItemUse> {
     vec![
+        burning_dragon(),
+        doll(
+            6387,
+            None,
+            Some(SOUND_YELLOW),
+            &["Merry Christmas |PLAYERNAME|."],
+        ),
         doll(5080, None, None, &["Hug me!"]),
         doll(
             5668,
@@ -396,13 +464,108 @@ fn blessing_charms() -> impl Iterator<Item = ItemUse> {
     })
 }
 
+/// pot_of_blackjack.lua:3-34. The donor removes the pot with its first gulp, so the count of
+/// the gulps that remain is never seen.
+fn pot_of_blackjack() -> ItemUse {
+    ItemUse {
+        id: 11_586,
+        donor: "data/scripts/actions/items/pot_of_blackjack.lua:3-34",
+        private: false,
+        outcomes: vec![Outcome {
+            fate: Fate::Removed,
+            cue: Some(MAGIC_RED),
+            speech: Some("Gulp."),
+            notice: Some("You take a gulp from the large bowl."),
+            change: Some(PersonalChange::Health(5000)),
+            cooldown: Some((
+                "special-foods",
+                600_000,
+                Some("You need to wait before using it again."),
+            )),
+            ..NOTHING
+        }],
+    }
+}
+
+/// ferumbras_amulet.lua:3-26. The donor turns the amulet into a spent one that has no time to
+/// come back, although its text names a recharge. Here the amulet stays and recharges in a day.
+fn ferumbras_amulet() -> ItemUse {
+    let spark = |change, speech| Outcome {
+        cue: Some(MAGIC_BLUE),
+        speech: Some(speech),
+        change: Some(change),
+        cooldown: Some((
+            "ferumbras-amulet",
+            DAY_MS,
+            Some("You are tired of the last use of the amulet, you must wait for the recharge."),
+        )),
+        worn: Some((2, Some("You need to equip the amulet to try use it."))),
+        ..NOTHING
+    };
+    ItemUse {
+        id: 22_767,
+        donor: "data/scripts/actions/items/ferumbras_amulet.lua:3-26",
+        private: true,
+        outcomes: vec![
+            spark(
+                PersonalChange::Health(1000),
+                "Magical sparks whirl around the amulet as you use it and you was healed.",
+            ),
+            spark(
+                PersonalChange::Mana(1000),
+                "Magical sparks whirl around the amulet as you use it and you was restored.",
+            ),
+        ],
+    }
+}
+
+/// claw_of_the_noxious_spawn.lua:12-32. The used claw of the donor rests for 86400 s after a
+/// curse and for 10 s after a cure; here the same claw rests, so no worn item changes.
+fn claw_of_the_noxious_spawn() -> ItemUse {
+    let claw = |weight, change, cue, rest_ms| Outcome {
+        weight,
+        cue: Some(cue),
+        change: Some(change),
+        cooldown: Some(("noxious-claw", rest_ms, None)),
+        worn: Some((9, None)),
+        ..NOTHING
+    };
+    ItemUse {
+        id: 9392,
+        donor: "data/scripts/actions/tools/claw_of_the_noxious_spawn.lua:12-32",
+        private: true,
+        outcomes: vec![
+            Outcome {
+                speech: Some("You are cursed by The Noxious Spawn!"),
+                achievement: Some("oteryn:achievement/cursed"),
+                ..claw(5, PersonalChange::Curse, MAGIC_RED, DAY_MS)
+            },
+            claw(95, PersonalChange::CurePoison, MAGIC_GREEN, 10_000),
+        ],
+    }
+}
+
 fn uses() -> &'static [ItemUse] {
     static USES: OnceLock<Vec<ItemUse>> = OnceLock::new();
     USES.get_or_init(|| {
         let mut uses = dolls();
         uses.extend([clay_lump(), piggy_bank()]);
+        uses.extend([
+            pot_of_blackjack(),
+            ferumbras_amulet(),
+            claw_of_the_noxious_spawn(),
+        ]);
         uses.extend(mana_keg());
         uses.extend(blessing_charms());
+        uses.extend(fireworks::ids().map(|id| ItemUse {
+            id,
+            donor: fireworks::DONOR,
+            private: false,
+            outcomes: vec![Outcome {
+                fate: Fate::Removed,
+                ..NOTHING
+            }],
+        }));
         // water_pipe.lua:3-8.
         uses.extend([2974, 2980, 21_323].map(|id| ItemUse {
             id,
@@ -526,6 +689,7 @@ pub(super) fn effects(
         achievement_progress: Vec::new(),
         timed_output: None,
         blessing: None,
+        personal: None,
     }
 }
 
@@ -542,7 +706,7 @@ pub(super) fn plan(
     let on_ground = ground.is_some();
     let build = || {
         let outcome = item.outcome(draw(196, item.sides())?)?;
-        if on_ground && outcome.gift.is_some() {
+        if (on_ground && outcome.gift.is_some()) || !fireworks::may_start(id, on_ground) {
             return None;
         }
         let (next, decay, consumed) = match outcome.fate {
@@ -577,6 +741,8 @@ pub(super) fn plan(
                 .collect(),
             timed_output: decay,
             blessing: outcome.blessing.map(str::to_owned),
+            damage: outcome.damage,
+            personal: outcome.personal(),
             ..effects(kind, id, item.donor, ground, outcome.cue)
         };
         Some(NoveltyPlan {

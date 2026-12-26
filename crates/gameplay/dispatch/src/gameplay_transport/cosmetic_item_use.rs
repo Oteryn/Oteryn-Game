@@ -261,6 +261,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 achievement_progress: Vec::new(),
                 timed_output: None,
                 blessing: None,
+                personal: None,
                 ground: None,
             };
             let (runtime, mut states) =

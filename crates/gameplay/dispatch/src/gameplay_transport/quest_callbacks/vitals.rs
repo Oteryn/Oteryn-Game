@@ -2,8 +2,13 @@
 use super::*;
 use crate::content::ReferenceResistanceKind;
 use crate::foundation::owner_timer::SemanticTimeMicros;
+use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
 use crate::player_lethal::PlayerHitKind;
-use oteryn_gameplay_quests::quest::step_hazards::{self, StepHazard};
+use oteryn_gameplay_domain::domain::condition::DotElement;
+use oteryn_gameplay_foundation::foundation::condition::{
+    ApplicationFacts, ConditionDefinition, DamageSchedule,
+};
+use oteryn_gameplay_quests::quest::step_hazards::{self, StepArming, StepHazard, StepPoison};
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
@@ -62,7 +67,7 @@ pub(in crate::gameplay_transport) fn hurt(
     let Some(raw) = draw(runtime, session, &[occurrence, b"damage"], bounds) else {
         return false;
     };
-    let (resistance, kind) = kinds(harm.element);
+    let (resistance, _) = kinds(harm.element);
     let damage = states
         .get(runtime, actor, session)
         .and_then(|state| state.equipped_element_protection(resistance))
@@ -70,16 +75,34 @@ pub(in crate::gameplay_transport) fn hurt(
             oteryn_gameplay_items::equipment_effects::apply_protection(raw, protection)
         })
         .unwrap_or(raw);
-    let Ok(damage) = u32::try_from(damage) else {
-        return false;
-    };
+    u32::try_from(damage).is_ok_and(|damage| {
+        take_life(
+            states,
+            runtime,
+            (actor, session),
+            harm.element,
+            damage,
+            now_us,
+        )
+    })
+}
+
+/// Takes exactly this life from one player, past every protection.
+pub(in crate::gameplay_transport) fn take_life(
+    states: &mut ChannelSpellStates,
+    runtime: &ChannelRuntimeV1,
+    (actor, session): (ExactActorRef, GameSessionId),
+    element: HarmElement,
+    damage: u32,
+    now_us: u64,
+) -> bool {
     states
         .apply_creature_damage_kind(
             runtime,
             actor,
             session,
             damage,
-            kind,
+            kinds(element).1,
             SemanticTimeMicros::from_micros(now_us),
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::None,
         )
@@ -174,22 +197,120 @@ fn strike(
         {
             continue;
         }
-        let harm = hazard.harm_for(vocation);
-        if hurt(
-            states,
-            runtime,
-            (actor, session),
-            harm,
-            &occurrence,
-            movement,
-        ) {
+        if hazard
+            .armed_by
+            .is_some_and(|arming| !armed(map, runtime, arming))
+        {
+            continue;
+        }
+        if let Some(harm) = hazard.harm_for(vocation)
+            && hurt(
+                states,
+                runtime,
+                (actor, session),
+                harm,
+                &occurrence,
+                movement,
+            )
+        {
             struck = true;
             if let Some(effect) = harm.effect {
                 map.facts.emit_movement_effect(at, effect);
             }
         }
+        if let Some(poison) = &hazard.poison {
+            struck |= infect(
+                states,
+                runtime,
+                (actor, session),
+                poison,
+                (&occurrence, movement),
+            );
+            if let Some(effect) = poison.effect {
+                map.facts.emit_movement_effect(at, effect);
+            }
+        }
+        for position in hazard.leaves.iter().flat_map(|leaves| &leaves.positions) {
+            let left = hazard.leaves.as_ref().map_or(0, |leaves| leaves.appearance);
+            struck |= map
+                .facts
+                .create_movement_item(tile(*position), left, 0, || true);
+        }
     }
     struck
+}
+
+/// Counts the ground, the objects and the creatures of the arming tile. Items that a player
+/// dropped there are not map objects and do not count.
+fn armed(map: &BundleMap, runtime: &ChannelRuntimeV1, arming: StepArming) -> bool {
+    let at = local(arming.position);
+    let Some(objects) = tile_entries(map, at).map(|tile| tile.entries.len()) else {
+        return false;
+    };
+    let creatures = runtime.positioned_actors_near(at, 0).map_or(0, |near| {
+        near.iter()
+            .filter(|(_, position, _)| position.position() == at)
+            .count()
+    });
+    objects + creatures == usize::from(arming.things)
+}
+
+/// Poisons one player as the donor's delayed condition does; a running poison is replaced.
+fn infect(
+    states: &mut ChannelSpellStates,
+    runtime: &ChannelRuntimeV1,
+    (actor, session): (ExactActorRef, GameSessionId),
+    poison: &StepPoison,
+    (occurrence, now_us): (&[u8], u64),
+) -> bool {
+    if states.is_dead(actor) {
+        return false;
+    }
+    let Some(definition) = ConditionDefinition::new_damage_schedule(
+        "environment.step_poison",
+        1,
+        DotElement::Poison,
+        DamageSchedule::Decreasing {
+            delayed: true,
+            minimum: poison.minimum,
+            maximum: poison.maximum,
+            initial: Some(poison.initial),
+            interval_ms: poison.interval_ms,
+        },
+    ) else {
+        return false;
+    };
+    let Some(current) = states.get(runtime, actor, session) else {
+        return false;
+    };
+    let digest = Sha256::new()
+        .chain_update(b"oteryn:step-poison:v1")
+        .chain_update(session.as_bytes())
+        .chain_update(occurrence)
+        .finalize();
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+    let facts = ApplicationFacts {
+        now: now_us,
+        base_speed: 1,
+        mana_shield_capacity: 0,
+        target_reentry_protected: false,
+        source_reentry_protected: false,
+        target_is_player: true,
+        decision_root: &root,
+        occurrence: DecisionOccurrenceId::from_bytes(bytes),
+    };
+    let mut next = current.clone();
+    let mut conditions = current.owned_conditions().clone();
+    conditions
+        .apply_forced_self_damage_schedule(&definition, &facts)
+        .is_ok()
+        && next
+            .apply_batch_conditions(current.owned_conditions(), &conditions)
+            .is_ok()
+        && next.advance_batch_revision().is_ok()
+        && states.commit(runtime, actor, session, next)
 }
 
 /// Keeps the drawn outcome when the rows of one source are bands of one draw. A repeated
@@ -228,6 +349,7 @@ mod tests {
     use crate::gameplay_transport::actor_spell::tests::{FACTS, runtime_with_player};
     use crate::map::boot::BundleCollisionIndexExt;
     use crate::map::boot::tests::door_world;
+    use oteryn_gameplay_domain::domain::condition::ConflictKey;
     use oteryn_simulation_determinism::SemanticTimeMicros;
 
     type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -369,6 +491,80 @@ mod tests {
             hits += u32::from(step(&rare, movement)? != 0);
         }
         assert!((15..=75).contains(&hits), "{hits}");
+        Ok(())
+    }
+
+    /// Crystal movements_enter_thalas_poison_tile.lua:1-7: fifty falling ticks, six seconds
+    /// apart, and no direct hit. trap_in_the_tree.lua:14: a wrong thing count springs nothing.
+    #[test]
+    fn a_poison_tile_only_poisons_and_a_disarmed_trap_is_harmless() -> TestResult<()> {
+        let world = door_world()?;
+        let mut world_id = [1; 16];
+        (world_id[6], world_id[8]) = (0x70, 0x80);
+        let room = crate::content::qualify_native_entry_room(WorldId::decode(&world_id)?)?;
+        let cells = world.movement_cells(room.movement_cells())?;
+        let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
+            return Err("bundle cells".into());
+        };
+        let (runtime, actor, session) = runtime_with_player(0x75);
+        let mut states = ChannelSpellStates::default();
+        states
+            .initialize(
+                &runtime,
+                actor,
+                session,
+                FACTS,
+                (0, 0),
+                SemanticTimeMicros::from_micros(0),
+            )
+            .ok_or("player")?;
+        let read = |states: &ChannelSpellStates| -> TestResult<_> {
+            let state = states.get(&runtime, actor, session).ok_or("player")?;
+            let poison = state
+                .owned_conditions()
+                .get(ConflictKey::Element(DotElement::Poison))
+                .map(|poison| poison.definition().key().to_owned());
+            Ok((state.health, poison))
+        };
+        let before = read(&states)?;
+        let at = TilePos {
+            x: 1,
+            y: 1,
+            floor: -7,
+        };
+        let mut step = |hazard: serde_json::Value, movement| -> TestResult<bool> {
+            let hazard = serde_json::from_value::<StepHazard>(hazard)?;
+            Ok(strike(
+                &mut states,
+                index.map(),
+                &runtime,
+                (actor, session),
+                at,
+                &[&hazard],
+                movement,
+            ))
+        };
+        // No tile of this map holds two hundred things.
+        assert!(!step(
+            serde_json::json!({
+                "key": "oteryn:step-hazard/tree", "appearance": 1,
+                "harm": {"element": "earth", "minimum": 20, "maximum": 20},
+                "armed_by": {"position": {"x": 1, "y": 1, "floor": -7}, "things": 200},
+                "sources": ["fixture"]
+            }),
+            1_000,
+        )?);
+        assert!(step(
+            serde_json::json!({
+                "key": "oteryn:step-hazard/thalas", "appearance": 1,
+                "poison": {"minimum": 20, "maximum": 70, "initial": 50, "interval_ms": 6000},
+                "sources": ["fixture"]
+            }),
+            1_001,
+        )?);
+        let after = read(&states)?;
+        assert_eq!(before.1, None);
+        assert_eq!(after, (before.0, Some("environment.step_poison".into())));
         Ok(())
     }
 

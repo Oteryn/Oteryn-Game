@@ -13,6 +13,7 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::CommandRef;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
+use oteryn_gameplay_items::novelty_items::WATERING_RECIPE;
 use oteryn_gameplay_items::reward_bag::reward_bag_bounded_draw;
 use oteryn_gameplay_items::rust_lottery::{lottery_conversion, rust_conversion};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -30,8 +31,8 @@ mod ground;
 #[path = "consume_transform_planting.rs"]
 mod planting;
 mod encounter_item;
-mod mimar;
 mod talisman;
+mod watering;
 mod world_contribution;
 pub use world_contribution::WorldContributionContext;
 pub use encounter_item::RECIPE as ENCOUNTER_ITEM_RECIPE;
@@ -595,7 +596,7 @@ async fn write<C: ItemLoopContent>(
         (!matches!(ground, ActionContext::DispenserHouseTarget(_))).then_some(ground_fences.permit);
     let world = fence.runtime_scope.world_id();
     // The Character fence/root lock precedes item locks and equipment admission.
-    let source = sqlx::query("SELECT to_jsonb(i) AS before_item,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,uuid_send(coalesce(e.parent_item_instance_id,n.parent_item_instance_id)) AS parent,coalesce(e.placement_ordinal,n.placement_ordinal,h.slot,1)::text AS ordinal,CASE WHEN h.item_instance_id IS NOT NULL THEN 2 WHEN n.item_instance_id IS NOT NULL THEN 4 ELSE 1 END AS custody,CASE WHEN h.item_instance_id IS NOT NULL THEN to_jsonb(h) WHEN n.item_instance_id IS NOT NULL THEN to_jsonb(n) ELSE to_jsonb(e) END AS source_location FROM game_item_instances i LEFT JOIN game_item_container_entries e ON e.item_instance_id=i.item_instance_id AND e.character_id=encode($2,'hex')::uuid LEFT JOIN game_item_container_slots b ON b.character_id=e.character_id AND b.item_instance_id=e.parent_item_instance_id LEFT JOIN game_item_nested_entries n ON n.item_instance_id=i.item_instance_id LEFT JOIN LATERAL game_item_loop_owner(n.parent_item_instance_id) owner ON n.item_instance_id IS NOT NULL LEFT JOIN game_character_equipment_slots h ON h.item_instance_id=i.item_instance_id AND h.character_id=encode($2,'hex')::uuid AND (h.slot=1 OR $4 OR (h.slot=10 AND i.definition_production_key IN ('oteryn:item.tibia.i23734','oteryn:item.tibia.i23738'))) AND h.world_id=i.world_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($3,'hex')::uuid AND i.lifecycle=1 AND ((e.world_id=i.world_id AND b.world_id=i.world_id) OR h.item_instance_id IS NOT NULL OR (n.world_id=i.world_id AND owner.owner_character=encode($2,'hex')::uuid AND owner.depth BETWEEN 0 AND 7)) FOR UPDATE OF i")
+    let source = sqlx::query("SELECT to_jsonb(i) AS before_item,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,uuid_send(coalesce(e.parent_item_instance_id,n.parent_item_instance_id)) AS parent,coalesce(e.placement_ordinal,n.placement_ordinal,h.slot,1)::text AS ordinal,CASE WHEN h.item_instance_id IS NOT NULL THEN 2 WHEN n.item_instance_id IS NOT NULL THEN 4 ELSE 1 END AS custody,CASE WHEN h.item_instance_id IS NOT NULL THEN to_jsonb(h) WHEN n.item_instance_id IS NOT NULL THEN to_jsonb(n) ELSE to_jsonb(e) END AS source_location FROM game_item_instances i LEFT JOIN game_item_container_entries e ON e.item_instance_id=i.item_instance_id AND e.character_id=encode($2,'hex')::uuid LEFT JOIN game_item_container_slots b ON b.character_id=e.character_id AND b.item_instance_id=e.parent_item_instance_id LEFT JOIN game_item_nested_entries n ON n.item_instance_id=i.item_instance_id LEFT JOIN LATERAL game_item_loop_owner(n.parent_item_instance_id) owner ON n.item_instance_id IS NOT NULL LEFT JOIN game_character_equipment_slots h ON h.item_instance_id=i.item_instance_id AND h.character_id=encode($2,'hex')::uuid AND (h.slot=1 OR $4 OR (h.slot=10 AND i.definition_production_key IN ('oteryn:item.tibia.i23734','oteryn:item.tibia.i23738')) OR (h.slot=2 AND i.definition_production_key='oteryn:item.tibia.i22767') OR (h.slot=9 AND i.definition_production_key='oteryn:item.tibia.i9392')) AND h.world_id=i.world_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($3,'hex')::uuid AND i.lifecycle=1 AND ((e.world_id=i.world_id AND b.world_id=i.world_id) OR h.item_instance_id IS NOT NULL OR (n.world_id=i.world_id AND owner.owner_character=encode($2,'hex')::uuid AND owner.depth BETWEEN 0 AND 7)) FOR UPDATE OF i")
         .bind(request.source.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(matches!(ground, ActionContext::CakeBaker(_))).fetch_optional(&mut ***tx).await?;
     let Some(source) = source else {
         return Ok(ConsumeTransformResult::refused(UseDisposition::StaleState));
@@ -741,7 +742,11 @@ async fn write<C: ItemLoopContent>(
                     UseDisposition::NothingToUse,
                 ));
             }
-            None => planting::prepare_carried(tx, fence, request, &definition, native).await?,
+            None => match watering::prepare(tx, fence, request, &definition, native, None).await? {
+                Some(watering::Watering::Ready(plan)) => Some(plan),
+                Some(watering::Watering::Refused(refused)) => return Ok(refused),
+                None => planting::prepare_carried(tx, fence, request, &definition, native).await?,
+            },
         }
     };
     let mut targeted_request = request.clone();
@@ -893,8 +898,14 @@ async fn write<C: ItemLoopContent>(
         .get("require_head")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let worn = conversion.effects["personal"]["worn"].is_object();
+    let source_ordinal: String = source.try_get("ordinal")?;
+    let slot = (source_kind == 2).then_some(source_ordinal.as_str());
+    if let Some(refused) = personal::refusal(tx, fence, request.source, &conversion, slot).await? {
+        return Ok(refused);
+    }
     let equipped_lantern = source_kind == 2
-        && source.try_get::<String, _>("ordinal")? == "10"
+        && source_ordinal == "10"
         && oteryn_gameplay_items::novelty_items::is_ghostsilver_lantern(&definition.production_key)
         && conversion.effects["kind"] == "carried_transform";
     if equipped_lantern {
@@ -911,12 +922,12 @@ async fn write<C: ItemLoopContent>(
     }
     if !equipped_lantern
         && conversion.recipe != cake::RECIPE
-        && (require_head != (source_kind == 2) || (source_kind == 2 && conversion.consume_source))
+        && ((require_head || worn) != (source_kind == 2)
+            || (source_kind == 2 && conversion.consume_source))
     {
         return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
     }
     let before: Value = source.try_get("before_item")?;
-    let source_ordinal: String = source.try_get("ordinal")?;
     let source_location: Value = source.try_get("source_location")?;
     let parent: Option<Vec<u8>> = source.try_get("parent")?;
     if matches!(conversion.recipe.as_str(), cake::RECIPE | world_contribution::RECIPE) {
@@ -1240,7 +1251,11 @@ async fn write<C: ItemLoopContent>(
         };
         let mut output = json!({"item": item, "key": definition.production_key, "revision": definition.revision_ref,
             "count": count, "ordinal": output_ordinal, "decay": decay});
-        if conversion.recipe == "oteryn:planting.ice-flower" {
+        let watered = conversion.recipe == WATERING_RECIPE;
+        if watered && !authored_pot_decay(native, definition)? {
+            return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
+        }
+        if watered || conversion.recipe == "oteryn:planting.ice-flower" {
             super::spell_item_temporal::event_items::decorate_output(native, &mut output)?;
         }
         outputs.push(output);
@@ -1267,6 +1282,25 @@ async fn write<C: ItemLoopContent>(
         overflow.as_ref().map(|placement| (ground_fences, placement)),
     )
     .await
+}
+
+fn authored_pot_decay(
+    native: &NativeGameplayState,
+    definition: &TypedDefinitionRef,
+) -> Result<bool, DurabilityError> {
+    let policy = native
+        .item_policy(&definition.production_key, &definition.revision_ref)
+        .ok_or(DurabilityError::InvalidStoredState)?;
+    let qualified = super::spell_items_abi::QualifiedItemDefinition::from_native_policy(policy)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let decay = qualified.decay.as_ref().map(|decay| {
+        let target = decay.target.as_ref();
+        (
+            decay.duration_millis,
+            target.map(|target| target.production_key.as_str()),
+        )
+    });
+    Ok(watering::decays_as_authored(definition, decay))
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
