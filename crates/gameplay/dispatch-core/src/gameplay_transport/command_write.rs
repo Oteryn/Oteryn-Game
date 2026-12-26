@@ -286,3 +286,49 @@ tokio::task_local! {
     pub static CURSOR_READ_REFUSED: Cell<bool>;
     pub static CURSOR_READ_STALLED: Cell<bool>;
 }
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static LOSE_USE_ACK: Cell<bool>;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_lost_use_ack<F: Future>(action: F) -> F::Output {
+    LOSE_USE_ACK.scope(Cell::new(true), action).await
+}
+
+/// Scope the existing transport fault to the writer, after all route reads.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn test_use_writer<F: Future>(writer: F) -> F::Output {
+    if let Ok(pause) = USE_WRITER_PAUSE.try_with(std::sync::Arc::clone)
+        && pause.armed.swap(false, std::sync::atomic::Ordering::AcqRel)
+    {
+        pause.ready.notify_one();
+        pause.resume.notified().await;
+    }
+    if LOSE_USE_ACK.try_with(|armed| armed.replace(false)) == Ok(true) {
+        crate::durability::with_stalled_commit_response(writer)
+            .await
+            .0
+    } else {
+        writer.await
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub struct UseWriterPause {
+    pub ready: tokio::sync::Notify,
+    pub resume: tokio::sync::Notify,
+    pub armed: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! { static USE_WRITER_PAUSE: std::sync::Arc<UseWriterPause>; }
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_use_writer_pause<F: Future>(
+    pause: std::sync::Arc<UseWriterPause>,
+    action: F,
+) -> F::Output {
+    USE_WRITER_PAUSE.scope(pause, action).await
+}

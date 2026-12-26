@@ -1,30 +1,27 @@
-//! Composition for MAIL_V1 through the same admitted command dispatch boundary.
-
-#[path = "mail/host.rs"]
-mod host;
-#[path = "mail_text.rs"]
-mod text;
-use oteryn_gameplay_dispatch_core::gameplay_transport::mail::mailbox;
+//! Registers the mail of `oteryn-gameplay-dispatch-mail` and gives it the owners it needs.
+use super::ComposedFreshAdmission;
+use super::actor_spell::ChannelSpellStates;
+use super::connection::AdmittedSession;
+use super::item_move::LoopMoveResult;
+use super::item_view::ItemKey;
+use super::session_ingress::{ItemMutationReceipt, UseReceipt};
+use super::use_receipt_recovery::HouseCommandReceipt;
+use crate::durability::DurabilityError;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
+use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::mail::mailbox::mailbox_at;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::mail::receipt::Receipt;
-#[cfg(test)]
-pub(super) use text::MAIL_TEXT_CHECKOUT_BARRIER;
-
-use self::mailbox::{mailbox_ordinals, reachable_mailbox};
-use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
-use oteryn_gameplay_durability::durability::mail::{
-    MailPostOutcome, MailPostRefusal, MailPostReplay, MailPostTarget,
+use oteryn_gameplay_dispatch_mail::gameplay_transport::mail::{
+    self as feature, MailHost, MailSpellStates,
 };
-use oteryn_protocol_oteryn::mail::{MailIntent, MailOutcome, decode_intent};
-
 #[cfg(test)]
-use host::test_use_writer;
-use host::{
-    AdmittedSession, ComposedFreshAdmission, ItemKey, ItemMutationReceipt, LoopMoveRefusal,
-    LoopMoveResult, UseReceipt, bundle_map_position, checkout_outcome, park_command, pinned_index,
-    record_read_failed, record_use_error,
+pub(super) use oteryn_gameplay_dispatch_mail::gameplay_transport::mail::{
+    MAIL_TEXT_CHECKOUT_BARRIER, MAILBOX_MOVE_RESPONSE_WITHHELD,
 };
+use oteryn_gameplay_durability::durability::mail::MailPostTarget;
+use oteryn_protocol_oteryn::mail::MailOutcome;
 
 macro_rules! authority_methods {
     () => {
@@ -62,16 +59,70 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-pub(super) fn retain_receipt(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    fence: CurrentCharacterItemFence,
-    command: CommandRef,
-    receipt: Receipt,
-) {
-    owner.states.command_ingress.set_use_receipt(
-        command,
-        Some(UseReceipt::Mail(fence, std::sync::Arc::new(receipt))),
-    );
+/// The held lock of the spell states.
+struct LockedSpellStates<'a>(tokio::sync::MutexGuard<'a, ChannelSpellStates>);
+
+impl MailSpellStates for LockedSpellStates<'_> {
+    fn has_pending_spell_commit(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        self.0.has_pending_spell_commit(actor, session)
+    }
+
+    fn is_dead(&self, actor: ExactActorRef) -> bool {
+        self.0.is_dead(actor)
+    }
+
+    fn spell_idle(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        self.0.spell_idle(runtime, actor, session)
+    }
+}
+
+// A method that calls one of the same name calls the inherent one.
+impl MailHost for ComposedFreshAdmission<'_, '_, '_> {
+    async fn lock_spell_states(&self) -> impl MailSpellStates {
+        LockedSpellStates(self.states.spell_states.lock().await)
+    }
+
+    async fn spell_lane_permit(&self) -> Result<SpellLanePermit, DurabilityError> {
+        ComposedFreshAdmission::spell_lane_permit(self).await
+    }
+
+    async fn resident_origin(&self, admitted: AdmittedSession) -> Option<[u8; 16]> {
+        ComposedFreshAdmission::resident_origin(self, admitted).await
+    }
+
+    fn physical_service(&self, session: GameSessionId) -> bool {
+        self.states.player_trades.physical_service(session)
+    }
+
+    fn set_use_receipt(&self, command: CommandRef, receipt: UseReceipt) {
+        self.states
+            .command_ingress
+            .set_use_receipt(command, Some(receipt));
+    }
+
+    fn complete_reconciled(&self, command: CommandRef, refused: bool, reply: &[u8]) -> Option<()> {
+        self.states
+            .command_ingress
+            .complete_reconciled(command, refused, reply)
+    }
+
+    fn mark_item_mutation(&self, command: CommandRef, receipt: ItemMutationReceipt) {
+        ComposedFreshAdmission::mark_item_mutation(self, command, receipt);
+    }
+
+    fn mark_house_command(
+        &self,
+        command: CommandRef,
+        fence: CurrentCharacterItemFence,
+        receipt: HouseCommandReceipt,
+    ) {
+        ComposedFreshAdmission::mark_house_command(self, command, fence, receipt);
+    }
 }
 
 pub(super) async fn recover(
@@ -80,53 +131,11 @@ pub(super) async fn recover(
     fence: CurrentCharacterItemFence,
     receipt: &Receipt,
 ) -> Option<()> {
-    let outcome = match receipt {
-        Receipt::Post { item, mailbox } => match owner
-            .root
-            .read_admitted_mail_post_receipt(
-                owner.character,
-                owner.holder,
-                fence,
-                command,
-                *item,
-                *mailbox,
-            )
-            .await
-            .ok()??
-        {
-            MailPostReplay::Posted => MailOutcome::Posted,
-            MailPostReplay::Absent | MailPostReplay::Conflicting => MailOutcome::Rejected,
-        },
-        Receipt::Text(binding) => owner
-            .root
-            .reconcile_item_text_rewrite(owner.character, binding)
-            .await
-            .ok()?
-            .map_or(MailOutcome::Rejected, |_| MailOutcome::TextWritten),
+    let hosted = Hosted {
+        owners: owner,
+        host: owner,
     };
-    owner
-        .states
-        .command_ingress
-        .complete_reconciled(command, false, &[outcome as u8])
-}
-
-fn failed_write(error: crate::durability::DurabilityError) -> Option<MailOutcome> {
-    use crate::durability::DurabilityError;
-    if let Some(busy) = checkout_outcome(&error) {
-        park_command(busy);
-        return None;
-    }
-    match error {
-        DurabilityError::CommitTransactionTimeout | DurabilityError::CommitRejected => {
-            Some(MailOutcome::Rejected)
-        }
-        error => {
-            if !record_use_error(&error) {
-                record_read_failed();
-            }
-            None
-        }
-    }
+    feature::recover(&hosted, command, fence, receipt).await
 }
 
 pub(super) async fn execute(
@@ -138,87 +147,13 @@ pub(super) async fn execute(
     item: Option<ItemKey>,
     mailbox: Option<ItemKey>,
 ) -> Option<MailOutcome> {
-    if !admitted
-        .continuity
-        .selected_capabilities
-        .contains(u32::from(oteryn_protocol_oteryn::mail::CAPABILITY_MAIL_V1))
-    {
-        return Some(MailOutcome::Rejected);
-    }
-    match decode_intent(payload) {
-        Ok(MailIntent::WriteText { text, .. }) => {
-            return text::execute(owner, actor, admitted, command_id, item, text).await;
-        }
-        Ok(MailIntent::Post {
-            item_handle,
-            mailbox_handle,
-        }) if item_handle != 0 && mailbox_handle != 0 => {}
-        _ => return Some(MailOutcome::Rejected),
-    }
-    let Some(fence) = admitted.item_fence else {
-        return Some(MailOutcome::Rejected);
+    let hosted = Hosted {
+        owners: owner,
+        host: owner,
     };
-    let wire: [u8; 17] = payload.try_into().ok()?;
-    let reference = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-    let replay = async {
-        match owner
-            .root
-            .replay_direct_mail(owner.character, owner.holder, fence, reference, wire)
-            .await
-        {
-            Ok(receipt) => Some(receipt.map_or(MailOutcome::Rejected, wire_post_outcome)),
-            Err(error) => failed_write(error),
-        }
-    };
-    let (Some(ItemKey::Instance(item)), Some(ItemKey::MapBase { placement_key, .. })) =
-        (item, mailbox)
-    else {
-        return replay.await;
-    };
-    let Some(target) = mailbox_target(owner, actor, admitted.game_session_id, placement_key).await
-    else {
-        return replay.await;
-    };
-    if matches!(
-        fence.runtime_scope,
-        crate::foundation::RuntimeScopeRefV1::Channel { .. }
-    ) {
-        retain_receipt(
-            owner,
-            fence,
-            reference,
-            Receipt::Post {
-                item,
-                mailbox: placement_key,
-            },
-        );
-    }
-    let write = owner.root.post_admitted_mail_intent(
-        owner.character,
-        owner.holder,
-        fence,
-        command_id,
-        item,
-        target,
-        Some(wire),
-    );
-    #[cfg(test)]
-    let write = test_use_writer(write);
-    match write.await {
-        Ok(outcome) => Some(wire_post_outcome(outcome)),
-        Err(error) => failed_write(error),
-    }
+    feature::execute(&hosted, actor, admitted, command_id, payload, item, mailbox).await
 }
 
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static MAILBOX_MOVE_RESPONSE_WITHHELD: std::cell::Cell<bool>;
-}
-
-/// A carried letter or parcel moved onto a mailbox tile posts it, as Canary `Tile::addThing`
-/// hands the thing to the tile's mailbox (`tile.cpp:1695`) and `Mailbox::sendItem` moves it into
-/// the recipient's Inbox (`mailbox.cpp:74`). `None` for an item that is no unstamped letter or
-/// parcel in the sender's custody: that move drops it on the tile as any other move does.
 pub(super) async fn post_moved(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     fence: CurrentCharacterItemFence,
@@ -226,114 +161,23 @@ pub(super) async fn post_moved(
     item: [u8; 16],
     mailbox: MailPostTarget,
 ) -> Option<LoopMoveResult> {
-    owner.mark_item_mutation(
-        command,
-        ItemMutationReceipt::MailboxPost {
-            item,
-            mailbox: mailbox.placement_key(),
-        },
-    );
-    let post = owner.root.post_admitted_mail_with_target(
-        owner.character,
-        owner.holder,
-        fence,
-        command.command_id().get(),
-        item,
-        mailbox,
-    );
-    #[cfg(test)]
-    let post = async {
-        if MAILBOX_MOVE_RESPONSE_WITHHELD.try_with(|_| ()).is_ok() {
-            let (result, reached) = crate::durability::with_stalled_commit_response(post).await;
-            let _ = MAILBOX_MOVE_RESPONSE_WITHHELD.try_with(|withheld| withheld.set(reached));
-            result
-        } else {
-            post.await
-        }
+    let hosted = Hosted {
+        owners: owner,
+        host: owner,
     };
-    match post.await {
-        Ok(MailPostOutcome::Posted | MailPostOutcome::AlreadyPosted) => {
-            Some(LoopMoveResult::Committed)
-        }
-        Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)) => {
-            owner.mark_item_mutation(command, ItemMutationReceipt::Move);
-            None
-        }
-        Ok(MailPostOutcome::Refused(_)) => Some(LoopMoveResult::Refused(LoopMoveRefusal::Rejected)),
-        Err(error) => Some(
-            checkout_outcome(&error).map_or(LoopMoveResult::Unknown, LoopMoveResult::HolderBusy),
-        ),
-    }
-}
-
-/// The posted-to map entry must be an unhidden authored mailbox next to the living actor, on
-/// its floor: the reach every other map destination of an item move has (`loop_move` in_reach).
-/// Canary posts on any move into a mailbox (`mailbox.cpp:18`), so its throw range of 15 and line
-/// of sight (`game.cpp:2221`) would also admit a farther mailbox; Oteryn keeps its move reach.
-async fn mailbox_target(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    placement_key: u64,
-) -> Option<MailPostTarget> {
-    let (pos, ordinal) = crate::map::view::placement_of(placement_key)?;
-    let mut runtime = owner.runtime.lock().await;
-    if runtime.player_control_facts(actor, session).is_err()
-        || owner.states.spell_states.lock().await.is_dead(actor)
-    {
-        return None;
-    }
-    let index = pinned_index(&runtime, owner.active_generation)?;
-    let at = bundle_map_position(&mut runtime, owner.movement_cells(), actor)?;
-    if i64::from(at.at.floor) == i64::from(pos.floor)
-        && (i64::from(at.at.x) - i64::from(pos.x)).abs() <= 1
-        && (i64::from(at.at.y) - i64::from(pos.y)).abs() <= 1
-        && mailbox_ordinals(at.map, index, pos).contains(&ordinal)
-    {
-        reachable_mailbox(pos, placement_key)
-    } else {
-        Some(MailPostTarget::ReplayOnly(placement_key))
-    }
-}
-
-/// The transport owns decoding only. The implementation owns handle reach,
-/// Content and session fencing, replay, and the atomic database transaction.
-pub trait MailCommandOwner {
-    fn post(&mut self, item_handle: u64, mailbox_handle: u64) -> MailPostOutcome;
-    fn write_text(&mut self, item_handle: u64, text: &str) -> MailOutcome;
-}
-
-pub fn dispatch_mail(owner: &mut impl MailCommandOwner, payload: &[u8]) -> MailOutcome {
-    match decode_intent(payload) {
-        Ok(MailIntent::Post {
-            item_handle,
-            mailbox_handle,
-        }) => wire_post_outcome(owner.post(item_handle, mailbox_handle)),
-        Ok(MailIntent::WriteText { item_handle, text }) => owner.write_text(item_handle, &text),
-        Err(_) => MailOutcome::Rejected,
-    }
-}
-
-fn wire_post_outcome(outcome: MailPostOutcome) -> MailOutcome {
-    match outcome {
-        MailPostOutcome::Posted | MailPostOutcome::AlreadyPosted => MailOutcome::Posted,
-        MailPostOutcome::Refused(refusal) => match refusal {
-            MailPostRefusal::UnknownRecipient => MailOutcome::UnknownRecipient,
-            MailPostRefusal::NotMailable => MailOutcome::NotMailable,
-            MailPostRefusal::RecipientInboxFull => MailOutcome::RecipientInboxFull,
-            MailPostRefusal::Exhausted => MailOutcome::Exhausted,
-            MailPostRefusal::MailboxOutOfReach
-            | MailPostRefusal::PostmanRequired
-            | MailPostRefusal::ReplayConflict => MailOutcome::Rejected,
-        },
-    }
+    feature::post_moved(&hosted, fence, command, item, mailbox).await
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
-    use super::mailbox::{ROYAL_MAILBOX_JSON, parse_royal_mailboxes, royal_mailboxes};
-    use super::*;
-    use oteryn_protocol_oteryn::mail::{MailWireError, encode_intent};
+    use oteryn_gameplay_dispatch_core::gameplay_transport::mail::mailbox::{
+        ROYAL_MAILBOX_JSON, parse_royal_mailboxes, royal_mailboxes,
+    };
+    use oteryn_gameplay_dispatch_mail::gameplay_transport::mail::{
+        MailCommandOwner, dispatch_mail,
+    };
+    use oteryn_gameplay_durability::durability::mail::{MailPostOutcome, MailPostRefusal};
+    use oteryn_protocol_oteryn::mail::{MailIntent, MailOutcome, MailWireError, encode_intent};
 
     // SHA-256 of the ordered table at 55bc1012, encoded as compact schema 1 JSON.
     #[test]
