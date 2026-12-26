@@ -193,7 +193,6 @@ pub(super) async fn relocate_source_item(
     package::relocate_source_item(&owner.movement(), permit, actor, command, item, origin, to).await
 }
 
-#[cfg(test)]
 pub(super) async fn observe_container(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,

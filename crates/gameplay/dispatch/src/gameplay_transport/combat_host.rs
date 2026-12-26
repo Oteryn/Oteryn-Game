@@ -102,7 +102,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         runtime: &ChannelRuntimeV1,
     ) -> Result<PreparedNativeHealthNames, ()> {
-        ComposedFreshAdmission::capture_native_health_names(self, runtime)
+        self.owners.capture_native_health_names(runtime)
     }
 
     async fn carried_copy(
@@ -282,7 +282,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
     ) -> Result<ReadNativeHealthNames, KillDrainError> {
-        ComposedFreshAdmission::read_native_health_names(self, permit).await
+        self.owners.read_native_health_names(permit).await
     }
 
     async fn read_prepared_native_health_names(
@@ -290,7 +290,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         permit: &SpellLanePermit,
         prepared: PreparedNativeHealthNames,
     ) -> ReadNativeHealthNames {
-        ComposedFreshAdmission::read_prepared_native_health_names(self, permit, prepared).await
+        self.owners.read_prepared_native_health_names(permit, prepared).await
     }
 
     async fn record_spell_kills<'r>(
@@ -374,7 +374,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         runtime: &ChannelRuntimeV1,
         outcome: ReadNativeHealthNames,
     ) -> Result<NativeHealthNamesData, ()> {
-        ComposedFreshAdmission::seal_native_health_names(self, runtime, outcome)
+        self.owners.seal_native_health_names(runtime, outcome)
     }
 
     fn seal_native_health_observations(
@@ -382,7 +382,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         runtime: &ChannelRuntimeV1,
         read: ReadNativeHealthNames,
     ) -> Result<Vec<oteryn_gameplay_entities::NativeHealthChangeObservation>, ()> {
-        ComposedFreshAdmission::seal_native_health_observations(self, runtime, read)
+        self.owners.seal_native_health_observations(runtime, read)
     }
 
     fn seasonal_regeneration_deadline(&self) -> Option<(std::time::Instant, u32)> {

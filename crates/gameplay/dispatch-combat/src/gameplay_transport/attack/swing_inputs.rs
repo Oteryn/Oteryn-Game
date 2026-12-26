@@ -101,7 +101,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             .filter(|_| !proficient)
             .map(|catalogue| Arc::clone(catalogue) as Arc<dyn ProficiencyDefinitions>);
         let weights = NativeItemWeights(content);
-        let read = async || {
+        let read = || async {
             let note = copies.note(session);
             let read = self
                 .root

@@ -276,7 +276,8 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::{AdmissionEffects, equipped_mana_shield};
 #[cfg(test)]
 #[allow(unused_imports)]
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::{equipment_effects, equipped_armor, equipped_defence};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::{equipped_armor, equipped_defence};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::equipment_move::equipment_effects_owner::equipment_effects;
 
 /// A first-entry checkout waits at the failing dependency instead of replaying placement preparation.
 async fn read_effects_dependency<T, E, F, Fut>(
