@@ -2,6 +2,26 @@
 //! Crystal marks the raid odds, blocks, population and refill period as estimates.
 use super::Position;
 
+use crate::quest::native_facts::facts;
+facts! {
+    "../../../../../../content/quests/native-facts/stag-raid.json",
+    pub RAID_CHANCE_PERCENT: u8,
+    pub REFILL_MS: u64,
+    pub HARPIES_PER_BLOCK: usize,
+}
+
+#[test]
+fn loads_stag_raid() -> Result<(), serde_json::Error> {
+    let parsed: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/native-facts/stag-raid.json"
+    ))?;
+    assert_eq!(
+        parsed,
+        serde_json::json!({"RAID_CHANCE_PERCENT":RAID_CHANCE_PERCENT,"REFILL_MS":REFILL_MS,"HARPIES_PER_BLOCK":HARPIES_PER_BLOCK})
+    );
+    Ok(())
+}
+
 pub const BOSS: &str = "oteryn:creature.overseer_osverger";
 pub const BOSS_AT: Position = Position {
     x: 33878,
@@ -9,9 +29,6 @@ pub const BOSS_AT: Position = Position {
     floor: -2,
 };
 pub const HARPY: &str = "oteryn:creature.night_harpy";
-pub const RAID_CHANCE_PERCENT: u8 = 50;
-pub const REFILL_MS: u64 = 60_000;
-pub const HARPIES_PER_BLOCK: usize = 3;
 
 pub const BLOCKS: [Position; 15] = [
     block(33896, 32120, -4),

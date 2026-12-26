@@ -6,7 +6,26 @@
 //! These are proposals, not write authority. The production owner must separately
 //! retain the current exclusive pit lease and native most-damage attribution.
 
-pub const KICK_AFTER_SECONDS: u64 = 600;
+use crate::quest::native_facts::facts;
+facts! {
+    "../../../../../content/quests/native-facts/arena-victory.json",
+    pub KICK_AFTER_SECONDS: u64,
+    RADIUS: u32,
+    VICTORY: text,
+}
+
+#[test]
+fn loads_arena_victory() -> Result<(), serde_json::Error> {
+    let parsed: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/quests/native-facts/arena-victory.json"
+    ))?;
+    assert_eq!(
+        parsed,
+        serde_json::json!({"KICK_AFTER_SECONDS":KICK_AFTER_SECONDS,"RADIUS":RADIUS,"VICTORY":VICTORY})
+    );
+    Ok(())
+}
+
 pub const KICK_POSITION: [i32; 3] = [32251, 31098, -6];
 pub const REWARD_POSITION: [i32; 3] = [32222, 31080, -6];
 
@@ -170,8 +189,8 @@ impl PitLayout {
     /// Occupancy uses the source's 5-tile spectator radius, not its smaller reset box.
     pub fn contains_occupant(self, at: [i32; 3]) -> bool {
         at[2] == self.center[2]
-            && at[0].abs_diff(self.center[0]) <= 5
-            && at[1].abs_diff(self.center[1]) <= 5
+            && at[0].abs_diff(self.center[0]) <= RADIUS
+            && at[1].abs_diff(self.center[1]) <= RADIUS
     }
 }
 
@@ -211,7 +230,7 @@ pub fn death_plan(
             portal_item: 5022,
             portal_action: 25200,
         }),
-        speech: "Victory! Head through the new teleporter into the next room.",
+        speech: VICTORY,
     })
 }
 
