@@ -21,8 +21,11 @@ def extend_records(records, root):
     forgotten_knowledge(records)
 
     # The tree projection extends the same identities (world_project_v2_to_tree.py).
+    from client_item_admissions import extend_records as client_items
     from cook_quest_items import extend_references as cook
+    from import_cyclopedia_global import load_capture
     from magnolia_torch import extend_references as magnolia
+    from market_ware_item_profiles import extend_definitions as market_wares
     from w4_content import extend_corpses as w4_corpses
 
     cook(records, root)
@@ -38,3 +41,6 @@ def extend_records(records, root):
     crystal_corpses(root, records)
     second_quarter(records, root)
     third_quarter(records, root)
+    capture = load_capture(root)
+    client_items(records, root, capture)
+    market_wares(root, records, {}, capture)
