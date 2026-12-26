@@ -1,0 +1,10 @@
+{
+  "cycle_us": 10000000,
+  "puddle_us": 10000000,
+  "attempt_us": 1200000000,
+  "victory_us": 60000000,
+  "shields": 20,
+  "threshold": 50,
+  "shield_percent": 5,
+  "effect": 177
+}

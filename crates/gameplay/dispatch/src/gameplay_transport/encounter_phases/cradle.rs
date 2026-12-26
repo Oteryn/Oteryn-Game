@@ -14,12 +14,6 @@ const CONTAINER: &str = "oteryn:creature.alchemist_container";
 const BARS: u16 = 2184;
 const GOO: u16 = 42075;
 const CONTAINER_SHELL: u16 = 39949;
-const CYCLE_US: u64 = 10_000_000;
-// Crystal items.xml:42075, duration=10.
-const PUDDLE_US: u64 = 10_000_000;
-const ATTEMPT_US: u64 = 1_200_000_000;
-const VICTORY_US: u64 = 60_000_000;
-const SHIELDS: u8 = 20;
 const ROLES: [Role; 5] = [
     Role {
         creature: BOSS,
@@ -108,13 +102,13 @@ impl MonsterFight {
             players,
             &[*boss, *a, *b, *c, *d],
             *doctor,
-            50,
+            PHASE.threshold,
         )?;
         runtime.set_encounter_movement_locked(*boss, true)?;
         runtime.set_encounter_damage_rule(
             *boss,
             EncounterDamageRule::Reduction {
-                percent: SHIELDS * 5,
+                percent: PHASE.shields * PHASE.shield_percent,
             },
         )?;
         Ok(Self {
@@ -123,12 +117,12 @@ impl MonsterFight {
             pending: Vec::new(),
             shells: [None; POSTS.len()],
             puddles: Vec::new(),
-            next_spawn: now.saturating_add(CYCLE_US),
-            deadline: now.saturating_add(ATTEMPT_US),
+            next_spawn: now.saturating_add(PHASE.cycle_us),
+            deadline: now.saturating_add(PHASE.attempt_us),
             victory_exit: None,
             bars: false,
             released: false,
-            shields: SHIELDS,
+            shields: PHASE.shields,
         })
     }
 
@@ -194,7 +188,7 @@ impl MonsterFight {
             .collect();
         if self.victors(runtime)?.is_some() {
             self.victory_exit
-                .get_or_insert(now.saturating_add(VICTORY_US));
+                .get_or_insert(now.saturating_add(PHASE.victory_us));
             self.clear(runtime, map, owner)?;
         }
         let due = self.victory_exit.unwrap_or(self.deadline);
@@ -219,7 +213,8 @@ impl MonsterFight {
             runtime.assert_actor_spell_unreserved(boss)?;
             project(map, owner, CAGE, BARS, true, true)?;
             self.bars = false;
-            self.phase.open(runtime, self.shields * 5)?;
+            self.phase
+                .open(runtime, self.shields * PHASE.shield_percent)?;
             runtime.set_encounter_movement_locked(boss, false)?;
             self.released = true;
         }
@@ -246,7 +241,7 @@ impl MonsterFight {
             } else {
                 died_ms.saturating_mul(1_000)
             }
-            .saturating_add(PUDDLE_US);
+            .saturating_add(PHASE.puddle_us);
             if now >= expires || self.puddles.len() >= POSTS.len() * 2 {
                 continue;
             }
@@ -281,8 +276,8 @@ impl MonsterFight {
         }
 
         if now >= self.next_spawn {
-            let late = now.saturating_sub(self.next_spawn) % CYCLE_US;
-            self.next_spawn = now.saturating_add(CYCLE_US - late);
+            let late = now.saturating_sub(self.next_spawn) % PHASE.cycle_us;
+            self.next_spawn = now.saturating_add(PHASE.cycle_us - late);
             let health = runtime.companion_policy(CONTAINER)?.maximum_health;
             for (index, ((x, y), slot)) in POSTS.into_iter().zip(&mut self.containers).enumerate() {
                 if slot.is_some_and(|actor| {
@@ -347,11 +342,11 @@ impl MonsterFight {
                 let _ = runtime.set_encounter_damage_rule(
                     actor,
                     EncounterDamageRule::Reduction {
-                        percent: self.shields * 5,
+                        percent: self.shields * PHASE.shield_percent,
                     },
                 );
                 // Crystal utils_definitions.hpp: CONST_ME_ORANGE_ENERGY_SPARK.
-                map.emit_movement_effect(pos, 177);
+                map.emit_movement_effect(pos, PHASE.effect);
             }
         }
     }
@@ -430,4 +425,37 @@ fn project(
     } else {
         Err(CarrierError::PlanConflict)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PhaseContent {
+    cycle_us: u64,
+    puddle_us: u64,
+    attempt_us: u64,
+    victory_us: u64,
+    shields: u8,
+    threshold: u8,
+    shield_percent: u8,
+    effect: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PHASE: std::sync::LazyLock<PhaseContent> = std::sync::LazyLock::new(|| {
+    let content: PhaseContent = serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/cradle-phases.json"
+    ))
+    .expect("invalid encounters/cradle-phases content");
+    assert!(
+        content.cycle_us > 0
+            && (1..100).contains(&content.threshold)
+            && u16::from(content.shields) * u16::from(content.shield_percent) <= 100
+    );
+    content
+});
+
+#[test]
+fn load_phase_content() {
+    assert!(PHASE.puddle_us > 0 && PHASE.attempt_us > 0);
 }
