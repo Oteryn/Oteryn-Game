@@ -2232,6 +2232,14 @@
       ],
       "codes": [],
       "note": "Visibility refresh failed; names the refresh step that failed."
+    },
+    {
+      "event": "weapon_charges_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "With background_save off the store refused the used charges of a weapon, so they are dropped. The weapon keeps a few charges too many."
     }
   ]
 }

@@ -370,6 +370,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states
                 .owner_copies
                 .forget_loot_settings(session.game_session);
+        } else if !self.write_unlisted_charges(fence, true).await {
+            return StoredItems::Behind;
         }
         let stored = self.save_before_a_stored_read(fence).await;
         if matches!(stored, StoredItems::Saved) {

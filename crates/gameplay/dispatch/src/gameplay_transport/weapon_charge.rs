@@ -7,6 +7,10 @@
 //! list of the Channel as one entry, so a crash gives back one round and no more. The entry never
 //! takes the last charge of the row: the clock of the worn items ends the weapon when its count is
 //! saved. A weapon whose content names nothing that it turns into keeps its last charge.
+//!
+//! A Channel without a list (`background_save = false`) writes the count by itself, at most once in
+//! [`UNLISTED_EVERY`] and before whatever the list would have been saved for: the end of the
+//! session, a command on stored items and a death.
 use super::channel_journal::ChannelJournal;
 use super::owner_copy::Part;
 use super::timed_item_clock::ClockCheckpointError;
@@ -16,6 +20,7 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceItemField, ReferenceWeaponType};
 use crate::durability::character_equipment::{EquipmentSnapshot, EquippedItem};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::item_queue::QueuedItemError;
 use crate::durability::item_timed_runtime::{SpentCharges, TimedOperation, TimedRequest};
 use crate::durability::item_timed_state::{
     TimedDefinitionFacts, TimedExpiryTarget, TimedWriteError,
@@ -26,6 +31,10 @@ use oteryn_protocol_oteryn::timed_item::TimedDisposition;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+/// The least time between two writes of a player's count without a list, as the list is saved.
+const UNLISTED_EVERY: Duration = Duration::from_secs(5);
 
 /// The spells of Crystal with `COMBAT_PARAM_USECHARGES` (`data/scripts/spells/attack/`). The one
 /// of Inflict Wound is misspelled there and does nothing.
@@ -116,6 +125,11 @@ struct Lane {
     left: Option<u32>,
     /// The end that was asked for. Its outcome may be unknown.
     ending: Option<TimedRequest>,
+    /// Without a list: the write that was begun and how much of `spent` it takes. Its outcome may
+    /// be unknown, so a repeat has the same id.
+    writing: Option<([u8; 16], u32)>,
+    /// Since when something is owed, or the last try to write it without a list.
+    owed: Option<Instant>,
 }
 
 impl Lane {
@@ -126,6 +140,8 @@ impl Lane {
             marks: 0,
             left: None,
             ending: None,
+            writing: None,
+            owed: None,
         }
     }
 
@@ -139,6 +155,7 @@ impl Lane {
             return;
         }
         self.spent = self.spent.saturating_add(1);
+        self.owed.get_or_insert_with(Instant::now);
         if let Some(left) = &mut self.left {
             *left -= 1;
         }
@@ -152,7 +169,7 @@ impl Lane {
     /// Take what the row holds, when nothing was recorded since `marks`. True: the weapon is
     /// empty and its count is saved.
     fn learn(&mut self, marks: u64, stored: u32) -> bool {
-        if self.marks != marks {
+        if self.marks != marks || self.writing.is_some() {
             return false;
         }
         // The entry left the last charge of an empty weapon in the row.
@@ -161,6 +178,28 @@ impl Lane {
             self.left = Some(stored.saturating_sub(self.spent).max(self.kept()));
         }
         empty
+    }
+
+    /// Without a list: what to write now, `None` while nothing is owed or it is too soon.
+    fn begin_write(&mut self, force: bool) -> Option<([u8; 16], u32)> {
+        if self.spent == 0 || !(force || self.owed.is_none_or(|at| at.elapsed() >= UNLISTED_EVERY))
+        {
+            return None;
+        }
+        if self.writing.is_none() {
+            self.writing = Some((super::channel_journal::new_id()?, self.spent));
+        }
+        self.owed = Some(Instant::now());
+        self.writing
+    }
+
+    /// The write `transaction` is over. Uses since it began are still owed.
+    fn end_write(&mut self, transaction: [u8; 16]) {
+        if let Some((_, charges)) = self.writing.take_if(|(id, _)| *id == transaction) {
+            self.spent = self.spent.saturating_sub(charges);
+            self.marks = self.marks.saturating_add(1);
+            self.owed = (self.spent > 0).then(Instant::now);
+        }
     }
 }
 
@@ -265,6 +304,28 @@ impl WeaponCharges {
             }
         }
         all
+    }
+
+    fn owes(&self, session: GameSessionId) -> bool {
+        self.lock()
+            .get(&session)
+            .is_some_and(|lanes| lanes.values().any(|lane| lane.spent > 0))
+    }
+
+    fn begin_writes(&self, session: GameSessionId, force: bool) -> Vec<SpentCharges> {
+        let mut sessions = self.lock();
+        let lanes = sessions.get_mut(&session).into_iter().flatten();
+        lanes
+            .filter_map(|(item, lane)| {
+                let (transaction, charges) = lane.begin_write(force)?;
+                Some(SpentCharges {
+                    transaction,
+                    item: *item,
+                    definition: lane.weapon.definition.clone(),
+                    charges,
+                })
+            })
+            .collect()
     }
 
     /// The worn weapon is `item`. What is not worn any more only waits for its last entry.
@@ -380,6 +441,71 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && self.wears_charged_weapon(session)
     }
 
+    /// Without a list, write what the weapons of a session lost: with `force` all of it, else only
+    /// what was owed long enough. False: something is still owed after `force`, and what would take
+    /// the weapon away or end the session has to wait. With a list, and outside a Channel, there is
+    /// nothing to do here. The caller holds no guard of the runtime.
+    pub(super) async fn write_unlisted_charges(
+        &self,
+        fence: &CurrentCharacterItemFence,
+        force: bool,
+    ) -> bool {
+        if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
+            || self.journal_of(fence).is_some()
+        {
+            return true;
+        }
+        let session = fence.game_session_id;
+        let charges = &self.states.timed_items.weapon_charges;
+        // An earlier write whose outcome is unknown goes first, then what was spent since.
+        for _ in 0..3 {
+            let spent = charges.begin_writes(session, force);
+            if spent.is_empty() {
+                break;
+            }
+            let ids: Vec<_> = spent
+                .iter()
+                .map(|one| (one.item, one.transaction))
+                .collect();
+            let written = self
+                .root
+                .write_spent_charges(self.character, self.holder, *fence, spent)
+                .await;
+            match written {
+                Ok(()) => {}
+                // As the list drops an entry that the store refuses: a repeat changes nothing.
+                Err(QueuedItemError::Refused) => {
+                    super::operator_event("event=weapon_charges_refused");
+                }
+                Err(QueuedItemError::Unavailable(_)) => return false,
+            }
+            for (item, transaction) in ids {
+                charges.with(session, item, |lane| lane.end_write(transaction));
+            }
+        }
+        !force || !charges.owes(session)
+    }
+
+    /// Before a death takes items: the store draws them out of what it knows, and a weapon that is
+    /// lost pays no more. False: try again.
+    pub(super) async fn settle_charges_before_death(&self, session: GameSessionId) -> bool {
+        let charges = &self.states.timed_items.weapon_charges;
+        if !charges.owes(session) {
+            return true;
+        }
+        let fence = match self.current_quest_fence(session).await {
+            Ok(Some(fence)) => fence.item_fence(),
+            // The session is over, and its end has settled this.
+            Ok(None) => return true,
+            Err(()) => return false,
+        };
+        if let Some((journal, _)) = self.journal_of(&fence) {
+            charges.record(&fence, journal);
+            return true;
+        }
+        self.write_unlisted_charges(&fence, true).await
+    }
+
     /// The clock of the worn items asks once what a weapon has left, and ends one that is empty
     /// when its count is saved. True: the worn weapon is another one now. The caller holds the
     /// spell lane and no other guard than the clocks.
@@ -395,6 +521,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let session = fence.game_session_id;
         let charges = &self.states.timed_items.weapon_charges;
+        // What the store does not take now is tried again after the same time.
+        let _ = self
+            .write_unlisted_charges(&fence.item_fence(), false)
+            .await;
         let worn = charged_item(content, equipment)
             .and_then(|item| Some((item.item_instance_id, ChargedWeapon::of(content, item)?)));
         let request = match charges.due(session, worn) {
@@ -540,6 +670,30 @@ mod tests {
         assert_eq!(lane.left, Some(998));
         lane.spend();
         assert_eq!((lane.spent, lane.left), (3, Some(997)));
+    }
+
+    /// Without a list a repeated write has the same id and pays once, and uses since it began stay
+    /// owed. Nothing is learned from the row meanwhile.
+    #[test]
+    fn an_unlisted_write_is_repeated_with_the_same_id() {
+        let mut lane = lane(Some("oteryn:item.tibia.i3271"));
+        assert_eq!(lane.begin_write(true), None, "nothing is owed");
+        lane.spend();
+        lane.spend();
+        assert_eq!(lane.begin_write(false), None, "too soon");
+        let (id, charges) = lane.begin_write(true).unwrap();
+        assert_eq!(charges, 2);
+        lane.spend();
+        assert_eq!(lane.begin_write(true), Some((id, 2)));
+        assert!(!lane.learn(0, 1_000));
+        assert_eq!(lane.left, None);
+        lane.end_write([0; 16]);
+        assert_eq!(lane.spent, 3, "another write");
+        lane.end_write(id);
+        lane.end_write(id);
+        assert_eq!((lane.spent, lane.marks), (1, 1));
+        let (next, charges) = lane.begin_write(true).unwrap();
+        assert!(next != id && charges == 1);
     }
 
     /// The list never takes the last charge of a row, so an empty weapon has one there.

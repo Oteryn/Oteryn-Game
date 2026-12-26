@@ -20,9 +20,9 @@
 //! is saved before it, and nothing of them changes until it has ended. The caller must not hold
 //! a `RevisionSlot` while it waits there, because the save takes the slots itself.
 //!
-//! It is on by default (owner decision 2026-12-24). A node refuses `background_save = false`,
-//! because the used charges of weapons are stored only from here. An owner without a list (tests)
-//! writes at once as it always did; a list that is off answers [`NotRecorded::Off`].
+//! It is on by default (owner decision 2026-12-24). `background_save = false` in the `[database]`
+//! section of the node turns it off. Then the node makes no list, and the caller writes at once as
+//! it always did; a list that is off answers [`NotRecorded::Off`].
 mod figures;
 mod held;
 mod list;
