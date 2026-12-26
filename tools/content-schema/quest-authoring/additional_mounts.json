@@ -1,0 +1,36 @@
+{
+  "store_mounts": [
+    {
+      "key": "oteryn:content.mount.flame_bear",
+      "revision": "wiki-66554-r1",
+      "speed_bonus": 10,
+      "premium": false,
+      "source": {
+        "reference": "https://www.tibiawiki.com.br/index.php?oldid=431771",
+        "revision": "431771",
+        "sha256": "21595f71486cb9340fd57413953fdf91f767105e7c6fd86166f87ad41a7bcf18"
+      },
+      "client_id": 1919
+    },
+    {
+      "key": "oteryn:content.mount.guardian_lion",
+      "revision": "wiki-66727-r1",
+      "speed_bonus": 10,
+      "premium": false,
+      "source": {
+        "reference": "https://www.tibiawiki.com.br/index.php?oldid=432827",
+        "revision": "432827",
+        "sha256": "87ff8ab5bf45c88f4453b10cd5ee7d8b017ae5fa9bacb42f6ff43bfc48b67df3"
+      },
+      "client_id": 1935
+    }
+  ],
+  "decision": "BL-s2rows2:store-mount-client-look-and-wiki-speed",
+  "quest_mounts": [
+    {
+      "key": "oteryn:content.mount.krakoloss",
+      "client_id": 1363,
+      "source_id": 175
+    }
+  ]
+}

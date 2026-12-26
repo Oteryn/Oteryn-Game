@@ -470,7 +470,11 @@ class QuestRewards(unittest.TestCase):
         doc = self.author["document"]
         mounts = {row["key"]: row for row in doc["mounts"]}
         mappings = {row["grant_key"]: row for row in doc["grant_mappings"]}
-        self.assertEqual(len(mounts), 253)  # 252 donor mounts plus Djinntaur
+        self.assertEqual(len(mounts), 255)  # 252 donor mounts and three Store additions
+        self.assertEqual(mounts["oteryn:content.mount.flame_bear"]["look"]["id"], 1919)
+        self.assertEqual(mounts["oteryn:content.mount.guardian_lion"]["look"]["id"], 1935)
+        krakoloss = "oteryn:content.mount.krakoloss"
+        self.assertEqual(mappings[krakoloss + "/quest-grant"]["target"]["mount_key"], krakoloss)
         self.assertEqual(mounts["oteryn:content.mount.djinntaur"]["look"]["id"], 1978)
         taming = json.loads((q.ROOT / "content/cosmetics/taming.json").read_bytes())
         for rule in taming:
