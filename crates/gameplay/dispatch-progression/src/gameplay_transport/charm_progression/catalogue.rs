@@ -12,35 +12,69 @@ use oteryn_protocol_oteryn::charm_progression::catalogue::{
 use std::{collections::BTreeSet, fmt::Write};
 
 pub(super) async fn dispatch(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &ProgressionOwner<'_, '_, '_, '_, impl ProgressionHost>,
     admitted: AdmittedSession,
     payload: &[u8],
     include_animus_xp: bool,
 ) -> GuildReply {
-    let named_races = if payload.starts_with(&[255,3]) && (4..=12).contains(&payload.len()) && payload.len().is_multiple_of(2) {
-        let races:Vec<_>=payload[2..].as_chunks::<2>().0.iter().map(|b|u16::from_le_bytes(*b)).collect();
-        if races.iter().any(|r|!(1..=1024).contains(r)) || races.windows(2).any(|p|p[0]>=p[1]) { return GuildReply::Rejected; }
+    let named_races = if payload.starts_with(&[255, 3])
+        && (4..=12).contains(&payload.len())
+        && payload.len().is_multiple_of(2)
+    {
+        let races: Vec<_> = payload[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
+            .collect();
+        if races.iter().any(|r| !(1..=1024).contains(r)) || races.windows(2).any(|p| p[0] >= p[1]) {
+            return GuildReply::Rejected;
+        }
         Some(races)
-    } else { None };
-    let charm_after = match payload { [255, 2, after] if *after <= 32 => Some(*after), _ => None };
-    let metadata_after = if payload.first() == Some(&254) { match wire::decode_charm_request(payload) { Ok(after) => Some(after), Err(_) => return GuildReply::Rejected } } else { None };
+    } else {
+        None
+    };
+    let charm_after = match payload {
+        [255, 2, after] if *after <= 32 => Some(*after),
+        _ => None,
+    };
+    let metadata_after = if payload.first() == Some(&254) {
+        match wire::decode_charm_request(payload) {
+            Ok(after) => Some(after),
+            Err(_) => return GuildReply::Rejected,
+        }
+    } else {
+        None
+    };
     let drops_requested = payload.starts_with(&quick_loot::PREFIX);
     let request = if drops_requested {
-        if !admitted.continuity.selected_capabilities.contains(quick_loot::CAPABILITY) {
+        if !admitted
+            .continuity
+            .selected_capabilities
+            .contains(quick_loot::CAPABILITY)
+        {
             return GuildReply::Rejected;
         }
         let Ok(request) = quick_loot::decode_request(payload) else {
             return GuildReply::Rejected;
         };
         request
-    } else if metadata_after.is_some() || charm_after.is_some() || named_races.is_some() { Request { after: 0, race: 0, category: 0 } } else {
-        let Ok(request) = wire::decode_request(payload) else { return GuildReply::Rejected; };
+    } else if metadata_after.is_some() || charm_after.is_some() || named_races.is_some() {
+        Request {
+            after: 0,
+            race: 0,
+            category: 0,
+        }
+    } else {
+        let Ok(request) = wire::decode_request(payload) else {
+            return GuildReply::Rejected;
+        };
         request
     };
     let budget = AdmissionRetryBudget::for_command(owner.root);
     let current = match budget
         .retry_durability("bestiary_session", || {
-            super::super::task_board::host::current_once(owner, admitted.game_session_id, false)
+            crate::gameplay_transport::host::current_once(owner, admitted.game_session_id, false)
         })
         .await
     {
@@ -52,11 +86,11 @@ pub(super) async fn dispatch(
         return GuildReply::Rejected;
     }
     let runtime = owner.runtime.lock().await;
-    if !super::super::task_board::host::actor_is_current(&runtime, admitted) {
+    if !crate::gameplay_transport::host::actor_is_current(&runtime, admitted) {
         return GuildReply::Rejected;
     }
     let Some(index) =
-        super::super::task_board::host::pinned_index(&runtime, owner.active_generation)
+        crate::gameplay_transport::host::pinned_index(&runtime, owner.active_generation)
     else {
         return GuildReply::Rejected;
     };
@@ -73,37 +107,71 @@ pub(super) async fn dispatch(
         return GuildReply::Rejected;
     };
     if let Some(ids) = named_races {
-        let Some(races) = super::canonical_races() else { return GuildReply::Rejected; };
-        let cards:Option<Vec<_>>=ids.into_iter().map(|id|card(native,races.get(usize::from(id-1))?,id)).collect();
-        return cards.and_then(|cards| { let categories=cards.iter().map(|c|c.category.clone()).collect::<BTreeSet<_>>().into_iter().collect(); wire::encode_page(&Page {next:None,cards,categories}).ok() }).map_or(GuildReply::Rejected,GuildReply::Payload);
+        let Some(races) = super::canonical_races() else {
+            return GuildReply::Rejected;
+        };
+        let cards: Option<Vec<_>> = ids
+            .into_iter()
+            .map(|id| card(native, races.get(usize::from(id - 1))?, id))
+            .collect();
+        return cards
+            .and_then(|cards| {
+                let categories = cards
+                    .iter()
+                    .map(|c| c.category.clone())
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
+                wire::encode_page(&Page {
+                    next: None,
+                    cards,
+                    categories,
+                })
+                .ok()
+            })
+            .map_or(GuildReply::Rejected, GuildReply::Payload);
     }
     if let Some(after) = charm_after {
-        return super::charm_details::page(owner.imported_charms, after).and_then(|page| wire::encode_page(&page).ok()).map_or(GuildReply::Rejected, GuildReply::Payload);
+        return super::charm_details::page(owner.imported_charms, after)
+            .and_then(|page| wire::encode_page(&page).ok())
+            .map_or(GuildReply::Rejected, GuildReply::Payload);
     }
     if drops_requested {
-        let content = super::super::task_board::host::NativeItemWeights(native);
+        let content = crate::gameplay_transport::host::NativeItemWeights(native);
         let mut references = Vec::new();
         let catalogue = project_with_drops(native, request, |entry| {
             let item = &entry.item;
             let reference = index
                 .definition_ref(&item.family, &item.production_key, &item.revision_ref)
                 .filter(|_| {
-                    content.loop_facts(&TypedDefinitionRef {
-                        family: item.family.clone(),
-                        production_key: item.production_key.clone(),
-                        revision_ref: item.revision_ref.clone(),
-                    }).is_some()
+                    content
+                        .loop_facts(&TypedDefinitionRef {
+                            family: item.family.clone(),
+                            production_key: item.production_key.clone(),
+                            revision_ref: item.revision_ref.clone(),
+                        })
+                        .is_some()
                 });
             references.push(reference);
         });
-        return catalogue.and_then(|catalogue| quick_loot::Page { catalogue, references }.encode().ok())
+        return catalogue
+            .and_then(|catalogue| {
+                quick_loot::Page {
+                    catalogue,
+                    references,
+                }
+                .encode()
+                .ok()
+            })
             .map_or(GuildReply::Rejected, GuildReply::Payload);
     }
-    let Some(mut page) = project(native, request) else { return GuildReply::Rejected; };
+    let Some(mut page) = project(native, request) else {
+        return GuildReply::Rejected;
+    };
     let tracker_detail = wire::requests_tracker_detail(payload);
     if tracker_detail {
-        let Some(race) = super::canonical_races()
-            .and_then(|races| races.get(usize::from(request.race - 1)))
+        let Some(race) =
+            super::canonical_races().and_then(|races| races.get(usize::from(request.race - 1)))
         else {
             return GuildReply::Rejected;
         };
@@ -125,19 +193,27 @@ pub(super) async fn dispatch(
             Err(error) if error.is_holder_unavailable() => return super::busy_reply(),
             _ => return GuildReply::Rejected,
         };
-        let Some(races) = super::canonical_races() else { return GuildReply::Rejected; };
+        let Some(races) = super::canonical_races() else {
+            return GuildReply::Rejected;
+        };
         let bonus = crate::combat::animus_mastery_bonus_basis_points(masteries.len());
-        let bonuses: Option<Vec<_>> = page.cards.iter().map(|card| {
-            let race = races.get(usize::from(card.race.checked_sub(1)?))?;
-            let mastered = masteries.binary_search_by(|key| key.as_str().cmp(race.key())).is_ok();
-            Some(if mastered { bonus } else { 0 })
-        }).collect();
+        let bonuses: Option<Vec<_>> = page
+            .cards
+            .iter()
+            .map(|card| {
+                let race = races.get(usize::from(card.race.checked_sub(1)?))?;
+                let mastered = masteries
+                    .binary_search_by(|key| key.as_str().cmp(race.key()))
+                    .is_ok();
+                Some(if mastered { bonus } else { 0 })
+            })
+            .collect();
         return bonuses
             .and_then(|bonuses| wire::encode_animus_xp_page(&page, &bonuses).ok())
             .map_or(GuildReply::Rejected, GuildReply::Payload);
     }
     if payload.len() == 8 || tracker_detail {
-        owner.echo_warden_bestiary_page(admitted, page).await
+        owner.host.echo_warden_bestiary_page(admitted, page).await
     } else {
         wire::encode_page(&page).map_or(GuildReply::Rejected, GuildReply::Payload)
     }
@@ -163,7 +239,9 @@ fn card(native: &NativeGameplayState, race: &BestiaryRace, ordinal: u16) -> Opti
         .policies()
         .iter()
         .find(|p| p.definition_key == race.key())?;
-    Some(Card { echo_warden_completed: None, tracker_key: None,
+    Some(Card {
+        echo_warden_completed: None,
+        tracker_key: None,
         outfit_look_type: policy.outfit_look_type,
         object_look_type: policy.object_look_type,
         race: ordinal,
@@ -350,7 +428,7 @@ fn details(
     Some((text, None))
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
@@ -394,8 +472,14 @@ mod tests {
                 assert!(detail.cards[0].detail.contains("Health:"));
                 assert!(detail.cards[0].detail.contains("Loot"));
                 assert!(!page.categories.is_empty());
-                let race_key = super::canonical_races().ok_or("races")?[usize::from(first.race - 1)].key();
-                let policy = native.policies().policies().iter().find(|p| p.definition_key == race_key).ok_or("policy")?;
+                let race_key =
+                    super::canonical_races().ok_or("races")?[usize::from(first.race - 1)].key();
+                let policy = native
+                    .policies()
+                    .policies()
+                    .iter()
+                    .find(|p| p.definition_key == race_key)
+                    .ok_or("policy")?;
                 assert_eq!(detail.cards[0].outfit_look_type, policy.outfit_look_type);
                 assert_eq!(detail.cards[0].object_look_type, policy.object_look_type);
                 let filtered = project(

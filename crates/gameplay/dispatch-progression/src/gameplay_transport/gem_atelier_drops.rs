@@ -13,7 +13,7 @@ use oteryn_simulation_determinism::{
 use sha2::{Digest, Sha256};
 
 #[derive(Clone, Copy)]
-pub(super) enum Source {
+pub enum Source {
     Influenced,
     Fiendish,
     Archfoe,
@@ -35,7 +35,7 @@ const IDS: [[u32; 5]; 3] = [
     [44_604, 44_607, 44_610, 44_613, 49_373],
 ];
 
-pub(super) fn roll(
+pub fn roll(
     table: &CreatureRewardTable,
     digest: [u8; 32],
     death: [u8; 16],
@@ -97,7 +97,7 @@ fn roll_with<T: Eq>(
 
 // Add gems after ordinary loot modifiers. Donor corpse:addLoot runs after ordinary
 // loot and can only fill available slots; a gem must never refuse the existing corpse.
-pub(super) fn append_corpse_gems(
+pub fn append_corpse_gems(
     table: &mut LootTableDefinition,
     death: LootPlanDeathKey,
     reference: &LootDefinitionRef,
@@ -132,7 +132,7 @@ pub(super) fn append_corpse_gems(
     }
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
