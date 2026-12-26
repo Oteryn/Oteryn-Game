@@ -1,6 +1,5 @@
 //! PvP joins the existing exact-actor combat batch and source SQL owners.
 
-#[cfg(any(test, feature = "test-support"))]
 pub mod locks;
 
 use crate::durability::character_equipment::{EquipmentAuthority, EquipmentSnapshot};
