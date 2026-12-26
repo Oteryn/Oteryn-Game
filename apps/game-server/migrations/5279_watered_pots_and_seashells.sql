@@ -72,8 +72,8 @@ BEGIN
     RAISE EXCEPTION 'watered pot timer differs from the authored chain' USING ERRCODE='23514';
    END IF;
    IF NEW.definition_family<>'Item' OR NEW.definition_revision IS DISTINCT FROM output->>'revision'
-      OR NEW.target_family IS DISTINCT FROM CASE WHEN NEW.target_production_key IS NOT NULL THEN 'Item' END
-      OR NEW.target_revision IS DISTINCT FROM CASE WHEN NEW.target_production_key IS NOT NULL THEN output->>'revision' END
+      OR NEW.target_family IS DISTINCT FROM (CASE WHEN NEW.target_production_key IS NOT NULL THEN 'Item' END)
+      OR NEW.target_revision IS DISTINCT FROM (CASE WHEN NEW.target_production_key IS NOT NULL THEN output->>'revision' END)
       OR NEW.expires_at_unix_ms IS DISTINCT FROM r.occurred_at+elapsed
       OR chain->(NEW.source_stage-1) IS DISTINCT FROM jsonb_build_object(
           'definition',jsonb_build_object('family',NEW.definition_family,'key',NEW.definition_production_key,'revision',NEW.definition_revision),

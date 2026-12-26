@@ -237,7 +237,7 @@ fn seashell(roll: u32) -> MapHarvest {
     let (text, damage, yield_item) = match roll {
         ..=16_000 => ("Ouch! You squeezed your fingers.", 200, None),
         16_001..=64_000 => {
-            let pearl = if roll % 2 == 0 { 281 } else { 282 };
+            let pearl = if roll.is_multiple_of(2) { 281 } else { 282 };
             ("You found a beautiful pearl.", 0, Some((pearl, 1)))
         }
         _ => ("Nothing is inside.", 0, None),

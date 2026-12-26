@@ -1073,6 +1073,10 @@ pub struct VisitTimeout {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one phase per encounter row, parsed once and then only borrowed"
+)]
 pub enum EncounterPhase {
     #[serde(rename = "court_warlock")]
     CourtWarlock,
