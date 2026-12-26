@@ -356,6 +356,9 @@ use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::foundation::CharacterWorldEligibilityClaimV1;
 use crate::foundation::FoundationProtocolError;
 #[cfg(test)]
+#[allow(unused_imports)]
+use crate::foundation::GameSessionAuthoritySnapshot;
+#[cfg(test)]
 use crate::foundation::admission_authority_publication::AdmissionAuthorityGuardStateV1;
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, FreshAdmissionClaimTransitionV1,
@@ -404,8 +407,8 @@ use world_spatial::{ActorPosition, StepDirection, StepDisposition, WorldSpatialO
 use {
     crate::foundation::{
         AuthenticatedTransportRefV1, ChannelId, ChannelRuntimeV1, ExactActorRef,
-        FirstEntryPosition, GameSessionAuthoritySnapshot, GameSessionId, GameSessionState,
-        RuntimeScopeRefV1, ScopeOwnershipGeneration, WorldId,
+        FirstEntryPosition, GameSessionId, GameSessionState, RuntimeScopeRefV1,
+        ScopeOwnershipGeneration, WorldId,
     },
     oteryn_gameplay_domain::domain::carrier_values::CarrierError,
 };

@@ -1,5 +1,6 @@
 //! Core part of `gameplay_transport::cyclopedia_character`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod gallery;
 pub mod holdings;
 
 use super::connection::AdmittedSession;

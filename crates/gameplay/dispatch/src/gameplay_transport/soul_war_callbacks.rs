@@ -18,8 +18,11 @@ pub(super) use taints::source_player_census;
 pub(super) use taints::third_policy as source_third_taint_policy;
 pub(super) use taints::{refresh as refresh_taints, taint_readers};
 
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::source_actor;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::{
-    SoulWarCallbacks, qualifies_source, source_actor, torment,
+    SoulWarCallbacks, qualifies_source, torment,
 };
 pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::soul_war_callbacks::{
     drive, drive_attack_due_through, drive_retained_attack_proposal, drive_taint_one_due_through,
