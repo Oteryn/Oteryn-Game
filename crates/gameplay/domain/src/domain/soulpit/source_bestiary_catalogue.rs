@@ -13,7 +13,7 @@ struct Table {
     bestiary_indices: [usize; CANDIDATE_COUNT],
 }
 
-const TABLE: Table = read(include_str!(
+static TABLE: Table = read(include_str!(
     "../../../../../../rulesets/encounters/soulpit/source-bestiary.json"
 ));
 

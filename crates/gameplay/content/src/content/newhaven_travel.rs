@@ -7,7 +7,7 @@ pub enum NewhavenRoute {
 }
 
 mod source {
-
+    type Departure<'a> = (&'a str, &'a str, (i32, i32, i16), u32);
     include!(concat!(env!("OUT_DIR"), "/newhaven_routes.rs"));
 }
 use source::DEPARTURES;

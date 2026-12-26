@@ -119,6 +119,9 @@ fn embed_trade_shards() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+// NPC key, destination, position and fare; `newhaven_travel` names the same type.
+type Departure<'a> = (&'a str, &'a str, (i32, i32, i16), u32);
+
 // Public constants and const functions must remain usable in downstream const
 // contexts. Only Rust-declared names and types reach the generated source.
 // Debug on the primitive tuples below quotes and escapes borrowed strings.
@@ -143,7 +146,7 @@ fn compile_constants(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
         }};
     }
     constants!("npcs/newhaven-routes.json", "newhaven_routes.rs",
-        DEPARTURES: [(&str, &str, (i32, i32, i16), u32); 2],
+        DEPARTURES: [Departure<'_>; 2],
     );
     constants!("npcs/weekday-destinations.json", "weekday_destinations.rs",
         RASHID: [(&str, u16, u16, i8); 7],
