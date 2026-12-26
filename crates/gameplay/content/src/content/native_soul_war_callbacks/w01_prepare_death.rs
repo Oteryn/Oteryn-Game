@@ -153,3 +153,15 @@ fn prepare_heals_loads() -> Result<(), &'static serde_json::Error> {
     assert!(data.events.iter().all(|(_, _, heal, _)| *heal > 0));
     Ok(())
 }
+
+impl QualifiedSoulWarHealthPolicy {
+    pub fn prepare_death_heal(&self) -> Option<i64> {
+        PREPARE_HEALS
+            .as_ref()
+            .ok()?
+            .events
+            .iter()
+            .find(|(key, _, _, _)| key == &self.key)
+            .map(|(_, _, heal, _)| i64::from(*heal))
+    }
+}

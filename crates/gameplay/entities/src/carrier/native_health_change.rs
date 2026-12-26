@@ -72,10 +72,42 @@ impl NativeHealthChangeObservation {
         Ok(value)
     }
 }
-fn guard_name(name: &str) -> NativeHealthGuardName {
-    if name.eq_ignore_ascii_case("shadow tentacle") {
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ForgottenGuards {
+    tenebris: String,
+    knights: [String; 3],
+    ultimate: String,
+    shadow: String,
+    tree: String,
+    radius: u64,
+}
+
+static FORGOTTEN_GUARDS: std::sync::LazyLock<Result<ForgottenGuards, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/encounters/forgotten-guards.json"
+        ))
+    });
+
+#[test]
+fn forgotten_guards_loads() -> Result<(), &'static serde_json::Error> {
+    let data = FORGOTTEN_GUARDS.as_ref()?;
+    assert!(data.radius > 0);
+    assert_ne!(data.shadow, data.tree);
+    Ok(())
+}
+
+pub(super) fn is_tenebris_ultimate(key: &str, ability: &str) -> bool {
+    FORGOTTEN_GUARDS
+        .as_ref()
+        .is_ok_and(|g| key == g.tenebris && ability == g.ultimate)
+}
+fn guard_name(guards: &ForgottenGuards, name: &str) -> NativeHealthGuardName {
+    if name.eq_ignore_ascii_case(&guards.shadow) {
         NativeHealthGuardName::ShadowTentacle
-    } else if name.eq_ignore_ascii_case("possessed tree") {
+    } else if name.eq_ignore_ascii_case(&guards.tree) {
         NativeHealthGuardName::PossessedTree
     } else {
         NativeHealthGuardName::Other
@@ -120,12 +152,15 @@ impl ChannelRuntimeV1 {
         }
         let snapshot = self.companion_snapshot(target)?;
         let key = snapshot.state.policy.definition_key.as_str();
-        let required = match key {
-            "oteryn:creature.lady_tenebris" => NativeHealthGuardName::ShadowTentacle,
-            "oteryn:creature.mounted_thorn_knight"
-            | "oteryn:creature.the_enraged_thorn_knight"
-            | "oteryn:creature.the_shielded_thorn_knight" => NativeHealthGuardName::PossessedTree,
-            _ => return Err(CarrierError::InvalidCreatureTarget),
+        let guards = FORGOTTEN_GUARDS
+            .as_ref()
+            .map_err(|_| CarrierError::InvalidCreatureTarget)?;
+        let required = if key == guards.tenebris {
+            NativeHealthGuardName::ShadowTentacle
+        } else if guards.knights.iter().any(|k| k == key) {
+            NativeHealthGuardName::PossessedTree
+        } else {
+            return Err(CarrierError::InvalidCreatureTarget);
         };
         let origin = self.read_actor_position(target)?.position();
         let mut cohort = Vec::new();
@@ -175,10 +210,10 @@ impl ChannelRuntimeV1 {
             let at = self.read_movement_actor_position(actor)?;
             let position = at.position();
             let inside = position.floor == origin.floor
-                && i64::from(position.x).abs_diff(i64::from(origin.x)) <= 7
-                && i64::from(position.y).abs_diff(i64::from(origin.y)) <= 7;
+                && i64::from(position.x).abs_diff(i64::from(origin.x)) <= guards.radius
+                && i64::from(position.y).abs_diff(i64::from(origin.y)) <= guards.radius;
             let named = match native_name {
-                Some(name) => Some(guard_name(name)),
+                Some(name) => Some(guard_name(guards, name)),
                 None if external && inside => {
                     let value = names
                         .observed(actor, at)

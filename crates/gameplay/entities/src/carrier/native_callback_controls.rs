@@ -30,8 +30,10 @@ impl ChannelRuntimeV1 {
         self.owner_fence()?;
         if source.content() != native.source_digest()
             || native.source_digest() != self.content_pin().server_artifact_digest()
-            || source.entry().creature.key != "oteryn:creature.lady_tenebris"
-            || source.entry().ability.key != "oteryn:ability.spell.tenebris_ultimate"
+            || !super::native_health_change::is_tenebris_ultimate(
+                &source.entry().creature.key,
+                &source.entry().ability.key,
+            )
         {
             return Err(CarrierError::ContentPinWorldMismatch);
         }

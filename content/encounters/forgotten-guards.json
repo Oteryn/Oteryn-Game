@@ -1,0 +1,12 @@
+{
+  "tenebris": "oteryn:creature.lady_tenebris",
+  "knights": [
+    "oteryn:creature.mounted_thorn_knight",
+    "oteryn:creature.the_enraged_thorn_knight",
+    "oteryn:creature.the_shielded_thorn_knight"
+  ],
+  "ultimate": "oteryn:ability.spell.tenebris_ultimate",
+  "shadow": "shadow tentacle",
+  "tree": "possessed tree",
+  "radius": 7
+}

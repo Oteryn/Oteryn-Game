@@ -190,7 +190,7 @@ impl crate::content::native_gameplay::NativeGameplayState {
         // compiled table belong to the same immutable NativeGameplayState
         // generation; no caller-provided boolean or mutable cache can issue it.
         // The loader still performs full validation before actor admission.
-        const KEY: &str = "oteryn:creature.mirror_image";
+        const KEY: &str = realm::MIRROR;
         self.policies()
             .soul_war_health_policy(KEY, "definition-r1")
             .is_some_and(|policy| {
