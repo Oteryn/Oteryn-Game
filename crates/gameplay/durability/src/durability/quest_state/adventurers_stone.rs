@@ -1,4 +1,5 @@
 //! Personal Stone return attunement and its last position, committed together.
+use crate::durability::quest_state::TRAVEL_STEPS;
 use super::*;
 use crate::durability::character_last_position::{
     FinalLastPosition, LastPositionKey, LastPositionWrite, upsert_last_position,
@@ -9,12 +10,7 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use oteryn_gameplay_quests::quest::{QuestComparison, QuestEffect, QuestEffectKind, QuestTransition};
 
 pub const STONE_KEY: &str = "oteryn:item.tibia.i16277";
-const QUEST: &str = "oteryn:quest.adventurers_guild.stone";
-// Crystal 201189f8 data-global/lib/core/storages.lua:1968-1969.
-const TRACK: &str = "oteryn:quest-progress/storage/52130";
 const PIN: &str = "guild-stone-v1";
-const ENTER: &str = "oteryn:quest-transition/adventurers-guild-stone/enter";
-const RETURN: &str = "oteryn:quest-transition/adventurers-guild-stone/return";
 
 #[derive(Clone, Copy)]
 pub enum GuildStoneTravel {
@@ -31,8 +27,9 @@ async fn origin(
          WHERE character_id=encode($1,'hex')::uuid AND track_key=$2 AND quest_key=$3",
     )
     .bind(character.as_bytes().as_slice())
-    .bind(TRACK)
-    .bind(QUEST)
+    // Crystal 201189f8 data-global/lib/core/storages.lua:1968-1969.
+    .bind(TRAVEL_STEPS.stone_track)
+    .bind(TRAVEL_STEPS.stone_quest)
     .fetch_optional(tx)
     .await?)
 }
@@ -76,8 +73,20 @@ impl DurabilityRoot {
             return Err(DurabilityError::CommitRejected);
         }
         let (cause, key, town, item, value) = match travel {
-            GuildStoneTravel::Enter { item, town } => (QuestCause::Use(command), ENTER, town, Some(item), i64::from(town)),
-            GuildStoneTravel::Return { town } => (QuestCause::Step(command), RETURN, town, None, -1),
+            GuildStoneTravel::Enter { item, town } => (
+                QuestCause::Use(command),
+                TRAVEL_STEPS.stone_enter,
+                town,
+                Some(item),
+                i64::from(town),
+            ),
+            GuildStoneTravel::Return { town } => (
+                QuestCause::Step(command),
+                TRAVEL_STEPS.stone_return,
+                town,
+                None,
+                -1,
+            ),
         };
         let request = QuestTransitionRequest { transition_key: key.into(), cause };
         let mut binding = request_binding(fence.character_id, &request);
@@ -129,9 +138,9 @@ impl DurabilityRoot {
             let state_exists: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM game_character_quest_states \
                  WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2)",
-            ).bind(character.as_bytes().as_slice()).bind(QUEST).fetch_one(&mut *tx).await?;
+            ).bind(character.as_bytes().as_slice()).bind(TRAVEL_STEPS.stone_quest).fetch_one(&mut *tx).await?;
             if (!state_exists && !capacity::new_state_fits(&mut tx, character).await?)
-                || !capacity::tracks_fit(&mut tx, character, &[TRACK], usize::from(before.is_some())).await?
+                || !capacity::tracks_fit(&mut tx, character, &[TRAVEL_STEPS.stone_track], usize::from(before.is_some())).await?
                 || upsert_last_position(
                     &mut tx,
                     character.as_bytes(),
@@ -147,9 +156,9 @@ impl DurabilityRoot {
             let before = before.unwrap_or(-1);
             let transition = QuestTransition {
                 key: key.into(),
-                quest: QUEST.into(),
+                quest: TRAVEL_STEPS.stone_quest.into(),
                 effects: vec![QuestEffect {
-                    track: TRACK.into(),
+                    track: TRAVEL_STEPS.stone_track.into(),
                     from: QuestComparison::Eq(before),
                     effect: QuestEffectKind::Set(value),
                 }],
@@ -160,7 +169,7 @@ impl DurabilityRoot {
             // The storage ABI is stable across world generations and separate from the
             // visible Adventurers' Guild quest's existing progress definition.
             let hash = Sha256::digest(PIN.as_bytes()).into();
-            let changes = [QuestTrackChange { track: TRACK.into(), before, after: value }];
+            let changes = [QuestTrackChange { track: TRAVEL_STEPS.stone_track.into(), before, after: value }];
             persist::persist(&mut tx, persist::QuestWrite {
                 character, root_revision: root.revision, request: &request, transition: &transition,
                 pin: PIN, hash: &hash, changes: &changes, binding: &binding, state_exists,

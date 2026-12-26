@@ -403,17 +403,15 @@ pub(crate) async fn consume_soul_war_source_step(
     use super::spell_item_transaction::{
         assert_spell_item_scope_with_recovery, read_creature_scope_tile_in_transaction,
     };
-    let transition = match step.kind() {
-        SourceStepKind::SpiteFire => "oteryn:quest-transition/soul-war/source-items/spite-fire",
-        SourceStepKind::Remorse => "oteryn:quest-transition/soul-war/source-items/remorse",
-        SourceStepKind::Energy => return Ok(false),
-    };
+    if step.kind() == SourceStepKind::Energy {
+        return Ok(false);
+    }
     if !step.matches_context(context)
         || step.game_session_id() != fence.game_session_id
         || step.runtime_scope() != fence.runtime_scope
         || step.scope_generation() != fence.scope_ownership_generation
         || !matches!(request.cause, super::quest_state::QuestCause::SourceStep(_))
-        || request.transition_key != transition
+        || request.transition_key != step.kind().transition()
     {
         return Ok(false);
     }
@@ -1825,9 +1823,10 @@ pub(super) async fn consume_npc_inputs(
     if remaining.is_empty() {
         return Ok(true);
     }
+    use super::quest_state::npc_program::hot_cuisine_m42::CLAIM_RULES;
     let cooking = plan.quest == oteryn_gameplay_quests::quest::hot_cuisine::QUEST
         && plan.selected_rule_keys.first().is_some_and(|key| {
-            key.starts_with("oteryn:quest-npc/hot_cuisine_quest/jean_pierre/native-cook-")
+            key.starts_with(CLAIM_RULES.cook_prefix)
         });
     if remaining.len() > if cooking { 16 } else { 8 } {
         return Ok(false);

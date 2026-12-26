@@ -35,6 +35,10 @@ static SPITE_FIRE: std::sync::LazyLock<SpiteFire> = std::sync::LazyLock::new(|| 
 
 #[test]
 fn loads_spite_fire() {
+    assert_ne!(
+        SourceStepKind::Remorse.transition(),
+        SourceStepKind::SpiteFire.transition()
+    );
     assert!(
         SPITE_FIRE
             .tiles
@@ -51,16 +55,48 @@ impl SourceStepKind {
             Self::Energy => SOUL_RULES.energy,
         }
     }
-    fn transition(self) -> String {
-        format!(
-            "{}{}",
-            oteryn_gameplay_quests::quest::soul_war::source_items::TRANSITION_PREFIX,
-            match self {
-                Self::Remorse => "remorse",
-                Self::SpiteFire => "spite-fire",
-                Self::Energy => "energy",
-            }
-        )
+    pub(in crate::durability) fn transition(self) -> &'static str {
+        use oteryn_gameplay_quests::quest::soul_war::source_items::TRANSITION_PREFIX;
+        // The quest crate exposes the prefix but keeps the action names private.
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        #[allow(dead_code, reason = "validate the complete shared record")]
+        struct Actions {
+            remorse_action: &'static str,
+            spite_fire_action: &'static str,
+            energy_action: &'static str,
+            schema: u32,
+            spite_fire_cooldown_seconds: u64,
+            source_use_cooldown_seconds: u64,
+            transition_prefix: &'static str,
+            quest: &'static str,
+            remorse: &'static str,
+            spite_fire: &'static str,
+            maw: &'static str,
+            sanity: &'static str,
+            energy_tracks: [&'static str; 4],
+            floor_thresholds: [i64; 3],
+            greedy_maw_action: &'static str,
+            cleansed_sanity_action: &'static str,
+        }
+        #[allow(clippy::expect_used)]
+        static KEYS: std::sync::LazyLock<[String; 3]> = std::sync::LazyLock::new(|| {
+            let actions: Actions = serde_json::from_str(include_str!(
+                "../../../../../../../content/quests/mechanic-facts/soul-war-source-items.json"
+            ))
+            .expect("invalid Soul War source actions");
+            [
+                actions.remorse_action,
+                actions.spite_fire_action,
+                actions.energy_action,
+            ]
+            .map(|action| format!("{TRANSITION_PREFIX}{action}"))
+        });
+        match self {
+            Self::Remorse => &KEYS[0],
+            Self::SpiteFire => &KEYS[1],
+            Self::Energy => &KEYS[2],
+        }
     }
 }
 #[derive(Debug, Clone)]
@@ -223,7 +259,7 @@ impl SoulWarSourceStep {
             return Err(CharacterProgressionError::AuthorityRejected);
         }
         Ok(QuestTransitionRequest {
-            transition_key: self.kind.transition(),
+            transition_key: self.kind.transition().into(),
             cause: QuestCause::SourceStep(self.cause),
         })
     }

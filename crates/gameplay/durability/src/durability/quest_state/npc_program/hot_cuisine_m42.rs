@@ -118,8 +118,8 @@ pub(in crate::durability) fn claim_key(
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ClaimRules {
-    cook_prefix: &'static str,
+pub(in crate::durability) struct ClaimRules {
+    pub(in crate::durability) cook_prefix: &'static str,
     cook_track_prefix: &'static str,
     recipes: u8,
     oramond: &'static str,
@@ -130,7 +130,7 @@ struct ClaimRules {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static CLAIM_RULES: std::sync::LazyLock<ClaimRules> = std::sync::LazyLock::new(|| {
+pub(in crate::durability) static CLAIM_RULES: std::sync::LazyLock<ClaimRules> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../../../../../content/quests/npc-claim-rules.json"
     ))
