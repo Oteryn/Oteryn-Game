@@ -17,6 +17,7 @@ use super::super::{
     store_hunting_xp,
 };
 use super::character_services::{ENTITLEMENT, StoreCharacterService, root_facts};
+use super::death_redemption::{self, ExperienceRedemption};
 use super::hireling_model::{HirelingStoreAction, HirelingStorePurchase};
 use super::hireling_reservation::apply_effect;
 use super::purchase;
@@ -31,6 +32,7 @@ use oteryn_gameplay_native_admission_source::store::service::{
     self as wire, ServiceCode, ServiceDelivery, ServiceIntent, ServiceRequest,
 };
 use sqlx::{Postgres, Row, Transaction, types::Uuid};
+use std::sync::Arc;
 
 /// The offer of an intent, resolved from the catalogue revision it names.
 #[derive(Clone, Debug)]
@@ -57,6 +59,9 @@ pub enum StoreServiceEffect {
     CharacterRename,
     CharacterSexChange,
     MainCharacterChange,
+    /// With the progression policy of the session that decides. Only that session can
+    /// apply the experience.
+    DeathRedemption(Option<Arc<dyn ExperienceRedemption>>),
 }
 
 /// Who asks for the decision. Only a change of the Character itself needs it: it
@@ -149,6 +154,13 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
                     purchase::lock_request_id(&mut tx, *subject.purchase.as_bytes()).await?;
+                    let restore = matches!(presence, StoreServicePresence::Restore);
+                    let session = match &presence {
+                        StoreServicePresence::Session { node, fence } => {
+                            Some((node.clone(), *fence))
+                        }
+                        _ => None,
+                    };
                     let presence = Presence::of(&mut tx, &subject, presence).await?;
                     let standing = standing(&mut tx, &subject).await?;
                     lock_operation(&mut tx, subject.operation).await?;
@@ -166,6 +178,8 @@ impl DurabilityRoot {
                             subject: &subject,
                             delivery: &delivery,
                             presence,
+                            session,
+                            restore,
                         };
                         context.decide(&mut tx, offer, standing).await?
                     };
@@ -907,6 +921,9 @@ struct Context<'a> {
     subject: &'a Subject,
     delivery: &'a ServiceDelivery,
     presence: Presence,
+    session: Option<(NodeIncarnationProof, CurrentCharacterGameplayFence)>,
+    /// Every session has ended, and none can take what waits for one.
+    restore: bool,
 }
 
 impl Context<'_> {
@@ -973,6 +990,9 @@ impl Context<'_> {
                 let service = StoreService::MainCharacterChange;
                 return Ok(Ok(self.settle(tx, request, service).await?));
             }
+            (StoreServiceEffect::DeathRedemption(policy), _) => {
+                return self.redeem_death(tx, request, policy).await;
+            }
             // The proof of the delivery row adds the copy.
             (StoreServiceEffect::Blessing(key), _) => {
                 entitlement = Some(format!("store-blessing:{key}"));
@@ -1021,6 +1041,69 @@ impl Context<'_> {
         Ok(Ok(ServiceCode::Ok))
     }
 
+    /// Give back the experience of the last death. A purchase that waits longer than
+    /// the death can be redeemed is refused, and Platform refunds it.
+    async fn redeem_death(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        request: PurchaseRequest,
+        policy: Option<Arc<dyn ExperienceRedemption>>,
+    ) -> Outcome<ServiceCode> {
+        let subject = self.subject;
+        let delivery = StoreServiceDelivery {
+            identity: subject.identity(),
+            request,
+            operation_id: *subject.operation.as_bytes(),
+            service: StoreService::DeathRedemption,
+        };
+        if !self.holds_reservation(tx, &delivery).await? {
+            return Ok(Ok(ServiceCode::TargetIneligible));
+        }
+        let death = death_redemption::last(tx, subject.character.as_bytes()).await?;
+        let Some(death) = death.filter(|_| !self.restore) else {
+            return Ok(Ok(ServiceCode::TargetIneligible));
+        };
+        let (Presence::Free, Some((node, fence)), Some(policy)) =
+            (self.presence, &self.session, policy)
+        else {
+            return Ok(Err(StoreServiceWait::InSession));
+        };
+        if !policy
+            .redeem(tx, node, *fence, delivery.operation_id, death.experience)
+            .await?
+        {
+            return Ok(Err(StoreServiceWait::InSession));
+        }
+        services::settle_service(tx, self.recovery, &delivery, true)
+            .await?
+            .map_err(unsettled)?;
+        death_redemption::redeemed(tx, death.occurrence, subject.purchase).await?;
+        close_outbox(tx, subject).await?;
+        Ok(Ok(ServiceCode::Ok))
+    }
+
+    /// Whether the reservation of this unit is still open. `false`: there is none.
+    async fn holds_reservation(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        delivery: &StoreServiceDelivery,
+    ) -> Result<bool, DurabilityError> {
+        match services::settlement_state(
+            tx,
+            &delivery.request,
+            &delivery.identity,
+            delivery.operation_id,
+            delivery.service,
+        )
+        .await?
+        {
+            Some(false) => Ok(true),
+            None => Ok(false),
+            // Settled without its delivery row.
+            Some(true) => Err(DurabilityError::InvalidStoredState),
+        }
+    }
+
     /// Apply a service that the ordinary Store reservation holds.
     async fn settle(
         &self,
@@ -1034,19 +1117,8 @@ impl Context<'_> {
             operation_id: *self.subject.operation.as_bytes(),
             service,
         };
-        match services::settlement_state(
-            tx,
-            &delivery.request,
-            &delivery.identity,
-            delivery.operation_id,
-            service,
-        )
-        .await?
-        {
-            Some(false) => {}
-            None => return Ok(ServiceCode::TargetIneligible),
-            // Settled without its delivery row.
-            Some(true) => return Err(DurabilityError::InvalidStoredState),
+        if !self.holds_reservation(tx, &delivery).await? {
+            return Ok(ServiceCode::TargetIneligible);
         }
         if let Some(refusal) = refusal(tx, self.subject, service).await? {
             return Ok(refusal);

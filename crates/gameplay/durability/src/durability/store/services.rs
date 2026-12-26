@@ -62,6 +62,7 @@ pub enum StoreService {
     },
     TempleTeleport,
     MainCharacterChange,
+    DeathRedemption,
     PremiumTime { days: u16 },
     Blessings { blessing_id: Option<u8>, count: i16 },
 }
@@ -76,7 +77,8 @@ impl StoreService {
             Self::PreyWildcards { .. }
             | Self::WeeklyTaskExpansion
             | Self::TempleTeleport
-            | Self::MainCharacterChange => price > 0,
+            | Self::MainCharacterChange
+            | Self::DeathRedemption => price > 0,
             Self::InstantRewardAccess { count } => matches!(count, 1 | 30) && price > 0,
             Self::PremiumTime { days } => matches!(days, 30 | 90 | 180 | 360) && price > 0,
             Self::Blessings { blessing_id, count } => {
@@ -106,6 +108,7 @@ impl StoreService {
             Self::InstantRewardAccess { .. } => "INSTANT_REWARD_ACCESS",
             Self::TempleTeleport => "TEMPLE_TELEPORT",
             Self::MainCharacterChange => "MAIN_CHARACTER_CHANGE",
+            Self::DeathRedemption => "DEATH_REDEMPTION",
             Self::PremiumTime { .. } => "PREMIUM_TIME",
         }
     }
@@ -115,7 +118,10 @@ impl StoreService {
             Self::PreyWildcards { count } => count.quantity(),
             Self::XpBoost { tier } => tier,
             Self::Blessings { count, .. } | Self::InstantRewardAccess { count } => count,
-            Self::WeeklyTaskExpansion | Self::TempleTeleport | Self::MainCharacterChange => 1,
+            Self::WeeklyTaskExpansion
+            | Self::TempleTeleport
+            | Self::MainCharacterChange
+            | Self::DeathRedemption => 1,
             Self::PremiumTime { days } => i16::try_from(days).unwrap_or_default(),
         }
     }
@@ -399,11 +405,12 @@ impl StoreServiceDelivery {
     }
 }
 
+/// `granted`: the caller has applied the effect that this function cannot apply alone.
 pub(in crate::durability) async fn settle_service(
     tx: &mut Transaction<'_, Postgres>,
     recovery: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
     delivery: &StoreServiceDelivery,
-    task_board_committed: bool,
+    granted: bool,
 ) -> Result<Result<DeliveryReceipt, StoreDurabilityError>, super::super::DurabilityError> {
     let StoreServiceDelivery {
         identity,
@@ -422,7 +429,11 @@ pub(in crate::durability) async fn settle_service(
         Ok(None) if !state => {}
         _ => return Ok(Err(StoreDurabilityError::ConflictingOperation)),
     }
-    if matches!(service, StoreService::WeeklyTaskExpansion) && !task_board_committed {
+    if matches!(
+        service,
+        StoreService::WeeklyTaskExpansion | StoreService::DeathRedemption
+    ) && !granted
+    {
         return Ok(Err(StoreDurabilityError::ConflictingOperation));
     }
     let receipt = match write_receipt(tx, recovery, *operation_id, identity,ReceiptPayload{entitlement_key:Some("store-service"),..Default::default()}).await {
@@ -462,6 +473,7 @@ pub(in crate::durability) async fn settle_service(
         // The Platform purchase transaction has already granted the days. Its
         // authenticated intent registers delivery. Game's premium snapshot remains authoritative here.
         StoreService::WeeklyTaskExpansion
+        | StoreService::DeathRedemption
         | StoreService::InstantRewardAccess { .. }
         | StoreService::TempleTeleport
         | StoreService::PremiumTime { .. } => {}
@@ -501,6 +513,7 @@ fn retained_service(kind: &str, amount: i16, keys: &[String]) -> Option<StoreSer
         "MAIN_CHARACTER_CHANGE" if keys.is_empty() && amount == 1 => {
             Some(StoreService::MainCharacterChange)
         }
+        "DEATH_REDEMPTION" if keys.is_empty() && amount == 1 => Some(StoreService::DeathRedemption),
         "PREMIUM_TIME" if keys.is_empty() && matches!(amount, 30 | 90 | 180 | 360) => {
             Some(StoreService::PremiumTime {
                 days: u16::try_from(amount).ok()?,
@@ -625,6 +638,15 @@ async fn reserve(
         StoreService::MainCharacterChange => {
             if super::main_character::is_main(tx, &request.account_id, &request.character_id)
                 .await?
+            {
+                return Ok(false);
+            }
+            None
+        }
+        StoreService::DeathRedemption => {
+            if super::death_redemption::last(tx, &request.character_id)
+                .await?
+                .is_none()
             {
                 return Ok(false);
             }

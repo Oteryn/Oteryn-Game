@@ -6,13 +6,15 @@ use super::{
     service_worker, uuid_bytes, uuid_text, wire,
 };
 use crate::durability::store::{
-    StoreServiceOperation, StoreServiceOutcome, StoreServicePresence, StoreServicePurchase,
+    ExperienceRedemption, StoreServiceOperation, StoreServiceOutcome, StoreServicePresence,
+    StoreServicePurchase,
 };
 use crate::native_admission_source::store::{
     OperationKind, ProtocolError,
-    service::{ServiceCode, ServiceIntent},
+    service::{ServiceCode, ServiceIntent, ServiceRequest},
 };
 use service_worker::Unsettled;
+use std::sync::Arc;
 
 pub(super) const UNIT_KIND: &str = "SERVICE";
 
@@ -264,12 +266,31 @@ async fn decide(
     intent: &ServiceIntent,
 ) -> Option<Result<crate::durability::store::StoreServiceDecision, Unsettled>> {
     let character = admitted.item_fence?.character_id;
+    // An unbound session leaves a Death Redemption open.
+    let redemption = owner
+        .progression_binding(admitted.game_session_id)
+        .map(|binding| -> Arc<dyn ExperienceRedemption> { Arc::new(binding.policy.clone()) });
     let _guard = owner.revision_sequencer.acquire(character).await;
     let presence = StoreServicePresence::Session {
         node: owner.holder.clone(),
         fence: gameplay_fence(owner, admitted).await?,
     };
-    Some(service_worker::decide(owner.root, owner.character, source, intent, presence).await)
+    let decision = service_worker::decide(
+        owner.root,
+        owner.character,
+        source,
+        intent,
+        presence,
+        redemption,
+    )
+    .await;
+    if let (Ok(decided), ServiceRequest::Deliver(delivery)) = (&decision, intent.request())
+        && decided.code == ServiceCode::Ok
+        && delivery.grant_key == service_worker::DEATH_REDEMPTION
+    {
+        owner.states.level_refresh.mark([character]);
+    }
+    Some(decision)
 }
 
 /// The order and the operation of an accepted answer.

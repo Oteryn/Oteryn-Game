@@ -11,10 +11,10 @@ use crate::durability::{
     DurabilityError, DurabilityRoot,
     character_authority::ReconciledCharacterAuthority,
     store::{
-        CHARACTER_SEX_CHANGE_OFFER, OpenStoreServicePurchase, OpenStoreServiceState,
-        PurchaseRequest, StorePurchaseHistoryEntry, StoreServiceDecision, StoreServiceEffect,
-        StoreServiceOffer, StoreServiceOperation, StoreServicePresence, StoreServicePublication,
-        StoreServiceWait, UnansweredStoreService,
+        CHARACTER_SEX_CHANGE_OFFER, ExperienceRedemption, OpenStoreServicePurchase,
+        OpenStoreServiceState, PurchaseRequest, StorePurchaseHistoryEntry, StoreServiceDecision,
+        StoreServiceEffect, StoreServiceOffer, StoreServiceOperation, StoreServicePresence,
+        StoreServicePublication, StoreServiceWait, UnansweredStoreService,
     },
 };
 use crate::native_admission_source::store::{
@@ -22,7 +22,11 @@ use crate::native_admission_source::store::{
     PurchaseStoreOffer, StoreClient, StoreOperation,
     service::{PRODUCT, ServiceCode, ServiceDelivery, ServiceIntent, ServiceRequest},
 };
-use std::{collections::BTreeSet, sync::Mutex, time::Duration};
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 type Authority<'a, 'b, 'c> = &'a ReconciledCharacterAuthority<'b, 'c>;
 
@@ -100,6 +104,8 @@ pub(super) fn alarm(subject: &str, reason: &'static str) {
     );
 }
 
+pub(super) const DEATH_REDEMPTION: &str = "store:death-redemption";
+
 fn effect(offer_key: &str, grant_key: &str) -> Option<StoreServiceEffect> {
     if let Some(blessing) = blessing_storage_key(grant_key) {
         return Some(StoreServiceEffect::Blessing(blessing.to_owned()));
@@ -109,6 +115,7 @@ fn effect(offer_key: &str, grant_key: &str) -> Option<StoreServiceEffect> {
         PERMANENT_PREY_SLOT_UNLOCK => return Some(StoreServiceEffect::PermanentPreySlot),
         wire::CHARACTER_NAME_CHANGE_OFFER => return Some(StoreServiceEffect::CharacterRename),
         CHARACTER_SEX_CHANGE_OFFER => return Some(StoreServiceEffect::CharacterSexChange),
+        DEATH_REDEMPTION => return Some(StoreServiceEffect::DeathRedemption(None)),
         _ => {}
     }
     if let Some(hireling) = HIRELING_CATALOGUE.as_ref()?.hireling(offer_key) {
@@ -233,7 +240,7 @@ async fn deliver(
     presence: StoreServicePresence,
 ) -> Result<(), Unsettled> {
     let source = client.source_authority().to_owned();
-    let decision = decide(root, authority, &source, intent, presence).await?;
+    let decision = decide(root, authority, &source, intent, presence, None).await?;
     publish(
         root,
         authority,
@@ -244,18 +251,27 @@ async fn deliver(
     .await
 }
 
-/// Decide a DELIVER. Its receipt waits in the outbox.
+/// Decide a DELIVER. Its receipt waits in the outbox. `redemption` is the progression
+/// policy of the deciding session.
 pub(super) async fn decide(
     root: &DurabilityRoot,
     authority: Authority<'_, '_, '_>,
     source: &str,
     intent: &ServiceIntent,
     presence: StoreServicePresence,
+    redemption: Option<Arc<dyn ExperienceRedemption>>,
 ) -> Result<StoreServiceDecision, Unsettled> {
     let ServiceRequest::Deliver(delivery) = intent.request() else {
         return Err(Unsettled::Alarm("INTENT_KIND_UNEXPECTED"));
     };
-    let offer = resolve(intent, delivery)?;
+    let mut offer = resolve(intent, delivery)?;
+    if let Some(StoreServiceOffer {
+        effect: StoreServiceEffect::DeathRedemption(policy),
+        ..
+    }) = &mut offer
+    {
+        *policy = redemption;
+    }
     let decision = root
         .decide_store_service(authority, source, intent, offer, presence)
         .await??;

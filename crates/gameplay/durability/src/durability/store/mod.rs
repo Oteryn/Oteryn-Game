@@ -6,6 +6,7 @@ mod character_services;
 mod charm_expansion;
 mod codec;
 mod cosmetic_tokens;
+mod death_redemption;
 mod hireling_capacity;
 mod hireling_delivery;
 mod hireling_model;
@@ -41,6 +42,7 @@ pub use codec::{
     StoreValidationError,
 };
 pub use cosmetic_tokens::{PaidStoreCosmeticIntent, PendingStorePurchase};
+pub use death_redemption::{ExperienceRedemption, RedemptionAward};
 pub use hireling_model::{
     HirelingServiceDeliveryPlan, HirelingStoreAction, HirelingStorePurchase,
     canonical_hireling_name,
