@@ -1,22 +1,33 @@
 //! Composition for MAIL_V1 through the same admitted command dispatch boundary.
 
+#[path = "mail/host.rs"]
+mod host;
+#[path = "mail/mailbox.rs"]
+mod mailbox;
+#[path = "mail/receipt.rs"]
+mod receipt;
 #[path = "mail_text.rs"]
 mod text;
+pub(super) use mailbox::mailbox_at;
+pub(super) use receipt::Receipt;
 #[cfg(test)]
 pub(super) use text::MAIL_TEXT_CHECKOUT_BARRIER;
 
-use super::item_move::{LoopMoveRefusal, LoopMoveResult};
-use super::session_ingress::ItemMutationReceipt;
-use super::{ComposedFreshAdmission, connection::AdmittedSession, item_view::ItemKey};
-use crate::content::item_ref::ItemDefinitionIndex;
+use self::mailbox::{mailbox_ordinals, reachable_mailbox};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
-use crate::map::overlay::TilePos;
 use oteryn_gameplay_durability::durability::mail::{
     MailPostOutcome, MailPostRefusal, MailPostReplay, MailPostTarget,
 };
 use oteryn_protocol_oteryn::mail::{MailIntent, MailOutcome, decode_intent};
-use oteryn_protocol_oteryn::world_map::MapDefinition;
+
+#[cfg(test)]
+use host::test_use_writer;
+use host::{
+    AdmittedSession, ComposedFreshAdmission, ItemKey, ItemMutationReceipt, LoopMoveRefusal,
+    LoopMoveResult, UseReceipt, bundle_map_position, checkout_outcome, park_command, pinned_index,
+    record_read_failed, record_use_error,
+};
 
 macro_rules! authority_methods {
     () => {
@@ -54,11 +65,6 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-pub(super) enum Receipt {
-    Post { item: [u8; 16], mailbox: u64 },
-    Text(crate::durability::item_text::FrozenItemTextWriteBinding),
-}
-
 pub(super) fn retain_receipt(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     fence: CurrentCharacterItemFence,
@@ -67,10 +73,7 @@ pub(super) fn retain_receipt(
 ) {
     owner.states.command_ingress.set_use_receipt(
         command,
-        Some(super::session_ingress::UseReceipt::Mail(
-            fence,
-            std::sync::Arc::new(receipt),
-        )),
+        Some(UseReceipt::Mail(fence, std::sync::Arc::new(receipt))),
     );
 }
 
@@ -112,8 +115,8 @@ pub(super) async fn recover(
 
 fn failed_write(error: crate::durability::DurabilityError) -> Option<MailOutcome> {
     use crate::durability::DurabilityError;
-    if let Some(busy) = super::checkout_outcome(&error) {
-        super::park_command(busy);
+    if let Some(busy) = checkout_outcome(&error) {
+        park_command(busy);
         return None;
     }
     match error {
@@ -121,8 +124,8 @@ fn failed_write(error: crate::durability::DurabilityError) -> Option<MailOutcome
             Some(MailOutcome::Rejected)
         }
         error => {
-            if !super::command_write::record_use_error(&error) {
-                super::command_write::record_read_failed();
+            if !record_use_error(&error) {
+                record_read_failed();
             }
             None
         }
@@ -203,72 +206,11 @@ pub(super) async fn execute(
         Some(wire),
     );
     #[cfg(test)]
-    let write = super::command_write::test_use_writer(write);
+    let write = test_use_writer(write);
     match write.await {
         Ok(outcome) => Some(wire_post_outcome(outcome)),
         Err(error) => failed_write(error),
     }
-}
-
-/// Canary 52550d5e `data/items/items.xml` `type="mailbox"`: 3501 (L10952), 3508 (L10991),
-/// 23399 (L45964), 23400 (L45971), 23401 (L45978) and 23402 (L45985).
-const MAILBOX_KEYS: [&str; 6] = [
-    "oteryn:item.tibia.i3501",
-    "oteryn:item.tibia.i3508",
-    "oteryn:item.tibia.i23399",
-    "oteryn:item.tibia.i23400",
-    "oteryn:item.tibia.i23401",
-    "oteryn:item.tibia.i23402",
-];
-
-// Tibia Fandom /wiki/Mailbox, Royal Mailboxes (locked). The World placement
-// regions identify the mailbox tiles at the listed pins and landmarks.
-// Ordinary boxes share the same appearances, so access is a placement property.
-const ROYAL_MAILBOX_JSON: &str = include_str!("../../../../../content/quests/royal-mailboxes.json");
-
-#[derive(serde::Deserialize)]
-#[cfg_attr(test, derive(serde::Serialize))]
-#[serde(deny_unknown_fields)]
-struct RoyalMailboxes {
-    schema: u8,
-    tiles: Vec<RoyalMailbox>,
-}
-
-#[derive(serde::Deserialize)]
-#[cfg_attr(test, derive(serde::Serialize))]
-#[serde(deny_unknown_fields)]
-struct RoyalMailbox {
-    x: u16,
-    y: u16,
-    floor: i8,
-    landmark: String,
-}
-
-fn parse_royal_mailboxes(text: &str) -> Result<RoyalMailboxes, String> {
-    let doc: RoyalMailboxes = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    if doc.schema != 1 || doc.tiles.is_empty() {
-        return Err("invalid royal mailbox catalogue".into());
-    }
-    let mut seen = std::collections::BTreeSet::new();
-    for tile in &doc.tiles {
-        if !(-15..=0).contains(&tile.floor)
-            || tile.landmark.trim().is_empty()
-            || !seen.insert((tile.x, tile.y, tile.floor))
-        {
-            return Err(format!(
-                "invalid or duplicate royal mailbox at {}",
-                tile.landmark
-            ));
-        }
-    }
-    Ok(doc)
-}
-
-fn royal_mailboxes() -> Result<&'static RoyalMailboxes, &'static String> {
-    static BOXES: std::sync::OnceLock<Result<RoyalMailboxes, String>> = std::sync::OnceLock::new();
-    BOXES
-        .get_or_init(|| parse_royal_mailboxes(ROYAL_MAILBOX_JSON))
-        .as_ref()
 }
 
 #[cfg(test)]
@@ -322,8 +264,7 @@ pub(super) async fn post_moved(
         }
         Ok(MailPostOutcome::Refused(_)) => Some(LoopMoveResult::Refused(LoopMoveRefusal::Rejected)),
         Err(error) => Some(
-            super::checkout_outcome(&error)
-                .map_or(LoopMoveResult::Unknown, LoopMoveResult::HolderBusy),
+            checkout_outcome(&error).map_or(LoopMoveResult::Unknown, LoopMoveResult::HolderBusy),
         ),
     }
 }
@@ -345,12 +286,8 @@ async fn mailbox_target(
     {
         return None;
     }
-    let index = super::item_ref_admission::pinned_index(&runtime, owner.active_generation)?;
-    let at = super::bundle_map_position::bundle_map_position(
-        &mut runtime,
-        owner.movement_cells(),
-        actor,
-    )?;
+    let index = pinned_index(&runtime, owner.active_generation)?;
+    let at = bundle_map_position(&mut runtime, owner.movement_cells(), actor)?;
     if i64::from(at.at.floor) == i64::from(pos.floor)
         && (i64::from(at.at.x) - i64::from(pos.x)).abs() <= 1
         && (i64::from(at.at.y) - i64::from(pos.y)).abs() <= 1
@@ -360,70 +297,6 @@ async fn mailbox_target(
     } else {
         Some(MailPostTarget::ReplayOnly(placement_key))
     }
-}
-
-fn reachable_mailbox(pos: TilePos, key: u64) -> Option<MailPostTarget> {
-    // Never treat a locked mailbox as ordinary if its catalogue is invalid.
-    let boxes = royal_mailboxes().ok()?;
-    if boxes
-        .tiles
-        .iter()
-        .any(|tile| (tile.x, tile.y, tile.floor) == (pos.x, pos.y, pos.floor))
-    {
-        Some(MailPostTarget::Royal(key))
-    } else {
-        Some(MailPostTarget::Reachable(key))
-    }
-}
-
-/// The mailbox a move onto `pos` posts into: the topmost unhidden one,
-/// as Canary `Tile::getMailbox` (`tile.cpp:298`) takes the last mailbox of the tile.
-pub(super) fn mailbox_at(
-    map: &crate::map::boot::BundleMap,
-    index: &ItemDefinitionIndex,
-    pos: TilePos,
-) -> Option<MailPostTarget> {
-    let ordinal = mailbox_ordinals(map, index, pos).pop()?;
-    let key = crate::map::view::placement_key(pos, ordinal)?;
-    reachable_mailbox(pos, key)
-}
-
-/// The ordinals of `pos`'s unhidden top-level base entries whose admitted definition is a
-/// mailbox, ascending.
-fn mailbox_ordinals(
-    map: &crate::map::boot::BundleMap,
-    index: &ItemDefinitionIndex,
-    pos: TilePos,
-) -> Vec<u8> {
-    use crate::map::view::MapFacts;
-    let Some(tile) = map.overlay.base().tile(pos.x, pos.y, pos.floor) else {
-        return Vec::new();
-    };
-    let overlay = map.overlay.tile(pos);
-    tile.ids()
-        .iter()
-        .zip(tile.depths())
-        .filter(|(_, depth)| **depth == 0)
-        .enumerate()
-        .filter_map(|(ordinal, (id, _))| {
-            let ordinal = u8::try_from(ordinal).ok()?;
-            if overlay
-                .as_ref()
-                .is_some_and(|overlay| overlay.is_hidden(ordinal))
-            {
-                return None;
-            }
-            let MapDefinition::Item(reference) =
-                map.facts.base_entry(pos, ordinal, *id)?.definition
-            else {
-                return None;
-            };
-            let definition = super::item_look::typed_definition(index, reference)?;
-            MAILBOX_KEYS
-                .contains(&definition.production_key.as_str())
-                .then_some(ordinal)
-        })
-        .collect()
 }
 
 /// The transport owns decoding only. The implementation owns handle reach,
@@ -461,6 +334,7 @@ fn wire_post_outcome(outcome: MailPostOutcome) -> MailOutcome {
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
+    use super::mailbox::{ROYAL_MAILBOX_JSON, parse_royal_mailboxes, royal_mailboxes};
     use super::*;
     use oteryn_protocol_oteryn::mail::{MailWireError, encode_intent};
 
