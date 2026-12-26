@@ -13,124 +13,22 @@ use oteryn_protocol_oteryn::zones_nologout::{
 };
 
 use crate::gameplay_transport::kill_reward::loot_notice;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::production::owns_kill_loot;
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn analyser_snapshot(
         &self,
         admitted: AdmittedSession,
     ) -> Option<bool> {
-        let actor = admitted.runtime_actor?;
-        let runtime = self.runtime.lock().await;
-        if runtime
-            .player_control_facts(actor, admitted.game_session_id)
-            .is_err()
-            && runtime
-                .house_player_control_facts(actor, admitted.game_session_id)
-                .is_err()
-        {
-            return None;
-        }
-        let mut spells = self.states.spell_states.lock().await;
-        spells.analyser = Arc::clone(&self.states.analyser);
-        self.states.analyser.snapshot_attributed(
-            actor,
-            admitted.game_session_id,
-            admitted.continuity.connection_generation,
-            self.active_generation
-                .and_then(|g| g.native_gameplay())
-                .and_then(|n| n.item_index())
-                .cloned(),
-            admitted
-                .continuity
-                .selected_capabilities
-                .contains(oteryn_protocol_oteryn::analyser::CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1),
-            admitted
-                .continuity
-                .selected_capabilities
-                .contains(oteryn_protocol_oteryn::analyser::CAPABILITY_ANALYSER_CHARM_SOURCE_V1),
-        )
+        self.owners.analyser_snapshot(admitted).await
     }
 
     pub(in crate::gameplay_transport) async fn analyser_next(
         &self,
         admitted: AdmittedSession,
     ) -> Option<Vec<u8>> {
-        let actor = admitted.runtime_actor?;
-        let runtime = self.runtime.lock().await;
-        if runtime
-            .player_control_facts(actor, admitted.game_session_id)
-            .is_err()
-            && runtime
-                .house_player_control_facts(actor, admitted.game_session_id)
-                .is_err()
-        {
-            return None;
-        }
-        self.states.analyser.next(
-            actor,
-            admitted.game_session_id,
-            admitted.continuity.connection_generation,
-        )
-    }
-
-    pub(in crate::gameplay_transport) async fn analyser_loot(
-        &self,
-        entry: &crate::gameplay_transport::kill_reward::PendingKillSettlement,
-        party_xp_pending: bool,
-        corpse_looted: bool,
-        committed: &[(
-            crate::durability::item_mint::CommittedItemMint,
-            crate::combat::LootDefinitionRef,
-            u32,
-        )],
-    ) -> Vec<(AnalyserItemCount, String)> {
-        let principal = &entry.facts.principal;
-        let generation = self.states.analyser.loot_generation(principal);
-        let messages = &self.states.server_messages;
-        let notice_generation = messages.loot_generation(principal.session);
-        let kills = self.states.attack.lock().await.kills().clone();
-        let runtime = self.runtime.lock().await;
-        if !owns_kill_loot(&runtime, principal)
-            || !runtime.retains_corpse_projection(entry.target)
-            || self.states.analyser.loot_generation(principal) != generation
-            || messages.loot_generation(principal.session) != notice_generation
-        {
-            return Vec::new();
-        }
-        let Some(index) = crate::gameplay_transport::item_ref_admission::pinned_index(
-            &runtime,
-            self.active_generation,
-        ) else {
-            return Vec::new();
-        };
-        let receipts = kills.analyser_receipts(&runtime, entry.target);
-        let native = self
-            .active_generation
-            .filter(|pin| {
-                pin.identity().server_artifact_digest()
-                    == runtime.content_pin().server_artifact_digest()
-            })
-            .and_then(|pin| pin.native_gameplay());
-        self.states.analyser.publish_kill_loot(
-            &runtime,
-            &receipts,
-            index,
-            (principal, &entry.creature),
-            (corpse_looted || !committed.is_empty()).then_some((
-                messages,
-                None,
-                native,
-                entry.loot_words.text(),
-            )),
-            committed,
-        );
-        let Ok(mut receipts) = receipts.lock() else {
-            return Vec::new();
-        };
-        if party_xp_pending {
-            Vec::new()
-        } else {
-            std::mem::take(&mut receipts.pending_party_loot)
-        }
+        self.owners.analyser_next(admitted).await
     }
 
     pub(in crate::gameplay_transport) async fn party_loot_notice(
@@ -347,13 +245,4 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
 
 fn party_snapshot_order(party: &PartySnapshot) -> (Option<u64>, i64) {
     (party.revision, party.observed_database_micros)
-}
-
-fn owns_kill_loot(runtime: &ChannelRuntimeV1, principal: &CapturedRewardPrincipal) -> bool {
-    runtime
-        .bound_attacker_lease(principal.actor, principal.session)
-        .is_ok_and(|lease| {
-            lease.character_id() == principal.character
-                && lease.generation() == principal.lease_generation
-        })
 }

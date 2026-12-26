@@ -188,39 +188,6 @@ pub(super) async fn cancelled_logout_hands_its_fence_to_control_loss()
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Retained NOLOGOUT bit 3 at the current runtime position. Entry-room fixtures have
-    /// no authored NOLOGOUT tiles; production bundle facts are read without spell gating.
-    pub(super) fn no_logout_tile(
-        &self,
-        runtime: &mut crate::foundation::ChannelRuntimeV1,
-        actor: ExactActorRef,
-    ) -> Option<bool> {
-        if let Some((_, house)) = runtime.house_observer(actor).ok()? {
-            return self
-                .logout_zones_for_cell(
-                    runtime,
-                    crate::content::LogicalCell {
-                        x: house.position.x,
-                        y: house.position.y,
-                        z: i32::from(house.position.floor),
-                    },
-                )
-                .map(|zones| zones.no_logout);
-        }
-        match self.movement_cells().index() {
-            crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(_) => {
-                let at = super::bundle_map_position(runtime, self.movement_cells(), actor)?;
-                let flags = at.map.zone_flags(crate::map::overlay::TilePos {
-                    x: u16::try_from(at.at.x).ok()?,
-                    y: u16::try_from(at.at.y).ok()?,
-                    floor: i8::try_from(at.at.floor).ok()?,
-                })?;
-                Some(flags.0)
-            }
-            _ => Some(false),
-        }
-    }
-
     /// §1.6: one `LOGOUT_INTENT` of the admitted session. A pending durable spell commit is
     /// `BUSY`, a running in-fight deadline is `IN_FIGHT`; otherwise the session ends at once in a
     /// `TerminalRelease::Logout`, with no grace period. Neither refusal changes the session or
@@ -392,55 +359,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.logout_zones_for_cell(&runtime, cell)
     }
 
-    pub(super) fn logout_zones_for_cell(
-        &self,
-        runtime: &crate::foundation::ChannelRuntimeV1,
-        cell: crate::content::LogicalCell,
-    ) -> Option<LogoutZones> {
-        use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
-        let scope = self.movement_cells().scope();
-        if scope.world_id != runtime.binding().world_id()
-            || scope.world_id != runtime.content_pin().world_id()
-        {
-            return None;
-        }
-        match self.movement_cells().index() {
-            NativeMovementCollisionIndex::Bundle(index) => {
-                use crate::map::boot::BundleCollisionIndexExt;
-                use sha2::{Digest, Sha256};
-                // Bundle cells inherit the entry scope's gameplay generation. The zone
-                // evidence belongs to the independently pinned map, not that artifact.
-                let map_revision: [u8; 32] =
-                    Sha256::digest(scope.map_revision.as_str().as_bytes()).into();
-                if map_revision != runtime.content_pin().map_revision_digest() {
-                    return None;
-                }
-                // Check the bundle scope even on a tile whose mutable stack is unknown to spells.
-                index.lookup(scope, cell).ok()?;
-                let pos = crate::content::bundle_spell_tiles::tile_pos(cell)?;
-                let (no_logout, protection_zone) = index.map().zone_flags(pos)?;
-                Some(LogoutZones {
-                    no_logout,
-                    protection_zone: Some(protection_zone),
-                })
-            }
-            NativeMovementCollisionIndex::Source(world) => {
-                if scope.generation_digest != runtime.content_pin().server_artifact_digest() {
-                    return None;
-                }
-                let tile = world.immutable_tile(scope, cell).ok()?;
-                Some(LogoutZones {
-                    no_logout: tile.source_step()?.no_logout,
-                    protection_zone: Some(tile.flags().protection_zone),
-                })
-            }
-            // The engineering fixture format has no OTBM zones.
-            NativeMovementCollisionIndex::Entry(_) => Some(LogoutZones {
-                no_logout: false,
-                protection_zone: None,
-            }),
-        }
-    }
     /// The `retry_after_ms` of a running in-fight deadline (ATTACK-0 §4), or `None`. A dead
     /// actor is not held, as at a closed client's release (`held_step`). The PvE deadline
     /// and the PvP block do not hold an actor standing in a protection zone

@@ -84,7 +84,9 @@ mod death_followups;
 mod death_ml_loss_postgres;
 mod depot;
 mod echo_warden;
-mod effective_rooms;
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::effective_rooms;
 mod encounter_phases;
 mod endgame_entry;
 mod endgame_room_policy;
@@ -348,7 +350,7 @@ use crate::durability::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority,
 };
 use crate::durability::fresh_admission::{
-    ExpiredLossReleaseV1, FreshAdmissionStore, FreshLossReconciliation, FreshReconciliation,
+    ExpiredLossReleaseV1, FreshAdmissionStore, FreshLossReconciliation,
 };
 use crate::durability::fresh_admission_composition::FreshAdmissionSubject;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -573,7 +575,7 @@ impl std::ops::DerefMut for ComposedFreshAdmission<'_, '_, '_> {
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn movement_cells(&self) -> &NativeEntryMovementCells {
-        &self.movement_cells
+        self.owners.movement_cells()
     }
 }
 
@@ -669,24 +671,28 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::{
     PreparedRequest, QUEST_OBLIGATION_RETRY, QUEST_RETRY_CADENCE, QUEST_UNREAD_RETRY,
     RECONCILE_ATTEMPTS, RECONCILE_BACKOFF, ReconciliationDisposition, ReleaseAttempt,
     SQL_RETRY_UNTIL, SessionDeath, SettledRespawn, TerminalRelease, TransitionFence, UnendedSettle,
-    account_achievements_reply, achievement_notification, achievement_watermark,
-    admitted_respawn_consumed, canonical_uuid, death_commit_refusal, death_flush_permits_settle,
-    detect_parked_command, durability_error_token, earned_notice, ends_session,
-    familiar_login_first_entry, first, first_entry_authority_is_current, flag_checkout_ref,
-    flag_lane_checkout, format_connection_trace, fresh_grant_refusal, holder_attempt,
-    holder_wait_guarded, item_command_retry_deadline, log_monster_target_protection_start,
-    observe_parking, operation_deadline, operator_event, operator_event_with_trace,
-    owns_fresh_session, park_command, pending_holder_busy, periodic_read_contention,
-    place_authorized_respawn_at, player_death_request, post_entry_checkout_refusal,
-    post_entry_progression_refusal, progression_pass_refused, record_callback_resume_refusal,
-    record_entry_decision, record_entry_decision_with_holder, record_join_progress,
-    record_join_progress_with_cause, refuse_arrival, report_checkout_failure,
+    achievement_notification, achievement_watermark, admitted_respawn_consumed, canonical_uuid,
+    death_commit_refusal, death_flush_permits_settle, detect_parked_command,
+    durability_error_token, earned_notice, ends_session, familiar_login_first_entry, first,
+    first_entry_authority_is_current, flag_checkout_ref, flag_lane_checkout,
+    format_connection_trace, fresh_grant_refusal, holder_attempt, holder_wait_guarded,
+    item_command_retry_deadline, log_monster_target_protection_start, observe_parking,
+    operation_deadline, operator_event, operator_event_with_trace, owns_fresh_session,
+    park_command, pending_holder_busy, periodic_read_contention, place_authorized_respawn_at,
+    player_death_request, post_entry_progression_refusal, progression_pass_refused,
+    record_callback_resume_refusal, record_entry_decision, record_entry_decision_with_holder,
+    record_join_progress, record_join_progress_with_cause, refuse_arrival, report_checkout_failure,
     report_source_callback_retained, respawn_cell, respawn_cell_admissible, respawn_in_order,
-    respawned_first_entry, retries_release, retries_training_after, session_progression_binding,
-    settle_session_death, settled_respawn_disposition, source_callback_ended,
-    source_commit_definitely_rejected, spell_item_durability_error, transient_preparation,
-    unix_seconds, with_fresh_command_window, with_fresh_window, within_operation,
-    without_command_parking, without_holder_wait, writes_after_progression,
+    respawned_first_entry, retries_release, retries_training_after, settle_session_death,
+    settled_respawn_disposition, source_callback_ended, source_commit_definitely_rejected,
+    spell_item_durability_error, transient_preparation, unix_seconds, with_fresh_command_window,
+    with_fresh_window, within_operation, without_command_parking, without_holder_wait,
+    writes_after_progression,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::{
+    account_achievements_reply, post_entry_checkout_refusal, session_progression_binding,
 };
 
 #[cfg(test)]

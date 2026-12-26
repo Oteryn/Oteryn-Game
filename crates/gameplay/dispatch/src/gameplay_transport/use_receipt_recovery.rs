@@ -9,7 +9,7 @@ use crate::durability::command_replay::ReceiptKey;
 use crate::durability::consume_transform::{ConsumeTransformFences, ConsumeTransformRequest};
 use crate::durability::item_craft::{ItemCraftRequest, MapHarvestRequest};
 use crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt;
-use crate::foundation::{CommandId, CommandRef};
+use crate::foundation::CommandRef;
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, decode_use_intent_target, encode_item_use_intent,
 };
@@ -146,36 +146,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         receipt: Option<UseReceipt>,
     ) -> bool {
-        if let Ok(id) = CommandId::new(command.command_id) {
-            let reference = CommandRef::new(command.game_session_id, id);
-            if let Some(receipt) = receipt {
-                if let Some(wire) = super::connection::probed_wire(reference) {
-                    return self
-                        .states
-                        .command_ingress
-                        .bind_use_receipt(reference, &wire, receipt)
-                        .is_some();
-                }
-                self.states
-                    .command_ingress
-                    .set_use_receipt(reference, Some(receipt));
-                return true;
-            }
-            self.states.command_ingress.set_use_receipt(reference, None);
-            return true;
-        }
-        false
+        self.owners.bind_use_receipt_owner(command, receipt)
     }
 
     pub(super) fn mark_use_receipt(&self, command: UseCommand, receipt: Option<UseReceipt>) {
-        self.bind_use_receipt_owner(command, receipt);
+        self.owners.mark_use_receipt(command, receipt)
     }
 
     pub(super) fn mark_item_mutation(&self, command: CommandRef, receipt: ItemMutationReceipt) {
-        self.states.command_ingress.set_use_receipt(
-            command,
-            Some(UseReceipt::ItemMutation(std::sync::Arc::new(receipt))),
-        );
+        self.owners.mark_item_mutation(command, receipt)
     }
 
     async fn recover_item_mutation(
@@ -552,10 +531,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             reference,
             oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
         )
-    }
-
-    pub(super) fn record_crystal_outcome(&self, command: UseCommand, disposition: UseDisposition) {
-        self.mark_use_receipt(command, Some(UseReceipt::CrystalOutcome(disposition)));
     }
 
     /// Recover the original command in its retained loss scope. Live admission

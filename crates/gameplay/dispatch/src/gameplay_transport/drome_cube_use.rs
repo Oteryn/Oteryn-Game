@@ -26,6 +26,8 @@ mod gate;
 mod ports;
 pub(in crate::gameplay_transport) use ports::{authority_methods, composed_methods};
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::drome_cube::retry_cube_read;
+
 fn outcome(disposition: UseDisposition) -> UseOutcome {
     UseOutcome {
         disposition,
@@ -54,80 +56,7 @@ pub(super) fn item_use_commit_unknown(error: &ItemUseError) -> bool {
     )
 }
 
-async fn retry_cube_read<T, Fut>(
-    budget: &AdmissionRetryBudget<'_>,
-    stage: &'static str,
-    mut read: impl FnMut() -> Fut,
-) -> Result<T, ItemUseError>
-where
-    Fut: std::future::Future<Output = Result<T, ItemUseError>>,
-{
-    budget
-        .retry_durability(stage, || {
-            let attempt = read();
-            async move {
-                match attempt.await {
-                    Err(ItemUseError::Unavailable(error)) => Err(error),
-                    result => Ok(result),
-                }
-            }
-        })
-        .await?
-}
-
 impl ComposedFreshAdmission<'_, '_, '_> {
-    // A failed preflight can settle a fresh USE. A retained attempt for this
-    // command still needs its receipt before the ingress ledger can settle it.
-    pub(in crate::gameplay_transport) async fn drome_preflight_unavailable(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-    ) -> Result<Option<UseOutcome>, ()> {
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        if command.item_fence.is_some_and(|fence| {
-            !states.current_cooldown_transport(
-                actor,
-                command.game_session_id,
-                fence.connection_generation.get(),
-            )
-        }) {
-            return Err(());
-        }
-        let gate = states
-            .item_uses
-            .gate(&runtime, actor, command.game_session_id)
-            .ok_or(())?;
-        if let Some(pending) = &gate.cube_pending
-            && pending.request.command_id == command.command_id
-        {
-            return Err(());
-        }
-        if gate.last.is_some_and(|(id, _)| id >= command.command_id) {
-            return Err(());
-        }
-        Ok(Some(reject_unavailable_use()))
-    }
-
-    /// The same retained request still needs its live settlement after the
-    /// shared probe has proven the durable Kooldown Aid activation.
-    pub(in crate::gameplay_transport) async fn pending_kooldown_aid(
-        &self,
-        actor: ExactActorRef,
-        reference: CommandRef,
-    ) -> bool {
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        states
-            .item_uses
-            .gate(&runtime, actor, reference.game_session_id())
-            .and_then(|gate| gate.cube_pending.as_ref())
-            .is_some_and(|pending| {
-                pending.request.command_id == reference.command_id().get()
-                    && pending.concoction_wire.is_some()
-            })
-    }
-
     /// None delegates an ordinary item. Errors leave the command open for receipt replay.
     pub(in crate::gameplay_transport) async fn use_drome_cube_impl(
         &self,
@@ -373,18 +302,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|result| Some(outcome(result)))
     }
 
-    async fn cube_actor_live(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        runtime.owner_fence().is_ok()
-            && runtime
-                .player_control_facts(actor, session)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-            && !states.is_dead(actor)
-            && states.spell_idle(&runtime, actor, session)
-            && pinned_index(&runtime, self.active_generation).is_some()
-    }
-
     /// Called only while holding the existing spell/item lane. A retained request is
     /// revalidated by the current fenced writer, even after a connection replacement.
     async fn commit_cube_attempt(
@@ -458,17 +375,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.cube_notice(command.game_session_id, index);
         }
         Ok(disposition)
-    }
-
-    async fn mark_cube_unknown(&self, actor: ExactActorRef, command: UseCommand) {
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        if let Some(gate) = states
-            .item_uses
-            .gate(&runtime, actor, command.game_session_id)
-        {
-            gate.mark_cube_unknown(command.command_id);
-        }
     }
 }
 

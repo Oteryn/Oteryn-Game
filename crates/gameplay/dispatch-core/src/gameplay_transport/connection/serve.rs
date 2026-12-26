@@ -117,3 +117,8 @@ impl ServeEnd {
         }
     }
 }
+
+/// Routes a storage refusal through the ordinary sequenced USE result.
+pub fn reject_unavailable_use() -> UseOutcome {
+    UseOutcome::rejected()
+}

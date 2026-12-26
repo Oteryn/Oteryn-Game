@@ -73,17 +73,7 @@ pub(super) async fn execute(
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn team_finder_premium_accounts(&self) -> Vec<Vec<u8>> {
-        let Some(premium) = self.premium_coordinator else {
-            return Vec::new();
-        };
-        self.states
-            .premium_sessions
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .accounts()
-            .filter(|&account| premium.current_premium(account))
-            .map(|account| account.to_vec())
-            .collect()
+        self.owners.team_finder_premium_accounts()
     }
 }
 

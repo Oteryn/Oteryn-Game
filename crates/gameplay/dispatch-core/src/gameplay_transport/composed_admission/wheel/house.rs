@@ -1,9 +1,13 @@
+//! Core part of `gameplay_transport::composed_admission::wheel::house`, moved unchanged from `oteryn-gameplay-dispatch`.
+
+use super::super::super::BundleCollisionIndexExt;
+use super::super::super::ConnectionIdentifiers;
 use super::*;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
+impl AdmissionOwners<'_, '_, '_> {
     /// House handoff and recovery publish the Wheel, Atelier and promotion views.
     /// Recheck Premium at use so a resident's maxima fall even without a Channel tick.
-    pub(in crate::gameplay_transport::composed_admission) fn refresh_house_wheel_vitals(
+    pub fn refresh_house_wheel_vitals(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &mut actor_spell::ChannelSpellStates,

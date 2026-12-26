@@ -1,5 +1,7 @@
 //! Core part of `gameplay_transport::staff_tools::world`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod lookup;
+
 use super::super::*;
 use crate::durability::staff::StaffLiveStatus;
 use std::collections::HashMap;
@@ -86,5 +88,25 @@ impl WorldTools {
                     .get(&(e.identity, e.generation))
                     .is_none_or(|_| observer_group >= 4)
         });
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct StaffActorProof {
+    pub actor: ExactActorRef,
+    pub session: GameSessionId,
+    pub control_revision: u64,
+}
+
+impl StaffActorProof {
+    pub fn current(self, runtime: &ChannelRuntimeV1) -> bool {
+        runtime
+            .bound_attacker_lease(self.actor, self.session)
+            .is_ok()
+            && runtime.player_control_revision(self.actor, self.session)
+                == Ok(self.control_revision)
+            && runtime
+                .player_control_facts(self.actor, self.session)
+                .is_ok_and(|f| f.control_loss.is_none())
     }
 }

@@ -728,15 +728,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|()| ClockCheckpointError::rejected("equipment effects projection"))
     }
 
-    fn observe_clock_refusal(&self, error: ClockCheckpointError) {
-        use crate::durability::CheckoutOutcome;
-        match ClockCheckpointError::classify::<()>(Err(error)) {
-            CheckoutOutcome::Busy(busy) => super::super::flag_busy(busy),
-            CheckoutOutcome::Failed(error) => error.report(),
-            CheckoutOutcome::Acquired(()) => {}
-        }
-    }
-
     pub(in crate::gameplay_transport) fn project_equipment_effects(
         &self,
         session: crate::foundation::GameSessionId,

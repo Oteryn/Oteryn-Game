@@ -5,17 +5,8 @@ use crate::foundation::GameSessionId;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::staff::staff_mute_end_is_active;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::staff::test_clock;
-use oteryn_gameplay_dispatch_core::gameplay_transport::staff::trusted_clock;
 use oteryn_protocol_oteryn::staff as wire;
 use std::time::Duration;
-
-/// A storage failure never becomes a terminal rejection of a possibly committed action.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StaffReply {
-    Rejected,
-    Result(Vec<u8>),
-    Unknown,
-}
 
 pub(super) async fn dispatch<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -46,70 +37,6 @@ pub(super) async fn dispatch<A: FreshAdmissionAuthority>(
     .unwrap_or(StaffReply::Unknown)
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn execute_staff(
-        &self,
-        admitted: AdmittedSession,
-        receipt: bool,
-        payload: &[u8],
-    ) -> StaffReply {
-        if !admitted
-            .continuity
-            .selected_capabilities
-            .contains(wire::CAPABILITY_STAFF_V1)
-        {
-            return StaffReply::Rejected;
-        }
-        let Some((envelope, fence, actor)) = (|| {
-            Some((
-                wire::decode_envelope(payload).ok()?,
-                admitted.item_fence?,
-                admitted.runtime_actor?,
-            ))
-        })() else {
-            return StaffReply::Rejected;
-        };
-        {
-            let runtime = self.runtime.lock().await;
-            let binding = runtime.binding();
-            if runtime.owner_fence().is_err()
-                || admitted.world_id != binding.world_id()
-                || Some(admitted.channel_id) != binding.channel_id()
-                || fence.runtime_scope != binding.runtime_scope()
-                || fence.scope_ownership_generation != binding.scope_generation()
-                || !runtime
-                    .player_control_facts(actor, admitted.game_session_id)
-                    .is_ok_and(|f| f.control_loss.is_none())
-                || fence.game_session_id != admitted.game_session_id
-                || fence.connection_generation.get() != admitted.continuity.connection_generation
-            {
-                return StaffReply::Rejected;
-            }
-        }
-        match self
-            .root
-            .submit_staff(
-                self.character,
-                self.holder,
-                fence,
-                envelope,
-                receipt,
-                trusted_clock,
-            )
-            .await
-        {
-            Ok(Some(bytes)) => StaffReply::Result(bytes),
-            Ok(None) => StaffReply::Rejected,
-            Err(error) => {
-                #[cfg(test)]
-                eprintln!("GM_TEST_STORAGE_ERROR {error:?}");
-                let _ = error;
-                StaffReply::Unknown
-            }
-        }
-    }
-    pub(super) async fn staff_muted(&self, session: GameSessionId) -> bool {
-        self.staff_only_mute_wait(session, true).await.is_some()
-    }
 
     pub(super) async fn staff_mute_wait(&self, session: GameSessionId) -> Option<u32> {
         self.chat_mute_wait(session, true).await
@@ -157,43 +84,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (a, b) => a.or(b),
         }
     }
-    async fn staff_only_mute_wait(
-        &self,
-        session: GameSessionId,
-        extend_wait_with_spam: bool,
-    ) -> Option<u32> {
-        // All booted nodes enforce DB truth, including nodes without operator trust.
-        if !self.root.staff_moderation_configured() {
-            return None;
-        }
-        let staff_wait = match super::AdmissionRetryBudget::for_command(self.root)
-            .retry_command_guard(async || self.staff_mute_end_once(session).await)
-            .await
-        {
-            Ok(Some(0)) => None,
-            Ok(Some(until)) => match trusted_clock() {
-                Some((lower, _)) if until <= lower => None,
-                Some((lower, _)) => Some(
-                    u32::try_from((until - lower).div_ceil(1000))
-                        .unwrap_or(u32::MAX)
-                        .clamp(1, oteryn_protocol_oteryn::chat::MAX_CHAT_WAIT_SECONDS),
-                ),
-                None => Some(1),
-            },
-            _ => Some(1),
-        };
-        if !extend_wait_with_spam {
-            return staff_wait;
-        }
-        staff_wait.map(|wait| {
-            wait.max(
-                self.states
-                    .chat
-                    .active_mute_wait(session, self.owner_now())
-                    .unwrap_or(0),
-            )
-        })
-    }
 }
 fn platform_enforcement_enabled(serving_enabled: bool) -> bool {
     #[cfg(test)]
@@ -216,3 +106,5 @@ macro_rules! composed_methods {
     };
 }
 pub(super) use composed_methods;
+
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::staff::StaffReply;

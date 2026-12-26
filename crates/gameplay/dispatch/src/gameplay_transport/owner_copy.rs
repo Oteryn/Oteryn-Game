@@ -23,6 +23,7 @@ use super::ComposedFreshAdmission;
 #[cfg(test)]
 #[allow(unused_imports)]
 use super::spell_access_facts::OwnedCastRead;
+use crate::durability::DurabilityRoot;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::durability::character_cyclopedia::CyclopediaDiscovery;
@@ -46,8 +47,10 @@ use crate::durability::spell_items_abi::{DurableInventoryConsumption, InventoryC
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::durability::task_board::BountyTalismanSnapshot;
-use crate::durability::{DurabilityError, DurabilityRoot};
-use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+use crate::foundation::RuntimeScopeRefV1;
+#[cfg(test)]
+#[allow(unused_imports)]
+use crate::foundation::{GameSessionId, ScopeOwnershipGeneration};
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_simulation_determinism::SemanticTimeMicros;
@@ -74,23 +77,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::{
 const READ_EVERY: Duration = Duration::from_secs(1);
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Makes one proof read. True when another owner holds the scope.
-    pub(super) async fn prove_owner(
-        &self,
-        scope: RuntimeScopeRefV1,
-        generation: ScopeOwnershipGeneration,
-    ) -> Result<bool, DurabilityError> {
-        let copies = &self.states.owner_copies;
-        let round = copies.begin_round();
-        let asked: Vec<GameSessionId> =
-            round.sessions.iter().map(|(session, _)| *session).collect();
-        let watch = self
-            .root
-            .read_owner_watch(self.character, self.holder, scope, generation, &asked)
-            .await?;
-        Ok(copies.settle(&round, &watch))
-    }
-
     /// Proves the Channel's ownership, and beside it keeps the casters read that the proof
     /// allows, the Market, and the Ground that live map polls show. Ends only when another owner
     /// holds the scope; the Channel then takes no further step and must stop.
@@ -142,27 +128,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.watch_ordinary_until(next, &mut failing).await;
         }
     }
-
-    /// Keeps the answer of staff enforcement no older than one visibility round between two
-    /// proofs. A failed read only sends the players to their own reads.
-    async fn watch_ordinary_until(&self, until: Instant, failing: &mut bool) {
-        while Instant::now() < until {
-            let next = Instant::now() + timer_facts::ORDINARY_EVERY;
-            if let Err(error) = self.refresh_ordinary().await
-                && !*failing
-            {
-                super::operator_event(&format!("event=owner_watch_unavailable error={error:?}"));
-                *failing = true;
-            }
-            tokio::time::sleep_until(next.min(until)).await;
-        }
-    }
 }
 
 #[path = "owner_copy/caster_reads.rs"]
 mod caster_reads;
-#[path = "owner_copy/timer_facts.rs"]
-mod timer_facts;
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::timer_facts;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "owner_copy/tests.rs"]

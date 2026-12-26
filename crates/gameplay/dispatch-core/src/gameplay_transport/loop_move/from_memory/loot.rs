@@ -1,5 +1,6 @@
 //! Core part of `gameplay_transport::loop_move::from_memory::loot`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use super::super::Digest;
 use super::*;
 use crate::durability::item_transfer::BackpackEntry;
 use crate::durability::item_transfer::ItemTransferError;
@@ -60,5 +61,31 @@ impl AdmissionOwners<'_, '_, '_> {
             .get()
             .and_then(|journal| journal.corpse(corpse))
             .map_or(stored, |known| Some(known.entries.clone())))
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// The copy of the corpse that all players take from.
+    pub async fn corpse_copy(
+        &self,
+        journal: &ChannelJournal,
+        fence: CurrentCharacterItemFence,
+        corpse: [u8; 16],
+    ) -> Option<Arc<CorpseCopy>> {
+        if let Some(known) = journal.corpse(corpse) {
+            return Some(known);
+        }
+        let read = journal.begin_corpse_read(corpse)?;
+        let stored = self
+            .root
+            .read_corpse_copy(self.character, fence.runtime_scope, corpse)
+            .await
+            .ok()??;
+        let copy = Arc::new(stored.copy);
+        // The window began before the answer, so it ends here a little later than it does there.
+        let free = Instant::now() + stored.exclusive;
+        journal
+            .keep_corpse(read, Arc::clone(&copy), free)
+            .then_some(copy)
     }
 }

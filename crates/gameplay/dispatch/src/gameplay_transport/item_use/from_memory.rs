@@ -28,6 +28,8 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::Bo
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::Remembered;
 
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::StoredItems;
+
 /// A USE of something carried, as the route resolved it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CarriedUse {
@@ -39,17 +41,6 @@ pub enum CarriedUse {
     Pour(ItemKey, ItemKey),
     /// The handle names nothing any more. Only a repeated command is answered.
     Gone,
-}
-
-/// Whether an owner may read and write the stored items of a session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StoredItems {
-    /// This session has no list: every action was written at once.
-    NothingRemembered,
-    /// Everything is saved, and memory holds no copy any more.
-    Saved,
-    /// The save is late. The command is refused, and nothing has happened.
-    Behind,
 }
 
 type Answer = (UseDisposition, Option<PotionUtterance>);
@@ -173,24 +164,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states.owner_copies.shots_saved(fence.game_session_id);
         }
         stored
-    }
-
-    /// As [`Self::save_before_stored_items`] for an owner that writes nothing.
-    pub(in crate::gameplay_transport) async fn save_before_a_stored_read(
-        &self,
-        fence: &CurrentCharacterItemFence,
-    ) -> StoredItems {
-        let Some((journal, session)) = self.journal_of(fence) else {
-            return StoredItems::NothingRemembered;
-        };
-        if !journal
-            .items_saved(&[session], &[], Instant::now() + SAVED_BEFORE_COMMAND)
-            .await
-        {
-            return StoredItems::Behind;
-        }
-        journal.forget_carried(session.character);
-        StoredItems::Saved
     }
 
     /// One USE of a carried item, answered from memory. `None` leaves it to the owners that read
@@ -565,24 +538,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             vintage,
             colours,
         });
-    }
-
-    /// The copy, or whether the stored rows may be read in its place.
-    async fn remembered(&self, game_session: GameSessionId) -> Remembered<Arc<ItemUseInventory>> {
-        let Some((journal, session)) = self.remembered_session(game_session) else {
-            return Remembered::Stored;
-        };
-        if let Some(copy) = journal.carried(session) {
-            return Remembered::Known(copy);
-        }
-        if journal
-            .carried_saved(session, Instant::now() + SAVED_WITHIN)
-            .await
-        {
-            Remembered::Stored
-        } else {
-            Remembered::Behind
-        }
     }
 
     /// Domain 9 from memory. The copy has no equipment slots, so the worn items have those of the

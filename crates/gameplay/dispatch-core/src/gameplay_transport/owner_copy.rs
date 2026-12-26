@@ -6,6 +6,7 @@ pub mod timer_facts;
 pub mod unsaved_worn;
 
 use super::spell_access_facts::OwnedCastRead;
+use crate::durability::DurabilityError;
 use crate::durability::character_cyclopedia::CyclopediaDiscovery;
 use crate::durability::character_equipment::EquippedItem;
 use crate::durability::character_equipment::MovementEquipmentSnapshot;
@@ -22,6 +23,9 @@ use crate::durability::spell_items_abi::DurableInventoryConsumption;
 use crate::durability::spell_items_abi::InventoryCustody;
 use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::foundation::GameSessionId;
+use crate::foundation::RuntimeScopeRefV1;
+use crate::foundation::ScopeOwnershipGeneration;
+use crate::gameplay_transport::AdmissionOwners;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -1124,6 +1128,40 @@ fn compare(
         entry.clear(part);
         if matches!(part, Part::Worn | Part::Quiver) {
             entry.move_gear(drops);
+        }
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// Makes one proof read. True when another owner holds the scope.
+    pub async fn prove_owner(
+        &self,
+        scope: RuntimeScopeRefV1,
+        generation: ScopeOwnershipGeneration,
+    ) -> Result<bool, DurabilityError> {
+        let copies = &self.states.owner_copies;
+        let round = copies.begin_round();
+        let asked: Vec<GameSessionId> =
+            round.sessions.iter().map(|(session, _)| *session).collect();
+        let watch = self
+            .root
+            .read_owner_watch(self.character, self.holder, scope, generation, &asked)
+            .await?;
+        Ok(copies.settle(&round, &watch))
+    }
+
+    /// Keeps the answer of staff enforcement no older than one visibility round between two
+    /// proofs. A failed read only sends the players to their own reads.
+    pub async fn watch_ordinary_until(&self, until: Instant, failing: &mut bool) {
+        while Instant::now() < until {
+            let next = Instant::now() + timer_facts::ORDINARY_EVERY;
+            if let Err(error) = self.refresh_ordinary().await
+                && !*failing
+            {
+                super::operator_event(&format!("event=owner_watch_unavailable error={error:?}"));
+                *failing = true;
+            }
+            tokio::time::sleep_until(next.min(until)).await;
         }
     }
 }

@@ -346,3 +346,55 @@ fn container_of(
         fluids,
     })
 }
+
+/// Whether an owner may read and write the stored items of a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoredItems {
+    /// This session has no list: every action was written at once.
+    NothingRemembered,
+    /// Everything is saved, and memory holds no copy any more.
+    Saved,
+    /// The save is late. The command is refused, and nothing has happened.
+    Behind,
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// As [`Self::save_before_stored_items`] for an owner that writes nothing.
+    pub async fn save_before_a_stored_read(
+        &self,
+        fence: &CurrentCharacterItemFence,
+    ) -> StoredItems {
+        let Some((journal, session)) = self.journal_of(fence) else {
+            return StoredItems::NothingRemembered;
+        };
+        if !journal
+            .items_saved(&[session], &[], Instant::now() + SAVED_BEFORE_COMMAND)
+            .await
+        {
+            return StoredItems::Behind;
+        }
+        journal.forget_carried(session.character);
+        StoredItems::Saved
+    }
+
+    /// The copy, or whether the stored rows may be read in its place.
+    pub async fn remembered(
+        &self,
+        game_session: GameSessionId,
+    ) -> Remembered<Arc<ItemUseInventory>> {
+        let Some((journal, session)) = self.remembered_session(game_session) else {
+            return Remembered::Stored;
+        };
+        if let Some(copy) = journal.carried(session) {
+            return Remembered::Known(copy);
+        }
+        if journal
+            .carried_saved(session, Instant::now() + SAVED_WITHIN)
+            .await
+        {
+            Remembered::Stored
+        } else {
+            Remembered::Behind
+        }
+    }
+}

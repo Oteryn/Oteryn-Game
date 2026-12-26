@@ -23,12 +23,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         &self,
         runtime: &crate::foundation::ChannelRuntimeV1,
     ) -> Option<WirePositionFrame> {
-        WirePositionFrame::from_pin(
-            self.effective_rooms().gate_wire_position(),
-            self.effective_movement_cells(),
-            runtime.content_pin(),
-            runtime.content_pin().map_revision_digest(),
-        )
+        self.owners.wire_position_frame(runtime)
     }
 }
 

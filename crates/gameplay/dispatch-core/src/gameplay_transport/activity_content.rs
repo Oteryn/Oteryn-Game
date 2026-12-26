@@ -1,9 +1,14 @@
 //! Core part of `gameplay_transport::activity_content`, moved unchanged from `oteryn-gameplay-dispatch`.
 
-use super::AdmissionOwners;
+use super::AdmissionRetryBudget;
+use crate::durability::activity_handoff::ActivityRefusal;
+use crate::durability::content_activation::ContentActivationRecord;
 use crate::durability::runtime_scope_assignment::AssignmentError;
 use crate::durability::runtime_scope_assignment::RuntimeScopeAssignment;
+use crate::foundation::ChannelId;
 use crate::foundation::RuntimeScopeRefV1;
+use crate::foundation::WorldId;
+use crate::gameplay_transport::AdmissionOwners;
 
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
@@ -55,5 +60,58 @@ impl<'a, 'f, 's> AdmissionOwners<'a, 'f, 's> {
             pause.wait().await;
         }
         Ok(assignment)
+    }
+}
+
+impl<'a, 'f, 's> AdmissionOwners<'a, 'f, 's> {
+    pub fn check_activity_retry_deadline(
+        retry: Option<&AdmissionRetryBudget<'_>>,
+    ) -> Result<(), ActivityRefusal> {
+        if let Some(budget) = retry {
+            budget.check_deadline().map_err(|_| ActivityRefusal::Busy)?;
+        }
+        Ok(())
+    }
+
+    pub async fn load_activity_assignment(
+        &self,
+        scope: RuntimeScopeRefV1,
+        retry: Option<&AdmissionRetryBudget<'_>>,
+    ) -> Result<Option<RuntimeScopeAssignment>, ActivityRefusal> {
+        Self::check_activity_retry_deadline(retry)?;
+        self.read_activity_assignment(scope)
+            .await
+            .map_err(|error| match error {
+                AssignmentError::Unavailable(error) if error.is_holder_unavailable() => {
+                    ActivityRefusal::Busy
+                }
+                _ => ActivityRefusal::AuthorityRejected,
+            })
+    }
+
+    pub async fn read_activity_activation(
+        &self,
+        world_id: WorldId,
+        channel_id: ChannelId,
+    ) -> Result<Option<ContentActivationRecord>, crate::durability::DurabilityError> {
+        #[cfg(any(test, feature = "test-support"))]
+        if ASSIGNMENT_READ_FAILURES
+            .try_with(|(fault, failures)| {
+                if *fault == AssignmentReadFault::UnavailableOnceThenActivation
+                    && failures.get() == 1
+                {
+                    failures.set(2);
+                    true
+                } else {
+                    false
+                }
+            })
+            .unwrap_or(false)
+        {
+            return Err(crate::durability::DurabilityError::RootNotReady);
+        }
+        self.root
+            .read_current_content_activation(world_id, channel_id)
+            .await
     }
 }

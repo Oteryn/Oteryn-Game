@@ -6,7 +6,6 @@ use super::{
 };
 use crate::durability::activity_handoff::ActivityHandoffOwner;
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::foundation::{GameSessionState, RuntimeScopeRefV1};
 use oteryn_protocol_oteryn::activity_scope::{
     ActivityScope, ActivityScopeSnapshot, encode_activity_scope,
@@ -22,41 +21,6 @@ pub(super) fn projection_refusal(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn note_activity_input(
-        &self,
-        admitted: AdmittedSession,
-    ) -> Result<(), crate::durability::DurabilityError> {
-        if !admitted
-            .continuity
-            .selected_capabilities
-            .contains(oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1)
-        {
-            return Ok(());
-        }
-        let (Some(fence), Some(controller)) = (admitted.item_fence, admitted.controller) else {
-            return Err(crate::durability::DurabilityError::SessionUseAuthorization(
-                GameSessionUseAuthorizationErrorV1::StaleAuthority,
-            ));
-        };
-        // Re-prove the same transport/fences on every idempotent attempt, retaining
-        // the distinction between a transient holder failure and a lost fence.
-        let budget = super::AdmissionRetryBudget::for_foreground_command(self.root)?;
-        budget
-            .retry_input_guard(async || {
-                ActivityHandoffOwner::new(self.root.clone())
-                    .note_transfer_input(self.holder, fence, controller.transport)
-                    .await
-                    .map_err(|error| match error {
-                        // `retry_input_guard` keeps an unknown commit outcome distinct.
-                        crate::durability::DurabilityError::Database(
-                            crate::durability::SqlxFailureClass::RetryableStatement,
-                        ) => crate::durability::DurabilityError::RootNotReady,
-                        other => other,
-                    })
-            })
-            .await
-    }
-
     /// After a real ClientResume this is the committed binding projected in the
     /// initial full snapshot. The same domain is a source-stream barrier during
     /// a live handoff; initial projection never resets its new stream twice.

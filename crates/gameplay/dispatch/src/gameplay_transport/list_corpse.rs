@@ -9,6 +9,8 @@ use crate::foundation::ChannelRuntimeV1;
 use oteryn_gameplay_entities::carrier::VisibleRuntimeActor;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection};
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::list_corpse::hide_due_corpses;
+
 /// `dead` as `corpse`, exactly as it is shown once that Item is bound: the same identity, position
 /// and revision, so that the commit changes nothing on the screen. The Item does not exist yet, so opening the body is refused like that of every unbound corpse.
 fn body(
@@ -49,18 +51,6 @@ fn body(
         },
         revision: dead.revision,
     })
-}
-
-/// Take corpses whose time is over out of view and out of reach. The caller holds the item lane,
-/// so no use of one of them is under way. Answers whether one of them was still shown.
-pub(super) fn hide_due_corpses(runtime: &mut ChannelRuntimeV1, due: &[[u8; 16]]) -> bool {
-    let shown = due
-        .iter()
-        .any(|item| runtime.visible_corpse_item(*item).is_some());
-    for item in due {
-        let _ = runtime.set_corpse_item_ground_position(*item, None);
-    }
-    shown
 }
 
 /// Memory does not know what a dead creature leaves: its own script still decides, or its slot was

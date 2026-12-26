@@ -1,20 +1,3 @@
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
-use oteryn_protocol_oteryn::character_info::PageRequest;
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn death_occurrence_wire(&self, admitted: AdmittedSession) -> Option<Vec<u8>> {
-        self.combat().death_occurrence_wire(admitted).await
-    }
-
-    pub(super) async fn player_kill_credits_wire(
-        &self,
-        admitted: AdmittedSession,
-        page: PageRequest,
-    ) -> Option<Vec<u8>> {
-        self.combat().player_kill_credits_wire(admitted, page).await
-    }
-}
-
 macro_rules! authority_methods {
     () => {
         fn death_occurrence(

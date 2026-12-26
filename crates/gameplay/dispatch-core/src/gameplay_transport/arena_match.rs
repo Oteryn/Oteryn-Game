@@ -1,11 +1,15 @@
 //! Core part of `gameplay_transport::arena_match`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod portal_step;
+
 use crate::durability::arena_match::MatchState;
 use crate::durability::arena_match::donor;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
+use crate::gameplay_transport::AdmissionOwners;
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::time::Duration;
 use std::time::Instant;
 
 #[derive(Default)]

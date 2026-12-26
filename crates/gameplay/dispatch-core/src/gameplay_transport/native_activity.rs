@@ -11,6 +11,7 @@ use crate::durability::activity_handoff::ActivityRefusal;
 use crate::foundation::ActivityTransferReservation;
 use crate::foundation::ActivityTransferredActor;
 use crate::foundation::GameSessionId;
+use crate::gameplay_transport::AdmissionOwners;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ActivityAttemptKey {
@@ -54,4 +55,34 @@ pub struct NativeActivityAttempt<'a> {
     pub entry_effect_starts: Option<Vec<(GameSessionId, u64)>>,
     pub states_installed: bool,
     pub outcome: Option<NativeActivityOutcome>,
+}
+
+impl<'a, 'f, 's> AdmissionOwners<'a, 'f, 's> {
+    pub async fn seed_herald_party_views(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        connections: &[(AdmittedSession, AdmittedSession)],
+    ) -> Result<(), ()> {
+        let mut runtime = self.runtime.lock().await;
+        let views = self
+            .root
+            .read_current_world_party_views(permit, self.character, self.holder, &runtime)
+            .await
+            .map_err(|_| ())?;
+        for (_, participant) in connections {
+            let character = participant.item_fence.ok_or(())?.character_id;
+            let view = views
+                .iter()
+                .find(|view| &view.character == character.as_bytes())
+                .ok_or(())?;
+            runtime
+                .project_world_party(
+                    participant.runtime_actor.ok_or(())?,
+                    participant.game_session_id,
+                    view.clone(),
+                )
+                .map_err(|_| ())?;
+        }
+        Ok(())
+    }
 }

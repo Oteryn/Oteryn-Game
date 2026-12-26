@@ -11,7 +11,6 @@ use crate::durability::character_last_position::ScopedLastPosition;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::fresh_admission::CurrentCapabilityCheck;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::foundation::{ExactActorRef, GameSessionState};
 use oteryn_gameplay_entities::carrier::house_custody::HouseActorState;
 #[path = "admission/source.rs"]
@@ -184,70 +183,6 @@ const fn local(cell: LastPositionCell) -> LocalPosition {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn note_house_input(
-        &self,
-        admitted: AdmittedSession,
-    ) -> Result<(), crate::durability::DurabilityError> {
-        use crate::durability::SqlxFailureClass;
-        if let (Some(actor), Some(fence), Some(controller)) = (
-            admitted.runtime_actor,
-            admitted.item_fence,
-            admitted.controller,
-        ) && matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. })
-            && actor.runtime_scope() == fence.runtime_scope
-        {
-            let budget =
-                super::super::house_query::host::AdmissionRetryBudget::for_foreground_command(
-                    self.root,
-                )?;
-            let (current, _) = budget
-                .retry_command_guard(async || {
-                    FreshAdmissionStore::from_root(self.root.clone())
-                        .current_session_at(admitted.game_session_id)
-                        .await
-                })
-                .await?;
-            return if super::super::house_query::host::item_fence_of(current) == Some(fence)
-                && current.session_state() == GameSessionState::Active
-                && current.current_transport() == Some(controller.transport)
-            {
-                Ok(())
-            } else {
-                Err(DurabilityError::SessionUseAuthorization(
-                    GameSessionUseAuthorizationErrorV1::StaleAuthority,
-                ))
-            };
-        }
-        if !admitted
-            .continuity
-            .selected_capabilities
-            .contains(oteryn_protocol_oteryn::house_transfer::CAPABILITY_HOUSE_TRANSFER_V1)
-        {
-            return Ok(());
-        }
-        let (Some(fence), Some(controller)) = (admitted.item_fence, admitted.controller) else {
-            return Err(DurabilityError::SessionUseAuthorization(
-                GameSessionUseAuthorizationErrorV1::StaleAuthority,
-            ));
-        };
-        // Re-prove the fences and transport on each retry of the idempotent marker.
-        let budget = super::super::house_query::host::AdmissionRetryBudget::for_foreground_command(
-            self.root,
-        )?;
-        budget
-            .retry_input_guard(async || {
-                self.root
-                    .note_house_transfer_input(self.holder, fence, controller.transport)
-                    .await
-                    .map_err(|error| match error {
-                        DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
-                            DurabilityError::RootNotReady
-                        }
-                        _ => error,
-                    })
-            })
-            .await
-    }
     /// HOUSE-RUNTIME-0 §6.3: the saved tile, then the tiles of the same House around it in the
     /// order of the first-entry fallback, each under the current content pin.
     fn saved_house_tiles(

@@ -15,15 +15,13 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 use super::connection::AdmittedSession;
 use super::logout::LogoutFenceWait;
 use super::{ComposedFreshAdmission, RECONCILE_ATTEMPTS, SecureIdentifiers};
-use crate::domain::CharacterId;
-use crate::durability::character_progression::{
-    CharacterProgressionError, CurrentCharacterGameplayFence,
-};
-use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::monk_state::{
     DurableMonkState, MonkStateSaveOccurrence, MonkStateSaveOutcome, MonkStateSaveRequest,
 };
-use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
+use crate::foundation::{ExactActorRef, GameSessionId};
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::monk_save::owner_time;
 
 /// The result of the actor-end save; only `Unknown` holds the lease release back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,25 +35,6 @@ pub(super) enum MonkSave {
     FencedOut,
     /// The outcome could not be proven; the release must wait.
     Unknown,
-}
-
-pub(super) fn owner_time(
-    origin: std::time::Instant,
-    #[cfg(test)] test_owner_time: &std::sync::atomic::AtomicU64,
-) -> SemanticTimeMicros {
-    #[cfg(test)]
-    {
-        let fixed = test_owner_time.load(std::sync::atomic::Ordering::Relaxed);
-        if fixed != 0 {
-            return SemanticTimeMicros::from_micros(fixed - 1);
-        }
-    }
-    let elapsed = origin.elapsed();
-    #[cfg(feature = "qualification-clock")]
-    let elapsed = elapsed.saturating_add(std::time::Duration::from_millis(
-        crate::world_clock::qualification_offset_ms(),
-    ));
-    SemanticTimeMicros::from_micros(u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX))
 }
 
 /// The stored monk values a new runtime actor of `vocation` starts with. A Dawnport trial can
@@ -72,13 +51,8 @@ pub(super) const fn monk_values_of(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// The owner time of the Channel runtime (spell cast §2): process-local and monotonic.
     pub(super) fn owner_now(&self) -> SemanticTimeMicros {
-        owner_time(
-            self.clock_origin,
-            #[cfg(test)]
-            &self.states.test_owner_time,
-        )
+        self.owners.owner_now()
     }
 
     /// Save point 1 of §8.2 for the ending actor of `admitted`. Each attempt reads the current
@@ -114,16 +88,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         failed
-    }
-    /// Whether `actor` of `session` holds monk state now (a cheap in-memory read).
-    async fn is_monk(&self, session: GameSessionId, actor: ExactActorRef) -> bool {
-        let runtime = self.runtime.lock().await;
-        self.states
-            .spell_states
-            .lock()
-            .await
-            .monk_save_values(&runtime, actor, session, self.owner_now())
-            .is_some()
     }
 
     async fn save_monk_state_of(&self, session: GameSessionId, actor: ExactActorRef) -> MonkSave {
@@ -210,36 +174,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         LogoutFenceWait::save_exhausted(wait);
         MonkSave::Unknown
-    }
-
-    /// The gameplay fence of the session that owns the actor, from current durable reads. Its
-    /// expected revision is replaced by the revision slot's cursor at commit.
-    /// `Ok(None)` when that session is terminal; `Err` when a read failed.
-    pub(super) async fn current_monk_fence(
-        &self,
-        session_id: GameSessionId,
-    ) -> Result<Option<CurrentCharacterGameplayFence>, ()> {
-        let store = FreshAdmissionStore::from_root(self.root.clone());
-        let (session, _) = store.current_session_at(session_id).await.map_err(|_| ())?;
-        if session.session_state() == GameSessionState::Terminal {
-            return Ok(None);
-        }
-        let character_id =
-            CharacterId::from_bytes(*session.commit().character_id().as_bytes()).map_err(|_| ())?;
-        let record = self
-            .root
-            .read_current_character(self.character, character_id)
-            .await
-            .map_err(|_| ())?;
-        Ok(Some(CurrentCharacterGameplayFence {
-            character_id,
-            game_session_id: session_id,
-            connection_generation: session.current_connection_generation(),
-            character_lease_generation: session.current_character_lease().generation(),
-            runtime_scope: session.current_runtime_scope(),
-            scope_ownership_generation: session.current_scope_generation(),
-            expected_character_revision: record.revision,
-        }))
     }
 }
 

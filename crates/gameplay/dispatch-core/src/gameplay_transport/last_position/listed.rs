@@ -1,10 +1,19 @@
 //! Core part of `gameplay_transport::last_position::listed`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use super::Capture;
 use super::LastPositions;
+use super::Saved;
+use super::Track;
+use crate::domain::CharacterId;
+use crate::durability::channel_batch::PositionValue;
 use crate::durability::channel_batch::SaveSession;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::GameSessionId;
+use crate::foundation::GameSessionState;
 use crate::foundation::RuntimeScopeRefV1;
+use crate::gameplay_transport::AdmissionOwners;
+use crate::gameplay_transport::channel_journal::ChannelJournal;
 
 impl LastPositions {
     /// The lease under which `session` plays on this Channel, for the list.
@@ -31,5 +40,68 @@ impl LastPositions {
         {
             track.listed = Some(listed);
         }
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub fn record_position(
+        &self,
+        journal: &ChannelJournal,
+        listed: SaveSession,
+        track: &Track,
+        capture: Box<Capture>,
+    ) {
+        let positions = &self.states.last_positions;
+        let session = listed.game_session;
+        let saved = Saved::of(&capture.record);
+        let known = positions
+            .tracked(session)
+            .is_some_and(|now| now.actor == track.actor && now.written == Some(saved));
+        if known {
+            positions.settled(session, track.actor, None, capture.at);
+            return;
+        }
+        let at = capture.at;
+        let value = PositionValue {
+            write_sequence: capture.write_sequence,
+            record: capture.record,
+        };
+        // A refused one is taken again in the next round, or by the periodic writer.
+        if journal.record_position(listed, value).is_ok() {
+            positions.settled(session, track.actor, Some(saved), at);
+        }
+    }
+
+    /// The stored lease of each session, if it plays on a Channel now. A failed read is no
+    /// answer: the next round asks again, and the periodic writer goes on meanwhile.
+    pub async fn leases(
+        &self,
+        returned: &[(GameSessionId, Track, Box<Capture>)],
+    ) -> Vec<Option<SaveSession>> {
+        let sessions = returned.iter().map(|(session, ..)| *session).collect();
+        let read = FreshAdmissionStore::from_root(self.root.clone())
+            .current_sessions_at(sessions)
+            .await;
+        let Ok(read) = read else { return Vec::new() };
+        read.into_iter()
+            .zip(returned)
+            .map(|(current, (session, ..))| {
+                let current = current?;
+                let on_channel = matches!(
+                    current.current_runtime_scope(),
+                    RuntimeScopeRefV1::Channel { .. }
+                );
+                (on_channel && current.session_state() != GameSessionState::Terminal).then_some(
+                    SaveSession {
+                        character: CharacterId::from_bytes(
+                            *current.commit().character_id().as_bytes(),
+                        )
+                        .ok()?,
+                        game_session: *session,
+                        lease_generation: current.current_character_lease().generation(),
+                    },
+                )
+            })
+            .collect()
     }
 }
