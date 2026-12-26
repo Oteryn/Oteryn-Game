@@ -14,6 +14,7 @@ use crate::durability::npc_trade::{
     HirelingPackageSelection, NpcTradeCause, NpcTradeCoins, NpcTradeError, NpcTradeRequest,
 };
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::travel_and_hirelings::TEXT as LINES;
 
 pub(super) fn intent_binding(intent: &NpcTalkIntent) -> [u8; 32] {
     Sha256::new()
@@ -264,21 +265,20 @@ pub(super) async fn cook(
     let writing = trap_food_ack(writing);
     let result = writing.await;
     match result {
-        Ok(_) => completed(intent, "Your meal has been delivered to your Inbox."),
+        Ok(_) => completed(intent, LINES.purchase_delivered),
         Err(HirelingFoodError::Unavailable(
             crate::durability::DurabilityError::CommitTransactionTimeout
             | crate::durability::DurabilityError::CommitRejected,
         )) => rejected(),
         Err(HirelingFoodError::Unavailable(_)) => unknown(),
         Err(HirelingFoodError::InsufficientFunds) => {
-            NpcConversations::bank_reply(intent, "Sorry, you don't have enough money.".into())
+            NpcConversations::bank_reply(intent, LINES.purchase_funds.into())
         }
-        Err(HirelingFoodError::InboxFull) => NpcConversations::bank_reply(
-            intent,
-            "Sorry, you don't have enough room in your Inbox.".into(),
-        ),
+        Err(HirelingFoodError::InboxFull) => {
+            NpcConversations::bank_reply(intent, LINES.purchase_room.into())
+        }
         Err(HirelingFoodError::Capacity) => {
-            NpcConversations::bank_reply(intent, "Sorry, you don't have enough capacity.".into())
+            NpcConversations::bank_reply(intent, LINES.purchase_capacity.into())
         }
         Err(_) => rejected(),
     }
@@ -320,7 +320,7 @@ pub(super) async fn package(
         Err(error) => return error.reply(intent, command, "hireling_purchase_backpack"),
     };
     let HirelingFeeChange::Carried(change) = change else {
-        return NpcConversations::bank_reply(intent, "You need a backpack for the present.".into());
+        return NpcConversations::bank_reply(intent, LINES.purchase_backpack.into());
     };
     let change = *change;
     let mut children = Vec::with_capacity(3);
@@ -420,20 +420,17 @@ pub(super) async fn package(
     let writing = trap_purchase_ack(writing);
     let result = writing.await;
     match result {
-        Ok(_) => completed(intent, "Your imbuement package is in your backpack."),
+        Ok(_) => completed(intent, LINES.purchase_package),
         Err(NpcTradeError::Unavailable(
             crate::durability::DurabilityError::CommitTransactionTimeout
             | crate::durability::DurabilityError::CommitRejected,
         )) => rejected(),
         Err(NpcTradeError::Unavailable(_)) => unknown(),
         Err(NpcTradeError::InsufficientFunds) => {
-            NpcConversations::bank_reply(intent, "Sorry, you don't have enough money.".into())
+            NpcConversations::bank_reply(intent, LINES.purchase_funds.into())
         }
         Err(NpcTradeError::DoesNotFit | NpcTradeError::CapacityExceeded) => {
-            NpcConversations::bank_reply(
-                intent,
-                "You need enough capacity and a free backpack slot for the present.".into(),
-            )
+            NpcConversations::bank_reply(intent, LINES.purchase_slot.into())
         }
         Err(_) => rejected(),
     }
@@ -504,10 +501,7 @@ pub(super) async fn resume(
         .await
     {
         Ok(Ok(true)) => {
-            return Some(completed(
-                intent,
-                "Your meal has been delivered to your Inbox.",
-            ));
+            return Some(completed(intent, LINES.purchase_delivered));
         }
         Ok(Ok(false)) => {}
         Err(_) => return Some(unknown()),
@@ -531,10 +525,7 @@ pub(super) async fn resume(
         })
         .await
     {
-        Ok(Ok(true)) => Some(completed(
-            intent,
-            "Your imbuement package is in your backpack.",
-        )),
+        Ok(Ok(true)) => Some(completed(intent, LINES.purchase_package)),
         Ok(Ok(false)) => None,
         Err(_) => Some(unknown()),
         Ok(Err(_)) => Some(rejected()),

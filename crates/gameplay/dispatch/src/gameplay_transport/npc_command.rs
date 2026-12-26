@@ -3135,9 +3135,26 @@ pub(super) mod dialogue {
         }
     }
 
+    // Highlighted NPC keywords are literal, including the braces.
+    fn valid_line(mut line: &str, keywords: &[&str]) -> bool {
+        if line.trim().is_empty() {
+            return false;
+        }
+        for keyword in keywords {
+            let Some((before, after)) = line.split_once(keyword) else {
+                return false;
+            };
+            if before.contains(['{', '}']) {
+                return false;
+            }
+            line = after;
+        }
+        !line.contains(['{', '}'])
+    }
+
     // Each section has a closed set of required lines and ordered format slots.
     macro_rules! catalogue {
-        ($name:ident, $path:literal, [$($line:ident),* $(,)?], {
+        ($name:ident, $path:literal, [$($line:ident $(=> $keyword:literal)?),* $(,)?], {
             $($key:ident: $count:literal => $slots:expr),* $(,)?
         }) => {
             pub mod $name {
@@ -3160,11 +3177,9 @@ pub(super) mod dialogue {
                         return None;
                     }
                     let source: Source<'static> = serde_json::from_str(json).ok()?;
-                    for line in [$(source.$line,)*] {
-                        if line.trim().is_empty() || line.contains(['{', '}']) {
-                            return None;
-                        }
-                    }
+                    $(if !super::valid_line(source.$line, &[$($keyword)?]) {
+                        return None;
+                    })*
                     Some(Lines {
                         $($line: source.$line,)*
                         $($key: super::Template::parse(source.$key, $slots)?,)*
@@ -3290,5 +3305,20 @@ pub(super) mod dialogue {
         guild_bank_guild: 1 => ["{amount}"],
         guild_bank_confirm: 2 => ["{amount}", "{name}"],
         guild_bank_receipt: 1 => ["{line}"],
+    });
+
+    catalogue!(travel_and_hirelings, "../../../../../content/npcs/travel-and-hirelings-dialogue.json", [
+        purchase_delivered, purchase_funds, purchase_room, purchase_capacity, purchase_backpack,
+        purchase_package, purchase_slot, newhaven_travel_targuna_level, newhaven_travel_level,
+        newhaven_travel_cancelled, newhaven_travel_ferry => "{Targuna}",
+        newhaven_travel_one_way, newhaven_travel_targuna_departure, newhaven_travel_departure,
+        newhaven_travel_refused, healing_attended, healing_path, healing_path_healthy,
+        healing_wounds, healing_burning, healing_poisoned, healing_electrified, healing_hurt,
+        healing_healthy, hireling_services_services, hireling_services_stash,
+        hireling_services_wish, hireling_services_outfit, hireling_services_farewell,
+    ], {
+        newhaven_travel_passage: 1 => ["{}"],
+        hireling_services_offer: 2 => ["{}", "{}"],
+        hireling_services_packages: 1 => ["{}"],
     });
 }
