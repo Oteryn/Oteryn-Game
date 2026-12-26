@@ -1,30 +1,50 @@
 //! Ordered Library breaches. Room admission and settlement use the shared phase owner.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/library-finale.json",
+    scourge: Key,
+    raid_delay_us: u64,
+    breach_delay_us: u64,
+    the_spellstealer: (Key,u64),
+    the_scion_of_havoc: (Key,u64),
+    brother_chill: (Key,u64),
+    brother_freeze: (Key,u64),
+    the_devourer_of_secrets: (Key,u64),
+    positions: [(i32,i32); 6],
+    central_wave: [(i32,i32); 6],
+    floor: i16,
+    fallback: (i32,i32),
+    raid: [Key; 6],
+    form_us: u64,
+    vulnerable_us: u64,
+}
+
 use super::{NativePhaseOwner, Plan, Role};
 use oteryn_gameplay_entities::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 
-const SCOURGE: &str = "oteryn:creature.the_scourge_of_oblivion";
+const SCOURGE: &str = FACTS.scourge;
 const ROLES: &[Role] = &[
     Role {
-        creature: "oteryn:creature.the_spellstealer",
-        after: 0,
+        creature: FACTS.the_spellstealer.0,
+        after: FACTS.the_spellstealer.1,
     },
     Role {
-        creature: "oteryn:creature.the_scion_of_havoc",
-        after: 1,
+        creature: FACTS.the_scion_of_havoc.0,
+        after: FACTS.the_scion_of_havoc.1,
     },
     Role {
-        creature: "oteryn:creature.brother_chill",
-        after: 3,
+        creature: FACTS.brother_chill.0,
+        after: FACTS.brother_chill.1,
     },
     Role {
-        creature: "oteryn:creature.brother_freeze",
-        after: 3,
+        creature: FACTS.brother_freeze.0,
+        after: FACTS.brother_freeze.1,
     },
     Role {
-        creature: "oteryn:creature.the_devourer_of_secrets",
-        after: 15,
+        creature: FACTS.the_devourer_of_secrets.0,
+        after: FACTS.the_devourer_of_secrets.1,
     },
     Role {
         creature: SCOURGE,
@@ -32,34 +52,31 @@ const ROLES: &[Role] = &[
     },
 ];
 const POSITIONS: [MovementLocalPosition; 6] = [
-    room(32731, 32726),
-    room(32731, 32735),
-    room(32721, 32734),
-    room(32721, 32735),
-    room(32721, 32726),
-    room(32726, 32727),
+    room(FACTS.positions[0]),
+    room(FACTS.positions[1]),
+    room(FACTS.positions[2]),
+    room(FACTS.positions[3]),
+    room(FACTS.positions[4]),
+    room(FACTS.positions[5]),
 ];
-const RAID: &[&str] = &[
-    "oteryn:creature.rift_spawn",
-    "oteryn:creature.rift_minion",
-    "oteryn:creature.imp_intruder",
-    "oteryn:creature.ravenous_beyondling",
-    "oteryn:creature.yalahari_despoiler",
-    "oteryn:creature.invading_demon",
-];
+const RAID: &[&str] = &FACTS.raid;
 const CENTRAL_WAVE: [MovementLocalPosition; 6] = [
-    room(32725, 32725),
-    room(32726, 32725),
-    room(32727, 32725),
-    room(32729, 32725),
-    room(32730, 32725),
-    room(32731, 32725),
+    room(FACTS.central_wave[0]),
+    room(FACTS.central_wave[1]),
+    room(FACTS.central_wave[2]),
+    room(FACTS.central_wave[3]),
+    room(FACTS.central_wave[4]),
+    room(FACTS.central_wave[5]),
 ];
-const RAID_DELAY_US: u64 = 30_000_000;
-const BREACH_DELAY_US: u64 = 60_000_000;
+const RAID_DELAY_US: u64 = FACTS.raid_delay_us;
+const BREACH_DELAY_US: u64 = FACTS.breach_delay_us;
 
-const fn room(x: i32, y: i32) -> MovementLocalPosition {
-    MovementLocalPosition { x, y, floor: 11 }
+const fn room((x, y): (i32, i32)) -> MovementLocalPosition {
+    MovementLocalPosition {
+        x,
+        y,
+        floor: FACTS.floor,
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -72,9 +89,9 @@ enum ScourgeForm {
 impl ScourgeForm {
     fn next(self) -> (Self, u64) {
         match self {
-            Self::Vulnerable => (Self::Reflective, 8_000_000),
-            Self::Reflective => (Self::Charging, 8_000_000),
-            Self::Charging => (Self::Vulnerable, 20_000_000),
+            Self::Vulnerable => (Self::Reflective, FACTS.form_us),
+            Self::Reflective => (Self::Charging, FACTS.form_us),
+            Self::Charging => (Self::Vulnerable, FACTS.vulnerable_us),
         }
     }
 }
@@ -133,9 +150,10 @@ impl Finale {
         map_admits: impl Fn(&ChannelRuntimeV1, MovementLocalPosition) -> bool,
     ) -> Result<(), CarrierError> {
         if let Some(scourge) = phase.actors[5] {
-            let (form, until) = *self
-                .scourge_form
-                .get_or_insert((ScourgeForm::Vulnerable, now.saturating_add(20_000_000)));
+            let (form, until) = *self.scourge_form.get_or_insert((
+                ScourgeForm::Vulnerable,
+                now.saturating_add(FACTS.vulnerable_us),
+            ));
             if now >= until {
                 let (next, duration) = form.next();
                 let floor = if matches!(next, ScourgeForm::Charging) {
@@ -195,7 +213,7 @@ impl Finale {
             for index in roles {
                 let preferred = POSITIONS[index];
                 let at = if index == 5 && !map_admits(runtime, preferred) {
-                    room(32726, 32728)
+                    room(FACTS.fallback)
                 } else {
                     preferred
                 };

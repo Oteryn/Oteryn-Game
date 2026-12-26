@@ -1,5 +1,15 @@
 //! Saved-day NPC relocation and exclusive player-bound escorts.
 
+type Key = &'static str;
+crate::content_constants! {
+    "../../../../content/encounters/world-changes/noodles.json",
+    noodles_change: Key,
+    noodles_npc: Key,
+    king: Key,
+    dog_lady: Key,
+    noodles_permille: u16,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EscortState {
     Available,
@@ -29,10 +39,10 @@ impl EscortState {
     }
 }
 
-pub const NOODLES_CHANGE: &str = "noodles_is_gone";
-pub const NOODLES_NPC: &str = "oteryn:npc.noodles";
-pub const KING: &str = "oteryn:npc.king_tibianus";
-pub const DOG_LADY: &str = "oteryn:npc.dog_lady";
+pub const NOODLES_CHANGE: &str = FACTS.noodles_change;
+pub const NOODLES_NPC: &str = FACTS.noodles_npc;
+pub const KING: &str = FACTS.king;
+pub const DOG_LADY: &str = FACTS.dog_lady;
 pub const PALACE: (u16, u16, i8) = (32315, 32178, 6);
 pub const SETTLEMENT: (u16, u16, i8) = (32311, 32174, 6);
 
@@ -52,7 +62,7 @@ pub const ROAMING: [(u16, u16, i8); 13] = [
     (32458, 32326, 7),
     (32487, 32241, 7),
 ];
-pub const NOODLES_PERMILLE: u16 = 92;
+pub const NOODLES_PERMILLE: u16 = FACTS.noodles_permille;
 
 pub fn pick_anchor(draw: u64, location: u64, permille: u16) -> Option<u8> {
     (((u128::from(draw) * 1000) >> 64) < u128::from(permille))

@@ -1,0 +1,55 @@
+{
+  "greedbeast": "oteryn:creature.greedbeast",
+  "soulsnatcher": "oteryn:creature.soulsnatcher",
+  "weak_soul": "oteryn:creature.weak_soul",
+  "strong_soul": "oteryn:creature.strong_soul",
+  "powerful_soul": "oteryn:creature.powerful_soul",
+  "soul_sphere": "oteryn:creature.soul_sphere",
+  "goshnars_greed": "oteryn:creature.goshnar_s_greed",
+  "transform_ms": 8000,
+  "sphere_step_ms": 3000,
+  "immune_release_ms": 34000,
+  "greedbeast_kills_for_sphere": 5,
+  "boss_speed": 200,
+  "reflect_percent_per_element": 10,
+  "soulsnatcher_damage_min": 500,
+  "soulsnatcher_damage_max": 1000,
+  "boss_home": [
+    33746,
+    31666,
+    14
+  ],
+  "boss_sphere_spot": [
+    33741,
+    31659,
+    14
+  ],
+  "sphere_spawn": [
+    33752,
+    31659,
+    14
+  ],
+  "greedbeast_spawn": [
+    33744,
+    31666,
+    14
+  ],
+  "soulsnatcher_spawn": [
+    33747,
+    31668,
+    14
+  ],
+  "soul_spawn": [
+    33750,
+    31666,
+    14
+  ],
+  "warnings_ms": [
+    7000,
+    8000,
+    9000
+  ],
+  "buff_defense": 10,
+  "buff_health": 10000,
+  "spawn_ms": 10000
+}

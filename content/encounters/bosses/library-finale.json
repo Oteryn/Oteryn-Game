@@ -1,0 +1,92 @@
+{
+  "scourge": "oteryn:creature.the_scourge_of_oblivion",
+  "raid_delay_us": 30000000,
+  "breach_delay_us": 60000000,
+  "the_spellstealer": [
+    "oteryn:creature.the_spellstealer",
+    0
+  ],
+  "the_scion_of_havoc": [
+    "oteryn:creature.the_scion_of_havoc",
+    1
+  ],
+  "brother_chill": [
+    "oteryn:creature.brother_chill",
+    3
+  ],
+  "brother_freeze": [
+    "oteryn:creature.brother_freeze",
+    3
+  ],
+  "the_devourer_of_secrets": [
+    "oteryn:creature.the_devourer_of_secrets",
+    15
+  ],
+  "positions": [
+    [
+      32731,
+      32726
+    ],
+    [
+      32731,
+      32735
+    ],
+    [
+      32721,
+      32734
+    ],
+    [
+      32721,
+      32735
+    ],
+    [
+      32721,
+      32726
+    ],
+    [
+      32726,
+      32727
+    ]
+  ],
+  "central_wave": [
+    [
+      32725,
+      32725
+    ],
+    [
+      32726,
+      32725
+    ],
+    [
+      32727,
+      32725
+    ],
+    [
+      32729,
+      32725
+    ],
+    [
+      32730,
+      32725
+    ],
+    [
+      32731,
+      32725
+    ]
+  ],
+  "floor": 11,
+  "fallback": [
+    32726,
+    32728
+  ],
+  "raid": [
+    "oteryn:creature.rift_spawn",
+    "oteryn:creature.rift_minion",
+    "oteryn:creature.imp_intruder",
+    "oteryn:creature.ravenous_beyondling",
+    "oteryn:creature.yalahari_despoiler",
+    "oteryn:creature.invading_demon"
+  ],
+  "form_us": 8000000,
+  "vulnerable_us": 20000000
+}
