@@ -33,10 +33,13 @@ impl QualifiedOmrafirSourceAttacks {
         if !self.accepts_ability(ability) {
             return None;
         }
-        match ability.key.as_str() {
-            "oteryn:ability.spell.omrafir_beam" => Some(OmrafirSourceCallbackKind::Beam),
-            "oteryn:ability.spell.omrafir_healing_2" => Some(OmrafirSourceCallbackKind::FireHeal),
-            _ => None,
+        let rules = OMRAFIR_RULES.as_ref().ok()?;
+        if ability.key == rules.schedules[0].schedule.ability.key {
+            Some(OmrafirSourceCallbackKind::Beam)
+        } else if ability.key == rules.schedules[1].schedule.ability.key {
+            Some(OmrafirSourceCallbackKind::FireHeal)
+        } else {
+            None
         }
     }
     pub fn beam_matrix(&self, source_direction: u8) -> Option<&'static [String]> {
@@ -98,21 +101,21 @@ struct OmrafirEventChild {
     native: super::native_gameplay::CreatureProfileRecord,
     source_binding: super::ProjectV2SourceIdentityBinding,
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct OverlaySchedule {
     list: String,
     index: usize,
     schedule: super::ProjectV2AbilitySchedule,
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct RegenerationMarker {
     sub_id: u32,
     duration_ms: u32,
     health_gain: u32,
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct SourceBeamDamage {
     minimum: u32,
@@ -138,6 +141,7 @@ fn source_witness() -> Option<&'static OverlayWitness> {
                 "../../../../../tools/content-schema/native-gameplay/srx3-omrafir-attacks.json"
             ))
             .ok()?;
+            let rules = OMRAFIR_RULES.as_ref().ok()?;
             if witness.schema != "OTERYN_OMRAFIR_SOURCE_ATTACK_OVERLAY/v1"
                 || witness.source_revision != "47dfd51f45280a59a1d3e50ba7edd573d7234446"
                 || witness.schedules.len() != 2
@@ -149,19 +153,16 @@ fn source_witness() -> Option<&'static OverlayWitness> {
                     .exact_ids
                     .as_deref()
                     .or(witness.healing_fire_items.as_deref())
-                    != Some(&[1487, 1492, 1500])
-                || witness.beam_delay_ms != 4000
-                || witness.beam_damage.minimum != 7000
-                || witness.beam_damage.maximum != 10000
-                || witness.beam_damage.element != "fire"
-                || witness.healing.minimum != 7500
-                || witness.healing.maximum != 9000
-                || witness.healing.health_below_ppm != 999900
-                || witness.healing.source_name != "Omrafir"
-                || !witness.healing.require_tile
-                || witness.regeneration_marker.sub_id != 88888
-                || witness.regeneration_marker.duration_ms != 5000
-                || witness.regeneration_marker.health_gain != 0
+                    != Some(rules.healing.exact_ids.as_deref()?)
+                || witness.beam_delay_ms != rules.beam_delay_ms
+                || witness.beam_damage != rules.beam_damage
+                || witness.healing.minimum != rules.healing.minimum
+                || witness.healing.maximum != rules.healing.maximum
+                || witness.healing.health_below_ppm != rules.healing.health_below_ppm
+                || witness.healing.source_name != rules.healing.source_name
+                || witness.healing.require_tile != rules.healing.require_tile
+                || witness.regeneration_marker != rules.regeneration_marker
+                || witness.beam_matrices != rules.beam_matrices
             {
                 return None;
             }
@@ -176,8 +177,7 @@ fn source_witness() -> Option<&'static OverlayWitness> {
                         .and_then(|v| v.as_str())
                         != Some("bad7511af294bebc5a9d94345252d0ba03784172a73463d772be6350a467cbcf")
                         || children.len() != 1
-                        || children[0].native.profile.target.key
-                            != "oteryn:creature.hellfire_fighter"
+                        || children[0].native.profile.target.key != rules.child
                         || children[0].source_binding.target != children[0].native.profile.target
                     {
                         return None;
@@ -201,32 +201,6 @@ fn source_witness() -> Option<&'static OverlayWitness> {
             ] {
                 if witness.callbacks.get(file).map(String::as_str) != Some(sha) {
                     return None;
-                }
-            }
-            for (direction, rows) in witness.beam_matrices.iter().enumerate() {
-                if rows.len() != 11 {
-                    return None;
-                }
-                for (y, row) in rows.iter().enumerate() {
-                    if row.len() != 11 {
-                        return None;
-                    }
-                    for (x, cell) in row.bytes().enumerate() {
-                        let expected = match direction {
-                            0 if (x, y) == (5, 0) => b'c',
-                            0 if x == 5 && (1..=8).contains(&y) => b'x',
-                            1 if (x, y) == (10, 5) => b'c',
-                            1 if y == 5 && (2..=9).contains(&x) => b'x',
-                            2 if (x, y) == (5, 9) => b'c',
-                            2 if x == 5 && y <= 8 => b'x',
-                            3 if (x, y) == (0, 5) => b'c',
-                            3 if y == 5 && (1..=8).contains(&x) => b'x',
-                            _ => b'.',
-                        };
-                        if cell != expected {
-                            return None;
-                        }
-                    }
                 }
             }
             Some(witness)
@@ -270,26 +244,12 @@ fn qualify_overlay(
         return None;
     };
     let mut abilities = BTreeMap::new();
-    for (row, (list, key, chance)) in witness.schedules.iter().zip([
-        ("attacks", "oteryn:ability.spell.omrafir_beam", 150_000),
-        (
-            "defenses",
-            "oteryn:ability.spell.omrafir_healing_2",
-            200_000,
-        ),
-    ]) {
-        if row.list != list
-            || row.index != 2
-            || row.schedule.ability.key != key
-            || row.schedule.ability.revision != "definition-r1"
-            || row.schedule.ability.family != super::ProjectV2Family::Ability
-            || row.schedule.interval_ms != 2000
-            || row.schedule.chance_ppm != chance
-            || row.schedule.range_tiles.is_some()
-            || row.schedule.magnitude.is_some()
-        {
+    let rules = OMRAFIR_RULES.as_ref().ok()?;
+    for (row, expected) in witness.schedules.iter().zip(&rules.schedules) {
+        if row != expected {
             return None;
         }
+        let list = &row.list;
         let mut matching = witness
             .abilities
             .iter()
@@ -504,4 +464,35 @@ mod tests {
             .map_err(|_| "Omrafir source test thread panicked")??;
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OmrafirRules {
+    beam_damage: SourceBeamDamage,
+    beam_delay_ms: u32,
+    healing: SourceExactItemHeal,
+    regeneration_marker: RegenerationMarker,
+    beam_matrices: Vec<Vec<String>>,
+    schedules: [OverlaySchedule; 2],
+    creature_events: serde_json::Value,
+    child: String,
+}
+
+static OMRAFIR_RULES: std::sync::LazyLock<Result<OmrafirRules, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/encounters/bosses/omrafir.json"
+        ))
+    });
+
+#[test]
+fn omrafir_rules_loads() -> Result<(), &'static serde_json::Error> {
+    let data = OMRAFIR_RULES.as_ref()?;
+    assert!(
+        data.beam_damage.minimum <= data.beam_damage.maximum
+            && data.healing.minimum <= data.healing.maximum
+    );
+    assert!(source_witness().is_some());
+    Ok(())
 }
