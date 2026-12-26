@@ -1826,7 +1826,10 @@ pub(super) fn shares_ownership(left: &Callback, right: &Callback) -> bool {
 
 /// Both rows can answer one World event.
 pub(super) fn shares_event(left: &Callback, right: &Callback) -> bool {
-    left.trigger == right.trigger && selectors_share_event(&left.selector, &right.selector)
+    left.trigger == right.trigger
+        && selectors_share_event(&left.selector, &right.selector)
+        && !super::quest_scripts::credits(&left.key)
+        && !super::quest_scripts::credits(&right.key)
 }
 
 fn selectors_share_event(left: &Selector, right: &Selector) -> bool {
@@ -1968,8 +1971,11 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                 callback.key
             ));
         }
+        // Dispatch excludes script credits from both use and step selection. Their
+        // keys are still unique, even when several dice outcomes name the same tile.
         if callback.selector.target_definition.is_some()
             || super::live_targets::of(&callback.key).is_some()
+            || super::quest_scripts::credits(&callback.key)
         {
             continue;
         }

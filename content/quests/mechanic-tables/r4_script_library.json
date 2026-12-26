@@ -198,7 +198,7 @@
       "kind": "quest_script",
       "key": "oteryn:quest-script/secret-library/color-blue-complete",
       "on": {
-        "callback": "oteryn:quest-callback/secret-library/color-blue-complete"
+        "callback": "oteryn:quest-callback/secret-library/color-complete-blue"
       },
       "require": [],
       "then": [
@@ -231,7 +231,7 @@
       "kind": "quest_script",
       "key": "oteryn:quest-script/secret-library/color-green-complete",
       "on": {
-        "callback": "oteryn:quest-callback/secret-library/color-green-complete"
+        "callback": "oteryn:quest-callback/secret-library/color-complete-green"
       },
       "require": [],
       "then": [
@@ -264,7 +264,7 @@
       "kind": "quest_script",
       "key": "oteryn:quest-script/secret-library/color-red-complete",
       "on": {
-        "callback": "oteryn:quest-callback/secret-library/color-red-complete"
+        "callback": "oteryn:quest-callback/secret-library/color-complete-red"
       },
       "require": [],
       "then": [

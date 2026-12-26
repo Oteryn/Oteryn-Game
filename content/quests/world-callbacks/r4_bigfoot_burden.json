@@ -1582,17 +1582,7 @@
       "key": "oteryn:quest-callback/bigfoot-burden/pig",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "use",
-      "selector": {
-        "native": {
-          "position": {
-            "x": 32846,
-            "y": 31822,
-            "floor": -14
-          },
-          "ordinal": 2,
-          "appearance": 15830
-        }
-      },
+      "selector": {},
       "reversible": false,
       "passages": [],
       "storage": [
@@ -1616,7 +1606,8 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_pig.lua:2-25",
         "content/world/placements/region-z14-x128-y124.b3:32846,31822,14#2",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:90",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_truffles.lua:8-25"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -1627,18 +1618,13 @@
       },
       "effects": {
         "transform": 15701,
-        "magic": {
-          "position": {
-            "x": 32846,
-            "y": 31822,
-            "floor": -14
-          },
-          "effect": 35
-        },
         "tool_refusal": {
           "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mushroom_count",
           "message": "The little pig is stuffed and you better return it home."
-        }
+        },
+        "target_magic": 35,
+        "reset_after_ms": 40000,
+        "reset_to": 15829
       },
       "success_message": "The little pig happily eats the truffles."
     },
@@ -1823,9 +1809,7 @@
       "key": "oteryn:quest-callback/bigfoot-burden/spores-15817-15705",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15705"
-      },
+      "selector": {},
       "reversible": false,
       "passages": [],
       "storage": [
@@ -1866,93 +1850,7 @@
       "key": "oteryn:quest-callback/bigfoot-burden/spores-15817-15706",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15706"
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
-          "minimum": 0,
-          "maximum": 3,
-          "set": 0
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
-      ],
-      "requires_world_admission": true,
-      "item_on_target": {
-        "item": "oteryn:item.tibia.i15817",
-        "count": 1,
-        "selected_instance": true,
-        "reusable": true
-      },
-      "effects": {
-        "target_magic": 3
-      },
-      "success_message": "You have gathered the wrong spores. You ruined your collection."
-    },
-    {
-      "key": "oteryn:quest-callback/bigfoot-burden/spores-15817-15707",
-      "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15707"
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
-          "minimum": 0,
-          "maximum": 3,
-          "set": 0
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
-      ],
-      "requires_world_admission": true,
-      "item_on_target": {
-        "item": "oteryn:item.tibia.i15817",
-        "count": 1,
-        "selected_instance": true,
-        "reusable": true
-      },
-      "effects": {
-        "target_magic": 3
-      },
-      "success_message": "You have gathered the wrong spores. You ruined your collection."
-    },
-    {
-      "key": "oteryn:quest-callback/bigfoot-burden/spores-15817-15708",
-      "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15708"
-      },
+      "selector": {},
       "reversible": false,
       "passages": [],
       "storage": [
@@ -1992,9 +1890,7 @@
       "key": "oteryn:quest-callback/bigfoot-burden/spores-15818-15705",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15705"
-      },
+      "selector": {},
       "reversible": false,
       "passages": [],
       "storage": [
@@ -2023,7 +1919,11 @@
         "item": "oteryn:item.tibia.i15818",
         "count": 1,
         "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i15817"
+        "replacement": "oteryn:item.tibia.i15817",
+        "alternatives": [
+          "oteryn:item.tibia.i15819",
+          "oteryn:item.tibia.i15820"
+        ]
       },
       "effects": {
         "target_magic": 3
@@ -2034,9 +1934,7 @@
       "key": "oteryn:quest-callback/bigfoot-burden/spores-15818-15706",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15706"
-      },
+      "selector": {},
       "reversible": false,
       "passages": [],
       "storage": [
@@ -2074,180 +1972,10 @@
       "success_message": "You have gathered the correct spores."
     },
     {
-      "key": "oteryn:quest-callback/bigfoot-burden/spores-15818-15707",
-      "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15707"
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
-          "minimum": 0,
-          "maximum": 3,
-          "set": 0
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
-      ],
-      "requires_world_admission": true,
-      "item_on_target": {
-        "item": "oteryn:item.tibia.i15818",
-        "count": 1,
-        "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i15817"
-      },
-      "effects": {
-        "target_magic": 3
-      },
-      "success_message": "You have gathered the wrong spores. You ruined your collection."
-    },
-    {
-      "key": "oteryn:quest-callback/bigfoot-burden/spores-15818-15708",
-      "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15708"
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
-          "minimum": 0,
-          "maximum": 3,
-          "set": 0
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
-      ],
-      "requires_world_admission": true,
-      "item_on_target": {
-        "item": "oteryn:item.tibia.i15818",
-        "count": 1,
-        "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i15817"
-      },
-      "effects": {
-        "target_magic": 3
-      },
-      "success_message": "You have gathered the wrong spores. You ruined your collection."
-    },
-    {
-      "key": "oteryn:quest-callback/bigfoot-burden/spores-15819-15705",
-      "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15705"
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
-          "minimum": 0,
-          "maximum": 3,
-          "set": 0
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
-      ],
-      "requires_world_admission": true,
-      "item_on_target": {
-        "item": "oteryn:item.tibia.i15819",
-        "count": 1,
-        "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i15817"
-      },
-      "effects": {
-        "target_magic": 3
-      },
-      "success_message": "You have gathered the wrong spores. You ruined your collection."
-    },
-    {
-      "key": "oteryn:quest-callback/bigfoot-burden/spores-15819-15706",
-      "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15706"
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
-          "minimum": 0,
-          "maximum": 3,
-          "set": 0
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
-      ],
-      "requires_world_admission": true,
-      "item_on_target": {
-        "item": "oteryn:item.tibia.i15819",
-        "count": 1,
-        "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i15817"
-      },
-      "effects": {
-        "target_magic": 3
-      },
-      "success_message": "You have gathered the wrong spores. You ruined your collection."
-    },
-    {
       "key": "oteryn:quest-callback/bigfoot-burden/spores-15819-15707",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15707"
-      },
+      "selector": {},
       "reversible": false,
       "passages": [],
       "storage": [
@@ -2285,180 +2013,10 @@
       "success_message": "You have gathered the correct spores."
     },
     {
-      "key": "oteryn:quest-callback/bigfoot-burden/spores-15819-15708",
-      "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15708"
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
-          "minimum": 0,
-          "maximum": 3,
-          "set": 0
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
-      ],
-      "requires_world_admission": true,
-      "item_on_target": {
-        "item": "oteryn:item.tibia.i15819",
-        "count": 1,
-        "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i15817"
-      },
-      "effects": {
-        "target_magic": 3
-      },
-      "success_message": "You have gathered the wrong spores. You ruined your collection."
-    },
-    {
-      "key": "oteryn:quest-callback/bigfoot-burden/spores-15820-15705",
-      "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15705"
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
-          "minimum": 0,
-          "maximum": 3,
-          "set": 0
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
-      ],
-      "requires_world_admission": true,
-      "item_on_target": {
-        "item": "oteryn:item.tibia.i15820",
-        "count": 1,
-        "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i15817"
-      },
-      "effects": {
-        "target_magic": 3
-      },
-      "success_message": "You have gathered the wrong spores. You ruined your collection."
-    },
-    {
-      "key": "oteryn:quest-callback/bigfoot-burden/spores-15820-15706",
-      "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15706"
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
-          "minimum": 0,
-          "maximum": 3,
-          "set": 0
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
-      ],
-      "requires_world_admission": true,
-      "item_on_target": {
-        "item": "oteryn:item.tibia.i15820",
-        "count": 1,
-        "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i15817"
-      },
-      "effects": {
-        "target_magic": 3
-      },
-      "success_message": "You have gathered the wrong spores. You ruined your collection."
-    },
-    {
-      "key": "oteryn:quest-callback/bigfoot-burden/spores-15820-15707",
-      "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15707"
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
-          "minimum": 0,
-          "maximum": 3,
-          "set": 0
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
-      ],
-      "requires_world_admission": true,
-      "item_on_target": {
-        "item": "oteryn:item.tibia.i15820",
-        "count": 1,
-        "selected_instance": true,
-        "replacement": "oteryn:item.tibia.i15817"
-      },
-      "effects": {
-        "target_magic": 3
-      },
-      "success_message": "You have gathered the wrong spores. You ruined your collection."
-    },
-    {
       "key": "oteryn:quest-callback/bigfoot-burden/spores-15820-15708",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "use",
-      "selector": {
-        "target_definition": "oteryn:item.tibia.i15708"
-      },
+      "selector": {},
       "reversible": false,
       "passages": [],
       "storage": [

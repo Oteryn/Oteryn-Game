@@ -225,6 +225,13 @@
           "otherwise": "skip",
           "do": [
             {
+              "feign_death": {
+                "male": 4240,
+                "female": 4247,
+                "for_ms": 60000
+              }
+            },
+            {
               "message": {
                 "text": "You were killed by something evil and others."
               }
@@ -271,6 +278,13 @@
           "otherwise": "skip",
           "do": [
             {
+              "feign_death": {
+                "male": 4240,
+                "female": 4247,
+                "for_ms": 60000
+              }
+            },
+            {
               "message": {
                 "text": "You were killed by something evil and others."
               }
@@ -316,6 +330,13 @@
           "only_if": [],
           "otherwise": "skip",
           "do": [
+            {
+              "feign_death": {
+                "male": 4240,
+                "female": 4247,
+                "for_ms": 60000
+              }
+            },
             {
               "message": {
                 "text": "You were killed by something evil and others."
@@ -1405,6 +1426,16 @@
           "only_if": [],
           "do": [
             {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_{1}_{2}_{3}",
+                "dice": [
+                  6,
+                  6,
+                  6
+                ]
+              }
+            },
+            {
               "remove": {
                 "positions": [
                   {
@@ -1540,11 +1571,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_0"
-              }
             }
           ]
         },
@@ -1584,11 +1610,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_1"
               }
             }
           ]
@@ -1630,11 +1651,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_2"
-              }
             }
           ]
         },
@@ -1674,11 +1690,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_3"
               }
             }
           ]
@@ -1720,11 +1731,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_4"
-              }
             }
           ]
         },
@@ -1764,11 +1770,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_5"
               }
             }
           ]
@@ -1810,11 +1811,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_0"
-              }
             }
           ]
         },
@@ -1854,11 +1850,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_1"
               }
             }
           ]
@@ -1900,11 +1891,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_2"
-              }
             }
           ]
         },
@@ -1944,11 +1930,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_3"
               }
             }
           ]
@@ -1990,11 +1971,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_4"
-              }
             }
           ]
         },
@@ -2034,11 +2010,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_5"
               }
             }
           ]
@@ -2080,11 +2051,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_0"
-              }
             }
           ]
         },
@@ -2124,11 +2090,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_1"
               }
             }
           ]
@@ -2170,11 +2131,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_2"
-              }
             }
           ]
         },
@@ -2214,11 +2170,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_3"
               }
             }
           ]
@@ -2260,11 +2211,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_4"
-              }
             }
           ]
         },
@@ -2304,11 +2250,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_5"
               }
             }
           ]
@@ -2343,6 +2284,16 @@
           "only_if": [],
           "do": [
             {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_{1}_{2}_{3}",
+                "dice": [
+                  6,
+                  6,
+                  6
+                ]
+              }
+            },
+            {
               "remove": {
                 "positions": [
                   {
@@ -2478,11 +2429,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_0"
-              }
             }
           ]
         },
@@ -2522,11 +2468,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_1"
               }
             }
           ]
@@ -2568,11 +2509,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_2"
-              }
             }
           ]
         },
@@ -2612,11 +2548,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_3"
               }
             }
           ]
@@ -2658,11 +2589,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_4"
-              }
             }
           ]
         },
@@ -2702,11 +2628,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_1_5"
               }
             }
           ]
@@ -2748,11 +2669,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_0"
-              }
             }
           ]
         },
@@ -2792,11 +2708,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_1"
               }
             }
           ]
@@ -2838,11 +2749,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_2"
-              }
             }
           ]
         },
@@ -2882,11 +2788,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_3"
               }
             }
           ]
@@ -2928,11 +2829,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_4"
-              }
             }
           ]
         },
@@ -2972,11 +2868,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_2_5"
               }
             }
           ]
@@ -3018,11 +2909,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_0"
-              }
             }
           ]
         },
@@ -3062,11 +2948,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_1"
               }
             }
           ]
@@ -3108,11 +2989,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_2"
-              }
             }
           ]
         },
@@ -3152,11 +3028,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_3"
               }
             }
           ]
@@ -3198,11 +3069,6 @@
                 ],
                 "effect": 3
               }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_4"
-              }
             }
           ]
         },
@@ -3242,11 +3108,6 @@
                   }
                 ],
                 "effect": 3
-              }
-            },
-            {
-              "credit": {
-                "callback": "oteryn:quest-callback/cults_of_tibia/museum_stone_3_5"
               }
             }
           ]
@@ -3506,6 +3367,76 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_river_teleport.lua:1-29",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:32-37",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/amulet-drop",
+      "on": {
+        "worn": {
+          "items": [
+            "oteryn:item.tibia.i25296",
+            "oteryn:item.tibia.i25297"
+          ],
+          "every_ms": 10000
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "roll": {
+              "from": 1,
+              "to": 3,
+              "of": 101
+            }
+          }
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "drop_worn": {
+                "items": [
+                  "oteryn:item.tibia.i25296",
+                  "oteryn:item.tibia.i25297"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_begin_task.lua:1-16,28-33"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/malice-clock",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.essence_of_malice"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "cooldown": {
+                "boss": "oteryn:boss.essence_of_malice",
+                "creature": "oteryn:creature.essence_of_malice",
+                "for_s": 72000,
+                "killers": "all"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_bosses_levers.lua:255-287"
       ]
     }
   ]

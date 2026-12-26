@@ -2,7 +2,7 @@
   "schema": 1,
   "callbacks": [
     {
-      "key": "oteryn:quest-callback/secret-library/color-blue-complete",
+      "key": "oteryn:quest-callback/secret-library/color-complete-blue",
       "quest": "oteryn:quest.the_secret_library_quest",
       "trigger": "step_in",
       "selector": {
@@ -74,7 +74,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/secret-library/color-green-complete",
+      "key": "oteryn:quest-callback/secret-library/color-complete-green",
       "quest": "oteryn:quest.the_secret_library_quest",
       "trigger": "step_in",
       "selector": {
@@ -146,7 +146,7 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/secret-library/color-red-complete",
+      "key": "oteryn:quest-callback/secret-library/color-complete-red",
       "quest": "oteryn:quest.the_secret_library_quest",
       "trigger": "step_in",
       "selector": {

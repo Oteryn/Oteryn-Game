@@ -384,6 +384,80 @@
               }
             }
           ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32890,
+                    "y": 31618,
+                    "floor": -10
+                  },
+                  "to": {
+                    "x": 32892,
+                    "y": 31620,
+                    "floor": -10
+                  }
+                }
+              }
+            },
+            {
+              "check": {
+                "carries": {
+                  "items": [
+                    "oteryn:item.tibia.i23733"
+                  ]
+                }
+              },
+              "not": false
+            }
+          ],
+          "do": [
+            {
+              "message": {
+                "text": "In the light of the ghostsilver lantern you discover an otherwise invisible door. As you have the fitting key you can pass."
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32890,
+                    "y": 31618,
+                    "floor": -10
+                  },
+                  "to": {
+                    "x": 32892,
+                    "y": 31620,
+                    "floor": -10
+                  }
+                }
+              }
+            },
+            {
+              "check": {
+                "carries": {
+                  "items": [
+                    "oteryn:item.tibia.i23733"
+                  ]
+                }
+              },
+              "not": true
+            }
+          ],
+          "do": [
+            {
+              "message": {
+                "text": "In the light of the ghostsilver lantern you discover an otherwise invisible door. But you lack the key to open it."
+              }
+            }
+          ]
         }
       ],
       "sources": [
@@ -986,6 +1060,14 @@
       "require": [
         {
           "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.lloyd"
+            }
+          },
+          "message": "You have to wait to challenge this enemy again!"
+        },
+        {
+          "check": {
             "track": {
               "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/golden_servant_counter",
               "minimum": 5,
@@ -1454,6 +1536,17 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_dragonking_vortex.lua:1-15",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_dragonking_vortex.lua:32-60"
+      ]
+    },
+    {
+      "kind": "entry_cooldown",
+      "callback": "oteryn:quest-callback/questpc7-forgotten-lloyd-lever",
+      "boss": "oteryn:creature.lloyd",
+      "boss_key": "oteryn:boss.lloyd",
+      "name": "Lloyd",
+      "cooldown_s": 72000,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_lloyd.lua:29-72"
       ]
     }
   ]

@@ -2275,7 +2275,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_melting_death.lua:1-21",
         "oteryn:docs/agents/tasks/s2-content-formats/boss-fights-format.md@49d3b2bed3e80fa12c9fbc117cdd4d67c5093373:248",
         "content/world/placements/region-z14-x126-y121.b3:1#(32302,31087,14)",
-        "content/creatures/definitions/creatures-00000-00499.json:1#oteryn:creature.dragon_egg/healing_from_damage"
+        "content/creatures/definitions/creatures-00000-00499.json:1#oteryn:creature.dragon_egg/healing_from_damage",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/spells/monster/icicle_heal.lua:1-34"
       ],
       "effects": {
         "encounter": {
@@ -2502,6 +2503,47 @@
                               }
                             ]
                           }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "cast": {
+                        "creature": "oteryn:creature.icicle",
+                        "spell": "oteryn:ability.creature.icicle.optional-field-core-defenses-1"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "beside": {
+                          "creature": "oteryn:creature.dragon_egg",
+                          "tiles": 3
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "lower": {
+                          "creature": "oteryn:creature.dragon_egg",
+                          "amount": [
+                            100,
+                            100
+                          ]
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 32269,
+                                "y": 31084,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "effect": 13
                         }
                       }
                     ]
@@ -3416,7 +3458,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_mazoran.lua:1-57",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:1-150",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:506",
-        "content/world/placements/region-z14-x131-y127.b3:1#(33593,32643,14)"
+        "content/world/placements/region-z14-x131-y127.b3:1#(33593,32643,14)",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-crystal/scripts/spells/monster/mazoran_fire.lua:1-967"
       ],
       "effects": {
         "encounter": {
@@ -3546,6 +3589,142 @@
                       {
                         "tell": {
                           "text": "You have defeated mazoran. You can challenge this boss again in 1 days and 20 hours."
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "cast": {
+                        "creature": "oteryn:creature.mazoran",
+                        "spell": "oteryn:ability.spell.mazoran_fire"
+                      }
+                    },
+                    "delay_ms": 3000,
+                    "actions": [
+                      {
+                        "turn": {
+                          "at": {
+                            "items": {
+                              "min": {
+                                "x": 33572,
+                                "y": 32679,
+                                "floor": -14
+                              },
+                              "max": {
+                                "x": 33598,
+                                "y": 32701,
+                                "floor": -14
+                              },
+                              "item": 7062
+                            }
+                          },
+                          "from": 7062,
+                          "to": 21494,
+                          "for_ms": [
+                            5000,
+                            5000
+                          ]
+                        }
+                      },
+                      {
+                        "turn": {
+                          "at": {
+                            "items": {
+                              "min": {
+                                "x": 33572,
+                                "y": 32679,
+                                "floor": -14
+                              },
+                              "max": {
+                                "x": 33598,
+                                "y": 32701,
+                                "floor": -14
+                              },
+                              "item": 7063
+                            }
+                          },
+                          "from": 7063,
+                          "to": 21494,
+                          "for_ms": [
+                            5000,
+                            5000
+                          ]
+                        }
+                      },
+                      {
+                        "turn": {
+                          "at": {
+                            "items": {
+                              "min": {
+                                "x": 33572,
+                                "y": 32679,
+                                "floor": -14
+                              },
+                              "max": {
+                                "x": 33598,
+                                "y": 32701,
+                                "floor": -14
+                              },
+                              "item": 7064
+                            }
+                          },
+                          "from": 7064,
+                          "to": 21494,
+                          "for_ms": [
+                            5000,
+                            5000
+                          ]
+                        }
+                      },
+                      {
+                        "turn": {
+                          "at": {
+                            "items": {
+                              "min": {
+                                "x": 33572,
+                                "y": 32679,
+                                "floor": -14
+                              },
+                              "max": {
+                                "x": 33598,
+                                "y": 32701,
+                                "floor": -14
+                              },
+                              "item": 7065
+                            }
+                          },
+                          "from": 7065,
+                          "to": 21494,
+                          "for_ms": [
+                            5000,
+                            5000
+                          ]
+                        }
+                      },
+                      {
+                        "turn": {
+                          "at": {
+                            "items": {
+                              "min": {
+                                "x": 33572,
+                                "y": 32679,
+                                "floor": -14
+                              },
+                              "max": {
+                                "x": 33598,
+                                "y": 32701,
+                                "floor": -14
+                              },
+                              "item": 7066
+                            }
+                          },
+                          "from": 7066,
+                          "to": 21494,
+                          "for_ms": [
+                            5000,
+                            5000
+                          ]
                         }
                       }
                     ]
@@ -3770,7 +3949,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_ragiaz.lua:1-59",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:1-150",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:498",
-        "content/world/placements/region-z13-x130-y126.b3:1#(33455,32356,13)"
+        "content/world/placements/region-z13-x130-y126.b3:1#(33455,32356,13)",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-crystal/scripts/spells/monster/ragiaz_transform.lua:1-22"
       ],
       "effects": {
         "encounter": {
@@ -3935,9 +4115,121 @@
                         }
                       }
                     ]
+                  },
+                  {
+                    "when": "start",
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.bone_capsule",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33485,
+                                "y": 32333,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "at_most": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "cast": {
+                        "creature": "oteryn:creature.ragiaz",
+                        "spell": "oteryn:ability.spell.ragiaz_transform"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "within": {
+                          "creature": "oteryn:creature.ragiaz",
+                          "min": {
+                            "x": 33472,
+                            "y": 32323,
+                            "floor": -13
+                          },
+                          "max": {
+                            "x": 33493,
+                            "y": 32347,
+                            "floor": -13
+                          }
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "effect": {
+                          "at": "here",
+                          "effect": 172
+                        }
+                      },
+                      {
+                        "say": {
+                          "creature": "oteryn:creature.ragiaz",
+                          "text": "Ragiaz encase himself in bones to regenerate."
+                        }
+                      },
+                      {
+                        "relocate": {
+                          "creature": "oteryn:creature.ragiaz",
+                          "to": {
+                            "x": 33487,
+                            "y": 32333,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "heal": {
+                          "creature": "oteryn:creature.ragiaz",
+                          "amount": [
+                            1000,
+                            1000
+                          ]
+                        }
+                      },
+                      {
+                        "bring": {
+                          "creature": "oteryn:creature.bone_capsule",
+                          "within": [
+                            {
+                              "x": 33484,
+                              "y": 32332,
+                              "floor": -14
+                            },
+                            {
+                              "x": 33488,
+                              "y": 32334,
+                              "floor": -14
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "joins": [
+                  "oteryn:creature.bone_capsule"
+                ]
+              },
+              "annexes": [
+                [
+                  {
+                    "x": 33484,
+                    "y": 32332,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33488,
+                    "y": 32334,
+                    "floor": -14
                   }
                 ]
-              }
+              ]
             }
           }
         }
@@ -4847,7 +5139,11 @@
                       {
                         "spawn": {
                           "creature": "oteryn:creature.ravenous_hunger",
-                          "at": "here"
+                          "at": {
+                            "around": {
+                              "tiles": 1
+                            }
+                          }
                         }
                       }
                     ]
@@ -11751,6 +12047,34 @@
                         }
                       }
                     ]
+                  },
+                  {
+                    "when": {
+                      "appears": {
+                        "creatures": [
+                          "oteryn:creature.sand_vortex"
+                        ]
+                      }
+                    },
+                    "actions": [
+                      {
+                        "reflect": {
+                          "creature": "oteryn:creature.sand_vortex",
+                          "percent": 100
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": "start",
+                    "actions": [
+                      {
+                        "share": {
+                          "creature": "oteryn:creature.the_sandking_fake",
+                          "on": true
+                        }
+                      }
+                    ]
                   }
                 ]
               }
@@ -14452,7 +14776,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_zamulosh.lua:1-60",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:1-150",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:510",
-        "content/world/placements/region-z11-x131-y127.b3:1#(33680,32740,11)"
+        "content/world/placements/region-z11-x131-y127.b3:1#(33680,32740,11)",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_zamulosh_clone.lua:1-20"
       ],
       "effects": {
         "encounter": {
@@ -14647,6 +14972,20 @@
                         }
                       }
                     ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.zamulosh"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "remove": {
+                          "creature": "oteryn:creature.zamulosh3"
+                        }
+                      }
+                    ]
                   }
                 ]
               }
@@ -14690,7 +15029,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:1-86",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_dragonking_vortex.lua:1-60",
         "oteryn:docs/agents/tasks/s2-content-formats/boss-fights-format.md@49d3b2bed3e80fa12c9fbc117cdd4d67c5093373:245",
-        "content/world/placements/region-z10-x130-y121.b3:1#(33391,31177,10)"
+        "content/world/placements/region-z10-x130-y121.b3:1#(33391,31177,10)",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:1-14"
       ],
       "effects": {
         "encounter": {
@@ -14991,9 +15331,3965 @@
                         }
                       }
                     ]
+                  },
+                  {
+                    "when": {
+                      "hit": {
+                        "creature": "oteryn:creature.soulcatcher",
+                        "chance": 15,
+                        "at_most": 49999
+                      }
+                    },
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.corrupted_soul",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33358,
+                                "y": 31187,
+                                "floor": -10
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
                   }
                 ]
               }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/boss-fight-ugly-monster",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33393,
+          "y": 32660,
+          "floor": -3
+        },
+        "appearance": 30965,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/cobra_bastion/creaturescripts_ugly_monster.lua:1-84"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [],
+          "monsters": [],
+          "room_min": {
+            "x": 33376,
+            "y": 32645,
+            "floor": -3
+          },
+          "room_max": {
+            "x": 33406,
+            "y": 32675,
+            "floor": -3
+          },
+          "phase": {
+            "boss_room": {
+              "exit": {
+                "x": 33393,
+                "y": 32640,
+                "floor": -3
+              },
+              "limit_ms": 60000,
+              "after_kill_ms": 1000,
+              "cooldown_s": 0,
+              "annexes": [
+                [
+                  {
+                    "x": 33380,
+                    "y": 32658,
+                    "floor": -4
+                  },
+                  {
+                    "x": 33410,
+                    "y": 32688,
+                    "floor": -4
+                  }
+                ]
+              ],
+              "fight": {
+                "boss_key": "oteryn:boss.ugly_monster",
+                "boss": "oteryn:creature.ugly_monster",
+                "win": [
+                  {
+                    "creature": "oteryn:creature.ugly_monster"
+                  }
+                ],
+                "rules": [
+                  {
+                    "when": "start",
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.ugly_monster",
+                          "at": "here"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "hit": {
+                        "creature": "oteryn:creature.ugly_monster",
+                        "chance": 1
+                      }
+                    },
+                    "actions": [
+                      {
+                        "leave": {
+                          "creature": "oteryn:creature.ugly_monster",
+                          "items": [
+                            {
+                              "item": "oteryn:item.tibia.i836",
+                              "weight": 97
+                            },
+                            {
+                              "item": "oteryn:item.tibia.i3577",
+                              "weight": 97
+                            },
+                            {
+                              "item": "oteryn:item.tibia.i3582",
+                              "weight": 97
+                            },
+                            {
+                              "item": "oteryn:item.tibia.i3586",
+                              "weight": 97
+                            },
+                            {
+                              "item": "oteryn:item.tibia.i3587",
+                              "weight": 97
+                            },
+                            {
+                              "item": "oteryn:item.tibia.i3591",
+                              "weight": 97
+                            },
+                            {
+                              "item": "oteryn:item.tibia.i3593",
+                              "weight": 97
+                            },
+                            {
+                              "item": "oteryn:item.tibia.i3601",
+                              "weight": 97
+                            },
+                            {
+                              "item": "oteryn:item.tibia.i30059",
+                              "weight": 8
+                            },
+                            {
+                              "item": "oteryn:item.tibia.i30060",
+                              "weight": 8
+                            },
+                            {
+                              "item": "oteryn:item.tibia.i30061",
+                              "weight": 8
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "open": true,
+              "begins": {
+                "harm": {
+                  "creatures": [
+                    "oteryn:creature.gaffir",
+                    "oteryn:creature.guard_captain_quaid"
+                  ],
+                  "odds": 1000000
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/boss-fight-the-source-of-corruption",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33074,
+          "y": 31883,
+          "floor": -15
+        },
+        "appearance": 8911,
+        "unique": null,
+        "action": null
+      },
+      "lever": [
+        8911,
+        8912
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_bosses_levers.lua:486-556",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_guilt.lua:1-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_check_tile.lua:1-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:1-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_zarcorix_reflect_damage.lua:1-23"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 0,
+          "players": [
+            {
+              "from": {
+                "x": 33074,
+                "y": 31884,
+                "floor": -15
+              },
+              "to": {
+                "x": 33039,
+                "y": 31925,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 33073,
+                "y": 31885,
+                "floor": -15
+              },
+              "to": {
+                "x": 33039,
+                "y": 31925,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 33074,
+                "y": 31885,
+                "floor": -15
+              },
+              "to": {
+                "x": 33039,
+                "y": 31925,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 33075,
+                "y": 31885,
+                "floor": -15
+              },
+              "to": {
+                "x": 33039,
+                "y": 31925,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 33073,
+                "y": 31886,
+                "floor": -15
+              },
+              "to": {
+                "x": 33039,
+                "y": 31925,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 33074,
+                "y": 31886,
+                "floor": -15
+              },
+              "to": {
+                "x": 33039,
+                "y": 31925,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 33075,
+                "y": 31886,
+                "floor": -15
+              },
+              "to": {
+                "x": 33039,
+                "y": 31925,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 33073,
+                "y": 31887,
+                "floor": -15
+              },
+              "to": {
+                "x": 33039,
+                "y": 31925,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 33074,
+                "y": 31887,
+                "floor": -15
+              },
+              "to": {
+                "x": 33039,
+                "y": 31925,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 33075,
+                "y": 31887,
+                "floor": -15
+              },
+              "to": {
+                "x": 33039,
+                "y": 31925,
+                "floor": -15
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.the_remorseless_corruptor",
+              "position": {
+                "x": 33039,
+                "y": 31922,
+                "floor": -15
+              }
+            },
+            {
+              "creature": "oteryn:creature.zarcorix_of_yalahar",
+              "position": {
+                "x": 33039,
+                "y": 31921,
+                "floor": -15
+              }
+            },
+            {
+              "creature": "oteryn:creature.stolen_soul",
+              "position": {
+                "x": 33039,
+                "y": 31920,
+                "floor": -15
+              }
+            },
+            {
+              "creature": "oteryn:creature.soul_reaper",
+              "position": {
+                "x": 33039,
+                "y": 31919,
+                "floor": -15
+              }
+            }
+          ],
+          "room_min": {
+            "x": 33023,
+            "y": 31904,
+            "floor": -15
+          },
+          "room_max": {
+            "x": 33052,
+            "y": 31932,
+            "floor": -15
+          },
+          "phase": {
+            "boss_room": {
+              "exit": {
+                "x": 33072,
+                "y": 31867,
+                "floor": -15
+              },
+              "limit_ms": 3600000,
+              "after_kill_ms": 300000,
+              "cooldown_s": 72000,
+              "annexes": [
+                [
+                  {
+                    "x": 33023,
+                    "y": 31904,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33037,
+                    "y": 31915,
+                    "floor": -14
+                  }
+                ],
+                [
+                  {
+                    "x": 33039,
+                    "y": 31902,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33052,
+                    "y": 31916,
+                    "floor": -14
+                  }
+                ]
+              ],
+              "fight": {
+                "boss_key": "oteryn:boss.the_source_of_corruption",
+                "boss": "oteryn:creature.the_source_of_corruption",
+                "win": [
+                  {
+                    "creature": "oteryn:creature.the_source_of_corruption"
+                  }
+                ],
+                "rules": [
+                  {
+                    "when": "start",
+                    "actions": [
+                      {
+                        "reflect": {
+                          "creature": "oteryn:creature.zarcorix_of_yalahar",
+                          "percent": 100
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "used_on": {
+                        "creature": "oteryn:creature.the_remorseless_corruptor",
+                        "tools": [
+                          {
+                            "item": "oteryn:item.tibia.i25774"
+                          }
+                        ]
+                      }
+                    },
+                    "actions": [
+                      {
+                        "become": {
+                          "from": "oteryn:creature.the_remorseless_corruptor",
+                          "to": "oteryn:creature.the_corruptor_of_souls",
+                          "health": "saved"
+                        }
+                      },
+                      {
+                        "mark": {
+                          "mark": "soul",
+                          "for_ms": 30000
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": "here",
+                          "effect": 3
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "used_on": {
+                        "creature": "oteryn:creature.the_corruptor_of_souls",
+                        "tools": [
+                          {
+                            "item": "oteryn:item.tibia.i25774"
+                          }
+                        ]
+                      }
+                    },
+                    "actions": [
+                      {
+                        "mark": {
+                          "mark": "soul",
+                          "for_ms": 30000
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": "here",
+                          "effect": 3
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "faded": {
+                        "mark": "soul"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "become": {
+                          "from": "oteryn:creature.the_corruptor_of_souls",
+                          "to": "oteryn:creature.the_remorseless_corruptor",
+                          "health": "saved"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.the_corruptor_of_souls"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.the_source_of_corruption",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33039,
+                                "y": 31922,
+                                "floor": -15
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": "start",
+                    "delay_ms": 30000,
+                    "every_ms": 30000,
+                    "only_if": [
+                      {
+                        "visitor": {
+                          "min": {
+                            "x": 33023,
+                            "y": 31904,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33037,
+                            "y": 31915,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "group": {
+                          "creatures": [
+                            "oteryn:creature.dark_soul"
+                          ],
+                          "min": 4,
+                          "max": 65535,
+                          "within": [
+                            {
+                              "x": 33023,
+                              "y": 31904,
+                              "floor": -14
+                            },
+                            {
+                              "x": 33037,
+                              "y": 31915,
+                              "floor": -14
+                            }
+                          ]
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "remove": {
+                          "creature": "oteryn:creature.dark_soul",
+                          "within": [
+                            {
+                              "x": 33023,
+                              "y": 31904,
+                              "floor": -14
+                            },
+                            {
+                              "x": 33037,
+                              "y": 31915,
+                              "floor": -14
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": "start",
+                    "delay_ms": 30000,
+                    "every_ms": 30000,
+                    "only_if": [
+                      {
+                        "visitor": {
+                          "min": {
+                            "x": 33023,
+                            "y": 31904,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33037,
+                            "y": 31915,
+                            "floor": -14
+                          }
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.dark_soul",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33028,
+                                "y": 31908,
+                                "floor": -14
+                              },
+                              "max": {
+                                "x": 33036,
+                                "y": 31914,
+                                "floor": -14
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": "start",
+                    "delay_ms": 30000,
+                    "every_ms": 30000,
+                    "only_if": [
+                      {
+                        "visitor": {
+                          "min": {
+                            "x": 33039,
+                            "y": 31902,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33052,
+                            "y": 31916,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "group": {
+                          "creatures": [
+                            "oteryn:creature.dark_soul"
+                          ],
+                          "min": 4,
+                          "max": 65535,
+                          "within": [
+                            {
+                              "x": 33039,
+                              "y": 31902,
+                              "floor": -14
+                            },
+                            {
+                              "x": 33052,
+                              "y": 31916,
+                              "floor": -14
+                            }
+                          ]
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "remove": {
+                          "creature": "oteryn:creature.dark_soul",
+                          "within": [
+                            {
+                              "x": 33039,
+                              "y": 31902,
+                              "floor": -14
+                            },
+                            {
+                              "x": 33052,
+                              "y": 31916,
+                              "floor": -14
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": "start",
+                    "delay_ms": 30000,
+                    "every_ms": 30000,
+                    "only_if": [
+                      {
+                        "visitor": {
+                          "min": {
+                            "x": 33039,
+                            "y": 31902,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33052,
+                            "y": 31916,
+                            "floor": -14
+                          }
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.dark_soul",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33042,
+                                "y": 31908,
+                                "floor": -14
+                              },
+                              "max": {
+                                "x": 33051,
+                                "y": 31914,
+                                "floor": -14
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": "start",
+                    "delay_ms": 31000,
+                    "every_ms": 31000,
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.stolen_soul",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33034,
+                                "y": 31916,
+                                "floor": -15
+                              },
+                              "max": {
+                                "x": 33048,
+                                "y": 31927,
+                                "floor": -15
+                              }
+                            }
+                          },
+                          "or": [
+                            "oteryn:creature.soul_reaper"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/boss-fight-warzone-deathstrike",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33101,
+          "y": 31908,
+          "floor": -10
+        },
+        "appearance": 16168,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_warzone1_crystal.lua:1-59",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_boss.lua:1-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/creaturescripts_boss_room_kick.lua:1-18"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [],
+          "monsters": [],
+          "room_min": {
+            "x": 33084,
+            "y": 31950,
+            "floor": -10
+          },
+          "room_max": {
+            "x": 33122,
+            "y": 31982,
+            "floor": -10
+          },
+          "phase": {
+            "boss_room": {
+              "exit": {
+                "x": 33001,
+                "y": 31900,
+                "floor": -9
+              },
+              "limit_ms": 1800000,
+              "after_kill_ms": 60000,
+              "cooldown_s": 72000,
+              "charge": "room",
+              "annexes": [
+                [
+                  {
+                    "x": 33094,
+                    "y": 31900,
+                    "floor": -10
+                  },
+                  {
+                    "x": 33104,
+                    "y": 31916,
+                    "floor": -10
+                  }
+                ]
+              ],
+              "fight": {
+                "boss_key": "oteryn:boss.deathstrike",
+                "boss": "oteryn:creature.deathstrike",
+                "win": [
+                  {
+                    "creature": "oteryn:creature.deathstrike"
+                  }
+                ],
+                "rules": [
+                  {
+                    "when": "start",
+                    "actions": [
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33101,
+                                "y": 31908,
+                                "floor": -10
+                              }
+                            ]
+                          },
+                          "text": "The crystals are charging!"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": "start",
+                    "delay_ms": 20000,
+                    "every_ms": 20000,
+                    "times": 10,
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.humongous_fungus",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33094,
+                                "y": 31900,
+                                "floor": -10
+                              },
+                              "max": {
+                                "x": 33101,
+                                "y": 31916,
+                                "floor": -10
+                              }
+                            }
+                          },
+                          "count": 6,
+                          "or": [
+                            "oteryn:creature.hideous_fungus"
+                          ],
+                          "effect": 11
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": "start",
+                    "delay_ms": 200000,
+                    "actions": [
+                      {
+                        "turn": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33104,
+                                "y": 31908,
+                                "floor": -10
+                              }
+                            ]
+                          },
+                          "from": 15467,
+                          "to": 1949,
+                          "for_ms": [
+                            60000,
+                            60000
+                          ]
+                        }
+                      },
+                      {
+                        "mark": {
+                          "mark": "door",
+                          "for_ms": 60000
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "faded": {
+                        "mark": "door"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "effect": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33104,
+                                "y": 31908,
+                                "floor": -10
+                              }
+                            ]
+                          },
+                          "effect": 3
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": "start",
+                    "delay_ms": 280000,
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.deathstrike",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33102,
+                                "y": 31956,
+                                "floor": -10
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.deathstrike"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "tell": {
+                          "text": "You have one minute to loot the boss and leave the room.",
+                          "within": [
+                            {
+                              "x": 33084,
+                              "y": 31950,
+                              "floor": -10
+                            },
+                            {
+                              "x": 33122,
+                              "y": 31982,
+                              "floor": -10
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.deathstrike"
+                      }
+                    },
+                    "delay_ms": 60000,
+                    "actions": [
+                      {
+                        "dismiss": {
+                          "text": "You were teleported out by the gnomish emergency device."
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "open": true,
+              "doors": [
+                {
+                  "at": {
+                    "x": 33104,
+                    "y": 31908,
+                    "floor": -10
+                  },
+                  "item": 1949,
+                  "to": {
+                    "x": 33096,
+                    "y": 31955,
+                    "floor": -10
+                  },
+                  "back": {
+                    "x": 33103,
+                    "y": 31908,
+                    "floor": -10
+                  },
+                  "waiting": "You have already cleared this warzone in the last 20 hours.",
+                  "welcome": "You have half an hour to heroically defeat the Deathstrike. Otherwise you'll be teleported out by the gnomish emergency device."
+                }
+              ],
+              "busy": "Wait 30 minutes to start again.",
+              "farewell": "You were teleported out by the gnomish emergency device."
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/boss-fight-warzone-gnomevil",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33098,
+          "y": 31977,
+          "floor": -11
+        },
+        "appearance": 16169,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/creaturescripts_parasite.lua:1-70",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_boss.lua:1-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/creaturescripts_boss_room_kick.lua:1-18"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [],
+          "monsters": [],
+          "room_min": {
+            "x": 33103,
+            "y": 31942,
+            "floor": -11
+          },
+          "room_max": {
+            "x": 33131,
+            "y": 31970,
+            "floor": -11
+          },
+          "phase": {
+            "boss_room": {
+              "exit": {
+                "x": 33001,
+                "y": 31900,
+                "floor": -9
+              },
+              "limit_ms": 1800000,
+              "after_kill_ms": 60000,
+              "cooldown_s": 72000,
+              "charge": "room",
+              "annexes": [
+                [
+                  {
+                    "x": 33090,
+                    "y": 31970,
+                    "floor": -11
+                  },
+                  {
+                    "x": 33101,
+                    "y": 31985,
+                    "floor": -11
+                  }
+                ]
+              ],
+              "fight": {
+                "boss_key": "oteryn:boss.gnomevil",
+                "boss": "oteryn:creature.gnomevil",
+                "win": [
+                  {
+                    "creature": "oteryn:creature.gnomevil"
+                  }
+                ],
+                "rules": [
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.parasite"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33097,
+                            "y": 31976,
+                            "floor": -11
+                          },
+                          "max": {
+                            "x": 33097,
+                            "y": 31979,
+                            "floor": -11
+                          }
+                        }
+                      },
+                      {
+                        "marked": {
+                          "mark": "locked",
+                          "on": true
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "cry": {
+                          "at": "here",
+                          "text": "It seems that someone has already destroyed the walls in the last 30 minutes."
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.parasite"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33097,
+                            "y": 31976,
+                            "floor": -11
+                          },
+                          "max": {
+                            "x": 33097,
+                            "y": 31979,
+                            "floor": -11
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "breach",
+                          "min": 2,
+                          "max": 2
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33098,
+                              "y": 31976,
+                              "floor": -11
+                            },
+                            {
+                              "x": 33098,
+                              "y": 31977,
+                              "floor": -11
+                            },
+                            {
+                              "x": 33098,
+                              "y": 31978,
+                              "floor": -11
+                            },
+                            {
+                              "x": 33098,
+                              "y": 31979,
+                              "floor": -11
+                            }
+                          ],
+                          "from": 16171,
+                          "to": 0
+                        }
+                      },
+                      {
+                        "count": {
+                          "counter": "breach",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "mark": {
+                          "mark": "walls",
+                          "for_ms": 60000
+                        }
+                      },
+                      {
+                        "limit": {
+                          "ms": 1800000
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.parasite"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33097,
+                            "y": 31976,
+                            "floor": -11
+                          },
+                          "max": {
+                            "x": 33097,
+                            "y": 31979,
+                            "floor": -11
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "breach",
+                          "min": 1,
+                          "max": 1
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33098,
+                              "y": 31976,
+                              "floor": -11
+                            },
+                            {
+                              "x": 33098,
+                              "y": 31977,
+                              "floor": -11
+                            },
+                            {
+                              "x": 33098,
+                              "y": 31978,
+                              "floor": -11
+                            },
+                            {
+                              "x": 33098,
+                              "y": 31979,
+                              "floor": -11
+                            }
+                          ],
+                          "from": 16170,
+                          "to": 16171
+                        }
+                      },
+                      {
+                        "count": {
+                          "counter": "breach",
+                          "by": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.parasite"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33097,
+                            "y": 31976,
+                            "floor": -11
+                          },
+                          "max": {
+                            "x": 33097,
+                            "y": 31979,
+                            "floor": -11
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "breach",
+                          "min": 0,
+                          "max": 0
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33098,
+                              "y": 31976,
+                              "floor": -11
+                            },
+                            {
+                              "x": 33098,
+                              "y": 31977,
+                              "floor": -11
+                            },
+                            {
+                              "x": 33098,
+                              "y": 31978,
+                              "floor": -11
+                            },
+                            {
+                              "x": 33098,
+                              "y": 31979,
+                              "floor": -11
+                            }
+                          ],
+                          "from": 16169,
+                          "to": 16170
+                        }
+                      },
+                      {
+                        "count": {
+                          "counter": "breach",
+                          "by": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "faded": {
+                        "mark": "walls"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "mark": {
+                          "mark": "locked",
+                          "for_ms": 3600000
+                        }
+                      },
+                      {
+                        "carry": {
+                          "moves": [
+                            {
+                              "min": {
+                                "x": 33098,
+                                "y": 31976,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33098,
+                                "y": 31976,
+                                "floor": -11
+                              },
+                              "to": {
+                                "x": 33096,
+                                "y": 31976,
+                                "floor": -11
+                              }
+                            },
+                            {
+                              "min": {
+                                "x": 33098,
+                                "y": 31977,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33098,
+                                "y": 31977,
+                                "floor": -11
+                              },
+                              "to": {
+                                "x": 33096,
+                                "y": 31977,
+                                "floor": -11
+                              }
+                            },
+                            {
+                              "min": {
+                                "x": 33098,
+                                "y": 31978,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33098,
+                                "y": 31978,
+                                "floor": -11
+                              },
+                              "to": {
+                                "x": 33096,
+                                "y": 31978,
+                                "floor": -11
+                              }
+                            },
+                            {
+                              "min": {
+                                "x": 33098,
+                                "y": 31979,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33098,
+                                "y": 31979,
+                                "floor": -11
+                              },
+                              "to": {
+                                "x": 33096,
+                                "y": 31979,
+                                "floor": -11
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "carry": {
+                          "moves": [
+                            {
+                              "min": {
+                                "x": 33099,
+                                "y": 31976,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33099,
+                                "y": 31976,
+                                "floor": -11
+                              },
+                              "to": {
+                                "x": 33097,
+                                "y": 31976,
+                                "floor": -11
+                              }
+                            },
+                            {
+                              "min": {
+                                "x": 33099,
+                                "y": 31977,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33099,
+                                "y": 31977,
+                                "floor": -11
+                              },
+                              "to": {
+                                "x": 33097,
+                                "y": 31977,
+                                "floor": -11
+                              }
+                            },
+                            {
+                              "min": {
+                                "x": 33099,
+                                "y": 31978,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33099,
+                                "y": 31978,
+                                "floor": -11
+                              },
+                              "to": {
+                                "x": 33097,
+                                "y": 31978,
+                                "floor": -11
+                              }
+                            },
+                            {
+                              "min": {
+                                "x": 33099,
+                                "y": 31979,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33099,
+                                "y": 31979,
+                                "floor": -11
+                              },
+                              "to": {
+                                "x": 33097,
+                                "y": 31979,
+                                "floor": -11
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "carry": {
+                          "moves": [
+                            {
+                              "min": {
+                                "x": 33100,
+                                "y": 31976,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33100,
+                                "y": 31976,
+                                "floor": -11
+                              },
+                              "to": {
+                                "x": 33097,
+                                "y": 31976,
+                                "floor": -11
+                              }
+                            },
+                            {
+                              "min": {
+                                "x": 33100,
+                                "y": 31977,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33100,
+                                "y": 31977,
+                                "floor": -11
+                              },
+                              "to": {
+                                "x": 33097,
+                                "y": 31977,
+                                "floor": -11
+                              }
+                            },
+                            {
+                              "min": {
+                                "x": 33100,
+                                "y": 31978,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33100,
+                                "y": 31978,
+                                "floor": -11
+                              },
+                              "to": {
+                                "x": 33097,
+                                "y": 31978,
+                                "floor": -11
+                              }
+                            },
+                            {
+                              "min": {
+                                "x": 33100,
+                                "y": 31979,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33100,
+                                "y": 31979,
+                                "floor": -11
+                              },
+                              "to": {
+                                "x": 33097,
+                                "y": 31979,
+                                "floor": -11
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": {
+                            "creature": "oteryn:creature.parasite"
+                          },
+                          "effect": 3
+                        }
+                      },
+                      {
+                        "remove": {
+                          "creature": "oteryn:creature.parasite",
+                          "within": [
+                            {
+                              "x": 33098,
+                              "y": 31976,
+                              "floor": -11
+                            },
+                            {
+                              "x": 33100,
+                              "y": 31979,
+                              "floor": -11
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33098,
+                              "y": 31976,
+                              "floor": -11
+                            },
+                            {
+                              "x": 33098,
+                              "y": 31977,
+                              "floor": -11
+                            },
+                            {
+                              "x": 33098,
+                              "y": 31978,
+                              "floor": -11
+                            },
+                            {
+                              "x": 33098,
+                              "y": 31979,
+                              "floor": -11
+                            }
+                          ],
+                          "from": 0,
+                          "to": 16169
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.gnomevil",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33116,
+                                "y": 31956,
+                                "floor": -11
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.gnomevil"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "tell": {
+                          "text": "You have one minute to loot the boss and leave the room.",
+                          "within": [
+                            {
+                              "x": 33103,
+                              "y": 31942,
+                              "floor": -11
+                            },
+                            {
+                              "x": 33131,
+                              "y": 31970,
+                              "floor": -11
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.gnomevil"
+                      }
+                    },
+                    "delay_ms": 60000,
+                    "actions": [
+                      {
+                        "dismiss": {
+                          "text": "You were teleported out by the gnomish emergency device."
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "joins": [
+                  "oteryn:creature.parasite"
+                ]
+              },
+              "open": true,
+              "begins": {
+                "death": {
+                  "creature": "oteryn:creature.parasite",
+                  "min": {
+                    "x": 33097,
+                    "y": 31976,
+                    "floor": -11
+                  },
+                  "max": {
+                    "x": 33097,
+                    "y": 31979,
+                    "floor": -11
+                  }
+                }
+              },
+              "doors": [
+                {
+                  "at": {
+                    "x": 33100,
+                    "y": 31978,
+                    "floor": -11
+                  },
+                  "item": 15320,
+                  "to": {
+                    "x": 33106,
+                    "y": 31955,
+                    "floor": -11
+                  },
+                  "back": {
+                    "x": 33099,
+                    "y": 31977,
+                    "floor": -11
+                  },
+                  "waiting": "You have already cleared this warzone in the last 20 hours.",
+                  "welcome": "You have half an hour to heroically defeat the Gnomevil. Otherwise you'll be teleported out by the gnomish emergency device.",
+                  "refusals": [
+                    {
+                      "when": {
+                        "marked": {
+                          "mark": "locked",
+                          "on": true
+                        }
+                      },
+                      "text": "Please, wait until the room is cleared. This happens 30 minutes after the last team entered."
+                    }
+                  ]
+                }
+              ],
+              "farewell": "You were teleported out by the gnomish emergency device."
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/boss-fight-warzone-abyssador",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33075,
+          "y": 31878,
+          "floor": -12
+        },
+        "appearance": 16173,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_versperoth_spawn.lua:1-83",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/creaturescripts_versperoth_kill.lua:1-40",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_boss.lua:1-55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/creaturescripts_boss_room_kick.lua:1-18"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [],
+          "monsters": [],
+          "room_min": {
+            "x": 33078,
+            "y": 31898,
+            "floor": -12
+          },
+          "room_max": {
+            "x": 33102,
+            "y": 31922,
+            "floor": -12
+          },
+          "phase": {
+            "boss_room": {
+              "exit": {
+                "x": 33001,
+                "y": 31900,
+                "floor": -9
+              },
+              "limit_ms": 3600000,
+              "after_kill_ms": 60000,
+              "cooldown_s": 72000,
+              "charge": "room",
+              "annexes": [
+                [
+                  {
+                    "x": 33070,
+                    "y": 31874,
+                    "floor": -12
+                  },
+                  {
+                    "x": 33081,
+                    "y": 31883,
+                    "floor": -12
+                  }
+                ]
+              ],
+              "fight": {
+                "boss_key": "oteryn:boss.abyssador",
+                "boss": "oteryn:creature.abyssador",
+                "win": [
+                  {
+                    "creature": "oteryn:creature.abyssador"
+                  }
+                ],
+                "rules": [
+                  {
+                    "when": "start",
+                    "actions": [
+                      {
+                        "carry": {
+                          "moves": [
+                            {
+                              "min": {
+                                "x": 33075,
+                                "y": 31878,
+                                "floor": -12
+                              },
+                              "max": {
+                                "x": 33075,
+                                "y": 31878,
+                                "floor": -12
+                              },
+                              "to": {
+                                "x": 33072,
+                                "y": 31877,
+                                "floor": -12
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33075,
+                              "y": 31878,
+                              "floor": -12
+                            }
+                          ],
+                          "from": 16173,
+                          "to": 16172
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.versperoth",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33075,
+                                "y": 31878,
+                                "floor": -12
+                              }
+                            ]
+                          },
+                          "effect": 35
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": "start",
+                    "delay_ms": 20000,
+                    "every_ms": 30000,
+                    "only_if": [
+                      {
+                        "alive": {
+                          "creature": "oteryn:creature.versperoth"
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "remove": {
+                          "creature": "oteryn:creature.versperoth"
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33075,
+                                "y": 31878,
+                                "floor": -12
+                              }
+                            ]
+                          },
+                          "effect": 3
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.minion_of_versperoth",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33070,
+                                "y": 31874,
+                                "floor": -12
+                              },
+                              "max": {
+                                "x": 33081,
+                                "y": 31883,
+                                "floor": -12
+                              }
+                            }
+                          },
+                          "count": 10,
+                          "lifetime_ms": 20000,
+                          "effect": 11
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": "start",
+                    "delay_ms": 30000,
+                    "every_ms": 30000,
+                    "only_if": [
+                      {
+                        "marked": {
+                          "mark": "beaten",
+                          "on": false
+                        }
+                      },
+                      {
+                        "absent": {
+                          "creature": "oteryn:creature.versperoth"
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.versperoth",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33075,
+                                "y": 31878,
+                                "floor": -12
+                              }
+                            ]
+                          },
+                          "health": "saved",
+                          "effect": 35
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.versperoth"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "mark": {
+                          "mark": "beaten",
+                          "for_ms": 3600000
+                        }
+                      },
+                      {
+                        "mark": {
+                          "mark": "door",
+                          "for_ms": 60000
+                        }
+                      },
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33075,
+                              "y": 31878,
+                              "floor": -12
+                            }
+                          ],
+                          "from": 16173,
+                          "to": 16172
+                        }
+                      },
+                      {
+                        "turn": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33075,
+                                "y": 31878,
+                                "floor": -12
+                              }
+                            ]
+                          },
+                          "from": 16172,
+                          "to": 1949,
+                          "for_ms": [
+                            60000,
+                            60000
+                          ]
+                        }
+                      },
+                      {
+                        "limit": {
+                          "ms": 1800000
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "faded": {
+                        "mark": "door"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "effect": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33075,
+                                "y": 31878,
+                                "floor": -12
+                              }
+                            ]
+                          },
+                          "effect": 3
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.versperoth"
+                      }
+                    },
+                    "delay_ms": 80000,
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.abyssador",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33088,
+                                "y": 31910,
+                                "floor": -12
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.abyssador"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "tell": {
+                          "text": "You have one minute to loot the boss and leave the room.",
+                          "within": [
+                            {
+                              "x": 33078,
+                              "y": 31898,
+                              "floor": -12
+                            },
+                            {
+                              "x": 33102,
+                              "y": 31922,
+                              "floor": -12
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.abyssador"
+                      }
+                    },
+                    "delay_ms": 60000,
+                    "actions": [
+                      {
+                        "dismiss": {
+                          "text": "You were teleported out by the gnomish emergency device."
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "open": true,
+              "begins": {
+                "step": {
+                  "at": {
+                    "x": 33075,
+                    "y": 31878,
+                    "floor": -12
+                  },
+                  "item": 16173
+                }
+              },
+              "doors": [
+                {
+                  "at": {
+                    "x": 33075,
+                    "y": 31878,
+                    "floor": -12
+                  },
+                  "item": 1949,
+                  "to": {
+                    "x": 33083,
+                    "y": 31904,
+                    "floor": -12
+                  },
+                  "back": {
+                    "x": 33072,
+                    "y": 31877,
+                    "floor": -12
+                  },
+                  "waiting": "You have already cleared this warzone in the last 20 hours.",
+                  "welcome": "You have half an hour to heroically defeat the Abyssador. Otherwise you'll be teleported out by the gnomish emergency device."
+                }
+              ],
+              "farewell": "You were teleported out by the gnomish emergency device."
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/boss-fight-ferumbras",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33270,
+          "y": 31476,
+          "floor": -14
+        },
+        "appearance": 8911,
+        "unique": null,
+        "action": null
+      },
+      "lever": [
+        8911,
+        8912
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_ferumbras_lever.lua:1-63",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_rift_invader_death.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_ferumbras_soul_splinter.lua:1-19",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_ferumbras_mortal_shell_death.lua:1-19",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_vortex.lua:1-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:1-150"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 0,
+          "players": [
+            {
+              "from": {
+                "x": 33270,
+                "y": 31477,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33269,
+                "y": 31477,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33269,
+                "y": 31478,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33269,
+                "y": 31479,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33269,
+                "y": 31480,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33269,
+                "y": 31481,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33270,
+                "y": 31478,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33270,
+                "y": 31479,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33270,
+                "y": 31480,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33270,
+                "y": 31481,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33271,
+                "y": 31477,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33271,
+                "y": 31478,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33271,
+                "y": 31479,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33271,
+                "y": 31480,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33271,
+                "y": 31481,
+                "floor": -14
+              },
+              "to": {
+                "x": 33392,
+                "y": 31479,
+                "floor": -14
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.enthralled_demon",
+              "position": {
+                "x": 33385,
+                "y": 31466,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.enthralled_demon",
+              "position": {
+                "x": 33396,
+                "y": 31466,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.enthralled_demon",
+              "position": {
+                "x": 33392,
+                "y": 31480,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.enthralled_demon",
+              "position": {
+                "x": 33392,
+                "y": 31468,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.ascending_ferumbras",
+              "position": {
+                "x": 33392,
+                "y": 31473,
+                "floor": -14
+              }
+            }
+          ],
+          "room_min": {
+            "x": 33379,
+            "y": 31460,
+            "floor": -14
+          },
+          "room_max": {
+            "x": 33405,
+            "y": 31485,
+            "floor": -14
+          },
+          "phase": {
+            "boss_room": {
+              "exit": {
+                "x": 33319,
+                "y": 32318,
+                "floor": -13
+              },
+              "limit_ms": 1200000,
+              "after_kill_ms": 60000,
+              "cooldown_s": 1728000,
+              "fight": {
+                "boss_key": "oteryn:boss.ascending_ferumbras",
+                "boss": "oteryn:creature.ascending_ferumbras",
+                "win": [
+                  {
+                    "creature": "oteryn:creature.ferumbras_mortal_shell"
+                  }
+                ],
+                "portal": {
+                  "at": {
+                    "x": 33392,
+                    "y": 31485,
+                    "floor": -14
+                  },
+                  "to": {
+                    "x": 33388,
+                    "y": 31414,
+                    "floor": -14
+                  },
+                  "item": 22761
+                },
+                "rules": [
+                  {
+                    "when": "start",
+                    "actions": [
+                      {
+                        "guard": {
+                          "creature": "oteryn:creature.ascending_ferumbras",
+                          "percent": 100
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.rift_invader",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33382,
+                                "y": 31463,
+                                "floor": -14
+                              },
+                              "max": {
+                                "x": 33402,
+                                "y": 31483,
+                                "floor": -14
+                              }
+                            }
+                          },
+                          "at_most": 20
+                        }
+                      },
+                      {
+                        "drop": {
+                          "at": "here",
+                          "item": 20121,
+                          "for_ms": 10000
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33389,
+                            "y": 31467,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33391,
+                            "y": 31469,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 1",
+                          "min": 0,
+                          "max": 9
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 1",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33390,
+                                "y": 31468,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "The negative energy of the rift creature is absorbed by the crystal!"
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33392,
+                                "y": 31473,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "ARGH!"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33389,
+                            "y": 31467,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33391,
+                            "y": 31469,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 1",
+                          "min": 10,
+                          "max": 10
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 1",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33390,
+                              "y": 31468,
+                              "floor": -14
+                            }
+                          ],
+                          "from": 14955,
+                          "to": 14961
+                        }
+                      },
+                      {
+                        "count": {
+                          "counter": "charged",
+                          "by": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33393,
+                            "y": 31467,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33395,
+                            "y": 31469,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 2",
+                          "min": 0,
+                          "max": 9
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 2",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33394,
+                                "y": 31468,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "The negative energy of the rift creature is absorbed by the crystal!"
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33392,
+                                "y": 31473,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "ARGH!"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33393,
+                            "y": 31467,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33395,
+                            "y": 31469,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 2",
+                          "min": 10,
+                          "max": 10
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 2",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33394,
+                              "y": 31468,
+                              "floor": -14
+                            }
+                          ],
+                          "from": 14955,
+                          "to": 14961
+                        }
+                      },
+                      {
+                        "count": {
+                          "counter": "charged",
+                          "by": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33396,
+                            "y": 31470,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33398,
+                            "y": 31472,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 3",
+                          "min": 0,
+                          "max": 9
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 3",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33397,
+                                "y": 31471,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "The negative energy of the rift creature is absorbed by the crystal!"
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33392,
+                                "y": 31473,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "ARGH!"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33396,
+                            "y": 31470,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33398,
+                            "y": 31472,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 3",
+                          "min": 10,
+                          "max": 10
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 3",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33397,
+                              "y": 31471,
+                              "floor": -14
+                            }
+                          ],
+                          "from": 14955,
+                          "to": 14961
+                        }
+                      },
+                      {
+                        "count": {
+                          "counter": "charged",
+                          "by": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33396,
+                            "y": 31474,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33398,
+                            "y": 31476,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 4",
+                          "min": 0,
+                          "max": 9
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 4",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33397,
+                                "y": 31475,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "The negative energy of the rift creature is absorbed by the crystal!"
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33392,
+                                "y": 31473,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "ARGH!"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33396,
+                            "y": 31474,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33398,
+                            "y": 31476,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 4",
+                          "min": 10,
+                          "max": 10
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 4",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33397,
+                              "y": 31475,
+                              "floor": -14
+                            }
+                          ],
+                          "from": 14955,
+                          "to": 14961
+                        }
+                      },
+                      {
+                        "count": {
+                          "counter": "charged",
+                          "by": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33393,
+                            "y": 31477,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33395,
+                            "y": 31479,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 5",
+                          "min": 0,
+                          "max": 9
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 5",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33394,
+                                "y": 31478,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "The negative energy of the rift creature is absorbed by the crystal!"
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33392,
+                                "y": 31473,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "ARGH!"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33393,
+                            "y": 31477,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33395,
+                            "y": 31479,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 5",
+                          "min": 10,
+                          "max": 10
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 5",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33394,
+                              "y": 31478,
+                              "floor": -14
+                            }
+                          ],
+                          "from": 14955,
+                          "to": 14961
+                        }
+                      },
+                      {
+                        "count": {
+                          "counter": "charged",
+                          "by": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33389,
+                            "y": 31477,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33391,
+                            "y": 31479,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 6",
+                          "min": 0,
+                          "max": 9
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 6",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33390,
+                                "y": 31478,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "The negative energy of the rift creature is absorbed by the crystal!"
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33392,
+                                "y": 31473,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "ARGH!"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33389,
+                            "y": 31477,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33391,
+                            "y": 31479,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 6",
+                          "min": 10,
+                          "max": 10
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 6",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33390,
+                              "y": 31478,
+                              "floor": -14
+                            }
+                          ],
+                          "from": 14955,
+                          "to": 14961
+                        }
+                      },
+                      {
+                        "count": {
+                          "counter": "charged",
+                          "by": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33386,
+                            "y": 31474,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33388,
+                            "y": 31476,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 7",
+                          "min": 0,
+                          "max": 9
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 7",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33387,
+                                "y": 31475,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "The negative energy of the rift creature is absorbed by the crystal!"
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33392,
+                                "y": 31473,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "ARGH!"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33386,
+                            "y": 31474,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33388,
+                            "y": 31476,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 7",
+                          "min": 10,
+                          "max": 10
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 7",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33387,
+                              "y": 31475,
+                              "floor": -14
+                            }
+                          ],
+                          "from": 14955,
+                          "to": 14961
+                        }
+                      },
+                      {
+                        "count": {
+                          "counter": "charged",
+                          "by": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33386,
+                            "y": 31470,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33388,
+                            "y": 31472,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 8",
+                          "min": 0,
+                          "max": 9
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 8",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33387,
+                                "y": 31471,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "The negative energy of the rift creature is absorbed by the crystal!"
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33392,
+                                "y": 31473,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "ARGH!"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "place": {
+                          "min": {
+                            "x": 33386,
+                            "y": 31470,
+                            "floor": -14
+                          },
+                          "max": {
+                            "x": 33388,
+                            "y": 31472,
+                            "floor": -14
+                          }
+                        }
+                      },
+                      {
+                        "counter": {
+                          "counter": "crystal 8",
+                          "min": 10,
+                          "max": 10
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "crystal 8",
+                          "by": 1
+                        }
+                      },
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33387,
+                              "y": 31471,
+                              "floor": -14
+                            }
+                          ],
+                          "from": 14955,
+                          "to": 14961
+                        }
+                      },
+                      {
+                        "count": {
+                          "counter": "charged",
+                          "by": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.rift_invader"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "counter": {
+                          "counter": "charged",
+                          "min": 8,
+                          "max": 65535
+                        }
+                      },
+                      {
+                        "alive": {
+                          "creature": "oteryn:creature.ascending_ferumbras"
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "say": {
+                          "creature": "oteryn:creature.ascending_ferumbras",
+                          "text": "NOOOOOOOOOOO!",
+                          "yell": true
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33392,
+                                "y": 31475,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "FERUMBRAS BURSTS INTO SOUL SPLINTERS!",
+                          "yell": true
+                        }
+                      },
+                      {
+                        "remove": {
+                          "creature": "oteryn:creature.ascending_ferumbras"
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33390,
+                                "y": 31468,
+                                "floor": -14
+                              },
+                              {
+                                "x": 33394,
+                                "y": 31468,
+                                "floor": -14
+                              },
+                              {
+                                "x": 33397,
+                                "y": 31471,
+                                "floor": -14
+                              },
+                              {
+                                "x": 33397,
+                                "y": 31475,
+                                "floor": -14
+                              },
+                              {
+                                "x": 33394,
+                                "y": 31478,
+                                "floor": -14
+                              },
+                              {
+                                "x": 33390,
+                                "y": 31478,
+                                "floor": -14
+                              },
+                              {
+                                "x": 33387,
+                                "y": 31475,
+                                "floor": -14
+                              },
+                              {
+                                "x": 33387,
+                                "y": 31471,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "effect": 74
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.ferumbras_soul_splinter",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33391,
+                                "y": 31472,
+                                "floor": -14
+                              },
+                              {
+                                "x": 33392,
+                                "y": 31472,
+                                "floor": -14
+                              },
+                              {
+                                "x": 33393,
+                                "y": 31472,
+                                "floor": -14
+                              },
+                              {
+                                "x": 33391,
+                                "y": 31473,
+                                "floor": -14
+                              },
+                              {
+                                "x": 33393,
+                                "y": 31473,
+                                "floor": -14
+                              },
+                              {
+                                "x": 33391,
+                                "y": 31474,
+                                "floor": -14
+                              },
+                              {
+                                "x": 33392,
+                                "y": 31474,
+                                "floor": -14
+                              },
+                              {
+                                "x": 33393,
+                                "y": 31474,
+                                "floor": -14
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.ferumbras_soul_splinter"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.ferumbras_essence",
+                          "at": "here"
+                        }
+                      },
+                      {
+                        "guard": {
+                          "creature": "oteryn:creature.ferumbras_essence",
+                          "percent": 100
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "step": {
+                        "creature": "oteryn:creature.ferumbras_essence",
+                        "item": 20121
+                      }
+                    },
+                    "actions": [
+                      {
+                        "remove": {
+                          "creature": "oteryn:creature.ferumbras_essence",
+                          "here": true
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": "here",
+                          "effect": 3
+                        }
+                      },
+                      {
+                        "count": {
+                          "counter": "essences",
+                          "by": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "step": {
+                        "creature": "oteryn:creature.ferumbras_essence",
+                        "item": 20121
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "counter": {
+                          "counter": "essences",
+                          "min": 7,
+                          "max": 7
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.destabilized_ferumbras",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33392,
+                                "y": 31473,
+                                "floor": -14
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.destabilized_ferumbras",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33387,
+                                "y": 31468,
+                                "floor": -14
+                              },
+                              "max": {
+                                "x": 33397,
+                                "y": 31478,
+                                "floor": -14
+                              }
+                            }
+                          },
+                          "at_most": 1
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.rift_fragment",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33381,
+                                "y": 31462,
+                                "floor": -14
+                              },
+                              "max": {
+                                "x": 33403,
+                                "y": 31483,
+                                "floor": -14
+                              }
+                            }
+                          },
+                          "count": 15
+                        }
+                      },
+                      {
+                        "count": {
+                          "counter": "essences",
+                          "by": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.destabilized_ferumbras"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.ferumbras_mortal_shell",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33392,
+                                "y": 31473,
+                                "floor": -14
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.ferumbras_mortal_shell",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33387,
+                                "y": 31468,
+                                "floor": -14
+                              },
+                              "max": {
+                                "x": 33397,
+                                "y": 31478,
+                                "floor": -14
+                              }
+                            }
+                          },
+                          "at_most": 1
+                        }
+                      },
+                      {
+                        "say": {
+                          "creature": "oteryn:creature.ferumbras_mortal_shell",
+                          "text": "AAAAAAAAAAAAAAAAAAHHHHHHHHHHHHHH!"
+                        }
+                      },
+                      {
+                        "cry": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33392,
+                                "y": 31473,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "text": "FINALY YOU FORCED FERUMBRAS BACK INTO A MORTAL FORM - HE IS NOT AMUSED!"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.ferumbras_mortal_shell"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "tell": {
+                          "text": "You have defeated ferumbras mortal shell. You can challenge this boss again in 13 days and 20 hours."
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33392,
+                                "y": 31485,
+                                "floor": -14
+                              }
+                            ]
+                          },
+                          "effect": 73
+                        }
+                      },
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33392,
+                              "y": 31485,
+                              "floor": -14
+                            }
+                          ],
+                          "from": 1949,
+                          "to": 0
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "joins": [
+                  "oteryn:creature.rift_invader"
+                ]
+              },
+              "kill_cooldown_s": 1195200
             }
           }
         }
