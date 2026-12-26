@@ -2174,7 +2174,9 @@ impl DurabilityRoot {
                             .then_some(QuestRefusal::StageMismatch)
                     });
                     let refusal = refusal.or_else(|| {
-                        (!final_flags.is_empty() && oteryn_gameplay_quests::quest::monk_shrines::completed_count(&stored) != 10)
+                        (!final_flags.is_empty()
+                            && oteryn_gameplay_quests::quest::monk_shrines::completed_count(&stored)
+                                != final_flags.len() as i64)
                             .then_some(QuestRefusal::StageMismatch)
                     });
                     let refusal=if refusal.is_none() {
