@@ -1,0 +1,185 @@
+{
+  "books": {
+    "appearances": [
+      2472,
+      2480
+    ],
+    "quest_alias": null,
+    "explicit_uid": null,
+    "action": null,
+    "required_uid": null,
+    "native_ordinal": null,
+    "premium": false,
+    "bindings": [
+      {
+        "callback": "oteryn:quest-callback/l2-tome-children-1",
+        "claim": "oteryn:reward-claim.quest.u8_54.children_of_the_revolution.chest_tome_of_knowledge1",
+        "item": "oteryn:item.tibia.i10217",
+        "count": 1
+      },
+      {
+        "callback": "oteryn:quest-callback/l2-tome-children-2",
+        "claim": "oteryn:reward-claim.quest.u8_54.children_of_the_revolution.chest_tome_of_knowledge2",
+        "item": "oteryn:item.tibia.i10217",
+        "count": 1
+      },
+      {
+        "callback": "oteryn:quest-callback/l2-tome-frontier-1",
+        "claim": "oteryn:reward-claim.quest.u8_54.the_new_frontier.chest_tome_of_knowledge1",
+        "item": "oteryn:item.tibia.i10217",
+        "count": 1
+      },
+      {
+        "callback": "oteryn:quest-callback/l2-tome-frontier-2",
+        "claim": "oteryn:reward-claim.quest.u8_54.the_new_frontier.chest_tome_of_knowledge2",
+        "item": "oteryn:item.tibia.i10217",
+        "count": 1
+      },
+      {
+        "callback": "oteryn:quest-callback/l2-tome-knowledge-1",
+        "claim": "oteryn:reward-claim.quest.u8_54.tomes_of_knowledge.chest_tome_of_knowledge1",
+        "item": "oteryn:item.tibia.i10217",
+        "count": 1
+      },
+      {
+        "callback": "oteryn:quest-callback/l2-tome-knowledge-2",
+        "claim": "oteryn:reward-claim.quest.u8_54.tomes_of_knowledge.chest_tome_of_knowledge2",
+        "item": "oteryn:item.tibia.i10217",
+        "count": 1
+      },
+      {
+        "callback": "oteryn:quest-callback/l2-tome-knowledge-3",
+        "claim": "oteryn:reward-claim.quest.u8_54.tomes_of_knowledge.chest_tome_of_knowledge3",
+        "item": "oteryn:item.tibia.i10217",
+        "count": 1
+      },
+      {
+        "callback": "oteryn:quest-callback/l2-tome-knowledge-4",
+        "claim": "oteryn:reward-claim.quest.u8_54.tomes_of_knowledge.chest_tome_of_knowledge4",
+        "item": "oteryn:item.tibia.i10217",
+        "count": 1
+      },
+      {
+        "callback": "oteryn:quest-callback/l2-tome-top-tower",
+        "claim": "oteryn:reward-claim.quest.u8_54.tomes_of_knowledge.top_tower",
+        "item": "oteryn:item.tibia.i10217",
+        "count": 1
+      }
+    ]
+  },
+  "serpentine": {
+    "appearances": [
+      2472,
+      2480
+    ],
+    "quest_alias": null,
+    "explicit_uid": null,
+    "action": null,
+    "required_uid": null,
+    "native_ordinal": null,
+    "premium": false,
+    "bindings": [
+      {
+        "callback": "oteryn:quest-callback/authored-serpentine-tower-pearl",
+        "claim": "oteryn:reward-claim.quest.u7_3.serpentine_tower.white_pearl",
+        "item": "oteryn:item.tibia.i3026",
+        "count": 1
+      }
+    ]
+  },
+  "paradox": {
+    "appearances": [
+      2472,
+      2480
+    ],
+    "quest_alias": null,
+    "explicit_uid": null,
+    "action": null,
+    "required_uid": null,
+    "native_ordinal": null,
+    "premium": false,
+    "bindings": [
+      {
+        "callback": "oteryn:quest-callback/paradox-claim-egg",
+        "claim": "oteryn:reward-claim.quest.u7_24.the_paradox_tower.reward.egg",
+        "item": "oteryn:item.tibia.i3215",
+        "count": 1
+      },
+      {
+        "callback": "oteryn:quest-callback/paradox-claim-gold",
+        "claim": "oteryn:reward-claim.quest.u7_24.the_paradox_tower.reward.gold",
+        "item": "oteryn:item.tibia.i3035",
+        "count": 100
+      },
+      {
+        "callback": "oteryn:quest-callback/paradox-claim-talon",
+        "claim": "oteryn:reward-claim.quest.u7_24.the_paradox_tower.reward.talon",
+        "item": "oteryn:item.tibia.i3034",
+        "count": 32
+      },
+      {
+        "callback": "oteryn:quest-callback/paradox-claim-wand",
+        "claim": "oteryn:reward-claim.quest.u7_24.the_paradox_tower.reward.wand",
+        "item": "oteryn:item.tibia.i3073",
+        "count": 1
+      }
+    ]
+  },
+  "outfox": {
+    "appearances": [
+      2469
+    ],
+    "quest_alias": "to_outfox_a_fox_quest",
+    "explicit_uid": 6257,
+    "action": null,
+    "required_uid": null,
+    "native_ordinal": null,
+    "premium": false,
+    "bindings": [
+      {
+        "callback": "oteryn:quest-callback/tibia-tales/outfox-helmet",
+        "claim": "oteryn:reward-claim.quest.u8_1.to_outfox_afox_quest.mining_helmet",
+        "item": "oteryn:item.tibia.i139",
+        "count": 1
+      }
+    ]
+  },
+  "oasis": {
+    "appearances": [
+      2473
+    ],
+    "quest_alias": "the_thieves_guild_quest",
+    "explicit_uid": null,
+    "action": 19910,
+    "required_uid": 6271,
+    "native_ordinal": null,
+    "premium": true,
+    "bindings": [
+      {
+        "callback": "oteryn:quest-callback/qd-steal-from-thieves-oasis-box",
+        "claim": "oteryn:reward-claim.quest.u8_2.the_thieves_guild_quest.reward_oasis",
+        "item": "oteryn:item.tibia.i235",
+        "count": 1
+      }
+    ]
+  },
+  "crossbow": {
+    "appearances": [
+      2472
+    ],
+    "quest_alias": "hunter_outfits_quest",
+    "explicit_uid": null,
+    "action": null,
+    "required_uid": 6191,
+    "native_ordinal": 1,
+    "premium": false,
+    "bindings": [
+      {
+        "callback": "oteryn:quest-callback/hunter-elane-crossbow-chest",
+        "claim": "oteryn:reward-claim.quest.u7_8.hunter_outfits.elane_crossbow",
+        "item": "oteryn:item.tibia.i5947",
+        "count": 1
+      }
+    ]
+  }
+}

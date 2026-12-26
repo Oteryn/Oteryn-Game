@@ -1,0 +1,6 @@
+{
+  "quest": "oteryn:quest.the_isle_of_evil_quest",
+  "prefix": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/",
+  "kv_prefix": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/",
+  "transition_prefix": "oteryn:quest-transition/isle-of-evil/"
+}

@@ -1,0 +1,26 @@
+{
+  "quest": "oteryn:quest.within_the_tides_quest",
+  "story": "oteryn:quest-progress/authored/within-the-tides/story",
+  "lever": "oteryn:quest-callback/authored-within-the-tides/timira-lever",
+  "shared_tracks": [
+    "oteryn:quest-progress/authored/within-the-tides/timira-water",
+    "oteryn:quest-progress/authored/within-the-tides/timira-corruption",
+    "oteryn:quest-progress/authored/within-the-tides/timira-water-chest",
+    "oteryn:quest-progress/authored/within-the-tides/timira-corruption-chest",
+    "oteryn:quest-progress/authored/within-the-tides/timira-room"
+  ],
+  "shore_sparkles": "oteryn:quest-callback/authored-within-the-tides/timira-shore-sparkles",
+  "shore_dirty": "oteryn:quest-callback/authored-within-the-tides/timira-shore-dirty",
+  "shore_empty": "oteryn:quest-callback/authored-within-the-tides/timira-shore-empty",
+  "first_water": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-1722",
+  "second_water": "oteryn:quest-callback/authored-within-the-tides/timira-sparkling-water-1723",
+  "shattered": "oteryn:quest-callback/authored-within-the-tides/timira-shattered-water",
+  "corrupted": "oteryn:quest-callback/authored-within-the-tides/timira-corrupted-water",
+  "shattered_open": "oteryn:quest-callback/authored-within-the-tides/timira-shattered-water-open",
+  "corrupted_open": "oteryn:quest-callback/authored-within-the-tides/timira-corrupted-water-open",
+  "corruption_room": "oteryn:quest-callback/authored-within-the-tides/timira-corruption-room",
+  "fight": "oteryn:quest-callback/authored-within-the-tides/timira-fight",
+  "first_exit": "oteryn:quest-callback/authored-within-the-tides/timira-first-exit",
+  "second_exit": "oteryn:quest-callback/authored-within-the-tides/timira-second-exit",
+  "boss_exit": "oteryn:quest-callback/authored-within-the-tides/timira-boss-exit"
+}
