@@ -19,7 +19,13 @@ pub use {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ActorConditionFacts {
+pub(super) struct ActorConditionFacts {
+    pub(super) hirintror_heal: i64,
+    pub(super) white_pale_heal: i64,
+    marker: &'static str,
+    marker_id: u32,
+    marker_ms: u32,
+    marker_mana_interval_ms: u32,
     oppressor_ms: u32,
     damage_dealt_percent: u8,
     healing_received_percent: u8,
@@ -31,7 +37,7 @@ struct ActorConditionFacts {
 
 // Invalid embedded data must never produce partial rules.
 #[allow(clippy::expect_used)]
-static ACTOR_CONDITIONS: std::sync::LazyLock<ActorConditionFacts> =
+pub(super) static ACTOR_CONDITIONS: std::sync::LazyLock<ActorConditionFacts> =
     std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!(
             "../../../../../content/combat/actor-conditions.json"
@@ -41,6 +47,11 @@ static ACTOR_CONDITIONS: std::sync::LazyLock<ActorConditionFacts> =
 
 #[test]
 fn actor_conditions_loads() {
+    assert!(
+        ACTOR_CONDITIONS
+            .marker
+            .ends_with(&ACTOR_CONDITIONS.marker_id.to_string())
+    );
     assert!(
         ACTOR_CONDITIONS.oppressor_ms > 0
             && ACTOR_CONDITIONS.paralysis_ms > 0
@@ -1399,21 +1410,21 @@ impl ActorConditionState {
         if self
             .store
             // Source Lua observes the stored condition until postattack housekeeping.
-            .get(ConflictKey::SpellRegeneration(88888))
+            .get(ConflictKey::SpellRegeneration(ACTOR_CONDITIONS.marker_id))
             .is_some()
         {
             return Ok(None);
         }
         let definition = ConditionDefinition::new(
-            "source.monster.prepare-death.regeneration-marker.88888",
+            ACTOR_CONDITIONS.marker,
             1,
             ConditionValues::SpellRegeneration {
-                duration_ms: 900_000,
-                sub_id: 88888,
+                duration_ms: ACTOR_CONDITIONS.marker_ms,
+                sub_id: ACTOR_CONDITIONS.marker_id,
                 health_gain: 0,
-                health_interval_ms: 900_000,
+                health_interval_ms: ACTOR_CONDITIONS.marker_ms,
                 mana_gain: 0,
-                mana_interval_ms: 1000,
+                mana_interval_ms: ACTOR_CONDITIONS.marker_mana_interval_ms,
             },
         )
         .ok_or(CarrierError::InvalidCommitBinding)?;

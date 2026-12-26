@@ -5,5 +5,11 @@
   "paralysis": "oteryn:charm.paralysis",
   "paralysis_ms": 10000,
   "speed_a": -1000,
-  "speed_b": 0
+  "speed_b": 0,
+  "hirintror_heal": 1000,
+  "white_pale_heal": 400,
+  "marker": "source.monster.prepare-death.regeneration-marker.88888",
+  "marker_id": 88888,
+  "marker_ms": 900000,
+  "marker_mana_interval_ms": 1000
 }
