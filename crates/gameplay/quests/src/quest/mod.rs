@@ -99,6 +99,7 @@ pub mod podzilla;
 mod published_quest_pins;
 #[cfg(test)]
 mod quest_integrity_tests;
+pub mod quest_scripts;
 mod quests_2_focus;
 pub mod reward_callbacks;
 pub mod rotten_blood;

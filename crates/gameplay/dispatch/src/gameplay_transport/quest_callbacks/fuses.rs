@@ -78,14 +78,11 @@ impl PendingCallbacks {
         })
     }
 
+    /// The next item or script step of a quest.
     pub(in crate::gameplay_transport) fn next_fuse_due_us(&self) -> Option<u64> {
-        self.fuses
-            .lock()
-            .ok()?
-            .0
-            .values()
-            .map(|fuse| fuse.due_us)
-            .min()
+        let fuses = self.fuses.lock().ok()?;
+        let burning = fuses.0.values().map(|fuse| fuse.due_us).min();
+        burning.into_iter().chain(self.next_script_due_us()).min()
     }
 }
 
@@ -132,8 +129,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
     }
 
-    /// Called by the source owner cycle; bounded by the burning items.
+    /// Called by the source owner cycle; bounded by the burning items and the waiting scripts.
     pub(in crate::gameplay_transport) async fn burn_fuses(&self) {
+        self.run_due_scripts().await;
         let now = self.owner_now().get();
         let due = match self.states.quest_callbacks.fuses.lock() {
             Ok(fuses) if !fuses.0.is_empty() => fuses.due(now),

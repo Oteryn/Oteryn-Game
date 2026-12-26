@@ -136,11 +136,15 @@ pub fn source_is_ready(callback: &Callback, appearance: u16) -> bool {
                     .item_on_target
                     .as_ref()
                     .is_none_or(|item| item.target_replacement.is_none()))
+            // A row that names the form it needs is ready in that form, not in the first one.
             || callback
-                .selector
-                .native
-                .as_ref()
-                .map(|binding| binding.appearance)
+                .effects
+                .requires_form
+                .or(callback
+                    .selector
+                    .native
+                    .as_ref()
+                    .map(|binding| binding.appearance))
                 .or(callback.selector.appearance)
                 .is_none_or(|expected| expected == appearance))
 }
@@ -446,6 +450,33 @@ mod tests {
         assert_eq!(callback.selector.action, Some(40030));
         Ok(())
     }
+    /// Crystal forgotten_knowledge/actions_plant.lua:414-437: the phial takes the seeded pot only.
+    #[test]
+    fn a_tool_that_needs_a_later_form_is_ready_in_that_form() {
+        let mut callback = uneasy_crystal();
+        callback.key = "oteryn:quest-callback/test/water".into();
+        callback.effects.transform = None;
+        callback.item_on_target = Some(super::super::world_callbacks::ItemOnTarget {
+            source_fluid_subtype: None,
+            item: "oteryn:item.tibia.i23810".into(),
+            alternatives: Vec::new(),
+            count: 1,
+            replacement: None,
+            target_replacement: Some(23815),
+            target_remove: false,
+            reusable: true,
+            on_step: false,
+            selected_instance: true,
+            ingredients: Vec::new(),
+        });
+        assert!(source_is_ready(&callback, 10186));
+        assert!(!source_is_ready(&callback, 23816));
+        callback.effects.requires_form = Some(23816);
+        assert!(source_is_ready(&callback, 23816));
+        assert!(!source_is_ready(&callback, 10186));
+        assert!(!source_is_ready(&callback, 23815));
+    }
+
     #[test]
     fn uneasy_busy_crystal_cannot_advance_another_players_quest() {
         let callback = uneasy_crystal();

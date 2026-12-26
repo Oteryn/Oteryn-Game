@@ -2,9 +2,9 @@
 //! `content/quests/mechanic-tables/r4_<name>.json`. Each mechanic keeps its rules in its own module.
 use super::{
     KEY_PREFIX, carried_step, creature_steps, elemental_arrival, elemental_spheres,
-    fire_feathered_native, koshei_amulet, lions_rock, rotten_blood, rottin_walls, shared_switches,
-    side_passages, source_world_objects, step_hazards, threatened_dreams, valid_quest_key,
-    world_callbacks::ground_add,
+    fire_feathered_native, koshei_amulet, lions_rock, quest_scripts, rotten_blood, rottin_walls,
+    shared_switches, side_passages, source_world_objects, step_hazards, threatened_dreams,
+    valid_quest_key, world_callbacks::ground_add,
 };
 use crate::r4_entries::{R4_MECHANIC_TABLES, parse_rows};
 use serde::{Deserialize, Deserializer};
@@ -93,6 +93,7 @@ enum Row {
     LionObject(source_world_objects::LionObject),
     LionTrial(lions_rock::Trial),
     OverlordAltar(elemental_spheres::Altar),
+    QuestScript(Box<quest_scripts::Script>),
     ReadyObject(source_world_objects::ReadyObject),
     RottenEssence(rotten_blood::EssenceSource),
     RottenFlame(rotten_blood::flames::FlameSource),
@@ -116,6 +117,7 @@ pub(super) struct Table {
     pub(super) light_vessels: Vec<threatened_dreams::LightVessel>,
     pub(super) lion_objects: Vec<source_world_objects::LionObject>,
     pub(super) lion_trials: Vec<lions_rock::Trial>,
+    pub(super) quest_scripts: Vec<quest_scripts::Script>,
     pub(super) ready_objects: Vec<source_world_objects::ReadyObject>,
     pub(super) rotten_essences: Vec<rotten_blood::EssenceSource>,
     pub(super) rotten_flames: Vec<rotten_blood::flames::FlameSource>,
@@ -141,6 +143,7 @@ impl Table {
             light_vessels: Vec::new(),
             lion_objects: Vec::new(),
             lion_trials: Vec::new(),
+            quest_scripts: Vec::new(),
             ready_objects: Vec::new(),
             rotten_essences: Vec::new(),
             rotten_flames: Vec::new(),
@@ -221,6 +224,13 @@ impl Table {
                     positions: row.positions,
                 });
             }
+            Row::QuestScript(row) => {
+                row.check()?;
+                if self.quest_scripts.iter().any(|known| known.key == row.key) {
+                    return Err(format!("duplicate key {}", row.key));
+                }
+                self.quest_scripts.push(*row);
+            }
             Row::ReadyObject(row) => self.ready_objects.push(row),
             Row::RottenEssence(row) => self.rotten_essences.push(row),
             Row::RottenFlame(row) => self.rotten_flames.push(row),
@@ -257,8 +267,8 @@ impl Table {
     }
 
     /// A mechanic that addresses its rows by number needs exactly that many, and every kind but
-    /// `creature_step`, `ground_add`, `side_passage`, `step_hazard` and `timed_toggle` and every
-    /// list needs a row.
+    /// `creature_step`, `ground_add`, `quest_script`, `side_passage`, `step_hazard` and
+    /// `timed_toggle` and every list needs a row.
     fn check_complete(&self) -> Result<(), String> {
         for (kind, rows, wanted) in [
             (
@@ -338,6 +348,7 @@ impl Row {
             Self::OverlordAltar(row) => {
                 check_all([(row.key, "item-arrival/"), (row.creature, "creature.")])
             }
+            Self::QuestScript(row) => check_key(&row.key, "quest-script/"),
             Self::ReadyObject(row) => check_key(row.callback, CALLBACK),
             Self::RottenEssence(row) => check_all([
                 (row.item, ITEM),

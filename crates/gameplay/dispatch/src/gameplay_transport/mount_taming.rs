@@ -462,8 +462,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ))
             }));
         }
+        let shown_key = match target {
+            Some(target) => target
+                .placement
+                .get(32..40)
+                .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
+                .map(u64::from_be_bytes),
+            None => added_key,
+        };
         if tools.is_empty() {
-            return Ok(None);
+            return Ok(match shown_key {
+                Some(key) => {
+                    self.use_tool_script(actor, command, intent, source, key)
+                        .await
+                }
+                None => None,
+            });
         }
         let Some(fence) = command.item_fence else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -525,6 +539,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .all(|(tool, _, _, _)| super::world_respawns::timira_water::is_dump_tool(tool))
             {
                 return Ok(None);
+            }
+            if let Some(key) = shown_key
+                && let Some(answer) = self
+                    .use_tool_script(actor, command, intent, source, key)
+                    .await
+            {
+                return Ok(Some(answer));
             }
             // A different liquid retains the ordinary map-fluid route.
             return Ok(

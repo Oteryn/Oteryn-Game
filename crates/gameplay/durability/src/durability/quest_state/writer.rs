@@ -1128,7 +1128,8 @@ impl DurabilityRoot {
                 callback.key == request.transition_key
                     && (callback.effects.credit_radius.is_some()
                         || callback.effects.gathering.is_some()
-                        || callback.effects.blast_room.is_some())
+                        || callback.effects.blast_room.is_some()
+                        || oteryn_gameplay_quests::quest::quest_scripts::credits(&callback.key))
             });
         if source_key != soul_input
             || area_key != area_input

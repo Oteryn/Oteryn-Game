@@ -51,6 +51,8 @@ impl BundleFacts {
         // 10840: Forgotten Knowledge portal after both Replica death counters fill.
         // 7872: the temporary Thieves Guild Cathedral wall note.
         // 9043: the seasonal Lightbringer's Basin.
+        // 23815 and 23816: the grown birch and the seeded pot
+        // (Crystal forgotten_knowledge/actions_plant.lua:414-428).
         // 7872: the temporary Thieves Guild Cathedral wall note.
         // 13842: W05b Thawing ice flower (Crystal thawing.lua:1).
         // 15800, 19213 and 19379: repaired crystal, charged pacifier and discharged monolith.
@@ -70,7 +72,8 @@ impl BundleFacts {
             9937, 9938, 9939, 10186, 10187, 10840, 12187, 12189, 12369, 12506, 12511, 12935, 13842,
             13843, 13976, 14018, 14020, 14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164,
             14255, 15800, 17678, 17680, 17939, 19212, 19213, 19379, 21804, 21805, 21812, 22059,
-            22074, 25051, 25783, 25797, 26077, 26087, 26100, 39949, 42075, 49362, 50244,
+            22074, 23815, 23816, 25051, 25783, 25797, 26077, 26087, 26100, 39949, 42075, 49362,
+            50244,
         ]
         .into_iter()
         .chain(6594..=6608)
