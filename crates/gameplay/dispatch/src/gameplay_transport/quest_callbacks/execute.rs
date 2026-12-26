@@ -443,12 +443,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     UseDisposition::Rejected
                 };
             }
-            if definition.entry == callback.key
-                && !runtime
+            if definition.entry == callback.key {
+                // The copy of the quest state in memory, loaded at login.
+                let stored = self
+                    .states
+                    .quest_sessions
+                    .lock()
+                    .map_or([false; 2], |sessions| {
+                        let copy = sessions.get(&session).and_then(|state| state.copy.as_ref());
+                        let rules = oteryn_gameplay_quests::quest::source_deaths::rules();
+                        copy.zip(rules.ok()).map_or([false; 2], |(copy, rules)| {
+                            definition.stored(rules, &callback.quest, copy.tracks())
+                        })
+                    });
+                if !runtime
                     .bound_attacker_lease(actor, session)
-                    .is_ok_and(|lease| ledger.admits(index, definition, lease.character_id(), now))
-            {
-                return refused();
+                    .is_ok_and(|lease| {
+                        ledger.admits(index, definition, (lease.character_id(), stored), now)
+                    })
+                {
+                    return refused();
+                }
             }
         }
         let binding = runtime.binding();

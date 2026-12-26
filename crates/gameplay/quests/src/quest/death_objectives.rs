@@ -714,7 +714,33 @@ impl SharedDeathObjective {
             && (i32::from(self.minimum.x)..=i32::from(self.maximum.x)).contains(&x)
             && (i32::from(self.minimum.y)..=i32::from(self.maximum.y)).contains(&y)
     }
+
+    /// For each creature, whether the character ever killed enough of them. The count is the
+    /// track that a death rule of this quest raises for that creature.
+    pub fn stored(
+        &self,
+        rules: &[super::source_deaths::Rule],
+        quest: &str,
+        tracks: &BTreeMap<String, i64>,
+    ) -> [bool; 2] {
+        self.creatures.each_ref().map(|creature| {
+            rules
+                .iter()
+                .filter(|rule| rule.quest == quest && rule.matches_creature(creature))
+                .flat_map(|rule| &rule.effects)
+                .filter(|effect| effect.add.is_some_and(|add| add > 0))
+                .any(|effect| {
+                    tracks
+                        .get(&effect.track)
+                        .is_some_and(|count| *count >= i64::from(self.required))
+                })
+        })
+    }
 }
+
+#[cfg(test)]
+#[path = "death_objectives_stored_tests.rs"]
+mod stored_tests;
 
 #[cfg(test)]
 mod shared_death_tests {

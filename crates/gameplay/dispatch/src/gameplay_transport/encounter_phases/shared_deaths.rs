@@ -39,6 +39,20 @@ impl Counter {
     }
 }
 
+/// Whether the character killed enough of both creatures: by the stored counts, which a
+/// player who comes back brings along, or in this window, whose last kills may not be stored yet.
+fn has_share(
+    counters: &[Counter; 2],
+    required: u16,
+    character: CharacterId,
+    stored: [bool; 2],
+) -> bool {
+    counters
+        .iter()
+        .zip(stored)
+        .all(|(counter, stored)| stored || counter.credited.get(&character) == Some(&required))
+}
+
 #[derive(Debug)]
 struct Window {
     counters: [Counter; 2],
@@ -53,13 +67,15 @@ impl Window {
             .all(|counter| counter.until > now && counter.total == rule.required)
     }
 
-    fn admits(&self, rule: &SharedDeathObjective, character: CharacterId, now: u64) -> bool {
+    fn admits(
+        &self,
+        rule: &SharedDeathObjective,
+        (character, stored): (CharacterId, [bool; 2]),
+        now: u64,
+    ) -> bool {
         self.projected
             && self.ready(rule, now)
-            && self
-                .counters
-                .iter()
-                .all(|counter| counter.credited.get(&character) == Some(&rule.required))
+            && has_share(&self.counters, rule.required, character, stored)
     }
 
     fn reconcile(&mut self, rule: &SharedDeathObjective, now: u64) {
@@ -136,7 +152,7 @@ impl SharedDeaths {
         &self,
         rule: usize,
         definition: &SharedDeathObjective,
-        character: CharacterId,
+        character: (CharacterId, [bool; 2]),
         now: u64,
     ) -> bool {
         self.0.lock().is_ok_and(|windows| {
@@ -199,3 +215,7 @@ impl SharedDeaths {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "shared_deaths_tests.rs"]
+mod tests;
