@@ -1,5 +1,6 @@
 //! Frames published after a committed native movement step.
 use super::*;
+use crate::gameplay_transport::tcp_tls::queue_frame as write_frame;
 
 /// The frames that follow one moved step of `actor`: with capability 6 the interest set's change
 /// (VIS-3, a resync ends the connection), without it the v1 own-actor delta; the open corpse a

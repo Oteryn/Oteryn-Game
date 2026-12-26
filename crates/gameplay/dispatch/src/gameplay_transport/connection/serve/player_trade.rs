@@ -99,6 +99,15 @@ pub(super) async fn refresh<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
             session.admitted.continuity.server_sequence = sequence;
         }
     }
+    // This runs at every visibility cadence, mostly with nothing new to wait for.
+    if revision > base || inventory {
+        delivered(stream).await.map_err(|error| {
+            command::disconnected(
+                "player_trade.refresh.flush",
+                format_args!("{:?}", error.kind()),
+            )
+        })?;
+    }
     authority.player_trade_delivered(session.admitted.game_session_id, revision);
     Ok(())
 }

@@ -52,7 +52,7 @@ fn occupied_around(
         .map_err(|_| SpellItemError::Rejected("Destroy current caster"))?
         .position();
     let mut occupied = runtime
-        .positioned_actor_census()
+        .positioned_actors_around(square(origin, DESTROY_RADIUS).map(key), false)
         .map_err(|_| SpellItemError::Rejected("Destroy current actor census"))?
         .iter()
         .map(|(_, snapshot, _)| key(snapshot.position()))

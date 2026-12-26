@@ -193,11 +193,10 @@ async fn read_world_party_views(
         return Err(reject("party refresh scope binding"));
     }
     let census = runtime
-        .positioned_actor_census()
+        .positioned_player_census()
         .map_err(|_| reject("party refresh census"))?;
     let mut characters = std::collections::BTreeSet::new();
     for (actor, _, session) in census {
-        let Some(session) = session else { continue };
         let character = super::admission_journal::party_target_binding::current_colocated_party_character_for_scope_in_transaction(
             tx, root, scope, runtime, actor, session).await?;
         let Some(character) = character else {
@@ -664,7 +663,13 @@ async fn apply_world_party_command_inner(
                         let seq:String=sqlx::query_scalar("UPDATE game_parties SET next_seq=next_seq+1,revision=revision+1 WHERE party_id=encode($1,'hex')::uuid RETURNING (next_seq-1)::text").bind(id.as_slice()).fetch_one(&mut **tx).await?;
                         sqlx::query("INSERT INTO game_party_invitations(party_id,invitee,seq,expires_at) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,clock_timestamp()+interval '300 seconds') ON CONFLICT(party_id,invitee) DO UPDATE SET expires_at=clock_timestamp()+interval '300 seconds'")
        .bind(id.as_slice()).bind(target.as_slice()).bind(seq).execute(&mut **tx).await?;
-                        notices::enqueue(tx, id, target, oteryn_protocol_oteryn::party::PartyMembershipChange::Invited).await?;
+                        notices::enqueue(
+                            tx,
+                            id,
+                            target,
+                            oteryn_protocol_oteryn::party::PartyMembershipChange::Invited,
+                        )
+                        .await?;
                     }
                 }
             }
@@ -695,7 +700,13 @@ async fn apply_world_party_command_inner(
                         sqlx::query("INSERT INTO game_party_members(character_id,party_id,seq,presence_state,presence_channel_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4,CASE WHEN $5::bytea IS NULL THEN NULL ELSE encode($5,'hex')::uuid END)").bind(character.as_slice()).bind(requested.as_slice()).bind(r.try_get::<String,_>("seq")?).bind(presence).bind(presence_channel).execute(&mut **tx).await?;
                         sqlx::query("DELETE FROM game_party_invitations WHERE party_id=encode($2,'hex')::uuid AND invitee=encode($1,'hex')::uuid").bind(character.as_slice()).bind(requested.as_slice()).execute(&mut **tx).await?;
                         sqlx::query("UPDATE game_parties SET revision=revision+1 WHERE party_id=encode($1,'hex')::uuid").bind(requested.as_slice()).execute(&mut **tx).await?;
-                        notices::enqueue(tx, requested, character, oteryn_protocol_oteryn::party::PartyMembershipChange::Joined).await?;
+                        notices::enqueue(
+                            tx,
+                            requested,
+                            character,
+                            oteryn_protocol_oteryn::party::PartyMembershipChange::Joined,
+                        )
+                        .await?;
                     }
                 } else {
                     disposition = "NOT_INVITED"
@@ -926,11 +937,13 @@ async fn remove_member_with_succession(
     party: [u8; 16],
     character: [u8; 16],
 ) -> Result<()> {
-    sqlx::query("SELECT game_party_remove_with_succession(encode($1,'hex')::uuid,encode($2,'hex')::uuid)")
-        .bind(party.as_slice())
-        .bind(character.as_slice())
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query(
+        "SELECT game_party_remove_with_succession(encode($1,'hex')::uuid,encode($2,'hex')::uuid)",
+    )
+    .bind(party.as_slice())
+    .bind(character.as_slice())
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 /// At most100 oldest expired invitations, exactly one party per transaction, after one expired
@@ -1187,7 +1200,9 @@ impl super::DurabilityRoot {
                     .await
                     .map_err(|_| super::DurabilityError::Unavailable)?;
                     super::db::commit_semantic_read(tx, deadline).await?;
-                    snapshots.pop().ok_or(super::DurabilityError::InvalidStoredState)
+                    snapshots
+                        .pop()
+                        .ok_or(super::DurabilityError::InvalidStoredState)
                 })
             })
             .await

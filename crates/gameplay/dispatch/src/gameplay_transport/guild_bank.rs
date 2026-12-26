@@ -71,6 +71,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(query) = wire::decode_guild_bank_query(payload) else {
                 return GuildReply::Rejected;
             };
+            // The Channel goes on while the look is read.
+            drop(runtime);
             let result = self
                 .root
                 .query_guild_bank(self.character, self.holder, fence, query, include_guildhall)

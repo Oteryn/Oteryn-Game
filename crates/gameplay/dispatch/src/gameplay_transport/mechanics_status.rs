@@ -83,7 +83,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
         }
         observation.status.timers.sort_by(|a, b| a.key.cmp(&b.key));
-        let census = runtime.positioned_actor_census().ok()?;
+        let census = runtime.positioned_player_census().ok()?;
         for (member, live) in observation
             .status
             .members
@@ -94,7 +94,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             };
             let target = census.iter().find_map(|(target, _, held)| {
-                if *held != Some(session) {
+                if *held != session {
                     return None;
                 }
                 let lease = runtime.bound_attacker_lease(*target, session).ok()?;

@@ -320,3 +320,39 @@ fn ground_timer_preserves_carried_binding_for_pinned_settlement_replay() {
         assert!(channel.carrier.bound_corpses(None).is_empty());
     }
 }
+
+#[test]
+fn corpses_near_a_place_are_the_visible_ones_there_in_their_order() {
+    let mut runtime = runtime(4);
+    for local in 1..=12_u32 {
+        let mut projection = corpse_projection_at(&runtime.continuity, local);
+        projection.position.context = runtime.pinned_position_context();
+        let actor = projection.occurrence.actor;
+        runtime.carrier.retain_corpse_projection(projection);
+        let item = uuid_v7(u64::from(local));
+        runtime
+            .bind_corpse_item(actor, item, "Item", "fixture:corpse", "r1")
+            .expect("bind the corpse");
+        // One in four is carried and lies nowhere.
+        let column = i32::try_from(local * 7 % 12).expect("small");
+        let place = (local % 4 != 0).then_some(MovementLocalPosition {
+            x: column,
+            y: -column,
+            floor: 7,
+        });
+        runtime
+            .set_corpse_item_ground_position(item, place)
+            .expect("place the corpse");
+    }
+    let all = runtime.visible_corpses();
+    assert_eq!(all.len(), 9);
+    for (x, reach) in [(0, 0), (3, 2), (6, 6), (40, 5), (0, 60)] {
+        let centre = MovementLocalPosition { x, y: -x, floor: 3 };
+        let near = all
+            .iter()
+            .filter(|corpse| corpse.position.x.abs_diff(x) <= u32::from(reach))
+            .cloned()
+            .collect::<Vec<_>>();
+        assert_eq!(runtime.visible_corpses_near(centre, reach), near);
+    }
+}

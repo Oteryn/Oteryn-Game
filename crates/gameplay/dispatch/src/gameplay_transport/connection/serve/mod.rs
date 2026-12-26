@@ -57,7 +57,7 @@ mod cooldowns;
 mod effects;
 mod native_cues;
 pub(crate) mod outbound;
-use outbound::write_frame;
+use outbound::{deliver_frame, delivered, write_frame};
 mod result;
 mod route;
 #[cfg(test)]

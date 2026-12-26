@@ -293,20 +293,19 @@ fn an_old_session_writes_before_its_successor_or_not_at_all() -> TestResult {
     })
 }
 
+/// With one write connection as well: the other connection may be the one of another process.
 #[test]
-fn a_lost_deadlock_is_busy_only_beside_other_write_connections() -> TestResult {
+fn a_lost_deadlock_is_busy() -> TestResult {
     run("login_deadlock", async |login: &Login| {
         let deadlock = || Err::<(), _>(DurabilityError::Database(SqlxFailureClass::Deadlock));
-        assert!(matches!(
-            login.h.root.busy_after_deadlock(deadlock()),
-            Err(DurabilityError::Database(SqlxFailureClass::Deadlock))
-        ));
         let root = lanes(login).await?;
-        assert!(matches!(
-            root.busy_after_deadlock(deadlock()),
-            Err(DurabilityError::HolderBusy(_))
-        ));
-        assert!(matches!(root.busy_after_deadlock(Ok(1)), Ok(1)));
+        for root in [&login.h.root, &root] {
+            assert!(matches!(
+                root.busy_after_deadlock(deadlock()),
+                Err(DurabilityError::HolderBusy(_))
+            ));
+            assert!(matches!(root.busy_after_deadlock(Ok(1)), Ok(1)));
+        }
         root.close_test_pools().await;
         Ok(())
     })

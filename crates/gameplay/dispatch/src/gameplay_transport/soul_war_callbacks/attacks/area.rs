@@ -153,7 +153,7 @@ pub(super) async fn prepare(
     // Lua queues death. Capturing each original top Player prevents a retry
     // from exposing a lower stack after a previous callback became lethal.
     let mut targets = Vec::new();
-    for (actor, position, session) in runtime.positioned_melee_census().map_err(|_| ())? {
+    for (actor, position, session) in runtime.positioned_melee_player_rows().map_err(|_| ())? {
         let Some(session) = session else {
             continue;
         };

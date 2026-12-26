@@ -1,16 +1,19 @@
 //! One background save of a Channel or an Instance: the play of many Characters in one
 //! PostgreSQL transaction (DUR-02 section 6.1, channel memory save design 2.3, 3 and 8.2).
 //!
-//! The runtime owner keeps one ordered list of what happened. A [`ChannelBatch`] is a prefix of
+//! The runtime owner keeps one ordered list of what happened. A [`ChannelBatch`] is a part of
 //! that list, folded: repeated values of one Character are one value, all kill rewards of one
-//! Character are one XP receipt. It is written completely or not at all, so a crash takes the
-//! whole scope back to one moment, never one Character alone.
+//! Character are one XP receipt. It is written completely or not at all. Whatever an entry could
+//! depend on, an earlier one of the same Character, item or container, is saved before it or with
+//! it. So a crash never takes one Character back behind another one that he dealt with.
 //!
 //! Three things keep a save from writing twice or too late:
 //!
-//! - its number. The save first locks the row of its scope in `game_channel_batches`. Its own
-//!   id there means that an earlier, unanswered send of it was committed; anything but the number
-//!   before it means that another owner saves this scope now;
+//! - its number. The save first locks the row of its stream of numbers, `game_channel_batches` or
+//!   `game_channel_batch_streams`. Its own id there means that an earlier, unanswered send of it
+//!   was committed; anything but the number before it means that another owner saves this scope
+//!   now. With several write connections a scope has several streams, and saves of different
+//!   streams have no Character and no item in common;
 //! - the session, lease and scope generation of each Character. The connection generation is left
 //!   out on purpose: a short reconnect keeps the same play;
 //! - the stored values. XP and skills are written only over the values they started from, a
@@ -20,7 +23,7 @@ mod bestiary;
 mod store;
 mod write;
 
-pub use store::{ChannelStore, DurableChannelStore, OpenFailure, SaveOutcome};
+pub use store::{ChannelStore, DurableChannelStore, LastSaves, OpenFailure, SaveOutcome};
 
 use super::bestiary_progress::BestiaryCredit;
 use super::character_build::{
@@ -49,16 +52,48 @@ use std::time::{Duration, Instant};
 type Result<T> = std::result::Result<T, CharacterProgressionError>;
 
 const INVALID: CharacterProgressionError = CharacterProgressionError::InvalidInput;
+/// The most saves of one scope at once: one for each write connection but the one that is kept for
+/// waiting players. Each has its own stream of numbers (migration 5286).
+pub const SAVE_STREAMS: usize = 63;
 /// The most Characters and kills of one save. A longer list is saved in several.
 pub const MAX_BATCH_CHARACTERS: usize = 1_024;
 pub const MAX_BATCH_KILLS: usize = 2_048;
 /// The most item actions of one save. Each is about a dozen statements, so with a few milliseconds
-/// for each statement a full group still ends well within one attempt.
+/// for each statement a full group still ends well within one attempt. Drops, pickups, loot and
+/// corpses share a save as all others do.
 pub const MAX_GROUP_ITEMS: usize = 64;
 /// So long after a group took the admission relations it starts no other item action. It commits
 /// what is written, and the rest follows as the next group: nobody can enter, leave or act
 /// anywhere in the database while a group holds that lock.
 pub const GROUP_TIME: Duration = Duration::from_millis(50);
+/// A longer group could not end within one attempt.
+pub const MAX_GROUP_TIME: Duration = Duration::from_secs(1);
+
+/// How much one save takes. The defaults are the values above.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GroupLimits {
+    /// The most item actions, [`MAX_GROUP_ITEMS`] at most. One saves each action alone.
+    pub items: usize,
+    /// Used in the place of [`GROUP_TIME`], [`MAX_GROUP_TIME`] at most.
+    pub time: Duration,
+}
+
+impl Default for GroupLimits {
+    fn default() -> Self {
+        Self {
+            items: MAX_GROUP_ITEMS,
+            time: GROUP_TIME,
+        }
+    }
+}
+
+impl GroupLimits {
+    #[must_use]
+    pub fn valid(self) -> bool {
+        (1..=MAX_GROUP_ITEMS).contains(&self.items)
+            && (Duration::from_millis(1)..=MAX_GROUP_TIME).contains(&self.time)
+    }
+}
 /// A full rest: 42 hours.
 const FULL_STAMINA_MINUTES: u16 = 2_520;
 
@@ -382,7 +417,7 @@ impl KillFacts {
 pub struct ChannelBatch {
     pub scope: RuntimeScopeRefV1,
     pub generation: ScopeOwnershipGeneration,
-    /// One more than the last saved number of this scope.
+    /// One more than the last saved number of its stream.
     pub number: u64,
     pub id: ChannelBatchId,
     /// Needed when a Character has experience or a Bestiary kill in this save.
@@ -477,7 +512,8 @@ impl ChannelBatch {
     }
 }
 
-/// One physical transaction of the saver: a prefix of the list. Each of its item actions is
+/// One physical transaction of the saver: entries of the list with nothing before them that they
+/// could depend on. Each of its item actions is
 /// written by its own statements, in list order, and its plain entries are folded into one batch
 /// that follows them. All of it is committed or none.
 ///
@@ -487,6 +523,9 @@ impl ChannelBatch {
 pub struct ChannelSave {
     pub scope: RuntimeScopeRefV1,
     pub generation: ScopeOwnershipGeneration,
+    /// The stream whose number the batch has, below [`SAVE_STREAMS`]. A resend keeps it. Two
+    /// saves at once have different ones.
+    pub stream: u8,
     pub batch: Option<Arc<ChannelBatch>>,
     pub items: Vec<Arc<QueuedItem>>,
     /// The shorter saves that may be committed in its place. `None` for a save that is written
@@ -496,7 +535,7 @@ pub struct ChannelSave {
 
 /// The entries of a save, from which a shorter one is made.
 pub trait ShorterSaves: Send + Sync {
-    /// Everything in the list before item action `items + 1`: the first `items` item actions and
+    /// Everything of the save before item action `items + 1`: the first `items` item actions and
     /// the plain entries that stand before the next one. A plain entry behind an action that is
     /// not saved may show its effect, so it is not part of it.
     fn up_to(&self, items: usize) -> Option<ChannelSave>;
@@ -507,6 +546,7 @@ impl From<Arc<ChannelBatch>> for ChannelSave {
         Self {
             scope: batch.scope,
             generation: batch.generation,
+            stream: 0,
             batch: Some(batch),
             items: Vec::new(),
             shorter: None,
@@ -521,18 +561,31 @@ impl ChannelSave {
         let owner = (self.scope, self.generation);
         let mut keys = GroupKeys::default();
         (self.batch.is_some() || !self.items.is_empty())
+            && usize::from(self.stream) < SAVE_STREAMS
             && self
                 .batch
                 .as_ref()
                 .is_none_or(|batch| (batch.scope, batch.generation) == owner && batch.valid())
             && self.items.len() <= MAX_GROUP_ITEMS
-            // The spell lane is held for one item action and nothing beside it.
-            && (self.items.iter().all(|item| item.lane.is_none())
-                || (self.items.len() == 1 && self.batch.is_none()))
+            && self.lane_apart()
             && self
                 .items
                 .iter()
                 .all(|item| (item.scope, item.generation) == owner && keys.add(item))
+    }
+
+    /// The spell lane is held for item actions that need it, and for nothing that moves a revision
+    /// of a Character: a save takes a revision slot before the lane, a command after it.
+    fn lane_apart(&self) -> bool {
+        self.items.iter().all(|item| item.lane.is_none())
+            || (self.items.iter().all(|item| item.lane.is_some())
+                && self.batch.as_ref().is_none_or(|batch| {
+                    batch.kills.is_empty()
+                        && batch
+                            .characters
+                            .iter()
+                            .all(|save| save.experience.is_none() && save.training.is_none())
+                }))
     }
 
     /// The save that ends before item action `items + 1`, see [`ShorterSaves`].
@@ -577,6 +630,8 @@ pub struct SavedBatch {
     pub training: Vec<SavedTraining>,
     /// The Characters who completed the Bestiary entry of a creature with it.
     pub completed: Vec<CharacterId>,
+    /// From the first statement of its transaction until the COMMIT was answered.
+    pub took: Duration,
 }
 
 /// Why a save was refused. Repeating it unchanged is refused again.

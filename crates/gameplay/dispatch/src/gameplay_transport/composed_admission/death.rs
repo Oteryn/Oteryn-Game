@@ -749,7 +749,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
         progress: &mut RespawnProgress,
     ) -> Result<(), RespawnRefusal> {
-        use crate::durability::character_authority::CharacterAuthorityError;
         // Death settlement also holds the spell lane before its revision slot.
         let Some(permit) = self.optional_spell_lane_permit().await else {
             return Err(RespawnRefusal::busy("respawn_lane"));
@@ -757,10 +756,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         let expected_character_revision = match slot.cursor(self.root, self.character).await {
             Ok(revision) => revision,
-            Err(CharacterAuthorityError::Unavailable(error)) if error.is_holder_unavailable() => {
-                return Err(RespawnRefusal::busy("respawn_revision"));
-            }
-            Err(_) => return Err(RespawnRefusal::refused("respawn_revision", "unavailable")),
+            // This read writes nothing: like the Newhaven arrival, any failure is retried in the
+            // budget from a fresh read.
+            Err(_) => return Err(RespawnRefusal::busy("respawn_revision")),
         };
         let fence = crate::durability::character_progression::CurrentCharacterGameplayFence {
             expected_character_revision,

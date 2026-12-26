@@ -495,7 +495,7 @@ pub(super) async fn exercise(
         .ok_or("Fryclops arrival grace")?;
     let mut reached_basket = false;
     for _ in 0..8 {
-        Box::pin(owner.drain_monster_melee()).await;
+        monster_second(owner).await;
         let rival_at = owner
             .runtime
             .lock()
@@ -569,4 +569,17 @@ pub(super) async fn exercise(
     walk(owner, admitted, StepDirection::North).await?;
     assert_eq!(at(owner, admitted).await?, BROOD_ARRIVAL);
     Ok(())
+}
+
+/// The monster turns of one second. The Channel asks several times a second: a turn that finds
+/// the spell states taken or first reads its facts is asked again before the clock goes on.
+async fn monster_second(owner: &ComposedFreshAdmission<'_, '_, '_>) {
+    let before = owner.states.spell_states.lock().await.monster_ai_sequence;
+    for turn in 1..=20 {
+        Box::pin(owner.drain_monster_melee()).await;
+        if turn >= 3 && owner.states.spell_states.lock().await.monster_ai_sequence > before {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
 }

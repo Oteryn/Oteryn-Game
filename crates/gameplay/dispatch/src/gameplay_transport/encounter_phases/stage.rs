@@ -33,7 +33,7 @@ impl Stage<'_> {
     /// Living players with a session inside the room.
     pub(super) fn players(&self, runtime: &ChannelRuntimeV1) -> Result<Vec<Player>, CarrierError> {
         Ok(runtime
-            .positioned_melee_census()?
+            .positioned_melee_player_rows()?
             .into_iter()
             .filter(|(actor, at, session)| {
                 session.is_some() && !(self.dead)(*actor) && (self.inside)(at.position())

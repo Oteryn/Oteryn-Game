@@ -544,6 +544,13 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             return Err(ClockCheckpointError::rejected("equipped mana shield"));
         }
         let mut clocks = self.states.timed_items.sessions.lock().await;
+        // An equip from memory may have come since the read. It changes the clocks under the same
+        // guard, so none of its clocks is dropped here.
+        let equipment = if house {
+            equipment
+        } else {
+            self.states.owner_copies.wears(session, equipment)
+        };
         let clock = clocks.entry(session).or_default();
         let held: HashSet<_> = equipment
             .items
@@ -588,6 +595,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         clock.refresh_equipment = retired_equipment;
+        clock.listed = (!house).then_some(item_fence);
         if !house {
             clock
                 .items
@@ -613,6 +621,23 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 .find(|r| r.item == item.item_instance_id)
                 .copied();
             if lane.retired {
+                continue;
+            }
+            lane.runs_out = definition
+                .full
+                .charges()
+                .is_none()
+                .then(|| definition.clone());
+            // The row is behind this lane until its entry is saved.
+            if let Some(journal) = self.states.journal.get()
+                && journal.unsaved_items().contains(&item.item_instance_id)
+            {
+                if force {
+                    return Err(ClockCheckpointError::rejected("unsaved item action"));
+                }
+                if lane.deadline_ms.is_some_and(|deadline| deadline <= now) {
+                    journal.save_early();
+                }
                 continue;
             }
             let replayed = lane.pending.is_some();

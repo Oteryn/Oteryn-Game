@@ -280,9 +280,8 @@ fn current_contributor(
     entry: &PendingKillSettlement,
     character: &[u8; 16],
 ) -> Option<(ExactActorRef, GameSessionId)> {
-    let census = runtime.positioned_actor_census().ok()?;
+    let census = runtime.positioned_player_census().ok()?;
     census.into_iter().find_map(|(actor, _, session)| {
-        let session = session?;
         let lease = runtime.bound_attacker_lease(actor, session).ok()?;
         (lease.character_id().as_bytes() == character
             && entry.damage_shares.iter().any(|damage| {
@@ -344,10 +343,9 @@ fn local_members(
     let now = precise_death(entry)?.get();
     let mut local = Vec::new();
     for (actor, position, session) in runtime
-        .positioned_actor_census()
+        .positioned_player_census()
         .map_err(|_| SpellItemError::Rejected("XP census"))?
     {
-        let Some(session) = session else { continue };
         let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
             continue;
         };
@@ -546,16 +544,17 @@ pub(super) fn capture_activity_at_death(
     // resolved again under the World owner at consumption, before any award.
     let mut captured = std::collections::BTreeSet::new();
     captured.insert(*principal.as_bytes());
-    let census = runtime.positioned_actor_census()?;
+    let census = runtime.positioned_player_census()?;
     let local = census
         .iter()
         .filter_map(|(a, _, s)| {
-            (*s).and_then(|s| runtime.bound_attacker_lease(*a, s).ok())
+            runtime
+                .bound_attacker_lease(*a, *s)
+                .ok()
                 .map(|l| *l.character_id().as_bytes())
         })
         .collect::<std::collections::BTreeSet<_>>();
     for (actor, _, session) in census {
-        let Some(session) = session else { continue };
         let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
             continue;
         };

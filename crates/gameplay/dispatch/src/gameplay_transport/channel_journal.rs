@@ -23,16 +23,18 @@
 //! It is on by default (owner decision 2026-12-24). `background_save = false` in the `[database]`
 //! section of the node turns it off. Then the node makes no list, and the caller writes at once as
 //! it always did; a list that is off answers [`NotRecorded::Off`].
+mod figures;
 mod list;
 mod saver;
 
+pub use figures::{Figures, Spread};
 pub use saver::{ChannelOwner, RunEnd, SaveReport};
 
 use super::SecureIdentifiers;
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
-    ConditionValue, ExperiencePoint, ExperienceRules, KillFacts, PositionValue, SaveSession,
-    SavedTraining, TrainingChange,
+    ConditionValue, ExperiencePoint, ExperienceRules, KillFacts, MAX_GROUP_ITEMS, PositionValue,
+    SaveSession, SavedTraining, TrainingChange,
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
 use crate::durability::experience_gate::{ExperienceGate, Hold};
@@ -48,7 +50,7 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-/// The clock of the list (design 3.1 and 3.2).
+/// The clock of the list (design 3.1 and 3.2), and the size of its saves.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
     /// From one save to the next.
@@ -69,6 +71,8 @@ pub struct Timing {
     pub retry: Duration,
     /// How long a planned stop may save.
     pub stop: Duration,
+    /// The most item actions of one save.
+    pub group_items: usize,
 }
 
 impl Default for Timing {
@@ -83,6 +87,7 @@ impl Default for Timing {
             attempt: Duration::from_secs(5),
             retry: Duration::from_millis(100),
             stop: Duration::from_secs(60),
+            group_items: MAX_GROUP_ITEMS,
         }
     }
 }
@@ -259,6 +264,13 @@ impl ChannelJournal {
         }
     }
 
+    /// What the list did since the last call, and how old its oldest unsaved entry is. `None` while
+    /// the switch is off.
+    pub fn take_figures(&self) -> Option<Figures> {
+        self.lock()
+            .map(|mut list| list.take_figures(Instant::now()))
+    }
+
     #[must_use]
     pub const fn is_on(&self) -> bool {
         self.list.is_some()
@@ -401,13 +413,14 @@ impl ChannelJournal {
             .push_item(item, from, after, Instant::now())
     }
 
-    /// One shot out of the worn quiver, which the copy of the carried items does not name. The
-    /// caller changes its copy of the quiver when this succeeds. [`NotRecorded::Differs`] while a
-    /// command or the server may write the stored items of the session.
-    pub fn record_shot(&self, shot: QueuedItem) -> Result<(), NotRecorded> {
+    /// An action beside what the copy of the carried items names: a shot out of the worn quiver, or
+    /// the time that a worn item was used up. The caller changes its own copy when this succeeds.
+    /// [`NotRecorded::Differs`] while a command or the server may write the stored items of the
+    /// session.
+    pub fn record_beside(&self, item: QueuedItem) -> Result<(), NotRecorded> {
         self.lock()
             .ok_or(NotRecorded::Off)?
-            .push_beside(shot, Instant::now())
+            .push_beside(item, Instant::now())
     }
 
     /// A command of `session` is about to read or write stored items. Until
@@ -535,7 +548,10 @@ impl ChannelJournal {
             return true;
         };
         self.wake.notify_one();
-        let reached = self.until(|list| list.reached(until, &[]));
+        let reached = self.until(|list| match corpses {
+            Corpses::These(ids) => list.reached_by(until, &[], ids),
+            Corpses::Any => list.reached(until, &[]),
+        });
         matches!(
             tokio::time::timeout_at(deadline, reached).await,
             Ok(Some(true))
@@ -746,15 +762,20 @@ impl ChannelJournal {
         items: &[[u8; 16]],
         deadline: Instant,
     ) -> bool {
-        self.saved_until(|list| list.last_touching(parties, items), parties, deadline)
-            .await
+        self.saved_until(
+            |list| list.last_touching(parties, items),
+            parties,
+            items,
+            deadline,
+        )
+        .await
     }
 
     /// Wait until every unsaved item action of `party` is saved, for a read of what it carries.
     /// Its place and its training change no item, so such a read does not wait for them.
     /// `false` when they are not saved by `deadline` or were dropped.
     pub async fn carried_saved(&self, party: SaveSession, deadline: Instant) -> bool {
-        self.saved_until(|list| list.last_item_of(party), &[party], deadline)
+        self.saved_until(|list| list.last_item_of(party), &[party], &[], deadline)
             .await
     }
 
@@ -762,6 +783,7 @@ impl ChannelJournal {
         &self,
         last: impl FnOnce(&List) -> u64,
         parties: &[SaveSession],
+        items: &[[u8; 16]],
         deadline: Instant,
     ) -> bool {
         let Some(until) = self.lock().map(|mut list| {
@@ -774,7 +796,7 @@ impl ChannelJournal {
             return true;
         };
         self.wake.notify_one();
-        let reached = self.until(|list| list.reached(until, parties));
+        let reached = self.until(|list| list.reached_by(until, parties, items));
         matches!(
             tokio::time::timeout_at(deadline, reached).await,
             Ok(Some(true))
@@ -889,6 +911,7 @@ impl ChannelJournal {
         Ok(CommitFirst {
             journal: self,
             parties: parties.to_vec(),
+            items: items.to_vec(),
             until,
         })
     }
@@ -1017,6 +1040,7 @@ pub struct CarriedRead {
 pub struct CommitFirst<'a> {
     journal: &'a ChannelJournal,
     parties: Vec<SaveSession>,
+    items: Vec<[u8; 16]>,
     until: u64,
 }
 
@@ -1029,7 +1053,7 @@ impl CommitFirst<'_> {
         }
         let reached = self
             .journal
-            .until(|list| list.reached(self.until, &self.parties));
+            .until(|list| list.reached_by(self.until, &self.parties, &self.items));
         tokio::time::timeout_at(deadline, reached).await.ok()?
     }
 
@@ -1052,7 +1076,7 @@ impl Drop for CommitFirst<'_> {
 }
 
 /// UUIDv7 bytes for a save or a receipt.
-fn new_id() -> Option<[u8; 16]> {
+pub(super) fn new_id() -> Option<[u8; 16]> {
     let mut bytes = SecureIdentifiers::random::<16>()?;
     bytes[6] = (bytes[6] & 15) | 0x70;
     bytes[8] = (bytes[8] & 63) | 0x80;

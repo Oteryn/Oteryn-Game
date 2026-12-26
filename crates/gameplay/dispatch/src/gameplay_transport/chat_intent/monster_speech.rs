@@ -32,7 +32,7 @@ impl ChatRuntime {
             ProjectV2SpeechMode::Say => SpeechMode::Say,
             ProjectV2SpeechMode::Yell => SpeechMode::Yell,
         };
-        let Ok(listeners) = runtime.positioned_actor_census() else {
+        let Ok(listeners) = runtime.positioned_player_census() else {
             return;
         };
         let Ok(mut sessions) = self.sessions.lock() else {
@@ -43,7 +43,7 @@ impl ChatRuntime {
             generation,
         };
         for (_, listener, session) in listeners {
-            let Some(state) = session.and_then(|session| sessions.get_mut(&session)) else {
+            let Some(state) = sessions.get_mut(&session) else {
                 continue;
             };
             let Some(listener) = chat_position(listener.position()) else {

@@ -1,5 +1,6 @@
 //! Mechanic-specific composition for `ComposedFreshAdmission`.
 
+use super::node_metrics::{RuntimeGuard, RuntimeUser, wait_runtime};
 use super::*;
 
 #[cfg(test)]
@@ -103,6 +104,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Try runtime -> spell order first. A queued spell waiter can take
     /// the runtime in reverse order only without waiting.
     pub(super) async fn runtime_with_spell_states(
+        &self,
+    ) -> (
+        RuntimeGuard<'_, ChannelRuntimeV1>,
+        tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>,
+    ) {
+        let wait = wait_runtime(RuntimeUser::Spells);
+        let (runtime, spells) = self.lock_runtime_and_spell_states().await;
+        (wait.held(runtime), spells)
+    }
+
+    /// [`Self::runtime_with_spell_states`] for a caller that measures its own wait.
+    async fn lock_runtime_and_spell_states(
         &self,
     ) -> (
         tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,

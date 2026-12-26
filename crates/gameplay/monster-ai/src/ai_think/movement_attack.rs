@@ -84,7 +84,7 @@ impl CreatureAiTable {
     #[must_use]
     pub fn has_movement_melee_retry(&self, runtime: &ChannelRuntimeV1) -> bool {
         runtime.owner_fence().is_ok()
-            && self.entries.values().any(|entry| {
+            && self.entries.watching_rows().any(|entry| {
                 runtime.contains_live_creature(entry.state.actor)
                     && changed_pending_target(runtime, &entry.state)
             })
@@ -114,14 +114,22 @@ impl CreatureAiTable {
             .map(|candidate| (candidate.actor.placement_identity(), candidate))
             .collect::<BTreeMap<_, _>>();
         let mut selected = Vec::new();
-        for entry in self.entries.values_mut() {
+        for key in self.entries.watching() {
             if self.window_started >= CREATUREAI0_THINKS_PER_WINDOW {
                 break;
             }
-            let state = &mut entry.state;
-            if !changed_pending_target(runtime, state) {
+            // Most watchers and their targets stand still; those rows are only read.
+            if !self
+                .entries
+                .get(&key)
+                .is_some_and(|entry| changed_pending_target(runtime, &entry.state))
+            {
                 continue;
             }
+            let Some(entry) = self.entries.get_mut(&key) else {
+                continue;
+            };
+            let state = &mut entry.state;
             let Some(health) = runtime.live_creature_health(state.actor) else {
                 continue;
             };

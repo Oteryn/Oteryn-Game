@@ -4,6 +4,9 @@ use super::*;
 
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
 
+/// More than any visibility rule reaches from either of two traders.
+const TRADE_VIEW_REACH: u16 = 34;
+
 pub(super) struct TradeRead {
     pub(super) binding: ChannelRuntimeAssignmentBinding,
     pub(super) digest: [u8; 32],
@@ -53,14 +56,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .ok()?;
         if !states.current_cooldown_transport(
-            actor, admitted.game_session_id, admitted.continuity.connection_generation,
+            actor,
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
         ) {
             return None;
         }
         let mut book = self.states.player_trades.0.lock().ok()?;
-        if book.live.get(&admitted.game_session_id).is_some_and(|old|
-            old.admitted.continuity.connection_generation > admitted.continuity.connection_generation
-        ) {
+        if book.live.get(&admitted.game_session_id).is_some_and(|old| {
+            old.admitted.continuity.connection_generation
+                > admitted.continuity.connection_generation
+        }) {
             return None;
         }
         if let Some(old) = book.live.get(&admitted.game_session_id)
@@ -92,7 +98,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<(u64, State, bool)> {
         let book = self.states.player_trades.0.lock().ok()?;
         let live = book.live.get(&admitted.game_session_id)?;
-        (live.admitted.continuity.connection_generation == admitted.continuity.connection_generation)
+        (live.admitted.continuity.connection_generation
+            == admitted.continuity.connection_generation)
             .then(|| (live.revision, live.state.clone(), live.inventory_changed))
     }
 
@@ -173,7 +180,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(ResultCode::Rejected.into());
         }
         // Use the same bounded interest selection as domain 1, including its 256-result cut.
-        let visible = runtime.visible_entities();
+        // The two stand at most two tiles apart, so one place holds what either sees.
+        let visible = runtime.visible_entities_near(from, TRADE_VIEW_REACH);
         let entities = visible
             .players
             .iter()
@@ -181,7 +189,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .chain(visible.creatures.iter().map(|e| (VisibleKind::Creature, e)))
             .chain(visible.npcs.iter().map(|e| (VisibleKind::Npc, e)))
             .map(|(kind, e)| super::super::world_spatial::ChannelEntity {
- source_icons: oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcons::default(),
+                source_icons:
+                    oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcons::default(),
                 motion: None,
                 display_name: None,
                 health_percent: 100,
@@ -205,9 +214,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 revision: e.revision,
             })
-            .chain(super::super::item_ref_admission::visible_corpses(
+            .chain(super::super::item_ref_admission::visible_corpses_near(
                 runtime,
                 self.active_generation,
+                from,
+                TRADE_VIEW_REACH,
             ))
             .collect::<Vec<_>>();
         for side in 0..2 {
@@ -234,13 +245,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         lives: &[Live; 2],
     ) -> Result<TradeRead, CheckError> {
         pinned_index(runtime, self.active_generation).ok_or(ResultCode::Rejected)?;
-        let room = self.rooms().gate_attack_target().ok_or(ResultCode::Rejected)?;
+        let room = self
+            .rooms()
+            .gate_attack_target()
+            .ok_or(ResultCode::Rejected)?;
         let states = self.states.spell_states.lock().await;
         let positions = self.capture_trade_pair(runtime, &states, lives)?;
         let objects = self.door.lock().await;
         let sight = crate::durability::native_world_read::TradeSightRead::prepare(
-            room, runtime, &*objects, positions[0].position(), positions[1].position(),
-        ).map_err(|_| ResultCode::TooFar)?;
+            room,
+            runtime,
+            &*objects,
+            positions[0].position(),
+            positions[1].position(),
+        )
+        .map_err(|_| ResultCode::TooFar)?;
         Ok(TradeRead {
             binding: runtime.binding(),
             digest: runtime.content_pin().server_artifact_digest(),
@@ -256,9 +275,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fences: &[CurrentCharacterItemFence; 2],
         command: CommandRef,
     ) -> Result<(), CheckError> {
-        let room = self.rooms().gate_attack_target().ok_or(ResultCode::Rejected)?;
-        match sight.read(self.root, self.character, self.holder, room, fences, command)
-            .await.map_err(CheckError::from)?
+        let room = self
+            .rooms()
+            .gate_attack_target()
+            .ok_or(ResultCode::Rejected)?;
+        match sight
+            .read(
+                self.root,
+                self.character,
+                self.holder,
+                room,
+                fences,
+                command,
+            )
+            .await
+            .map_err(CheckError::from)?
         {
             Some(true) => Ok(()),
             Some(false) => Err(ResultCode::TooFar.into()),
@@ -391,12 +422,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .check()
         .map_err(CheckError::from)?;
         let reference = definition_ref(index, &definition).ok_or(ResultCode::NotTradeable)?;
-        let mut offer = leaf.project_offer(reference.get()).map_err(|_| ResultCode::Rejected)?;
-        if self.active_generation.is_some_and(|generation|
-            generation.identity().client_artifact_digest() == runtime.content_pin().client_artifact_digest()
-        ) {
+        let mut offer = leaf
+            .project_offer(reference.get())
+            .map_err(|_| ResultCode::Rejected)?;
+        if self.active_generation.is_some_and(|generation| {
+            generation.identity().client_artifact_digest()
+                == runtime.content_pin().client_artifact_digest()
+        }) {
             offer.appearance_id = super::super::item_ref_admission::native_item_appearance(
-                native, &definition.production_key, &definition.revision_ref,
+                native,
+                &definition.production_key,
+                &definition.revision_ref,
             );
         }
         Ok(offer)

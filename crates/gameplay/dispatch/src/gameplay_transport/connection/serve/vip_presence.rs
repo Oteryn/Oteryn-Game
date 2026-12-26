@@ -34,7 +34,7 @@ where
     // A blocked writer cannot retain a confirmed ONLINE beyond its bounded visibility window.
     tokio::time::timeout(
         std::time::Duration::from_millis(u64::from(wire::CONFIRMED_FOR_MS)),
-        write_frame(stream, &frame),
+        deliver_frame(stream, &frame),
     )
     .await
     .map_err(|_| command::disconnected("vip_presence.refresh.timeout", "elapsed"))?

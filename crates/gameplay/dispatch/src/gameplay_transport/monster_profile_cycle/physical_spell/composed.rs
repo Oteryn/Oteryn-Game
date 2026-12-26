@@ -188,7 +188,10 @@ impl<'native, 'turn> CurrentComposed<'native, 'turn> {
         let primary = source.primary_source();
         let mut creatures = Vec::new();
         let semantic_now = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now);
-        for (actor, position, session) in runtime.positioned_actor_census().ok()? {
+        for (actor, position, session) in runtime
+            .positioned_actors_around(base.tiles.keys().copied(), false)
+            .ok()?
+        {
             if session.is_some() || position.context() != from.context() {
                 continue;
             }

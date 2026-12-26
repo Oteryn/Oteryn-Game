@@ -155,6 +155,7 @@ enum MarketScenario {
     Contention,
     Reproof,
     PersonalExpiries { locked: bool, count: usize, sell_items: usize },
+    Memory,
 }
 
 pub(super) fn scenario(bounds: bool, population: bool) -> TestResult {
@@ -175,6 +176,10 @@ pub(super) fn scenario_with_market_contention() -> TestResult {
 
 pub(super) fn scenario_with_market_reproof() -> TestResult {
     run_scenario(MarketScenario::Reproof)
+}
+
+pub(super) fn scenario_with_market_memory() -> TestResult {
+    run_scenario(MarketScenario::Memory)
 }
 
 pub(super) fn scenario_with_price_lookup() -> TestResult {
@@ -337,7 +342,12 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
             )
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
+        let reads = matches!(scenario, MarketScenario::Memory)
+            .then(|| harness.root.clone().with_test_read_connections(2));
         let mut owner = deps.owner(&harness, &authority);
+        if let Some(reads) = &reads {
+            owner.root = reads;
+        }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
         let session = deps.admitted.game_session_id;
@@ -525,6 +535,19 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
             drop(seal);
             return harness.cleanup().await;
         }
+        if matches!(scenario, MarketScenario::Memory) {
+            let ware = crate::durability::item_mint::TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: key.clone(),
+                revision_ref: revision.clone(),
+            };
+            Box::pin(market_memory(&harness, &owner, admitted, buyer_fence, sell, ware)).await?;
+            drop(owner);
+            drop(reads);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if let MarketScenario::PersonalExpiries { locked, count, sell_items } = scenario {
             let count = i32::try_from(count)?;
             let sell_items = i32::try_from(sell_items)?;
@@ -599,8 +622,14 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
             };
             let action = if locked { 3 } else { 4 };
             let mut saw_pending = false;
+            if count <= 3 {
+                end_due_offers(&harness, &owner).await?;
+            }
             let all_settled = tokio::time::timeout(std::time::Duration::from_secs(90), async {
                 loop {
+                    // A look ends no offer. The jobs of the World do, whether somebody looks or
+                    // not, and a look between two of them shows the part that is done.
+                    owner.run_market_jobs().await;
                     let next = admitted.continuity.next_command_id;
                     let started = std::time::Instant::now();
                     let replies = routed_market(&owner, &mut admitted, [(next, MarketRequest { action, ..empty })]).await?;
@@ -632,7 +661,7 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
             }).await;
             all_settled??;
             if count <= 3 {
-                assert!(!saw_pending, "small batches should complete on the first read");
+                assert!(!saw_pending, "small batches are done before the first read");
             }
             if let Some(place) = place {
                 let next = admitted.continuity.next_command_id;
@@ -817,6 +846,7 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
             sqlx::query("INSERT INTO game_market_offers(offer_id,world_id,definition_key,definition_revision,side,account_id,character_id,piece_price,amount,remaining,created_at_us,expires_at_us,state,escrow_gold,held_credit_gold) SELECT game_market_identity(encode($1,'hex')::uuid,'expiry-'||age),encode($2,'hex')::uuid,$3,$4,1,encode($5,'hex')::uuid,encode($6,'hex')::uuid,1,1,1,t-age*86400000000,t+(30-age)*86400000000,1,1,0 FROM generate_series(29,30) age CROSS JOIN (SELECT floor(extract(epoch FROM clock_timestamp())*1000000)::bigint t) clock")
                 .bind(id(192).as_slice()).bind(id(42).as_slice()).bind(&key).bind(&revision).bind(id(40).as_slice()).bind(id(41).as_slice()).execute(&mut *retained).await?;
             retained.commit().await?;
+            end_due_offers(&harness, &owner).await?;
             let replies = routed_market(
                 &owner,
                 &mut admitted,
@@ -1804,6 +1834,7 @@ async fn personal_expiry(
         page: 0,
     };
     let first = if replay {
+        end_due_offers(h, owner).await?;
         let reply = read_history(owner, admitted, request).await?;
         let expected = [offer, additional[0], additional[1]];
         let expected = &expected[..if three_offers { 3 } else { 1 }];
@@ -1825,7 +1856,7 @@ async fn personal_expiry(
         .bind(id(191).as_slice())
         .fetch_one(&h.pool)
         .await?;
-        assert_eq!(other_state, 1, "History must only settle the caller's offers");
+        assert_ne!(other_state, 1, "the jobs end every due offer of the World");
         Some(reply)
     } else {
         let fence = admitted.item_fence.ok_or("current item fence")?;
@@ -1841,6 +1872,7 @@ async fn personal_expiry(
         assert_eq!(listed.len(), 1, "a busy book leaves the offer unsettled");
         assert_eq!(listed[0].0.id.as_bytes(), &offer);
         assert_eq!(listed[0].0.state, crate::durability::market::OfferState::Open);
+        end_due_offers(h, owner).await?;
         assert!(
             read().await?.is_empty(),
             "the expired sell offer remained in My Offers"
@@ -1871,6 +1903,22 @@ async fn personal_expiry(
         eprintln!("MARKET_HISTORY_RUNTIME_ASSERTIONS_COMPLETED due_offers={}", first.rows.len());
     }
     Ok(())
+}
+
+/// Runs the jobs of the World until no offer is past its end.
+async fn end_due_offers(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult {
+    for _ in 0..40 {
+        let due: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_market_offers WHERE state=1 AND expires_at_us<=public.game_market_statement_us())")
+            .fetch_one(&h.pool).await?;
+        if !due {
+            return Ok(());
+        }
+        owner.run_market_jobs().await;
+    }
+    Err("the jobs left a Market offer past its end".into())
 }
 
 async fn market_reproof(
@@ -1929,6 +1977,50 @@ async fn market_reproof(
     let replacement_generation = admitted.continuity.connection_generation + 1;
     for (case, payload) in cases.into_iter().enumerate() {
         let details_request = details::is_query(&payload);
+        if case < 7 {
+            // A look locks nothing, so only the holder of a node without read connections makes
+            // it wait. The wares need no database at all. The holder of the last case comes back
+            // to the pool in a task of its own.
+            h.root.await_ready().await?;
+            let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
+            let mut call = std::pin::pin!(owner.market_command(
+                *admitted,
+                admitted.continuity.next_command_id + u64::try_from(case)?,
+                &payload,
+            ));
+            let first = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(call.as_mut(), cx))
+            })
+            .await;
+            let reply = match first {
+                std::task::Poll::Ready(reply) => {
+                    assert_eq!(case, 0, "a stored look waits for the only connection");
+                    let reply = decode_reply(&reply.ok_or("wares reply")?).map_err(debug)?;
+                    assert_eq!(reply.code, 1);
+                    drop(holder);
+                    continue;
+                }
+                std::task::Poll::Pending => {
+                    let changed = ChannelContentPin::test(admitted.world_id);
+                    owner.runtime.lock().await.replace_encounter_fixture_content(changed);
+                    drop(holder);
+                    call.await.ok_or("Market look reply")?
+                }
+            };
+            owner.runtime.lock().await.replace_encounter_fixture_content(initial_pin.clone());
+            if details_request {
+                assert_eq!(
+                    details::decode_reply(&reply).map_err(debug)?,
+                    Reply::Refused { code: 9 },
+                    "Market details case {case}"
+                );
+            } else {
+                let reply = decode_reply(&reply).map_err(debug)?;
+                assert_eq!(reply.code, 9, "Market look {case} must re-prove runtime admission");
+                assert!(reply.rows.is_empty());
+            }
+            continue;
+        }
         let mut blocker = h.pool.begin().await?;
         let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
             .fetch_one(&mut *blocker).await?;
@@ -1970,13 +2062,9 @@ async fn market_reproof(
         changed?;
         owner.runtime.lock().await.replace_encounter_fixture_content(initial_pin.clone());
         let reply = answer.ok_or_else(|| format!("Market case {case} produced no reply"))?;
-        if details_request {
-            assert_eq!(details::decode_reply(&reply).map_err(debug)?, Reply::Refused { code: 9 }, "Market details case {case}");
-        } else {
-            let reply = decode_reply(&reply).map_err(debug)?;
-            assert_eq!(reply.code, 9, "Market case {case} must re-prove runtime admission after SQL");
-            assert!(reply.rows.is_empty());
-        }
+        let reply = decode_reply(&reply).map_err(debug)?;
+        assert_eq!(reply.code, 9, "Market case {case} must re-prove runtime admission after SQL");
+        assert!(reply.rows.is_empty());
         let after: i64 = sqlx::query_scalar("SELECT count(*) FROM game_market_operations")
             .fetch_one(&h.pool).await?;
         assert_eq!(after, receipts, "an invalidated Market command wrote a receipt");
@@ -1997,4 +2085,199 @@ async fn read_history(
     assert_eq!(reply.code, 1, "depot-admitted runtime-role History reply: {reply:?}");
     assert_eq!(reply.action, request.action);
     Ok(reply)
+}
+
+/// Looks from the memory of a Channel while the write connection is taken, and what the memory
+/// does when another Channel took the offer that it still shows.
+async fn market_memory(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    buyer: crate::durability::item_transfer::CurrentCharacterItemFence,
+    sell: MarketRequest,
+    ware: crate::durability::item_mint::TypedDefinitionRef,
+) -> TestResult {
+    use crate::durability::guild_chat_fixture as people;
+    use oteryn_protocol_oteryn::market_details::{self as details, Filter, Query, Reply};
+
+    // Somebody on another Channel with two units of the ware in the depot.
+    let other = people::sid(91, 1);
+    people::historical_character(
+        &h.pool,
+        91,
+        crate::domain::CharacterId::from_bytes(other).map_err(debug)?,
+        people::sid(91, 2),
+        id(42),
+        "Seller",
+    )
+    .await?;
+    let other_fence = people::historical_session(&h.pool, 91, buyer).await?;
+    let mut seed = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *seed).await?;
+    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,2,1,encode($5,'hex')::uuid)")
+        .bind(id(204).as_slice()).bind(id(42).as_slice()).bind(&ware.production_key).bind(&ware.revision_ref).bind(id(205).as_slice()).execute(&mut *seed).await?;
+    sqlx::query("INSERT INTO game_character_depot_box_counters VALUES(encode($1,'hex')::uuid,0,1,2,1)")
+        .bind(other.as_slice()).execute(&mut *seed).await?;
+    sqlx::query("INSERT INTO game_item_character_depot_locations(item_instance_id,world_id,character_id,town_id,box_number,ordinal) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,0,1,1)")
+        .bind(id(204).as_slice()).bind(id(42).as_slice()).bind(other.as_slice()).execute(&mut *seed).await?;
+    seed.commit().await?;
+
+    let elsewhere = async |fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+                           command: u64,
+                           request: MarketRequest|
+           -> TestResult<MarketReply> {
+        let command = CommandRef::new(
+            fence.game_session_id,
+            CommandId::new(command).map_err(debug)?,
+        );
+        let ware = (request.action != 7).then(|| ware.clone());
+        Ok(h.root
+            .commit_market(owner.character, &h.node, fence, command, request, ware, 0)
+            .await?)
+    };
+    let look = async |request: MarketRequest| -> TestResult<MarketReply> {
+        let payload = encode_request(request).map_err(debug)?;
+        let reply = owner.market_command(admitted, 1, &payload).await.ok_or("Market reply")?;
+        decode_reply(&reply).map_err(debug)
+    };
+    let empty = MarketRequest {
+        action: 1,
+        definition: 0,
+        offer: [0; 16],
+        amount: 0,
+        price: 0,
+        anonymous: false,
+        page: 0,
+    };
+    let book = MarketRequest { action: 2, definition: sell.definition, ..empty };
+    let own = MarketRequest { action: 3, ..empty };
+
+    let wanted = elsewhere(buyer, 1, MarketRequest { action: 5, amount: 2, ..sell }).await?;
+    assert_eq!(wanted.code, 1);
+    let mut place = None;
+    owner.read_market_changes(&mut place).await.map_err(debug)?;
+
+    // Every look is answered while another owner keeps the write connection.
+    h.root.await_ready().await?;
+    let held =
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+    tokio::time::timeout(crate::gameplay_transport::COMMAND_HOLDER_WINDOW, async {
+        for request in [empty, own, MarketRequest { action: 4, ..empty }] {
+            assert_eq!(look(request).await?.code, 1);
+        }
+        let shown = look(book).await?;
+        assert_eq!(shown.code, 1);
+        assert_eq!(shown.rows.len(), 1);
+        assert_eq!((shown.rows[0].offer, shown.rows[0].amount), (wanted.offer, 2));
+        for query in [
+            Query::Catalogue { filter: Filter { depot_only: true, ..Filter::default() }, page: 0 },
+            Query::Book { definition: sell.definition, page: 0 },
+            Query::Statistics { definition: sell.definition },
+        ] {
+            let payload = details::encode_query(&query).map_err(debug)?;
+            let reply = owner.market_command(admitted, 1, &payload).await.ok_or("details reply")?;
+            match details::decode_reply(&reply).map_err(debug)? {
+                Reply::Catalogue { items, .. } => {
+                    let stock: Vec<_> =
+                        items.iter().map(|item| (item.definition, item.depot_units)).collect();
+                    assert_eq!(stock, [(sell.definition, 10)]);
+                }
+                Reply::Book { rows, has_next, .. } => {
+                    assert_eq!(rows, shown.rows);
+                    assert!(!has_next);
+                }
+                Reply::Statistics(prices) => assert_eq!(prices.trades, 0),
+                Reply::Refused { code } => return Err(format!("look refused: {code}").into()),
+            }
+        }
+        Ok::<(), Box<dyn std::error::Error>>(())
+    })
+    .await??;
+    drop(held);
+
+    // Another Channel fills the offer. This one still shows it, and an accept moves nothing.
+    let filled = elsewhere(
+        other_fence,
+        1,
+        MarketRequest { action: 8, offer: wanted.offer, amount: 2, ..empty },
+    )
+    .await?;
+    assert_eq!(filled.code, 1);
+    assert_eq!(look(book).await?.rows.len(), 1, "no round has run since");
+    let before = snapshot(h).await?;
+    let late = MarketRequest { action: 8, offer: wanted.offer, amount: 2, ..empty };
+    let payload = encode_request(late).map_err(debug)?;
+    let refused = owner.market_command(admitted, 1, &payload).await.ok_or("accept reply")?;
+    assert_eq!(decode_reply(&refused).map_err(debug)?.code, 6);
+    assert_eq!(snapshot(h).await?, before, "a refused accept moves no gold and no item");
+    assert!(look(book).await?.rows.is_empty(), "the refusal corrects the memory");
+
+    // An own placement is there at once.
+    let payload = encode_request(sell).map_err(debug)?;
+    let placed = owner.market_command(admitted, 2, &payload).await.ok_or("placement reply")?;
+    let placed = decode_reply(&placed).map_err(debug)?;
+    assert_eq!(placed.code, 1);
+    let mine = look(own).await?;
+    assert_eq!(mine.rows.len(), 1);
+    assert_eq!((mine.rows[0].offer, mine.rows[0].amount), (placed.offer, 10));
+
+    // A buyer elsewhere is matched by the jobs of the World while nobody looks, and the next
+    // round shows the rest and both executions.
+    let matched = elsewhere(buyer, 2, MarketRequest { action: 5, amount: 1, ..sell }).await?;
+    assert_eq!(matched.code, 1);
+    let run_jobs = async || -> TestResult {
+        for _ in 0..10 {
+            if !h.root.advance_market(owner.character, &h.node, admitted.world_id).await? {
+                return Ok(());
+            }
+        }
+        Err("the Market jobs did not end".into())
+    };
+    run_jobs().await?;
+    owner.read_market_changes(&mut place).await.map_err(debug)?;
+    assert_eq!(look(own).await?.rows[0].amount, 9);
+    let query = Query::Statistics { definition: sell.definition };
+    let payload = details::encode_query(&query).map_err(debug)?;
+    let reply = owner.market_command(admitted, 1, &payload).await.ok_or("statistics reply")?;
+    let Reply::Statistics(shown) = details::decode_reply(&reply).map_err(debug)? else {
+        return Err("statistics refused".into());
+    };
+    let stored = h
+        .root
+        .market_projection(
+            owner.character,
+            &h.node,
+            admitted.item_fence.ok_or("item fence")?,
+            Some(ware.production_key.clone()),
+            None,
+            None,
+        )
+        .await?
+        .statistics;
+    assert_eq!((shown.trades, shown.units), (2, 3));
+    assert_eq!((&shown.buy, &shown.sell), (&stored.buy, &stored.sell));
+    assert_eq!(
+        (shown.trades, shown.units, shown.minimum, shown.maximum, shown.average),
+        (stored.trades, stored.units, stored.minimum, stored.maximum, stored.average)
+    );
+
+    // The jobs end an offer that is past its time while nobody looks.
+    let mut aged = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *aged).await?;
+    sqlx::query("UPDATE game_market_offers SET created_at_us=1,expires_at_us=2592000000001 WHERE offer_id=encode($1,'hex')::uuid")
+        .bind(placed.offer.as_slice()).execute(&mut *aged).await?;
+    aged.commit().await?;
+    run_jobs().await?;
+    let state: i16 = sqlx::query_scalar(
+        "SELECT state FROM game_market_offers WHERE offer_id=encode($1,'hex')::uuid",
+    )
+    .bind(placed.offer.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(state, 4);
+    owner.read_market_changes(&mut place).await.map_err(debug)?;
+    let after = look(own).await?;
+    assert_eq!((after.code, after.rows.len()), (1, 0));
+    eprintln!("market memory reached its last assertion");
+    Ok(())
 }

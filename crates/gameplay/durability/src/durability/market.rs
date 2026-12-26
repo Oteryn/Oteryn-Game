@@ -248,6 +248,10 @@ fn decode(row: &sqlx::postgres::PgRow) -> Result<Offer> {
 }
 
 mod book;
+mod live;
+pub use live::{
+    FeedPlace, MARKET_FEED_ROWS, MarketChanges, MarketFeed, MarketFeedPage, MarketTrade,
+};
 mod operations;
 mod projection;
 pub use projection::Projection;

@@ -14,11 +14,12 @@ pub(super) mod grenade;
 
 pub(super) fn held_target(
     runtime: &ChannelRuntimeV1,
+    caster: ExactActorRef,
     held: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
 ) -> Option<(ExactActorRef, TilePosition)> {
     let held = held?;
     let actor = runtime
-        .visible_entities()
+        .visible_entities_naming(caster, held.identity)
         .creatures
         .iter()
         .find(|c| c.actor.placement_identity() == held.identity && c.generation == held.generation)
