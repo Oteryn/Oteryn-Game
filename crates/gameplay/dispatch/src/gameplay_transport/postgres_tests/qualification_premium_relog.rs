@@ -147,6 +147,7 @@ fn scenario() -> TestResult {
                     vocation: "monk",
                     level: 8,
                     exact_level: false,
+                    near_next_level: false,
                     magic_seed: None,
                     context: policy.context.clone(),
                     xp_occurrence: id(183),

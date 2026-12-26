@@ -93,6 +93,9 @@ fn fixture_items(profile: &str) -> Option<Vec<(u32, u32)>> {
     Some(items)
 }
 
+/// A level 7 Knight one experience point short of level 8.
+const NEAR_LEVEL_EIGHT_PROFILE: &str = "knight-near-level8";
+
 fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
     match profile {
         "c05-exiva" => Some(("sorcerer", 8, true)),
@@ -126,6 +129,7 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
         "explorer" | "gem-use" => Some(("knight", 100, false)),
         "knight-underlevel" => Some(("knight", 66, false)),
         "knight-level8" => Some(("knight", 8, true)),
+        NEAR_LEVEL_EIGHT_PROFILE => Some(("knight", 7, true)),
         "death-sorcerer" => Some(("sorcerer", 25, true)),
         "levitate" => Some(("sorcerer", 12, true)),
         "magic-rope" => Some(("sorcerer", 9, true)),
@@ -1223,6 +1227,7 @@ pub(crate) fn fixture_build_spec<'a>(
         vocation,
         level,
         exact_level,
+        near_next_level: profile == NEAR_LEVEL_EIGHT_PROFILE,
         magic_seed: match profile {
             "c16c-sorcerer" => Some(4),
             // Paralyze needs a druid with magic level 18, the highest of the field runes cast.

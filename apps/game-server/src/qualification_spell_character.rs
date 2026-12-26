@@ -19,8 +19,9 @@ use crate::durability::character_progression::{
 use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::foundation::{AuthenticatedTransportRefV1, GameSessionAuthoritySnapshot};
+use oteryn_simulation_determinism::ExactI64;
 #[cfg(test)]
-use oteryn_simulation_determinism::{ExactI64, RoundingMode};
+use oteryn_simulation_determinism::RoundingMode;
 
 pub(super) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -98,6 +99,7 @@ pub(super) async fn prepare_free_sorcerer(
             vocation: "sorcerer",
             level: 8,
             exact_level: false,
+            near_next_level: false,
             context,
             xp_occurrence,
             build_occurrence,
@@ -113,6 +115,8 @@ pub(crate) struct QualificationBuildSpec<'a> {
     pub vocation: &'a str,
     pub level: u32,
     pub exact_level: bool,
+    /// One experience point short of the level after `level`.
+    pub near_next_level: bool,
     pub context: ProgressionRevisionContext<String>,
     pub xp_occurrence: [u8; 16],
     pub build_occurrence: [u8; 16],
@@ -215,6 +219,7 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
         vocation,
         level,
         exact_level,
+        near_next_level,
         context,
         xp_occurrence: _,
         build_occurrence: _,
@@ -236,12 +241,19 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
     })
     .await
     .map_err(debug)?;
-    let experience = policy
-        .thresholds
-        .iter()
-        .find(|threshold| threshold.level == level)
-        .ok_or("qualification level absent from the served progression policy")?
-        .minimum_experience;
+    let minimum_experience = |level| {
+        policy
+            .thresholds
+            .iter()
+            .find(|threshold| threshold.level == level)
+            .map(|threshold| threshold.minimum_experience)
+            .ok_or("qualification level absent from the served progression policy")
+    };
+    let experience = if near_next_level {
+        ExactI64::new(minimum_experience(level + 1)?.get() - 1)
+    } else {
+        minimum_experience(level)?
+    };
     let classed = before.vocation() != NO_VOCATION;
     let requested_vocation_present = classed && before.vocation() == vocation;
     let xp_checkpoint = if level > 1
