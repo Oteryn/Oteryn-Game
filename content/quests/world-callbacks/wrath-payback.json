@@ -131,6 +131,7 @@
       "failure_message": null,
       "effects": {
         "encounter": {
+          "busy": "The arena is already in use.",
           "minimum_level": 0,
           "players": [],
           "room_min": {
