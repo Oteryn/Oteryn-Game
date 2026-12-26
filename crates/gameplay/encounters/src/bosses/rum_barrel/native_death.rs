@@ -1,3 +1,9 @@
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/rum-barrel.json",
+    damage: (i64,i64),
+    radius: i64,
+}
+
 use oteryn_gameplay_entities::carrier::Slot;
 use oteryn_gameplay_entities::*;
 pub trait RumBarrelCarrierExt {
@@ -35,7 +41,7 @@ impl RumBarrelCarrierExt for ChannelRuntimeV1 {
         barrel: ExactActorRef,
         server_draw: i64,
     ) -> Result<RumBarrelDeathResult, CarrierError> {
-        if !(66666..=88888).contains(&server_draw) {
+        if !(FACTS.damage.0..=FACTS.damage.1).contains(&server_draw) {
             return Err(CarrierError::InvalidDamage);
         }
         let owner = self.borrow_combat_death();
@@ -58,8 +64,8 @@ impl RumBarrelCarrierExt for ChannelRuntimeV1 {
             targets
                 .try_reserve(9)
                 .map_err(|_| CarrierError::AllocationFailed)?;
-            for dx in -1..=1 {
-                for dy in -1..=1 {
+            for dx in -FACTS.radius..=FACTS.radius {
+                for dy in -FACTS.radius..=FACTS.radius {
                     let mut count = 0;
                     let mut target = None;
                     for (i, slot) in self.encounter_slots().iter().enumerate() {
@@ -87,7 +93,9 @@ impl RumBarrelCarrierExt for ChannelRuntimeV1 {
                             target_identity,
                             ..
                         } = slot
-                            && target_identity.as_ref() == b"oteryn:creature.weak_spot"
+                            && target_identity.as_ref()
+                                == crate::bosses::crystal_deaths::crystal_callbacks::WEAK_SPOT
+                                    .as_bytes()
                         {
                             target = Some(ExactActorRef(ActorRef::from_scoped_owner_parts(
                                 self.binding().runtime_scope(),
@@ -143,7 +151,8 @@ impl RumBarrelCarrierExt for ChannelRuntimeV1 {
                 let committed = self.borrow_exact_actor_commit().commit_damage(
                     *target,
                     OwnerDamageCommand {
-                        target: b"oteryn:creature.weak_spot",
+                        target: crate::bosses::crystal_deaths::crystal_callbacks::WEAK_SPOT
+                            .as_bytes(),
                         occurrence: occurrence.as_bytes(),
                         binding: binding.as_bytes(),
                         damage: server_draw,

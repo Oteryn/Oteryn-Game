@@ -123,7 +123,7 @@ impl HeraldDeathContext<'_, '_, '_> {
                 .borrow_combat_death()
                 .creature_target_identity(actor)
                 .map_err(oteryn_gameplay_encounters::bosses::crystal_deaths::crystal_death_composition::CrystalDeathCompositionError::Owner)?
-                == b"oteryn:creature.herald_of_fire";
+                == oteryn_gameplay_encounters::bosses::crystal_deaths::crystal_callbacks::HERALD.as_bytes();
             let projected = owner.project_and_dispatch(
                 &mut runtime,
                 current,

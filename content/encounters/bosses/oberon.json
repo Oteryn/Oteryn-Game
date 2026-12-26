@@ -1,0 +1,31 @@
+{
+  "oberon_key": "oteryn:creature.grand_master_oberon",
+  "oberon_lives": 3,
+  "oberon_heal_threshold_percent": 20,
+  "oberon_asking": [
+    "You appear like a worm among men!",
+    "The world will suffer for its iddle laziness!",
+    "People fall at my feet when they see me coming!",
+    "This will be the end of mortal man!",
+    "I will remove you from this plane of existence!",
+    "Dragons will soon rule this world, I am their herald!",
+    "The true virtue of chivalry are my belief!",
+    "I lead the most honourable and formidable following of knights!",
+    "ULTAH SALID'AR, ESDO LO!"
+  ],
+  "responses": [
+    "How appropriate, you look like something worms already got the better of!",
+    "Are you ever going to fight or do you prefer talking!",
+    "Even before they smell your breath?",
+    "Then let me show you the concept of mortality before it!",
+    "Too bad you barely exist at all!",
+    "Excuse me but I still do not get the message!",
+    "Dare strike up a Minnesang and you will receive your last accolade!",
+    "Then why are we fighting alone right now?",
+    "SEHWO ASIMO, TOLIDO ESD"
+  ],
+  "oberon_summons": [
+    "oteryn:creature.falcon_knight",
+    "oteryn:creature.falcon_paladin"
+  ]
+}

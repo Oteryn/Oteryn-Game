@@ -1,13 +1,23 @@
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../../content/encounters/bosses/welter-presentation.json",
+    line: Key,
+    speaker: Key,
+    egg: Key,
+    spawn: Key,
+    healing: Key,
+}
+
 // Actual source-specific ChatLine mailbox; no synthetic CHAT_INTENT or durable ledger.
 use crate::bosses::the_welter::native_owner::WelterCarrierExt;
 use crate::durability::chat_text::ChatText;
-use oteryn_gameplay_foundation::foundation::speech::{ChatPosition, SpeechMode, hears};
-pub use oteryn_gameplay_encounters::bosses::source_callbacks::callback_speech as callback;
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
-use oteryn_gameplay_foundation::foundation::ExactActorRef;
-use oteryn_gameplay_foundation::foundation::GameSessionId;
+pub use oteryn_gameplay_encounters::bosses::source_callbacks::callback_speech as callback;
 use oteryn_gameplay_entities::ChannelRuntimeV1;
 use oteryn_gameplay_entities::MovementLocalPosition;
+use oteryn_gameplay_foundation::foundation::ExactActorRef;
+use oteryn_gameplay_foundation::foundation::GameSessionId;
+use oteryn_gameplay_foundation::foundation::speech::{ChatPosition, SpeechMode, hears};
 use oteryn_protocol_oteryn::chat::{
     ChatLine, ChatSpeaker, ChatSpeechMode, ChatWireError, encode_chat_line,
 };
@@ -58,7 +68,9 @@ impl WeakSpotSpeechMailbox {
     ) -> Result<usize, WeakSpotSpeechError> {
         let (death, at) = {
             let owner = runtime.borrow_combat_death();
-            if owner.creature_target_identity(actor)? != b"oteryn:creature.weak_spot" {
+            if owner.creature_target_identity(actor)?
+                != crate::bosses::crystal_deaths::crystal_callbacks::WEAK_SPOT.as_bytes()
+            {
                 return Ok(0);
             }
             owner.projected_death(actor)?
@@ -66,7 +78,7 @@ impl WeakSpotSpeechMailbox {
         if self.delivered.contains(&actor) {
             return Ok(0);
         }
-        let text = "The weak spot of the gates crashes!";
+        let text = crate::bosses::crystal_deaths::crystal_callbacks::WEAK_SPOT_SPEECH;
         // Actual native text rules; fixed donor text cannot fail this check.
         debug_assert!(ChatText::parse(text).is_ok());
         let line = ChatLine::Local {
@@ -75,7 +87,8 @@ impl WeakSpotSpeechMailbox {
                 generation: NonZeroU64::new(death.actor_local_generation())
                     .ok_or(CarrierError::StaleActorGeneration)?,
             },
-            speaker_name: "Weak Spot".to_owned(),
+            speaker_name: crate::bosses::crystal_deaths::crystal_callbacks::WEAK_SPOT_NAME
+                .to_owned(),
             mode: ChatSpeechMode::Say,
             text: text.to_owned(),
             position: ActorPosition {
@@ -412,7 +425,7 @@ impl WeakSpotSpeechMailbox {
             return Ok(None);
         }
         let at = result.caster_position;
-        let text = "<the welter devours his spawn and heals himself>";
+        let text = FACTS.line;
         debug_assert!(ChatText::parse(text).is_ok());
         let line = ChatLine::Local {
             speaker: ChatSpeaker {
@@ -423,7 +436,7 @@ impl WeakSpotSpeechMailbox {
                     ),
                 )?,
             },
-            speaker_name: "The Welter".to_owned(),
+            speaker_name: FACTS.speaker.to_owned(),
             mode: ChatSpeechMode::Say,
             text: text.to_owned(),
             position: ActorPosition {
@@ -501,8 +514,12 @@ impl WeakSpotSpeechMailbox {
             self.welter_delivered.push((caster, sequence))
         }
         let prey_asset = match prey {
-            oteryn_gameplay_encounters::bosses::the_welter::native_owner::WelterPrey::Egg => "canary.appearance:effect/hitbypoison",
-            oteryn_gameplay_encounters::bosses::the_welter::native_owner::WelterPrey::Spawn => "canary.appearance:effect/drawblood",
+            oteryn_gameplay_encounters::bosses::the_welter::native_owner::WelterPrey::Egg => {
+                FACTS.egg
+            }
+            oteryn_gameplay_encounters::bosses::the_welter::native_owner::WelterPrey::Spawn => {
+                FACTS.spawn
+            }
         };
         Ok(Some((
             added,
@@ -513,7 +530,7 @@ impl WeakSpotSpeechMailbox {
                 },
                 WelterVisualCue {
                     at,
-                    asset_binding: "canary.appearance:effect/magic_blue",
+                    asset_binding: FACTS.healing,
                 },
             ],
         )))
