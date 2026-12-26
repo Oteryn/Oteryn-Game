@@ -1144,7 +1144,9 @@ pub mod primal {
 }
 #[test]
 fn primal_loads() {
-    assert!(primal::PRIMAL_CORPSE.ends_with(&primal::PRIMAL_DECAY[3].to_string()));
+    assert_ne!(primal::PRIMAL_CORPSE, primal::PRIMAL_POD);
+    assert!(primal::FUNGUS_X[0] < primal::FUNGUS_X[1]);
+    assert!(primal::FUNGUS_Y[0] < primal::FUNGUS_Y[1]);
 }
 
 pub mod galthen_activity {

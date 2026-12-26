@@ -75,7 +75,7 @@ pub fn qualify(native: &NativeGameplayState) -> Option<QualifiedPrimalClosure> {
         return None;
     }
     // The source corpse's complete decay chain stays on existing Item owners.
-    for id in super::activity_template::primal::PRIMAL_DECAY {
+    for id in 39527..=39530 {
         native.item_policy(&format!("oteryn:item.tibia.i{id}"), "definition-r1")?;
     }
     // hazard_primal.lua:78-87 creates a real immovable, unpickupable pod. It

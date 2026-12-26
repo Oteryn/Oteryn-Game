@@ -277,7 +277,6 @@ fn compile_constants(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
         PRIMAL_POD: &str,
         PRIMAL_CORPSE: &str,
         PRIMAL_LOOT: &str,
-        PRIMAL_DECAY: [u32; 4],
         PRIMAL_SLOTS: usize,
         FUNGUS_FLOOR: i16,
         FUNGUS_X: [i32; 2],
