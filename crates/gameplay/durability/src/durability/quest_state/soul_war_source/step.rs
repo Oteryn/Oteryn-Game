@@ -37,11 +37,11 @@ fn loads_spite_fire() {
 }
 
 impl SourceStepKind {
-    pub const fn item_key(self) -> &'static str {
+    pub fn item_key(self) -> &'static str {
         match self {
-            Self::Remorse => "oteryn:item.tibia.i33792",
-            Self::SpiteFire => "oteryn:item.tibia.i33877",
-            Self::Energy => "oteryn:item.tibia.i34005",
+            Self::Remorse => SOUL_RULES.remorse,
+            Self::SpiteFire => SOUL_RULES.spite_fire,
+            Self::Energy => SOUL_RULES.energy,
         }
     }
     fn transition(self) -> String {
@@ -139,9 +139,9 @@ impl SoulWarSourceStep {
             return None;
         }
         let kind = match selected_item.definition.production_key.as_str() {
-            "oteryn:item.tibia.i33792" => SourceStepKind::Remorse,
-            "oteryn:item.tibia.i33877" => SourceStepKind::SpiteFire,
-            "oteryn:item.tibia.i34005" => SourceStepKind::Energy,
+            key if key == SOUL_RULES.remorse => SourceStepKind::Remorse,
+            key if key == SOUL_RULES.spite_fire => SourceStepKind::SpiteFire,
+            key if key == SOUL_RULES.energy => SourceStepKind::Energy,
             _ => return None,
         };
         // Crystal soul_war_mechanics.lua:476-478 registers this callback
@@ -632,3 +632,33 @@ mod tests {
 #[path = "step/standing_read.rs"]
 mod standing_read;
 pub use standing_read::PreparedSpiteStep;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct SoulRules {
+    pub(in crate::durability) remorse: &'static str,
+    pub(in crate::durability) spite_fire: &'static str,
+    pub(in crate::durability) energy: &'static str,
+    pub(in crate::durability) weeping: &'static str,
+    pub(in crate::durability) dead_aspect: &'static str,
+    pub(in crate::durability) remains: &'static str,
+    pub(in crate::durability) sorrow: &'static str,
+    pub(in crate::durability) essence: &'static str,
+    pub(in crate::durability) sanity: &'static str,
+    pub(in crate::durability) target: &'static str,
+    pub(in crate::durability) encounter: &'static str,
+    pub(in crate::durability) hatred_forms: [&'static str; 4],
+    pub(in crate::durability) bosses: [&'static str; 6],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static SOUL_RULES: std::sync::LazyLock<SoulRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../../content/quests/soul-war-actions.json"))
+        .expect("invalid quests/soul-war-actions.json")
+});
+
+#[test]
+fn loads_soul_rules() {
+    assert!(SOUL_RULES.bosses.iter().all(|key| key.starts_with("oteryn:boss.")) && SOUL_RULES.hatred_forms.iter().all(|key| key.starts_with("oteryn:creature.")));
+}

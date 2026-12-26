@@ -1,4 +1,5 @@
 //! Closed source Item family; current target/Quest/room proof belongs to its fused caller.
+use crate::durability::quest_state::soul_war_source::step::SOUL_RULES;
 use super::*;
 pub const SOURCE_USE_CAUSE: u32 = 5;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,9 +13,9 @@ pub fn source_use(definition: &TypedDefinitionRef) -> Option<SourceUse> {
         return None;
     }
     Some(match definition.production_key.as_str() {
-        "oteryn:item.tibia.i33793" => SourceUse::Sorrow,
-        "oteryn:item.tibia.i33891" => SourceUse::MortalEssence,
-        "oteryn:item.tibia.i33950" => SourceUse::CleansedSanity,
+        key if key == SOUL_RULES.sorrow => SourceUse::Sorrow,
+        key if key == SOUL_RULES.essence => SourceUse::MortalEssence,
+        key if key == SOUL_RULES.sanity => SourceUse::CleansedSanity,
         _ => return None,
     })
 }
@@ -197,13 +198,7 @@ impl QualifiedSoulWarUseTarget {
                 creature_registered
                     && creature_definition.as_ref().is_some_and(|definition| {
                         definition.revision_ref == "definition-r1"
-                            && matches!(
-                                definition.production_key.as_str(),
-                                "oteryn:creature.ashes_of_burning_hatred"
-                                    | "oteryn:creature.spark_of_burning_hatred"
-                                    | "oteryn:creature.flame_of_burning_hatred"
-                                    | "oteryn:creature.blaze_of_burning_hatred"
-                            )
+                            && SOUL_RULES.hatred_forms.contains(&definition.production_key.as_str())
                     })
             }
             (
@@ -211,7 +206,7 @@ impl QualifiedSoulWarUseTarget {
                 SelectedSoulWarUseTarget::Item { definition, .. },
             ) => {
                 definition.family == "Item"
-                    && definition.production_key == "oteryn:item.tibia.i33890"
+                    && definition.production_key == SOUL_RULES.target
                     && definition.revision_ref == "definition-r1"
                     && index
                         .definition_ref(

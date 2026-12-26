@@ -1,4 +1,5 @@
 //! Fixed source Soul War recipes and all-roster Quest checks under current authority.
+use crate::durability::quest_state::soul_war_source::step::SOUL_RULES;
 use super::*;
 impl ActivityHandoffOwner {
     pub async fn activate_soul_war_boss_catalogue(
@@ -76,15 +77,7 @@ impl ActivityHandoffOwner {
 use oteryn_gameplay_quests::quest::soul_war::SoulWarState;
 
 pub(super) fn is_soul_war(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:boss.goshnar_s_malice"
-            | "oteryn:boss.goshnar_s_spite"
-            | "oteryn:boss.goshnar_s_greed"
-            | "oteryn:boss.goshnar_s_hatred"
-            | "oteryn:boss.goshnar_s_cruelty"
-            | "oteryn:boss.goshnar_s_megalomania"
-    )
+    SOUL_RULES.bosses.contains(&key)
 }
 
 /// entry::enter_in_transaction already holds ALL source sessions, Character roots,
@@ -118,7 +111,7 @@ pub(super) async fn validate_entry(
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let state = state.expired(now / 1000);
         if !state.access()
-            || (r.activity_key == "oteryn:boss.goshnar_s_megalomania" && !state.chain_ready())
+            || (r.activity_key == SOUL_RULES.bosses[5] && !state.chain_ready())
         {
             return Ok(false);
         }

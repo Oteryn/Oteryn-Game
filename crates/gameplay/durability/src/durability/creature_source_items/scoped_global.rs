@@ -1,4 +1,5 @@
 //! A registered GlobalEvent has a real scoped identity and no Creature actor.
+use crate::durability::quest_state::soul_war_source::step::SOUL_RULES;
 use super::*;
 use crate::foundation::{RuntimeScopeRefV1, RuntimeWorkStamp};
 
@@ -243,16 +244,16 @@ impl<'a> ScopedGroundCauseRef<'a> {
                     && c.activation != 0
                     && c.identity.stamp.generation().get() == c.identity.ownership_generation
                     && c.definition.family == "Encounter"
-                    && c.definition.production_key == "oteryn:encounter.soul_war_taint_zones"
+                    && c.definition.production_key == SOUL_RULES.encounter
                     && c.definition.revision_ref == "definition-r1"
                     && c.source_items.len() == 1
                     && c.source_items[0].family == "Item"
-                    && c.source_items[0].production_key == "oteryn:item.tibia.i33877"
+                    && c.source_items[0].production_key == SOUL_RULES.spite_fire
                     && c.source_items[0].revision_ref == "definition-r1"
             }
             Self::SourceStep(c) => {
                 c.definition.family == "Encounter"
-                    && c.definition.production_key == "oteryn:encounter.soul_war_taint_zones"
+                    && c.definition.production_key == SOUL_RULES.encounter
                     && c.definition.revision_ref == "definition-r1"
                     && c.source_items.len() == 1
                     && super::source_step::SourceGroundStepKind::from_definition(&c.source_items[0])
@@ -273,7 +274,7 @@ impl<'a> ScopedGroundCauseRef<'a> {
                                 && fence.scope_ownership_generation.get() == c.generation
                         }
                         super::source_step::SourceGroundSubject::Creature(policy) => {
-                            c.source_items[0].production_key == "oteryn:item.tibia.i33949"
+                            c.source_items[0].production_key == SOUL_RULES.dead_aspect
                                 && policy.definition_key.starts_with("oteryn:creature.")
                                 && !policy.definition_revision.is_empty()
                         }
