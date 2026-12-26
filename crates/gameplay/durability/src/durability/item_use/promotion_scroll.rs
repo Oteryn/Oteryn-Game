@@ -9,7 +9,7 @@ use oteryn_gameplay_progression::wheel::WHEEL_LEVEL_OFFSET;
 pub(in crate::durability) const PROMOTION_SCROLL_CAUSE: u32 = 3358;
 
 #[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'static"))]
 struct PromotionScrolls {
     points: [(&'static str, std::num::NonZeroU32); 5],
 }
