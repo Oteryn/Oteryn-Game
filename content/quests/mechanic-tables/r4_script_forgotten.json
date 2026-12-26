@@ -397,7 +397,31 @@
       "on": {
         "callback": "oteryn:quest-callback/questpc7-forgotten-replica-diamond"
       },
-      "require": [],
+      "require": [
+        {
+          "check": {
+            "any": [
+              {
+                "object": {
+                  "position": {
+                    "x": 32792,
+                    "y": 32820,
+                    "floor": -13
+                  },
+                  "appearance": 9126
+                }
+              },
+              {
+                "unlocked": {
+                  "lock": "forgotten-knowledge/replica-diamond",
+                  "scope": "shared"
+                }
+              }
+            ]
+          },
+          "say": "seems that the mechanism still active."
+        }
+      ],
       "then": [
         {
           "after_ms": 0,
@@ -435,6 +459,27 @@
                   }
                 },
                 "effect": 3
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.iron_servant_replica"
+                ],
+                "area": {
+                  "from": {
+                    "x": 32752,
+                    "y": 32811,
+                    "floor": -13
+                  },
+                  "to": {
+                    "x": 32878,
+                    "y": 32937,
+                    "floor": -13
+                  }
+                },
+                "effect": 3,
+                "percent": 40
               }
             },
             {
@@ -498,82 +543,34 @@
           ]
         },
         {
-          "do": [
-            {
-              "remove_creatures": {
-                "creatures": [
-                  "oteryn:creature.iron_servant_replica"
-                ],
-                "area": {
-                  "from": {
-                    "x": 32752,
-                    "y": 32811,
-                    "floor": -13
-                  },
-                  "to": {
-                    "x": 32878,
-                    "y": 32937,
-                    "floor": -13
-                  }
-                },
-                "effect": 3
-              }
-            }
-          ],
+          "after_ms": 599000,
           "only_if": [
             {
               "check": {
-                "creatures": {
-                  "creatures": [
-                    "oteryn:creature.iron_servant_replica"
-                  ],
-                  "area": {
-                    "from": {
-                      "x": 32752,
-                      "y": 32811,
-                      "floor": -13
-                    },
-                    "to": {
-                      "x": 32878,
-                      "y": 32937,
-                      "floor": -13
-                    }
+                "object": {
+                  "position": {
+                    "x": 32815,
+                    "y": 32870,
+                    "floor": -13
                   },
-                  "at_least": 1
+                  "appearance": 10840
                 }
               }
-            },
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
             {
-              "check": {
-                "creatures": {
-                  "creatures": [
-                    "oteryn:creature.iron_servant_replica"
-                  ],
-                  "area": {
-                    "from": {
-                      "x": 32752,
-                      "y": 32811,
-                      "floor": -13
-                    },
-                    "to": {
-                      "x": 32878,
-                      "y": 32937,
-                      "floor": -13
-                    }
-                  },
-                  "at_least": 2
-                }
-              },
-              "not": true
-            },
-            {
-              "check": {
-                "roll": {
-                  "from": 1,
-                  "to": 40,
-                  "of": 100,
-                  "die": 0
-                }
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32815,
+                    "y": 32870,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
               }
             }
           ]
@@ -610,6 +607,27 @@
                   }
                 },
                 "effect": 3
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.iron_servant_replica"
+                ],
+                "area": {
+                  "from": {
+                    "x": 32752,
+                    "y": 32811,
+                    "floor": -13
+                  },
+                  "to": {
+                    "x": 32878,
+                    "y": 32937,
+                    "floor": -13
+                  }
+                },
+                "effect": 3,
+                "percent": 40
               }
             }
           ]
@@ -657,137 +675,6 @@
               }
             }
           ]
-        },
-        {
-          "after_ms": 600000,
-          "only_if": [
-            {
-              "check": {
-                "unlocked": {
-                  "lock": "forgotten-knowledge/replica-diamond",
-                  "scope": "shared"
-                }
-              }
-            },
-            {
-              "check": {
-                "object": {
-                  "position": {
-                    "x": 32815,
-                    "y": 32870,
-                    "floor": -13
-                  },
-                  "appearance": 10840
-                }
-              }
-            }
-          ],
-          "otherwise": "skip",
-          "do": [
-            {
-              "effect": {
-                "effect": 3,
-                "positions": [
-                  {
-                    "x": 32815,
-                    "y": 32870,
-                    "floor": -13
-                  }
-                ],
-                "on_player": false
-              }
-            }
-          ]
-        },
-        {
-          "do": [
-            {
-              "remove_creatures": {
-                "creatures": [
-                  "oteryn:creature.iron_servant_replica"
-                ],
-                "area": {
-                  "from": {
-                    "x": 32752,
-                    "y": 32811,
-                    "floor": -13
-                  },
-                  "to": {
-                    "x": 32878,
-                    "y": 32937,
-                    "floor": -13
-                  }
-                },
-                "effect": 3
-              }
-            }
-          ],
-          "after_ms": 600000,
-          "only_if": [
-            {
-              "check": {
-                "unlocked": {
-                  "lock": "forgotten-knowledge/replica-diamond",
-                  "scope": "shared"
-                }
-              }
-            },
-            {
-              "check": {
-                "creatures": {
-                  "creatures": [
-                    "oteryn:creature.iron_servant_replica"
-                  ],
-                  "area": {
-                    "from": {
-                      "x": 32752,
-                      "y": 32811,
-                      "floor": -13
-                    },
-                    "to": {
-                      "x": 32878,
-                      "y": 32937,
-                      "floor": -13
-                    }
-                  },
-                  "at_least": 1
-                }
-              }
-            },
-            {
-              "check": {
-                "creatures": {
-                  "creatures": [
-                    "oteryn:creature.iron_servant_replica"
-                  ],
-                  "area": {
-                    "from": {
-                      "x": 32752,
-                      "y": 32811,
-                      "floor": -13
-                    },
-                    "to": {
-                      "x": 32878,
-                      "y": 32937,
-                      "floor": -13
-                    }
-                  },
-                  "at_least": 2
-                }
-              },
-              "not": true
-            },
-            {
-              "check": {
-                "roll": {
-                  "from": 1,
-                  "to": 40,
-                  "of": 100,
-                  "die": 1
-                }
-              }
-            }
-          ]
         }
       ],
       "sources": [
@@ -803,7 +690,31 @@
       "on": {
         "callback": "oteryn:quest-callback/questpc7-forgotten-replica-golden"
       },
-      "require": [],
+      "require": [
+        {
+          "check": {
+            "any": [
+              {
+                "object": {
+                  "position": {
+                    "x": 32840,
+                    "y": 32820,
+                    "floor": -13
+                  },
+                  "appearance": 9126
+                }
+              },
+              {
+                "unlocked": {
+                  "lock": "forgotten-knowledge/replica-golden",
+                  "scope": "shared"
+                }
+              }
+            ]
+          },
+          "say": "seems that the mechanism still active."
+        }
+      ],
       "then": [
         {
           "after_ms": 0,
@@ -841,6 +752,27 @@
                   }
                 },
                 "effect": 3
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.iron_servant_replica"
+                ],
+                "area": {
+                  "from": {
+                    "x": 32752,
+                    "y": 32811,
+                    "floor": -13
+                  },
+                  "to": {
+                    "x": 32878,
+                    "y": 32937,
+                    "floor": -13
+                  }
+                },
+                "effect": 3,
+                "percent": 40
               }
             },
             {
@@ -904,82 +836,34 @@
           ]
         },
         {
-          "do": [
-            {
-              "remove_creatures": {
-                "creatures": [
-                  "oteryn:creature.iron_servant_replica"
-                ],
-                "area": {
-                  "from": {
-                    "x": 32752,
-                    "y": 32811,
-                    "floor": -13
-                  },
-                  "to": {
-                    "x": 32878,
-                    "y": 32937,
-                    "floor": -13
-                  }
-                },
-                "effect": 3
-              }
-            }
-          ],
+          "after_ms": 599000,
           "only_if": [
             {
               "check": {
-                "creatures": {
-                  "creatures": [
-                    "oteryn:creature.iron_servant_replica"
-                  ],
-                  "area": {
-                    "from": {
-                      "x": 32752,
-                      "y": 32811,
-                      "floor": -13
-                    },
-                    "to": {
-                      "x": 32878,
-                      "y": 32937,
-                      "floor": -13
-                    }
+                "object": {
+                  "position": {
+                    "x": 32815,
+                    "y": 32870,
+                    "floor": -13
                   },
-                  "at_least": 1
+                  "appearance": 10840
                 }
               }
-            },
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
             {
-              "check": {
-                "creatures": {
-                  "creatures": [
-                    "oteryn:creature.iron_servant_replica"
-                  ],
-                  "area": {
-                    "from": {
-                      "x": 32752,
-                      "y": 32811,
-                      "floor": -13
-                    },
-                    "to": {
-                      "x": 32878,
-                      "y": 32937,
-                      "floor": -13
-                    }
-                  },
-                  "at_least": 2
-                }
-              },
-              "not": true
-            },
-            {
-              "check": {
-                "roll": {
-                  "from": 1,
-                  "to": 40,
-                  "of": 100,
-                  "die": 0
-                }
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32815,
+                    "y": 32870,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
               }
             }
           ]
@@ -1016,6 +900,27 @@
                   }
                 },
                 "effect": 3
+              }
+            },
+            {
+              "remove_creatures": {
+                "creatures": [
+                  "oteryn:creature.iron_servant_replica"
+                ],
+                "area": {
+                  "from": {
+                    "x": 32752,
+                    "y": 32811,
+                    "floor": -13
+                  },
+                  "to": {
+                    "x": 32878,
+                    "y": 32937,
+                    "floor": -13
+                  }
+                },
+                "effect": 3,
+                "percent": 40
               }
             }
           ]
@@ -1060,137 +965,6 @@
                   }
                 },
                 "effect": 3
-              }
-            }
-          ]
-        },
-        {
-          "after_ms": 600000,
-          "only_if": [
-            {
-              "check": {
-                "unlocked": {
-                  "lock": "forgotten-knowledge/replica-golden",
-                  "scope": "shared"
-                }
-              }
-            },
-            {
-              "check": {
-                "object": {
-                  "position": {
-                    "x": 32815,
-                    "y": 32870,
-                    "floor": -13
-                  },
-                  "appearance": 10840
-                }
-              }
-            }
-          ],
-          "otherwise": "skip",
-          "do": [
-            {
-              "effect": {
-                "effect": 3,
-                "positions": [
-                  {
-                    "x": 32815,
-                    "y": 32870,
-                    "floor": -13
-                  }
-                ],
-                "on_player": false
-              }
-            }
-          ]
-        },
-        {
-          "do": [
-            {
-              "remove_creatures": {
-                "creatures": [
-                  "oteryn:creature.iron_servant_replica"
-                ],
-                "area": {
-                  "from": {
-                    "x": 32752,
-                    "y": 32811,
-                    "floor": -13
-                  },
-                  "to": {
-                    "x": 32878,
-                    "y": 32937,
-                    "floor": -13
-                  }
-                },
-                "effect": 3
-              }
-            }
-          ],
-          "after_ms": 600000,
-          "only_if": [
-            {
-              "check": {
-                "unlocked": {
-                  "lock": "forgotten-knowledge/replica-golden",
-                  "scope": "shared"
-                }
-              }
-            },
-            {
-              "check": {
-                "creatures": {
-                  "creatures": [
-                    "oteryn:creature.iron_servant_replica"
-                  ],
-                  "area": {
-                    "from": {
-                      "x": 32752,
-                      "y": 32811,
-                      "floor": -13
-                    },
-                    "to": {
-                      "x": 32878,
-                      "y": 32937,
-                      "floor": -13
-                    }
-                  },
-                  "at_least": 1
-                }
-              }
-            },
-            {
-              "check": {
-                "creatures": {
-                  "creatures": [
-                    "oteryn:creature.iron_servant_replica"
-                  ],
-                  "area": {
-                    "from": {
-                      "x": 32752,
-                      "y": 32811,
-                      "floor": -13
-                    },
-                    "to": {
-                      "x": 32878,
-                      "y": 32937,
-                      "floor": -13
-                    }
-                  },
-                  "at_least": 2
-                }
-              },
-              "not": true
-            },
-            {
-              "check": {
-                "roll": {
-                  "from": 1,
-                  "to": 40,
-                  "of": 100,
-                  "die": 1
-                }
               }
             }
           ]
@@ -1255,6 +1029,63 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2410-2411",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67",
         "content/quests/native-death-bindings/r4_forgotten_knowledge.json:5-18"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/forgotten-knowledge/soulcatcher-summon",
+      "on": {
+        "hurt": {
+          "creatures": [
+            "oteryn:creature.soulcatcher"
+          ],
+          "area": {
+            "from": {
+              "x": 33348,
+              "y": 31172,
+              "floor": -10
+            },
+            "to": {
+              "x": 33368,
+              "y": 31190,
+              "floor": -10
+            }
+          },
+          "at_most_health": 49999
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "roll": {
+              "from": 1,
+              "to": 15,
+              "of": 100
+            }
+          }
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.corrupted_soul",
+                "positions": [
+                  {
+                    "x": 33358,
+                    "y": 31187,
+                    "floor": -10
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:1-14"
       ]
     },
     {
@@ -1403,7 +1234,29 @@
           }
         }
       },
-      "require": [],
+      "require": [
+        {
+          "check": {
+            "any": [
+              {
+                "object": {
+                  "appearance": 23726
+                }
+              },
+              {
+                "object": {
+                  "appearance": 23727
+                }
+              },
+              {
+                "object": {
+                  "appearance": 23728
+                }
+              }
+            ]
+          }
+        }
+      ],
       "then": [
         {
           "do": [
@@ -1420,6 +1273,26 @@
               }
             }
           ]
+        },
+        {
+          "do": [
+            {
+              "remove": {
+                "appearance": 23726
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23727
+              }
+            },
+            {
+              "remove": {
+                "appearance": 23728
+              }
+            }
+          ],
+          "after_ms": 30000
         }
       ],
       "sources": [
@@ -1430,2092 +1303,88 @@
     },
     {
       "kind": "quest_script",
-      "key": "oteryn:quest-script/forgotten-knowledge/zyrtarch-step-1",
+      "key": "oteryn:quest-script/forgotten-knowledge/vortex-create",
       "on": {
-        "creature_step": {
+        "death": {
           "creatures": [
-            "oteryn:creature.dragonking_zyrtarch"
+            "oteryn:creature.corrupted_soul"
           ],
-          "positions": [
-            {
+          "area": {
+            "from": {
               "x": 33348,
               "y": 31172,
               "floor": -10
             },
-            {
-              "x": 33348,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33348,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33348,
+            "to": {
+              "x": 33368,
               "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33349,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33350,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33351,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33352,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33353,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33354,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33355,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33356,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33357,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31181,
               "floor": -10
             }
-          ],
-          "appearance": 23728
+          }
         }
       },
-      "require": [],
+      "require": [
+        {
+          "check": {
+            "any": [
+              {
+                "object": {
+                  "appearance": 23726
+                }
+              },
+              {
+                "object": {
+                  "appearance": 23727
+                }
+              },
+              {
+                "object": {
+                  "appearance": 23728
+                }
+              }
+            ]
+          },
+          "not": true
+        }
+      ],
       "then": [
         {
           "do": [
             {
-              "remove": {
-                "appearance": 23912
+              "place": {
+                "appearance": 23726
               }
-            }
-          ],
-          "after_ms": 15000
-        },
-        {
-          "do": [
-            {
-              "remove_creatures": {
-                "creatures": [
-                  "oteryn:creature.dragonking_zyrtarch"
-                ],
-                "area": {
-                  "from": {
-                    "x": 33359,
-                    "y": 31182,
-                    "floor": -12
-                  },
-                  "to": {
-                    "x": 33359,
-                    "y": 31182,
-                    "floor": -12
-                  }
-                },
-                "limit": 1
-              }
-            }
-          ],
-          "after_ms": 30000,
-          "only_if": [
-            {
-              "check": {
-                "creatures": {
-                  "creatures": [
-                    "oteryn:creature.soul_of_dragonking_zyrtarch"
-                  ],
-                  "area": {
-                    "from": {
-                      "x": 33343,
-                      "y": 31168,
-                      "floor": -11
-                    },
-                    "to": {
-                      "x": 33373,
-                      "y": 31198,
-                      "floor": -11
-                    }
-                  },
-                  "at_least": 1
-                }
-              },
-              "not": true
             }
           ]
         }
       ],
       "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_corrupted_soul.lua:1-29",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_dragonking_zyrtarch.lua:48-56",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_dragonking_vortex.lua:1-15",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_dragonking_vortex.lua:32-60"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:3-8"
       ]
     },
     {
       "kind": "quest_script",
-      "key": "oteryn:quest-script/forgotten-knowledge/zyrtarch-step-2",
+      "key": "oteryn:quest-script/forgotten-knowledge/zyrtarch-step",
       "on": {
         "creature_step": {
           "creatures": [
             "oteryn:creature.dragonking_zyrtarch"
           ],
-          "positions": [
-            {
-              "x": 33358,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33358,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33359,
+          "appearance": 23728,
+          "area": {
+            "from": {
+              "x": 33348,
               "y": 31172,
               "floor": -10
             },
-            {
-              "x": 33359,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33359,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33360,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33361,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33362,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33363,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33364,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33365,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33366,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31189,
-              "floor": -10
-            },
-            {
-              "x": 33367,
-              "y": 31190,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31172,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31173,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31174,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31175,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31176,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31177,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31178,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31179,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31180,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31181,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31182,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31183,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31184,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31185,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31186,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31187,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31188,
-              "floor": -10
-            },
-            {
-              "x": 33368,
-              "y": 31189,
-              "floor": -10
-            },
-            {
+            "to": {
               "x": 33368,
               "y": 31190,
               "floor": -10
             }
-          ],
-          "appearance": 23728
+          }
         }
       },
       "require": [],
