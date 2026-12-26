@@ -245,5 +245,5 @@ fn daily_boost_real_kill_xp_loot_and_unselected_race_postgres() -> TestResult {
     })
 }
 
-#[path = "kill_reward_postgres_fixture/summer_settlement.rs"]
+#[path = "../kill_reward_postgres_fixture/summer_settlement.rs"]
 mod summer_settlement;
