@@ -179,6 +179,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 item,
                 vocation,
                 command: cause,
+                wire: &wire,
                 now_us,
             };
             match (Registry::offer_item(&states, &runtime, &offer), start) {
@@ -240,7 +241,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.settle_fight_item(cause, committed).await;
                 answer(result.disposition)
             }
-            // The claim stays: the repeated command finds out whether the item is gone.
+            // The claim stays: the repeated command or the player's next turn finds out
+            // whether the item is gone.
             Err(DurabilityError::CommitOutcomeUnknown) => Err(()),
             Ok(None) => {
                 self.settle_fight_item(cause, false).await;
@@ -334,6 +336,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         (!pointed.wanted.is_empty()).then_some(pointed)
+    }
+
+    /// Settle the item uses of this session whose durable answer was lost: a receipt says that
+    /// the item is gone, and then its rules still run. A busy database is asked again later.
+    pub(in crate::gameplay_transport) async fn settle_fight_items(&self, session: GameSessionId) {
+        let overdue = {
+            let states = self.states.spell_states.lock().await;
+            states
+                .encounter_phases
+                .overdue_claims(session, self.owner_now().get())
+        };
+        if overdue.is_empty() {
+            return;
+        }
+        let Ok(fence) = self.source_boss_fence(session).await else {
+            return;
+        };
+        for (command, wire) in overdue {
+            let receipt = self
+                .root
+                .read_consume_transform_receipt(self.character, fence.item_fence(), command, wire)
+                .await;
+            if let Ok(receipt) = receipt {
+                let taken =
+                    receipt.is_some_and(|it| it.recipe.as_deref() == Some(ENCOUNTER_ITEM_RECIPE));
+                self.settle_fight_item(command, taken).await;
+            }
+        }
     }
 
     async fn settle_fight_item(&self, command: CommandRef, taken: bool) {

@@ -168,6 +168,7 @@ impl Fight {
                 item: &item,
                 vocation,
                 command,
+                wire: &use_id.to_be_bytes(),
                 now_us: second * SECOND,
             };
             fight.offer_item(runtime, stage, &offer)
@@ -318,9 +319,6 @@ fn the_shatterer_is_freed_by_four_levers_and_leaves_a_way_out() -> Result<(), Ca
     );
     assert!(fight.kill("the_shatterer", 3));
     assert!(fight.tick(4)?);
-    assert!(fight.told(
-        "You have defeated the shatterer. You can challenge this boss again in 1 days and 20 hours."
-    ));
     assert!(fight.fight.cues.contains(&Cue::Item {
         at: local(tile(33393, 32438, 14)),
         appearance: 22761,

@@ -3,6 +3,9 @@ use super::super::stage::fixture::{Room, arena, at, damage, health, is, spawn, w
 use super::*;
 use serde_json::{Value, json};
 
+#[path = "boss_room_gap_tests.rs"]
+mod gaps;
+
 const BOSS: &str = "oteryn:creature.boss";
 const FORM: &str = "oteryn:creature.other_form";
 const ADD: &str = "oteryn:creature.add";
