@@ -1,4 +1,5 @@
 //! World-wide ordered Use with Channel-bound command receipts.
+use crate::durability::world_event::changes::variants::WORLD_CHANGES;
 use super::*;
 use crate::durability::character_progression::assert_item_only_fence;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -13,12 +14,13 @@ struct Event {
     achievement: Option<(&'static str, u32)>,
 }
 
-const MUMMY: Event = Event {
-    key: mummy::KEY,
-    rules: mummy::RULES,
-    // Pinned BR walkthrough: fifty destroyed jars earn Fearless.
-    achievement: Some(("oteryn:achievement/fearless", 50)),
-};
+fn mummy_event() -> Event {
+    Event {
+        key: mummy::KEY,
+        rules: mummy::RULES,
+        achievement: Some((WORLD_CHANGES.fearless, WORLD_CHANGES.jars)),
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Scope {
@@ -216,7 +218,7 @@ pub(super) async fn projection(
     scope: RuntimeScopeRefV1,
     epoch: u64,
 ) -> Result<State, DurabilityError> {
-    let scope = Scope::channel(scope, epoch, MUMMY).ok_or(DurabilityError::InvalidStoredState)?;
+    let scope = Scope::channel(scope, epoch, mummy_event()).ok_or(DurabilityError::InvalidStoredState)?;
     let value: Option<Json<State>> = sqlx::query_scalar(
         "SELECT state FROM game_world_change_ordered_use WHERE world_id=encode($1,'hex')::uuid
         AND change_key=$2 AND reset_epoch=$3::text::numeric FOR SHARE",
@@ -250,7 +252,7 @@ impl DurabilityRoot {
         command: CommandRef,
         step: u8,
     ) -> Result<Option<Outcome>, DurabilityError> {
-        let Some(scope) = Scope::channel(fence.runtime_scope, epoch, MUMMY) else {
+        let Some(scope) = Scope::channel(fence.runtime_scope, epoch, mummy_event()) else {
             return Ok(None);
         };
         if command.game_session_id() != fence.game_session_id || step >= mummy::RULES.steps {
@@ -297,7 +299,7 @@ impl DurabilityRoot {
         command: CommandRef,
         step: u8,
     ) -> Result<Option<Outcome>, DurabilityError> {
-        let Some(scope) = Scope::channel(runtime_scope, epoch, MUMMY) else {
+        let Some(scope) = Scope::channel(runtime_scope, epoch, mummy_event()) else {
             return Ok(None);
         };
         let recovery = authority
@@ -326,7 +328,7 @@ impl DurabilityRoot {
         generation: ScopeOwnershipGeneration,
         death: MummyDeath,
     ) -> Result<(), DurabilityError> {
-        let Some(scope) = Scope::channel(runtime_scope, death.epoch, MUMMY) else {
+        let Some(scope) = Scope::channel(runtime_scope, death.epoch, mummy_event()) else {
             return Ok(());
         };
         let recovery = authority

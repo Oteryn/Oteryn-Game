@@ -11,10 +11,6 @@ use crate::foundation::{
 use oteryn_gameplay_world_change::recipes::Position;
 
 pub const SPIDER_BOSS: &str = "oteryn:creature.mamma_longlegs";
-// Tibia Fandom archive: Warpath Mini World Change/Spoiler, revision 2022-07-31.
-const WARPATH_COOLDOWN_MS: i64 = 24 * 60 * 60 * 1000;
-// Tibia Fandom archive: Spider Nest Mini World Change/Spoiler, revision 2021-10-04.
-const SPIDER_LIFETIME_KILLS: i64 = 3;
 
 #[derive(Clone, Copy)]
 pub struct PassageStep {
@@ -189,12 +185,12 @@ async fn record_entry(
             // An eligible attempt still restarts the authored cooldown window.
             sqlx::query("INSERT INTO game_daily_variant_warpath VALUES(encode($1,'hex')::uuid,$2) ON CONFLICT(character_id) DO UPDATE SET last_entry_attempt_ms=greatest(game_daily_variant_warpath.last_entry_attempt_ms,excluded.last_entry_attempt_ms)")
                 .bind(character).bind(now).execute(&mut **tx).await?;
-            previous.is_none_or(|previous| now.saturating_sub(previous) >= WARPATH_COOLDOWN_MS)
+            previous.is_none_or(|previous| now.saturating_sub(previous) >= WORLD_CHANGES.warpath_ms)
         }
         "spider_nest" => {
             let deaths: i64 = sqlx::query_scalar("SELECT coalesce(sum(deaths),0)::bigint FROM game_daily_variant_spider_progress WHERE character_id=encode($1,'hex')::uuid")
                 .bind(character).fetch_one(&mut **tx).await?;
-            if deaths >= SPIDER_LIFETIME_KILLS {
+            if deaths >= WORLD_CHANGES.spider_kills {
                 false
             } else {
                 sqlx::query("INSERT INTO game_daily_variant_spider_progress(world_id,reset_epoch,character_id,visits) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,1) ON CONFLICT(character_id,world_id,reset_epoch) DO UPDATE SET visits=game_daily_variant_spider_progress.visits+1")
@@ -274,11 +270,11 @@ pub(in crate::durability) async fn desert_fishing_admitted(
     let is_live_water = mutation.before == u32::from(DESERT_FISHING_WATER);
     let ordinary_rod = mutation.tool_key == oteryn_gameplay_items::fishing::FISHING_ROD;
     if !projected {
-        let mechanical=mutation.tool_key=="oteryn:item.tibia.i9306";
+        let mechanical=mutation.tool_key==WORLD_CHANGES.mechanical_rod;
         return Ok(gathering.attempt.consumes_bait && gathering.attempt.after.map(u32::from)==Some(mutation.after)
-            && ((ordinary_rod && !is_live_water && mutation.after==13989 && mutation.decay.is_empty()
-                && matches!(gathering.attempt.yield_item,Some(SANDFISH|3578)))
-                || (mechanical && is_live_water && mutation.after==13988 && mutation.decay==[(13989,1_200_000)]
+            && ((ordinary_rod && !is_live_water && mutation.after == u32::from(DESERT_FISHING_WATER) && mutation.decay.is_empty()
+                && gathering.attempt.yield_item.is_some_and(|id| id == SANDFISH || id == WORLD_CHANGES.fish))
+                || (mechanical && is_live_water && mutation.after == u32::from(DESERT_FISHING_SPENT) && mutation.decay == [(u32::from(DESERT_FISHING_WATER), i64::from(DESERT_FISHING_RECOVERY_MS))]
                 && matches!(gathering.attempt.yield_item,None|Some(SANDFISH)))));
 
     }
@@ -289,4 +285,32 @@ pub(in crate::durability) async fn desert_fishing_admitted(
         && gathering.attempt.after == Some(DESERT_FISHING_SPENT)
         && mutation.after == u32::from(DESERT_FISHING_SPENT)
         && mutation.decay == [(u32::from(DESERT_FISHING_WATER), i64::from(DESERT_FISHING_RECOVERY_MS))])
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct WorldChanges {
+    // Tibia Fandom archive: Warpath Mini World Change/Spoiler, revision 2022-07-31.
+    pub(in crate::durability) warpath_ms: i64,
+    // Tibia Fandom archive: Spider Nest Mini World Change/Spoiler, revision 2021-10-04.
+    pub(in crate::durability) spider_kills: i64,
+    pub(in crate::durability) mechanical_rod: &'static str,
+    pub(in crate::durability) fish: u16,
+    pub(in crate::durability) benevola_position: [u16; 3],
+    pub(in crate::durability) benevola_quest: &'static str,
+    pub(in crate::durability) fearless: &'static str,
+    pub(in crate::durability) jars: u32,
+    pub(in crate::durability) fire_earth_count: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static WORLD_CHANGES: std::sync::LazyLock<WorldChanges> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../../content/encounters/world-changes/variant-rules.json"))
+        .expect("invalid encounters/world-changes/variant-rules.json")
+});
+
+#[test]
+fn loads_world_changes() {
+    assert!(WORLD_CHANGES.warpath_ms > 0 && WORLD_CHANGES.spider_kills > 0 && WORLD_CHANGES.jars > 0 && WORLD_CHANGES.fire_earth_count > 0);
 }
