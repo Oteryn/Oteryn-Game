@@ -129,8 +129,7 @@ impl ServerMessageHub {
                 return true;
             }
         }
-        if !state.recipients.contains_key(&session)
-            && state.recipients.len() >= self.player_limit()
+        if !state.recipients.contains_key(&session) && state.recipients.len() >= self.player_limit()
         {
             return false;
         }
