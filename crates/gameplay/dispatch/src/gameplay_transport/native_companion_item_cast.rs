@@ -176,9 +176,7 @@ pub(super) async fn prepare_direct(
         crate::spell::cast::admit_cast_in_protection_zone(&before, spell, now)
             .map_err(|refusal| refusal.disposition)?;
     }
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let roster = cast_roster(runtime, b.actor)?;
     let mut creatures = Vec::new();
     let (source, target_position, target) = if named {
         if rune.is_some()
@@ -222,17 +220,13 @@ pub(super) async fn prepare_direct(
                 floor: p.floor,
             },
             SpellTarget::AttackTarget => {
-                let actor = runtime
-                    .visible_entities()
-                    .creatures
-                    .iter()
-                    .find(|c| {
-                        selected.is_some_and(|e| {
-                            e.identity == c.actor.placement_identity()
-                                && e.generation == c.generation
-                        })
+                let actor = selected
+                    .and_then(|wanted| {
+                        runtime
+                            .placed_actor_named(wanted.identity)
+                            .filter(|actor| actor.actor_local_generation() == wanted.generation)
                     })
-                    .map(|c| c.actor)
+                    .filter(|actor| runtime.contains_live_creature(*actor))
                     .ok_or(SpellCastDisposition::TargetIllegal)?;
                 tile(
                     runtime
@@ -258,7 +252,7 @@ pub(super) async fn prepare_direct(
         // Preserve the exact USE/attack selector incarnation when one was supplied;
         // position targeting retains the ordinary lowest-actor selection.
         let mut visible = Vec::new();
-        for (actor, pos, session) in &roster {
+        for (actor, pos, session) in roster.iter() {
             if session.is_none()
                 && tile(pos.position()) == p
                 && selected.is_none_or(|e| e.identity == actor.placement_identity())
@@ -721,9 +715,7 @@ pub(super) async fn prepare(
     let sight = sight_steps(origin, target)?
         .iter()
         .all(|(p, exempt)| *exempt || tiles.get(p).is_some_and(|t| !t.projectile));
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let roster = cast_roster(runtime, b.actor)?;
     let occupied = roster.iter().any(|(_, p, _)| tile(p.position()) == target);
     let operational = OperationalCastFacts {
         caster_position: origin,

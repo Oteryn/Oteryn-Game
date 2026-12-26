@@ -110,7 +110,7 @@ pub(in crate::gameplay_transport) fn resolve_attack_target(
             spell.carrier,
             crate::spell::Carrier::Rune { item: 3165, .. }
         );
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_entities_naming(actor, held.identity);
     let target = visible
         .creatures
         .iter()

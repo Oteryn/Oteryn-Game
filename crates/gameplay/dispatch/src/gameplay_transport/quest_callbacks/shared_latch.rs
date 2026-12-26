@@ -141,7 +141,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(policy) = runtime.companion_policy(&latch.monster.creature) else {
             return UseDisposition::Rejected;
         };
-        let Ok(census) = runtime.positioned_melee_census() else {
+        let Ok(census) = runtime.positioned_melee_player_rows() else {
             return UseDisposition::Rejected;
         };
         let participants: Vec<_> = census

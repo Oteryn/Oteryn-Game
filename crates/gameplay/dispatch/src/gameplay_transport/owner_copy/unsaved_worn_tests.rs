@@ -37,7 +37,7 @@ fn stamp(equipment: EquipmentSnapshot) -> String {
 
 fn put_on(copies: &OwnerCopies, after: &EquipmentSnapshot, moved: [u8; 16]) -> bool {
     let from = copies.worn(session(1)).expect("worn copy");
-    copies.equip(&from, after, &[moved], || Ok::<_, ()>(())) == Some(Ok(()))
+    copies.equip(&from, after, (&[moved], None), || Ok::<_, ()>(())) == Some(Ok(()))
 }
 
 /// The helmet goes on, then the armor.
@@ -108,7 +108,7 @@ async fn an_equip_that_the_list_refuses_or_that_was_planned_from_an_older_gear_c
     let from = copies.worn(session(1)).expect("worn copy");
     let after = gear(2, vec![item(HELMET, 1)]);
     assert_eq!(
-        copies.equip(&from, &after, &[HELMET], || Err("full")),
+        copies.equip(&from, &after, (&[HELMET], None), || Err("full")),
         Some(Err("full"))
     );
     assert_eq!(
@@ -122,7 +122,7 @@ async fn an_equip_that_the_list_refuses_or_that_was_planned_from_an_older_gear_c
     assert!(!copies.owes_worn(session(1)));
     assert!(put_on(&copies, &after, HELMET));
     assert_eq!(
-        copies.equip(&from, &both(), &[ARMOR], || -> Result<(), ()> {
+        copies.equip(&from, &both(), (&[ARMOR], None), || -> Result<(), ()> {
             unreachable!("the plan is old")
         }),
         None
@@ -144,11 +144,31 @@ async fn an_item_that_was_taken_off_is_known_until_a_stored_command() {
             tier: 0,
             state_revision: 4,
             bare: true,
+            time: None,
         })
     );
     assert_eq!(facts(&copies, ARMOR), None);
     copies.drop_part(Whose::Session(session(1)), Part::Commanded);
     assert_eq!(facts(&copies, HELMET), None);
+}
+
+/// The stored row still has the time from before the wear, so only this says what is left.
+#[tokio::test(start_paused = true)]
+async fn what_ran_out_while_it_was_worn_keeps_its_time() {
+    let copies = dressed();
+    let from = copies.worn(session(1)).expect("worn copy");
+    let moved = [HELMET, ARMOR];
+    let after = gear(4, Vec::new());
+    let taken = copies.equip(&from, &after, (&moved, Some((HELMET, 700))), || {
+        Ok::<_, ()>(())
+    });
+    assert_eq!(taken, Some(Ok(())));
+    let facts = |item| {
+        let facts = copies.wear_facts(session(1), item).expect("known");
+        (facts.bare, facts.time)
+    };
+    assert_eq!(facts(HELMET), (false, Some(700)));
+    assert_eq!(facts(ARMOR), (true, None));
 }
 
 #[tokio::test(start_paused = true)]

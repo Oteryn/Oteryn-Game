@@ -35,7 +35,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<SwingInputs> {
         let content = self.active_generation?.native_gameplay()?;
         let copies = &self.states.owner_copies;
-        let (digest, scope, note, held) = {
+        let (digest, scope, character, note, held) = {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
             let digest = runtime.content_pin().server_artifact_digest();
@@ -47,6 +47,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.binding().runtime_scope(),
                 runtime.binding().scope_generation(),
             );
+            let character = runtime
+                .bound_attacker_lease(actor, session)
+                .map(|lease| *lease.character_id().as_bytes());
             let note = copies.note(session);
             // Only the connection the copy was read under may use it.
             let held = copies.swing(session).filter(|held| {
@@ -59,7 +62,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         fence.connection_generation.get(),
                     )
             });
-            (digest, scope, note, held)
+            (digest, scope, character, note, held)
         };
         // The copy proves the stored tracks; their live values must still be installed.
         let proficient = self.proficiency_catalogue.is_none()
@@ -82,6 +85,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 equipment_read: false,
             });
         }
+        let character = crate::domain::CharacterId::from_bytes(character.ok()?).ok()?;
         let definitions = self
             .proficiency_catalogue
             .as_ref()
@@ -95,7 +99,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .read_swing_inputs(
                     self.character,
                     self.holder,
-                    session,
+                    (character, session),
                     scope,
                     &weights,
                     definitions.clone(),

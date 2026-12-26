@@ -703,6 +703,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                         *domain_character.as_bytes(),
                         *world.as_bytes(),
                         PreyStoreProduct::PermanentSlot,
+                        false,
                     )
                     .await
                     .map_err(debug)?

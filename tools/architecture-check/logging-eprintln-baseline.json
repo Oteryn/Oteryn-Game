@@ -4,7 +4,7 @@
     "apps/game-server/src/bin/oteryn-game-ops.rs:2177",
     "apps/game-server/src/bin/oteryn-game-ops.rs:2244",
     "apps/game-server/src/bin/oteryn-game-ops.rs:2500",
-    "apps/game-server/src/main.rs:155",
+    "apps/game-server/src/main.rs:165",
     "apps/game-server/src/main.rs:20",
     "apps/game-server/src/node/log_file.rs:175",
     "apps/game-server/src/node/raid_scheduler.rs:319",

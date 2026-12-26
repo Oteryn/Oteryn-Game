@@ -255,3 +255,41 @@ fn logout_release_not_blocked_by_scope_assignment() -> TestResult {
         assert_terminal(harness, &deps).await
     })
 }
+
+/// A pass that keeps the holder longer than one command window delays the combat-lock read of a
+/// logout; it does not refuse it.
+#[test]
+fn logout_lock_refresh_outlasts_one_command_window() -> TestResult {
+    run_case(async |harness| {
+        prepare_current_session(harness).await?;
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let owner = deps.owner(harness, &authority);
+        deps.initialize(&owner).await;
+        deps.bind_current_lease(&owner).await?;
+        track(&owner, &deps)?;
+
+        harness.root.await_ready().await?;
+        let held = crate::gameplay_transport::fixture_checkout(harness.root.checkout_ready())
+            .map_err(debug)?;
+        let released_after = COMMAND_HOLDER_WINDOW * 3 / 2;
+        let started = tokio::time::Instant::now();
+        let (refreshed, ()) = tokio::join!(
+            crate::durability::DurabilityRoot::with_holder_owner(
+                owner.refresh_pvp_locks_for_logout(deps.actor, deps.admitted.game_session_id)
+            ),
+            async {
+                tokio::time::sleep_until(started + released_after).await;
+                drop(held);
+            }
+        );
+        refreshed?;
+        assert!(started.elapsed() >= released_after);
+        Ok(())
+    })
+}

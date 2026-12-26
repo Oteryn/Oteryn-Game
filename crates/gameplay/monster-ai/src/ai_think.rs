@@ -11,10 +11,13 @@ pub mod behaviour_profile;
 mod channel_owner;
 mod creature_steps;
 pub mod creature_think_hook;
+mod entries;
 mod movement_attack;
 #[path = "ai/movement_goal.rs"]
 pub mod movement_goal;
 pub(crate) mod native_profile;
+mod near_players;
+pub mod plans;
 pub mod profile_schedule;
 mod source_target;
 mod source_voice;
@@ -24,6 +27,7 @@ mod summon_plan_test_support;
 pub mod targeting;
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use crate::ability::RevisionSet;
 use crate::ai::AiProvenance;
@@ -127,7 +131,7 @@ pub struct NativeMeleeSelection {
 /// One creature's think state. Ephemeral: confers no Channel owner authority.
 pub struct CreatureAiState {
     actor: ExactActorRef,
-    profile: CreatureBehaviourProfile,
+    profile: Arc<CreatureBehaviourProfile>,
     anchor: MovementLocalPosition,
     spawn: Option<MovementLocalPosition>,
     unreachable: bool,
@@ -170,7 +174,7 @@ impl CreatureAiState {
     ) -> Self {
         Self {
             actor,
-            profile,
+            profile: Arc::new(profile),
             anchor,
             spawn: None,
             unreachable: false,
@@ -198,7 +202,7 @@ impl CreatureAiState {
         profile: CreatureBehaviourProfile,
         creature: &crate::content::ProjectV2DefinitionRef,
     ) {
-        self.profile = profile;
+        self.profile = Arc::new(profile);
         self.creature_key = Some(creature.key.clone());
         self.creature_revision = Some(creature.revision.clone());
     }
@@ -216,7 +220,7 @@ impl CreatureAiState {
     }
 
     #[must_use]
-    pub const fn profile(&self) -> &CreatureBehaviourProfile {
+    pub fn profile(&self) -> &CreatureBehaviourProfile {
         &self.profile
     }
 
@@ -267,6 +271,7 @@ struct CreatureAiEntry {
     due_us: Option<u64>,
     sequence: u64,
     motion: creature_steps::CreatureMotion,
+    place: Option<entries::Place>,
 }
 
 /// The Channel's creature thinks (§2.1 item 1, `CREATUREAI0-RL-05`). Each creature holds at most
@@ -276,14 +281,15 @@ struct CreatureAiEntry {
 /// the next window. Ephemeral: confers no Channel owner authority.
 #[derive(Debug, Default)]
 pub struct CreatureAiTable {
-    entries: BTreeMap<[u8; 16], CreatureAiEntry>,
+    entries: entries::CreatureEntries,
     /// The admitted actor of each carrier slot with its key in `entries`. The key is a SHA-256
     /// digest, and a swing pass asks for every creature of the World whether it is admitted.
     keys: HashMap<u32, (ExactActorRef, [u8; 16])>,
     window: Option<u64>,
     window_started: usize,
-    step_timers: Option<creature_steps::StepTimers>,
+    step_timers: Option<creature_steps::StepLane>,
     think_hooks: creature_think_hook::CreatureThinkHooks,
+    plans: plans::ReadyPlans,
 }
 
 impl CreatureAiTable {
@@ -310,6 +316,7 @@ impl CreatureAiTable {
                 due_us: Some(now_us),
                 sequence: 0,
                 motion: Default::default(),
+                place: None,
             },
         );
     }
@@ -380,10 +387,7 @@ impl CreatureAiTable {
     /// The number of pending thinks; at most one per creature.
     #[must_use]
     pub fn pending(&self) -> usize {
-        self.entries
-            .values()
-            .filter(|entry| entry.due_us.is_some())
-            .count()
+        self.entries.pending_thinks()
     }
 
     /// §1.6. Returns whether the creature is present.
@@ -431,20 +435,19 @@ impl CreatureAiTable {
             self.window = Some(window);
             self.window_started = 0;
         }
-        let mut due = self
+        let due = self
             .entries
+            .thinks()
             .iter()
-            .filter_map(|(identity, entry)| {
-                entry
-                    .due_us
-                    .filter(|due| *due <= now_us)
-                    .map(|due| (due, *identity, entry.state.actor()))
-            })
+            .take_while(|(due, _)| *due <= now_us)
+            .take(CREATUREAI0_THINKS_PER_WINDOW.saturating_sub(self.window_started))
+            .map(|(_, key)| *key)
             .collect::<Vec<_>>();
-        due.sort_by_key(|(due, identity, _)| (*due, *identity));
-        due.truncate(CREATUREAI0_THINKS_PER_WINDOW.saturating_sub(self.window_started));
         self.window_started += due.len();
-        due.into_iter().map(|(_, _, actor)| actor).collect()
+        due.iter()
+            .filter_map(|key| self.entries.get(key))
+            .map(|entry| entry.state.actor())
+            .collect()
     }
 
     /// Runs one taken think of `actor`: the next sequence, then the next think one interval

@@ -98,7 +98,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|frame| frame.unproject(at))
                 .ok_or(())?,
             AutoWalkTarget::Follow(target) => {
-                let census = runtime.visible_entities();
+                let census = runtime.visible_entities_naming(actor, target.identity);
                 let named = |other: ExactActorRef, generation| {
                     other != actor
                         && other.placement_identity() == target.identity

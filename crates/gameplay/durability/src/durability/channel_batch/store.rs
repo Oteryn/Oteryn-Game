@@ -4,17 +4,17 @@
 //!
 //! A save, with or without item actions, takes its locks in this order:
 //!
-//! 0. the spell lane of the Channel, in memory, and only for an item action that asked for it
-//!    ([`QueuedItem::alone_under`]). Then a connection that is free at once, never a wait for one
-//!    (`DurabilityRoot::run_channel_item_save`). Such an action is the whole save, so the lane is never held for a
-//!    group. The ordinary writers of the Ground and of corpses begin the same way;
+//! 0. the spell lane of the Channel, in memory, and only for item actions that asked for it
+//!    ([`QueuedItem::under_lane`]). Then a connection that is free at once, never a wait for one
+//!    (`DurabilityRoot::run_channel_item_save`). A group of such actions takes the lane once, and
+//!    nothing that moves a revision of a Character stands in it. The ordinary writers of the
+//!    Ground and of corpses begin the same way;
 //! 1. the shared advisory lock of the audit activation, with item actions only
 //!    (`begin_type2_transaction`);
 //! 2. the recovery gate: a shared advisory lock, then its row `FOR SHARE`;
-//! 3. the admission relations: 17 tables in lexical order, `EXCLUSIVE`, in one statement. With
-//!    several write connections a save without item actions takes them `SHARE` instead, and with
-//!    them the locks of the scope and of all its Characters in one order;
-//! 4. the row of the scope in `game_channel_batches`;
+//! 3. the admission relations: 17 tables in lexical order, `ROW EXCLUSIVE`, in one statement, and
+//!    then the locks of all Characters of the save in one order (`db/pass_locks.rs`);
+//! 4. the row of its stream of save numbers;
 //! 5. the scope assignment, the node and the runtime guard, `FOR SHARE`;
 //! 6. each item action in list order: its session, then what its ordinary writer locks. That
 //!    writer takes 2, 3 and 5 again, which this transaction holds already;
@@ -31,19 +31,38 @@
 //! 4, which belongs to the saver of the scope alone. An exclusive recovery successor takes 2 and
 //! none of the later locks before it. So up to 3 no two of them can wait for each other in a ring.
 //!
-//! From 3 on a save is alone among them, or alone among all who share an owner with it. Every writer that is fenced by a session locks that
-//! session's row or the relations. Both conflict with 3, so none of them runs beside a save or
-//! holds the row of a Character or an item that the save goes on to ask for. That is why
-//! 7 after 6 is harmless although a group then goes from the rows of the last Character back to
-//! those of an earlier one. Two savers of different scopes exclude each other in the same way.
+//! # Who runs beside a save
 //!
-//! What stays possible is a writer without a session, or one that locks a session row first and
-//! asks for another relation of 3 afterwards. PostgreSQL ends such a ring with an error. Nothing is
-//! written then, and the list repeats the save before it draws a conclusion from a refusal.
+//! An ordinary writer locks the relations `EXCLUSIVE`, which conflicts with 3. It never runs beside
+//! a save, in this process or in another one, and holds no row that the save goes on to ask for.
+//! That is why 7 after 6 is harmless although a group then goes from the rows of the last Character
+//! back to those of an earlier one.
 //!
-//! The price: while a group is written, no session of the whole database can enter, leave or
-//! commit an action. So a group starts no other item action once it held 3 for
-//! [`super::GROUP_TIME`], and has at most [`super::MAX_GROUP_ITEMS`].
+//! Beside a save run only the passes that name their owners: other saves, of this Channel or of
+//! another process, logins and reconnects, and melee hits and shots between players. None of them has a Character in common with it,
+//! because each holds the locks of its own ones. What a save writes is a row of one of its
+//! Characters, of an item that such a Character has, of its own stream, or of the Ground and the
+//! corpses of its Channel. The last ones have the owner lock 33 of the Channel, and a list has one
+//! save under the spell lane on its way at most. Everything else that it locks is shared: the
+//! assignment, the node, the runtime guard, the content activation.
+//!
+//! # The order of what depends on each other
+//!
+//! Two saves of one list are on their way at once only when no entry of the one has a Character, an
+//! item or a container in common with an entry of the other, and when no entry that waits stands
+//! between them: the list skips every entry that shares anything with a save on its way or with an
+//! entry that was skipped before it (`List::pick`). An entry can only depend on an earlier one with
+//! which it shares one of these. So everything that a save depends on is committed before it is
+//! sent, or is in it. With a COMMIT that does not wait for the disk the log of PostgreSQL keeps the
+//! same order: the later COMMIT is never durable without the earlier one.
+//!
+//! What stays possible is a ring with a writer without a session, or through a foreign key to a row
+//! of another owner. PostgreSQL ends it with an error. Nothing is written then, and the list
+//! repeats the save before it draws a conclusion from a refusal.
+//!
+//! The price: while a group is written, no ordinary writer of the whole database can begin. So a
+//! group starts no other item action once it held 3 for [`super::GROUP_TIME`], and has at most
+//! [`super::MAX_GROUP_ITEMS`]. The node may be configured with less ([`super::GroupLimits`]).
 use super::super::character_authority::{ReconciledCharacterAuthority, recovery_fence_is_current};
 use super::super::character_progression::{assert_runtime_scope_fence, numeric_u64};
 use super::super::db::{ChannelSaveKeys, ChannelSaveOutcome, lock_admission_relations};
@@ -55,13 +74,15 @@ use super::super::spell_owner_commit::SpellLanePermit;
 use super::super::{DurabilityError, DurabilityRoot, SqlxFailureClass};
 use super::write::{Stop, Stopped, uuid, write_batch};
 use super::{
-    ChannelBatch, ChannelBatchId, ChannelSave, GROUP_TIME, SaveRefusal, SaveRefusalReason,
+    ChannelBatch, ChannelBatchId, ChannelSave, SAVE_STREAMS, SaveRefusal, SaveRefusalReason,
     SavedBatch,
 };
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
+use crate::domain::ItemInstanceId;
 use crate::foundation::{ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration};
-use std::sync::Arc;
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -91,18 +112,27 @@ pub enum OpenFailure {
     LostRight,
 }
 
+/// The number of the last save in each stream of a scope. A stream that is not used has 0.
+pub type LastSaves = [u64; SAVE_STREAMS];
+
 /// How long a refused save may ask whether the database serves this owner at all.
 const PROBE: Duration = Duration::from_secs(2);
 
 /// The calls the owner of a list makes.
 pub trait ChannelStore {
-    /// Begin saving `scope`. The answer is the number of its last save.
+    /// How many saves may be on their way at once. They have different streams below this number
+    /// and no owner in common.
+    fn streams(&self) -> usize {
+        1
+    }
+
+    /// Begin saving `scope`. The answer has the number of its last save in each stream.
     fn open(
         &self,
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
         deadline: Instant,
-    ) -> impl Future<Output = Result<u64, OpenFailure>>;
+    ) -> impl Future<Output = Result<LastSaves, OpenFailure>>;
 
     /// Write one save completely or not at all, or one of its [`super::ShorterSaves`] in its
     /// place; the answer has the number of item actions that are saved. After `Unknown` the same
@@ -169,19 +199,43 @@ impl<'a, 'f, 's> DurableChannelStore<'a, 'f, 's> {
     }
 }
 
+/// The owners that a save writes: every Character of its batch and of its item actions, and every
+/// item that these change.
+fn owners(save: &ChannelSave) -> Result<ChannelSaveKeys, DurabilityError> {
+    let batch = save.batch.iter().flat_map(|batch| &batch.characters);
+    let characters: BTreeSet<_> = batch
+        .map(|saved| saved.session.character)
+        .chain(save.items.iter().map(|item| item.session.character))
+        .collect();
+    let items: BTreeSet<_> = save
+        .items
+        .iter()
+        .flat_map(|item| &item.keys)
+        .filter_map(|item| ItemInstanceId::from_bytes(*item).ok())
+        .collect();
+    let (characters, items) = (characters.into_iter(), items.into_iter());
+    ChannelSaveKeys::new(save.scope, characters.collect(), items.collect())
+        .map(|keys| keys.in_stream(save.stream))
+}
+
 impl ChannelStore for DurableChannelStore<'_, '_, '_> {
+    fn streams(&self) -> usize {
+        self.root.save_streams().min(SAVE_STREAMS)
+    }
+
     async fn open(
         &self,
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
         deadline: Instant,
-    ) -> Result<u64, OpenFailure> {
+    ) -> Result<LastSaves, OpenFailure> {
         let recovery = self
             .authority
             .record_for(self.root)
             .map_err(|_| OpenFailure::LostRight)?;
         let (node, stop) = (self.node.clone(), Stop::default());
         let stopped = stop.clone();
+        let streams = i32::try_from(self.streams()).unwrap_or(1);
         let keys =
             ChannelSaveKeys::new(scope, Vec::new(), Vec::new()).map_err(|_| OpenFailure::Later)?;
         let opened = self
@@ -195,14 +249,20 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
                     if !assert_runtime_scope_fence(tx, scope, generation, &node).await? {
                         return Err(stop.set(Stopped::LostRight));
                     }
-                    let last: i64 = sqlx::query_scalar(
-                        "SELECT game_channel_batch_open($1, $2::text::numeric(20,0))",
+                    let last: Vec<i64> = sqlx::query_scalar(
+                        "SELECT game_channel_batch_open_streams($1, $2::text::numeric(20,0), $3)",
                     )
                     .bind(assignment_scope_key(scope).as_slice())
                     .bind(generation.get().to_string())
+                    .bind(streams)
                     .fetch_one(&mut **tx)
                     .await?;
-                    u64::try_from(last).map_err(|_| DurabilityError::InvalidStoredState)
+                    let mut saves = [0; SAVE_STREAMS];
+                    for (save, last) in saves.iter_mut().zip(last) {
+                        *save =
+                            u64::try_from(last).map_err(|_| DurabilityError::InvalidStoredState)?;
+                    }
+                    Ok(saves)
                 })
             })
             .await;
@@ -228,42 +288,48 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
             return SaveOutcome::LostRight;
         };
         let (stopped, writing) = (Stop::default(), Arc::new(AtomicUsize::new(LOCKING)));
+        let begun = Arc::new(OnceLock::new());
         let sending = Sending {
             recovery,
             node: self.node.clone(),
             save: save.clone(),
             stop: stopped.clone(),
             writing: Arc::clone(&writing),
+            group_time: self.root.group_limits().time,
+            begun: Arc::clone(&begun),
         };
-        let outcome = if save.items.is_empty() {
-            let characters = save.batch.iter().flat_map(|batch| &batch.characters);
-            let characters = characters.map(|saved| saved.session.character).collect();
-            // `save.valid()` has proven their order.
-            match ChannelSaveKeys::new(save.scope, characters, Vec::new()) {
-                Ok(keys) => {
-                    self.root
-                        .run_channel_save(&keys, deadline, move |tx| {
-                            Box::pin(async move { sending.plain(tx).await })
-                        })
-                        .await
-                }
-                Err(error) => ChannelSaveOutcome::Refused(error),
+        let outcome = match owners(save) {
+            Ok(keys) if save.items.is_empty() => {
+                self.root
+                    .run_channel_save(&keys, deadline, move |tx| {
+                        Box::pin(async move { sending.plain(tx).await })
+                    })
+                    .await
             }
-        } else {
-            let lane = save.items.iter().find_map(|item| item.lane.as_ref());
-            self.root
-                .run_channel_item_save(lane, deadline, move |tx, lane| {
-                    Box::pin(async move { sending.group(tx, lane.as_ref()).await })
-                })
-                .await
+            Ok(keys) => {
+                let lane = save.items.iter().find_map(|item| item.lane.as_ref());
+                self.root
+                    .run_channel_item_save(&keys, lane, deadline, move |tx, lane| {
+                        Box::pin(async move { sending.group(tx, lane.as_ref()).await })
+                    })
+                    .await
+            }
+            Err(error) => ChannelSaveOutcome::Refused(error),
         };
         match outcome {
-            ChannelSaveOutcome::Committed((true, saved)) => SaveOutcome::AlreadySaved(saved),
-            ChannelSaveOutcome::Committed((false, saved)) => SaveOutcome::Saved(saved),
+            ChannelSaveOutcome::Committed((already, saved)) => {
+                let took = begun.get().map_or(Duration::ZERO, Instant::elapsed);
+                let saved = SavedBatch { took, ..saved };
+                if already {
+                    SaveOutcome::AlreadySaved(saved)
+                } else {
+                    SaveOutcome::Saved(saved)
+                }
+            }
             ChannelSaveOutcome::Unknown => SaveOutcome::Unknown,
             ChannelSaveOutcome::Refused(error) => {
                 let (writing, stopped) = (writing.load(Ordering::Relaxed), stopped.take());
-                // Before the row of the scope was locked nothing of this save was looked at, and
+                // Before the row of its stream was locked nothing of this save was looked at, and
                 // an earlier send of it may still be on its way to the end.
                 if writing == LOCKING && stopped.is_none() {
                     return SaveOutcome::Retry;
@@ -293,6 +359,10 @@ struct Sending {
     stop: Stop,
     /// See [`LOCKING`]. An error then says what it is about.
     writing: Arc<AtomicUsize>,
+    /// It starts no other item action so long after it has its locks.
+    group_time: Duration,
+    /// When its first statement was sent.
+    begun: Arc<OnceLock<Instant>>,
 }
 
 /// What was saved, and whether an earlier send had done it.
@@ -313,12 +383,13 @@ impl Sending {
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     ) -> Result<Begun, DurabilityError> {
         let (scope, generation) = (self.save.scope, self.save.generation);
+        self.begun.get_or_init(Instant::now);
         if !recovery_fence_is_current(tx, &self.recovery, true).await? {
             return Err(self.stop.set(Stopped::LostRight));
         }
         lock_admission_relations(tx).await?;
         let locked = Instant::now();
-        let last = last_batch(tx, scope, generation, &self.stop).await?;
+        let last = last_batch(tx, &self.save, &self.stop).await?;
         self.writing.store(WHOLE, Ordering::Relaxed);
         if let Some(saved) = self.saved_before(tx, last).await? {
             return Ok(Begun::Already(saved));
@@ -390,7 +461,7 @@ impl Sending {
             self.item(tx, item, lane).await?;
             prove(tx).await?;
             let written = index + 1;
-            if written < self.save.items.len() && locked.elapsed() >= GROUP_TIME {
+            if written < self.save.items.len() && locked.elapsed() >= self.group_time {
                 shorter = self.save.up_to(written);
                 if shorter.is_some() {
                     break;
@@ -410,7 +481,7 @@ impl Sending {
     ) -> Result<SavedBatch, DurabilityError> {
         let saved = match &save.batch {
             Some(batch) => {
-                take_number(tx, batch).await?;
+                take_number(tx, batch, save.stream).await?;
                 write_batch(tx, batch, &self.stop).await?
             }
             None => SavedBatch::default(),
@@ -506,28 +577,38 @@ async fn current_fence(
     }))
 }
 
-/// The number and the id of the last save, read from the row of the scope under its lock.
+/// The number and the id of the last save, read from the row of its stream under its lock.
 ///
 /// The server process of an unanswered COMMIT holds this row until it ends. So whatever the
 /// earlier send of a save did is final and visible to every statement after this one: the number
 /// proves a batch, and the receipts prove the item actions.
 async fn last_batch(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    scope: RuntimeScopeRefV1,
-    generation: ScopeOwnershipGeneration,
+    save: &ChannelSave,
     stop: &Stop,
 ) -> Result<(u64, Option<ChannelBatchId>), DurabilityError> {
-    let row = sqlx::query(
-        "SELECT ownership_generation::text, batch_seq::text, decode(replace(batch_id::text,'-',''),'hex') AS batch_id \
-           FROM game_channel_batch_read($1)",
-    )
-    .bind(assignment_scope_key(scope).as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+    let row = if save.stream == 0 {
+        sqlx::query(
+            "SELECT ownership_generation::text, batch_seq::text, decode(replace(batch_id::text,'-',''),'hex') AS batch_id \
+               FROM game_channel_batch_read($1)",
+        )
+        .bind(assignment_scope_key(save.scope).as_slice())
+        .fetch_optional(&mut **tx)
+        .await?
+    } else {
+        sqlx::query(
+            "SELECT ownership_generation::text, batch_seq::text, decode(replace(batch_id::text,'-',''),'hex') AS batch_id \
+               FROM game_channel_batch_stream_read($1, $2)",
+        )
+        .bind(assignment_scope_key(save.scope).as_slice())
+        .bind(i16::from(save.stream))
+        .fetch_optional(&mut **tx)
+        .await?
+    };
     let Some(row) = row else {
         return Err(stop.set(Stopped::LostRight));
     };
-    if numeric_u64(&row, "ownership_generation")? != generation.get() {
+    if numeric_u64(&row, "ownership_generation")? != save.generation.get() {
         return Err(stop.set(Stopped::LostRight));
     }
     let id: Option<Vec<u8>> = sqlx::Row::try_get(&row, "batch_id")?;
@@ -546,16 +627,29 @@ async fn last_batch(
 async fn take_number(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     batch: &ChannelBatch,
+    stream: u8,
 ) -> Result<(), DurabilityError> {
-    sqlx::query(
-        "SELECT game_channel_batch_advance($1, $2::text::numeric(20,0), $3::text::bigint, $4::text::uuid)",
-    )
-    .bind(assignment_scope_key(batch.scope).as_slice())
-    .bind(batch.generation.get().to_string())
-    .bind(batch.number.to_string())
-    .bind(uuid(batch.id.as_bytes()))
-    .execute(&mut **tx)
-    .await?;
+    let scope = assignment_scope_key(batch.scope);
+    let advance = if stream == 0 {
+        sqlx::query(
+            "SELECT game_channel_batch_advance($1, $2::text::numeric(20,0), $3::text::bigint, $4::text::uuid)",
+        )
+    } else {
+        sqlx::query(
+            "SELECT game_channel_batch_stream_advance($1, $5, $2::text::numeric(20,0), $3::text::bigint, $4::text::uuid)",
+        )
+    };
+    let advance = advance
+        .bind(scope.as_slice())
+        .bind(batch.generation.get().to_string())
+        .bind(batch.number.to_string())
+        .bind(uuid(batch.id.as_bytes()));
+    let advance = if stream == 0 {
+        advance
+    } else {
+        advance.bind(i16::from(stream))
+    };
+    advance.execute(&mut **tx).await?;
     Ok(())
 }
 

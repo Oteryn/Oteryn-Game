@@ -1,10 +1,9 @@
-//! Read-only market projections under the current recovery and session fence.
+//! Read-only market projections under the current recovery and session fence, on a read connection.
 use super::*;
 use crate::durability::{
     DurabilityRoot,
-    character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
-    character_progression::assert_market_item_fence,
-    db::{begin_semantic_transaction, commit_semantic_read, try_lock_admission_relations},
+    character_authority::ReconciledCharacterAuthority,
+    db::{begin_observation_transaction, commit_semantic_read},
     item_transfer::CurrentCharacterItemFence,
     runtime_scope_assignment::NodeIncarnationProof,
 };
@@ -52,11 +51,9 @@ impl DurabilityRoot {
         {
             return Err(invalid());
         }
-        self.issue_ready_semantic_pass_by(end).await?.run(move |holder,deadline|Box::pin(async move {
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;
-            assert_recovery_fence(&mut tx,&recovery).await?;
-            try_lock_admission_relations(&mut tx).await?;
-            assert_market_item_fence(&mut tx,&fence,&node).await?.map_err(|_|invalid())?;
+        self.read_market_look(end,move |holder,deadline|Box::pin(async move {
+            let mut tx=begin_observation_transaction(holder,deadline).await?;
+            super::settlement::observe_market_fence(&mut tx,&recovery,&fence,&node).await?;
             let mut result=Projection{statistics:Statistics::default(),depot:BTreeMap::new(),book:Vec::new(),has_next:false};
             if let Some(key)=&definition {
                 // The two private history observations of one settlement are one execution.

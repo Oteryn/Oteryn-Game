@@ -288,7 +288,8 @@ pub(super) async fn apply(
         };
         let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
         let backpack =
-            match super::read_npc_backpack(admission, pending.fence.character_id, &budget).await {
+            match super::observe_npc_backpack(admission, pending.fence.character_id, &budget).await
+            {
                 Ok(Some(backpack)) => backpack,
                 Ok(None) => return rejected(),
                 Err(error) => return error.reply(&intent, command, "yeo_backpack"),

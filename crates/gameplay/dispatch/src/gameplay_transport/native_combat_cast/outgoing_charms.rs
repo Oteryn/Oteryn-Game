@@ -477,46 +477,47 @@ pub(in crate::gameplay_transport) async fn due_candidates(
     objects: &LocalObjectRuntime,
     batch: &OwnerCombatBatch,
 ) -> Result<Vec<(crate::foundation::CompanionSnapshot, bool)>, SpellCastDisposition> {
-    let mut candidates = Vec::new();
-    for (actor, _, session) in runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?
-    {
-        if session.is_some() {
+    // Only the creatures straight beside a hit creature can take a Carnage kill's damage, so
+    // nobody else is read, and nobody else's later step makes the due batch stale.
+    let mut beside = BTreeMap::new();
+    for effect in &batch.effects {
+        let Ok(hit) = runtime.companion_snapshot(effect.target) else {
             continue;
+        };
+        let origin = hit.position;
+        let around = runtime
+            .positioned_actors_near(origin, 1)
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        for (actor, at, session) in around.iter() {
+            let at = at.position();
+            if session.is_none()
+                && at.floor == origin.floor
+                && at.x.abs_diff(origin.x) + at.y.abs_diff(origin.y) == 1
+            {
+                beside.insert(actor.actor_local_id(), *actor);
+            }
         }
+    }
+    let mut candidates = Vec::with_capacity(beside.len());
+    for actor in beside.into_values() {
         let snapshot = runtime
             .companion_snapshot(actor)
             .map_err(|_| SpellCastDisposition::Rejected)?;
         let at = snapshot.position;
-        let cardinal = batch.effects.iter().any(|effect| {
-            runtime
-                .companion_snapshot(effect.target)
-                .is_ok_and(|origin| {
-                    let p = origin.position;
-                    at.floor == p.floor
-                        && ((at.x == p.x && at.y.abs_diff(p.y) == 1)
-                            || (at.y == p.y && at.x.abs_diff(p.x) == 1))
-                })
-        });
-        let legal = if cardinal {
-            let flags = read_tile(
-                tx,
-                authority,
-                room,
-                runtime,
-                objects,
-                TilePosition {
-                    x: at.x,
-                    y: at.y,
-                    floor: at.floor,
-                },
-            )
-            .await?;
-            flags.present && !flags.floor_change && !flags.solid && !flags.protection
-        } else {
-            false
-        };
+        let flags = read_tile(
+            tx,
+            authority,
+            room,
+            runtime,
+            objects,
+            TilePosition {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            },
+        )
+        .await?;
+        let legal = flags.present && !flags.floor_change && !flags.solid && !flags.protection;
         candidates.push((snapshot, legal));
     }
     Ok(candidates)

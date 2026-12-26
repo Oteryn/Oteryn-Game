@@ -27,11 +27,7 @@ impl CreatureAiTable {
         {
             return Err(CarrierError::CreatureTargetMismatch);
         }
-        if !runtime
-            .positioned_melee_census()?
-            .iter()
-            .any(|(player, _, session)| *player == target && session.is_some())
-        {
+        if runtime.positioned_player_session(target).is_none() {
             return Err(CarrierError::InvalidCreatureTarget);
         }
         let position = runtime.read_actor_position(target)?.position();

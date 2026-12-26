@@ -5,8 +5,8 @@ use super::fixture::Harness;
 use super::two_player_world_fixtures::{COIN, lay_corpse, run_two_players};
 use super::unsaved_play_fixtures::assert_custody;
 use crate::durability::channel_batch::{
-    ChannelSave, ChannelStore, DurableChannelStore, OpenFailure, SaveOutcome, SaveRefusal,
-    SaveRefusalReason, SaveSession,
+    ChannelSave, ChannelStore, DurableChannelStore, LastSaves, OpenFailure, SaveOutcome,
+    SaveRefusal, SaveRefusalReason, SaveSession,
 };
 use crate::foundation::{ExactActorRef, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use crate::gameplay_transport::ComposedFreshAdmission;
@@ -279,12 +279,16 @@ struct RefusesDrops<S> {
 }
 
 impl<S: ChannelStore> ChannelStore for RefusesDrops<S> {
+    fn streams(&self) -> usize {
+        self.store.streams()
+    }
+
     async fn open(
         &self,
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
         deadline: Instant,
-    ) -> Result<u64, OpenFailure> {
+    ) -> Result<LastSaves, OpenFailure> {
         self.store.open(scope, generation, deadline).await
     }
 

@@ -580,6 +580,10 @@ async fn write_training(
         // A Character without a row has the seed values, as in the single writer.
         let (build, offline) = builds.remove(character).unwrap_or_default();
         if build != change.before || offline.stamina_minutes != change.stamina.0 {
+            oteryn_error_codes::emit(
+                "oteryn-game-server",
+                &training_differs(&build, offline.stamina_minutes, change),
+            );
             different.push(*character);
             continue;
         }
@@ -663,6 +667,47 @@ async fn write_training(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Which stored values are not the ones that the live state went on from, as `stored/live`. The
+/// player of such an entry has to leave, so the line has to name the cause.
+fn training_differs(
+    build: &DurableBuildState,
+    stamina: u16,
+    change: &TrainingChange,
+) -> oteryn_error_codes::Line<'static> {
+    let live = &change.before;
+    let mut values = Vec::new();
+    if build.vocation() != live.vocation() {
+        values.push(format!("vocation:{}/{}", build.vocation(), live.vocation()));
+    }
+    if build.magic() != live.magic() {
+        values.push(format!("magic:{:?}/{:?}", build.magic(), live.magic()));
+    }
+    if build.legacy_mana() != live.legacy_mana() {
+        values.push(format!(
+            "mana_encoding:{}/{}",
+            build.legacy_mana(),
+            live.legacy_mana()
+        ));
+    }
+    for (family, (stored, live)) in build.skills().iter().zip(live.skills()).enumerate() {
+        if *stored != live {
+            values.push(format!("skill_{family}:{stored:?}/{live:?}"));
+        }
+    }
+    if stamina != change.stamina.0 {
+        values.push(format!("stamina:{stamina}/{}", change.stamina.0));
+    }
+    oteryn_error_codes::Line::new(
+        oteryn_error_codes::Level::Warn,
+        "durability",
+        "training_save_differs",
+    )
+    .field(
+        "values",
+        oteryn_error_codes::FieldValue::Owned(values.join(",")),
+    )
 }
 
 /// Version 3 of the build binding: two flags for the encoding of the mana progress, then the
@@ -942,8 +987,8 @@ pub(super) async fn saved_training(
         });
     }
     Ok(SavedBatch {
-        items: 0,
         training,
         completed,
+        ..SavedBatch::default()
     })
 }

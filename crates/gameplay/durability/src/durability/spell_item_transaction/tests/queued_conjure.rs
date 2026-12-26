@@ -100,6 +100,7 @@ fn carried() -> ItemUseInventory {
         keys: Vec::new(),
         fluids: std::collections::BTreeMap::new(),
         bound: std::collections::BTreeSet::new(),
+        torches: std::collections::BTreeMap::new(),
     }
 }
 

@@ -55,7 +55,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn run_source_owner_sweeps(&self, shutdown: &oteryn_foundation::CancellationToken) {
-        let wake = self.states.spell_states.lock().await.owner_wake.clone();
+        let wake = {
+            let mut states = self.states.spell_states.lock().await;
+            states.native_profile_pass.plans.go_live();
+            states.owner_wake.clone()
+        };
         let (mut npc_voices, primary_channel) = {
             let runtime = self.runtime.lock().await;
             (

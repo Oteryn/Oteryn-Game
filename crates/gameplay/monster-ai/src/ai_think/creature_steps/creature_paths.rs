@@ -16,7 +16,7 @@ impl CreatureAiTable {
     ) {
         let mut order: Vec<_> = self
             .entries
-            .values()
+            .path_waiting()
             .filter_map(|entry| {
                 Some((
                     entry.motion.pending?,

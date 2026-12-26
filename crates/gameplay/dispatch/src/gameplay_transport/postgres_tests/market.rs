@@ -115,7 +115,7 @@ fn market_offer_expiry_replays_once() -> TestResult {
 }
 
 #[test]
-fn market_history_materializes_all_three_due_offers_on_first_read() -> TestResult {
+fn market_history_shows_all_three_due_offers_once_the_jobs_ended_them() -> TestResult {
     personal_expiry(true, true)
 }
 
@@ -256,12 +256,18 @@ fn personal_expiry_scenario(replay: bool) -> TestResult {
             assert_eq!(listed[0].0.id.as_bytes(), &offer);
             assert_eq!(listed[0].0.state, OfferState::Open);
         }
+        // A look ends no offer. The jobs of the World do, whether somebody looks or not.
+        for _ in 0..10 {
+            if !h.root.advance_market(&authority, &h.node, fence.runtime_scope.world_id()).await? {
+                break;
+            }
+        }
         let first = read().await?;
         if replay {
             assert_eq!(
                 first.len(),
                 1,
-                "history must include the caller's expiry on the first read"
+                "history must include the caller's expiry"
             );
             assert_eq!(first[0].0.id.as_bytes(), &offer);
             assert_eq!(first[0].0.state, OfferState::Ended(EndState::Expired));

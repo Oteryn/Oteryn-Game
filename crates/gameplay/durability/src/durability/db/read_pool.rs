@@ -6,13 +6,16 @@
 
 use super::{
     DB_PASS_DEADLINE, DurabilityRoot, HOLDER_IDLE_TIMEOUT, HOLDER_MAX_LIFETIME,
-    ROOT_TOTAL_RESIDENT_BYTES, RootResidentLedger, holder_deadline, holder_wait_forbidden,
-    note_checkout_refusal, note_holder_use, pass_issuance_deadline, slot_fence,
+    ROOT_TOTAL_RESIDENT_BYTES, RootResidentLedger, Site, begin_observation_transaction,
+    commit_semantic_read, holder_deadline, holder_wait_forbidden, note_checkout_refusal,
+    note_holder_use, pass_issuance_deadline, slot_fence,
 };
+use crate::character_recovery_fence::CharacterRecoveryFenceV1;
+use crate::durability::character_authority::observe_recovery_fence;
 use crate::durability::{DurabilityError, HolderBusy};
 use sqlx::pool::PoolConnection;
 use sqlx::postgres::PgPoolOptions;
-use sqlx::{PgPool, Postgres};
+use sqlx::{PgPool, Postgres, Transaction};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
@@ -25,6 +28,14 @@ pub const MAX_READ_CONNECTIONS: u32 = 32;
 /// Upper bound per read connection. It equals the whole budget the accepted decision gives a
 /// root with one connection, so it holds without a measurement of its own.
 const READ_CONNECTION_RESIDENT_BYTES: usize = ROOT_TOTAL_RESIDENT_BYTES;
+
+/// How a look waits for the write holder on a root without read connections.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HolderTurn {
+    Ready,
+    Short,
+    Once,
+}
 
 /// The resident budget of the read connections, separate from the write holder's.
 struct ReadBudget(RootResidentLedger);
@@ -75,7 +86,7 @@ impl ReadPool {
 
 impl DurabilityRoot {
     /// Whether pooled reads leave the write holder free on this root.
-    pub(in crate::durability) fn has_read_connections(&self) -> bool {
+    pub fn has_read_connections(&self) -> bool {
         self.read_pool.connections > 0
     }
 
@@ -206,7 +217,64 @@ impl DurabilityRoot {
             + Send
             + 'r,
     {
+        self.run_read_at(std::panic::Location::caller(), pooled, context, operation)
+    }
+
+    /// [`Self::run_pooled_read`] for a player's look that borrows its context, so
+    /// [`Self::run_look_in_turn`] cannot take it. Without read connections it gives the write
+    /// holder the same short turn.
+    #[track_caller]
+    pub(in crate::durability) fn run_pooled_read_in_turn<'r, T, C, F>(
+        &'r self,
+        context: &'r mut C,
+        operation: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + 'r
+    where
+        T: Send + 'r,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send
+            + 'r,
+    {
         let caller = std::panic::Location::caller();
+        async move {
+            if self.has_read_connections() {
+                return self.run_read_at(caller, true, context, operation).await;
+            }
+            self.issue_in_turn_at(caller, None)
+                .await?
+                .run_with_context(context, operation)
+                .await
+        }
+    }
+
+    // It names `Send` itself: the operation is generic over the lifetime of its connection, and a
+    // caller that is spawned could not prove it.
+    #[allow(clippy::manual_async_fn)]
+    fn run_read_at<'r, T, C, F>(
+        &'r self,
+        caller: Site,
+        pooled: bool,
+        context: &'r mut C,
+        operation: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + 'r
+    where
+        T: Send + 'r,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send
+            + 'r,
+    {
         async move {
             let pool = if pooled { self.read_pool()? } else { None };
             let Some(pool) = pool else {
@@ -234,6 +302,147 @@ impl DurabilityRoot {
             }
             result
         }
+    }
+
+    /// Answer a player's look from one snapshot under the caller's recovery fence: on a read
+    /// connection, or in turn on the write holder when the root has none. `look` takes no row
+    /// lock and decides no value; the write that may follow it proves its own facts again.
+    #[track_caller]
+    pub(in crate::durability) fn run_look<T, F>(
+        &self,
+        recovery: CharacterRecoveryFenceV1,
+        look: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + '_
+    where
+        T: Send + 'static,
+        F: for<'t> FnOnce(
+                &'t mut Transaction<'_, Postgres>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+            + Send
+            + 'static,
+    {
+        self.run_look_at(
+            std::panic::Location::caller(),
+            HolderTurn::Ready,
+            Some(recovery),
+            look,
+        )
+    }
+
+    /// [`Self::run_look`] for a caller that keeps the Channel waiting or repeats the look
+    /// itself: without read connections it makes one attempt at the write holder.
+    #[track_caller]
+    pub(in crate::durability) fn run_look_once<T, F>(
+        &self,
+        recovery: CharacterRecoveryFenceV1,
+        look: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + '_
+    where
+        T: Send + 'static,
+        F: for<'t> FnOnce(
+                &'t mut Transaction<'_, Postgres>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+            + Send
+            + 'static,
+    {
+        self.run_look_at(
+            std::panic::Location::caller(),
+            HolderTurn::Once,
+            Some(recovery),
+            look,
+        )
+    }
+
+    /// [`Self::run_look`] for a caller with its own repetitions, which gives the write holder one
+    /// short turn (see [`Self::issue_semantic_pass_in_turn`]).
+    #[track_caller]
+    pub(in crate::durability) fn run_look_in_turn<T, F>(
+        &self,
+        recovery: CharacterRecoveryFenceV1,
+        look: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + '_
+    where
+        T: Send + 'static,
+        F: for<'t> FnOnce(
+                &'t mut Transaction<'_, Postgres>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+            + Send
+            + 'static,
+    {
+        self.run_look_at(
+            std::panic::Location::caller(),
+            HolderTurn::Short,
+            Some(recovery),
+            look,
+        )
+    }
+
+    /// [`Self::run_look_in_turn`] at rows that no Character's fence protects: public World rows, or
+    /// rows of an account that the caller has authenticated.
+    #[track_caller]
+    pub(in crate::durability) fn run_unfenced_look<T, F>(
+        &self,
+        look: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + '_
+    where
+        T: Send + 'static,
+        F: for<'t> FnOnce(
+                &'t mut Transaction<'_, Postgres>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+            + Send
+            + 'static,
+    {
+        self.run_look_at(
+            std::panic::Location::caller(),
+            HolderTurn::Short,
+            None,
+            look,
+        )
+    }
+
+    async fn run_look_at<T, F>(
+        &self,
+        caller: Site,
+        turn: HolderTurn,
+        recovery: Option<CharacterRecoveryFenceV1>,
+        look: F,
+    ) -> Result<T, DurabilityError>
+    where
+        T: Send + 'static,
+        F: for<'t> FnOnce(
+                &'t mut Transaction<'_, Postgres>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+            + Send
+            + 'static,
+    {
+        if turn != HolderTurn::Once && !self.has_read_connections() {
+            let pass = if turn == HolderTurn::Short {
+                self.issue_in_turn_at(caller, None).await
+            } else {
+                self.issue_ready_semantic_pass_at(caller, None, None, None)
+                    .await
+            };
+            return pass?
+                .run(move |connection, deadline| {
+                    Box::pin(answer_look(connection, deadline, recovery, look))
+                })
+                .await;
+        }
+        let mut nothing = ();
+        self.run_read_at(
+            caller,
+            true,
+            &mut nothing,
+            move |connection, deadline, ()| {
+                Box::pin(answer_look(connection, deadline, recovery, look))
+            },
+        )
+        .await
     }
 
     /// A read taken while the outcome of a write is unknown could show the state before a
@@ -273,4 +482,28 @@ impl DurabilityRoot {
             DurabilityError::HolderBusy(HolderBusy(()))
         })
     }
+}
+
+async fn answer_look<T, F>(
+    connection: &mut PoolConnection<Postgres>,
+    deadline: TokioInstant,
+    recovery: Option<CharacterRecoveryFenceV1>,
+    look: F,
+) -> Result<T, DurabilityError>
+where
+    T: Send + 'static,
+    F: for<'t> FnOnce(
+            &'t mut Transaction<'_, Postgres>,
+        )
+            -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+        + Send
+        + 'static,
+{
+    let mut tx = begin_observation_transaction(connection, deadline).await?;
+    if let Some(recovery) = &recovery {
+        observe_recovery_fence(&mut tx, recovery).await?;
+    }
+    let answer = look(&mut tx).await?;
+    commit_semantic_read(tx, deadline).await?;
+    Ok(answer)
 }

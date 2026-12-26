@@ -442,7 +442,7 @@ pub(super) async fn dispatch_ground(
                 .ok_or("nested view after session fixture restoration")?;
             assert_eq!(child.parent_handle, Some(root_handle));
             assert!(child.entries.is_empty());
-            revalidate_carried_after_lock(
+            revalidate_carried_beside_a_writer(
                 character,
                 &mut client,
                 pool,
@@ -586,34 +586,44 @@ async fn revalidate_session_after_lock(
     Ok(())
 }
 
-async fn revalidate_carried_after_lock(
+/// A look at a carried container reads one snapshot and takes no lock: it answers while another
+/// writer holds the Character, and what that writer commits decides only the next look.
+async fn revalidate_carried_beside_a_writer(
     character: crate::domain::CharacterId,
     client: &mut tokio::io::DuplexStream,
     pool: &sqlx::PgPool,
     handle: ItemHandle,
 ) -> TestResult {
     use tokio::io::AsyncWriteExt;
-    let mut blocker = pool.begin().await?;
+    let mut writer = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *blocker)
-        .await?;
-    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut *blocker)
+        .execute(&mut *writer)
         .await?;
     sqlx::query("SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR NO KEY UPDATE")
-        .bind(character.as_bytes().as_slice()).execute(&mut *blocker).await?;
+        .bind(character.as_bytes().as_slice()).execute(&mut *writer).await?;
     let slot: serde_json::Value = sqlx::query_scalar("SELECT to_jsonb(s) FROM game_item_container_slots s WHERE character_id=encode($1,'hex')::uuid")
-        .bind(character.as_bytes().as_slice()).fetch_one(&mut *blocker).await?;
-    client.write_all(&open(13, handle)?).await?;
-    wait_for_blocker(pool, pid).await?;
-    // A privileged custody change commits only once this real view read is
-    // waiting. The retained advertised handle cannot substitute for custody.
+        .bind(character.as_bytes().as_slice()).fetch_one(&mut *writer).await?;
     sqlx::query("DELETE FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid")
         .bind(character.as_bytes().as_slice())
-        .execute(&mut *blocker)
+        .execute(&mut *writer)
         .await?;
-    blocker.commit().await?;
-    read_outcome(client, 13, ContainerViewOutcome::Stale).await?;
+    // The writer is still open, so only a look without its lock can answer here.
+    client.write_all(&open(13, handle)?).await?;
+    let before = tokio::time::timeout(std::time::Duration::from_secs(5), read_views(client, 13, 3))
+        .await
+        .map_err(|_| "the carried look waited for the writer")??;
+    let carried = before
+        .views
+        .iter()
+        .find(|view| view.container_handle == handle)
+        .ok_or("carried view beside the writer")?;
+    assert_eq!(carried.parent_handle, None);
+    assert_eq!(carried.entries.len(), 1);
+    writer.commit().await?;
+
+    // The retained advertised handle cannot substitute for custody.
+    client.write_all(&open(14, handle)?).await?;
+    read_outcome(client, 14, ContainerViewOutcome::Stale).await?;
 
     let mut restoring = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
@@ -622,150 +632,13 @@ async fn revalidate_carried_after_lock(
     sqlx::query("INSERT INTO game_item_container_slots SELECT * FROM jsonb_populate_record(NULL::game_item_container_slots,$1)")
         .bind(slot).execute(&mut *restoring).await?;
     restoring.commit().await?;
-    client.write_all(&open(14, handle)?).await?;
-    let restored = read_views(client, 14, 3).await?;
-    let carried = restored
-        .views
-        .iter()
-        .find(|view| view.container_handle == handle)
-        .ok_or("restored carried view")?;
-    assert_eq!(carried.parent_handle, None);
+    client.write_all(&open(15, handle)?).await?;
+    let restored = read_views(client, 15, 3).await?;
     assert_eq!(
-        carried.entries.len(),
-        1,
+        restored, before,
         "unchanged carried entries return after fixture restoration"
     );
-
-    // Admit the real open into its transaction before blocking the entries
-    // table: an unrelated inventory read must not take the sole holder first.
-    let mut root_blocker = pool.begin().await?;
-    let root_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut *root_blocker)
-        .await?;
-    sqlx::query("SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR NO KEY UPDATE")
-        .bind(character.as_bytes().as_slice()).execute(&mut *root_blocker).await?;
-    client.write_all(&open(15, handle)?).await?;
-    let reader = wait_for_blocked_query(
-        pool,
-        root_pid,
-        "SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1 FOR SHARE",
-    )
-    .await?;
-    let mut entries = pool.begin().await?;
-    sqlx::query("LOCK TABLE game_item_container_entries IN ACCESS EXCLUSIVE MODE")
-        .execute(&mut *entries)
-        .await?;
-    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut *entries)
-        .await?;
-    let mut decoy = pool.begin().await?;
-    let decoy_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut *decoy)
-        .await?;
-    const DECOY_QUERY: &str = "SELECT item_instance_id FROM game_item_container_entries LIMIT 1";
-    let decoy_read = async {
-        let result = sqlx::query(DECOY_QUERY).execute(&mut *decoy).await;
-        decoy.rollback().await?;
-        result.map(|_| ())
-    };
-    let qualification = async {
-        let result = async {
-            // This reader really waits on entries while the command still
-            // waits on the root. The old any-backend barrier accepts it.
-            let blocked = wait_for_blocked_query(pool, pid, DECOY_QUERY).await?;
-            assert_eq!(blocked.0, decoy_pid, "the fixture decoy must be waiting");
-            wait_for_blocker(pool, pid).await?;
-            assert!(
-                !carried_entry_reader_blocked(pool, pid, &reader).await?,
-                "an unrelated entries reader must not stand in for the command"
-            );
-            root_blocker.commit().await?;
-            tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                loop {
-                    if carried_entry_reader_blocked(pool, pid, &reader).await? {
-                        return Ok::<(), sqlx::Error>(());
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-                }
-            })
-            .await
-            .map_err(|_| format!("carried reader {reader:?} missed entries blocker {pid}"))??;
-            // The same transaction is now past custody admission and waiting
-            // on its entry SELECT. Independently prove root-lock retention.
-            let mut writer = pool.begin().await?;
-            let error = sqlx::query("SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR NO KEY UPDATE NOWAIT")
-                .bind(character.as_bytes().as_slice()).execute(&mut *writer).await
-                .expect_err("carried entry read must retain the Character root lock");
-            assert_eq!(
-                error
-                    .as_database_error()
-                    .and_then(|error| error.code())
-                    .as_deref(),
-                Some("55P03")
-            );
-            writer.rollback().await?;
-            Ok::<(), Box<dyn std::error::Error>>(())
-        }
-        .await;
-        // Unlock even when qualification returns an error, so the joined
-        // decoy can complete and roll back without leaving a detached query.
-        entries.commit().await?;
-        result
-    };
-    let (qualified, decoy_finished) =
-        super::super::fixture::join_two(qualification, decoy_read).await;
-    qualified?;
-    decoy_finished?;
-    let unchanged = read_views(client, 15, 3).await?;
-    assert_eq!(unchanged, restored);
     Ok(())
-}
-
-async fn wait_for_blocked_query(
-    pool: &sqlx::PgPool,
-    blocker_pid: i32,
-    query: &str,
-) -> TestResult<(i32, String)> {
-    let reader = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        loop {
-            let reader = sqlx::query_as::<_, (i32, String)>(
-                "SELECT pid,xact_start::text FROM pg_stat_activity \
-                  WHERE datname=current_database() AND state='active' AND xact_start IS NOT NULL \
-                    AND $1=ANY(pg_blocking_pids(pid)) AND query=$2 LIMIT 1",
-            )
-            .bind(blocker_pid)
-            .bind(query)
-            .fetch_optional(pool)
-            .await?;
-            if let Some(reader) = reader {
-                return Ok::<_, sqlx::Error>(reader);
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .map_err(|_| format!("expected query did not wait on backend {blocker_pid}: {query}"))??;
-    Ok(reader)
-}
-
-async fn carried_entry_reader_blocked(
-    pool: &sqlx::PgPool,
-    blocker_pid: i32,
-    reader: &(i32, String),
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity \
-          WHERE datname=current_database() AND state='active' AND pid=$2 AND xact_start::text=$3 \
-            AND $1=ANY(pg_blocking_pids(pid)) \
-            AND strpos(query,'COALESCE(n.parent_item_instance_id,')>0 \
-            AND strpos(query,'LEFT JOIN game_item_nested_entries n')>0 \
-            AND strpos(query,'LEFT JOIN game_item_container_entries e')>0)",
-    )
-    .bind(blocker_pid)
-    .bind(reader.0)
-    .bind(&reader.1)
-    .fetch_one(pool)
-    .await
 }
 
 async fn wait_for_blocker(pool: &sqlx::PgPool, pid: i32) -> TestResult {

@@ -34,7 +34,7 @@ pub fn effective_level(
         if !party.is_well_formed() {
             return None;
         }
-        let census = runtime.positioned_actor_census().ok()?;
+        let census = runtime.positioned_player_census().ok()?;
         for member in &party.members {
             if member.presence
                 == oteryn_gameplay_entities::carrier::runtime_actor_party::PartyPresence::Offline
@@ -42,13 +42,11 @@ pub fn effective_level(
                 continue;
             }
             let (actor, _, session) = census.iter().find(|(actor, _, session)| {
-                session.is_some_and(|session| {
-                    runtime
-                        .bound_attacker_lease(*actor, session)
-                        .is_ok_and(|lease| lease.character_id().as_bytes() == &member.character)
-                })
+                runtime
+                    .bound_attacker_lease(*actor, *session)
+                    .is_ok_and(|lease| lease.character_id().as_bytes() == &member.character)
             })?;
-            level = level.min(points(*actor, (*session)?)?);
+            level = level.min(points(*actor, *session)?);
         }
     }
     Some(level)

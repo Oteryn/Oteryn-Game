@@ -85,12 +85,21 @@ pub(super) struct Inventory {
     pub items: Vec<Item>,
 }
 
+/// A writer locks the rows it plans with. A look reads the same rows without a lock.
+fn for_plan(lock: bool, sql: &'static str) -> &'static str {
+    if lock {
+        return sql;
+    }
+    sql.trim_end_matches(" OF i").trim_end_matches(" FOR UPDATE")
+}
+
 pub(super) async fn read(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterItemFence,
     native: &NativeGameplayState,
+    lock: bool,
 ) -> NativeResult<Option<Inventory>> {
-    let bag = sqlx::query("SELECT i.item_instance_id::text,i.definition_family,i.definition_production_key,i.definition_revision_ref FROM game_item_container_slots s JOIN game_item_instances i USING(item_instance_id,world_id) WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 FOR UPDATE OF i")
+    let bag = sqlx::query(for_plan(lock, "SELECT i.item_instance_id::text,i.definition_family,i.definition_production_key,i.definition_revision_ref FROM game_item_container_slots s JOIN game_item_instances i USING(item_instance_id,world_id) WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 FOR UPDATE OF i"))
         .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice())
         .fetch_optional(&mut **tx).await?;
     let Some(bag) = bag else { return Ok(None) };
@@ -99,7 +108,7 @@ pub(super) async fn read(
     let Ok(bag_facts) = generation_item_facts(native, &bag_definition) else {
         return Ok(None);
     };
-    let rows = sqlx::query("WITH RECURSIVE carried(item_instance_id,parent,ordinal,depth,kind) AS (SELECT e.item_instance_id,e.parent_item_instance_id,e.placement_ordinal,1,1 FROM game_item_container_entries e WHERE e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND e.parent_item_instance_id=$3::uuid UNION ALL SELECT n.item_instance_id,n.parent_item_instance_id,n.placement_ordinal,c.depth+1,2 FROM carried c JOIN game_item_nested_entries n ON n.parent_item_instance_id=c.item_instance_id AND n.world_id=encode($2,'hex')::uuid WHERE c.depth<8) SELECT i.item_instance_id::text,to_jsonb(i) AS before_item,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,COALESCE(t.tier,0)::smallint AS tier,jsonb_build_object('kind',c.kind,'parent',c.parent,'ordinal',c.ordinal::text,'depth',c.depth) AS location,EXISTS(SELECT 1 FROM game_item_imbuements m WHERE m.item_instance_id=i.item_instance_id) AS imbued,game_forge_pending_item_timer(i.item_instance_id) AS scheduled,NOT EXISTS(SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_texts x WHERE x.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_timed_states d WHERE d.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_imbuements m WHERE m.item_instance_id=i.item_instance_id) AND t.item_instance_id IS NULL AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules t WHERE t.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_spell_field_temporal_schedules t WHERE t.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_nested_entries n WHERE n.parent_item_instance_id=i.item_instance_id) AS plain FROM carried c JOIN game_item_instances i USING(item_instance_id) LEFT JOIN game_item_tiers t USING(item_instance_id) WHERE i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 ORDER BY i.item_instance_id LIMIT 501 FOR UPDATE OF i")
+    let rows = sqlx::query(for_plan(lock, "WITH RECURSIVE carried(item_instance_id,parent,ordinal,depth,kind) AS (SELECT e.item_instance_id,e.parent_item_instance_id,e.placement_ordinal,1,1 FROM game_item_container_entries e WHERE e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND e.parent_item_instance_id=$3::uuid UNION ALL SELECT n.item_instance_id,n.parent_item_instance_id,n.placement_ordinal,c.depth+1,2 FROM carried c JOIN game_item_nested_entries n ON n.parent_item_instance_id=c.item_instance_id AND n.world_id=encode($2,'hex')::uuid WHERE c.depth<8) SELECT i.item_instance_id::text,to_jsonb(i) AS before_item,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,COALESCE(t.tier,0)::smallint AS tier,jsonb_build_object('kind',c.kind,'parent',c.parent,'ordinal',c.ordinal::text,'depth',c.depth) AS location,EXISTS(SELECT 1 FROM game_item_imbuements m WHERE m.item_instance_id=i.item_instance_id) AS imbued,game_forge_pending_item_timer(i.item_instance_id) AS scheduled,NOT EXISTS(SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_texts x WHERE x.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_timed_states d WHERE d.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_imbuements m WHERE m.item_instance_id=i.item_instance_id) AND t.item_instance_id IS NULL AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules t WHERE t.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_spell_field_temporal_schedules t WHERE t.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_nested_entries n WHERE n.parent_item_instance_id=i.item_instance_id) AS plain FROM carried c JOIN game_item_instances i USING(item_instance_id) LEFT JOIN game_item_tiers t USING(item_instance_id) WHERE i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 ORDER BY i.item_instance_id LIMIT 501 FOR UPDATE OF i"))
         .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&bag_identity)
         .fetch_all(&mut **tx).await?;
     if rows.len() > 500 {
@@ -168,6 +177,7 @@ pub(super) async fn material_count(
     fence: CurrentCharacterItemFence,
     inventory: &Inventory,
     definition: &TypedDefinitionRef,
+    lock: bool,
 ) -> NativeResult<u64> {
     let carried = inventory
         .items
@@ -175,7 +185,8 @@ pub(super) async fn material_count(
         .filter(|item| item.plain && item.facts.definition == *definition)
         .map(|item| u64::from(item.quantity))
         .sum::<u64>();
-    let stash: Option<i64> = sqlx::query_scalar("SELECT quantity FROM game_character_stash_balances WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND definition_key=$3 AND definition_revision=$4 FOR UPDATE")
+    let sql = "SELECT quantity FROM game_character_stash_balances WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND definition_key=$3 AND definition_revision=$4 FOR UPDATE";
+    let stash: Option<i64> = sqlx::query_scalar(for_plan(lock, sql))
         .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice())
         .bind(&definition.production_key).bind(&definition.revision_ref).fetch_optional(&mut **tx).await?;
     carried

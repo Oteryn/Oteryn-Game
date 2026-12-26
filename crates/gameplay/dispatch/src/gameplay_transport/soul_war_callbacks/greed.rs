@@ -344,14 +344,11 @@ pub(super) async fn drive(
             std::future::pending::<()>().await;
         }
         let players = runtime
-            .positioned_actor_census()
+            .positioned_player_census()
             .map_err(|_| ())?
             .into_iter()
-            .filter_map(|(actor, position, session)| {
-                session
-                    .filter(|_| in_greed(position.position()) && !states.is_dead(actor))
-                    .map(|session| (actor, session))
-            })
+            .filter(|(actor, position, _)| in_greed(position.position()) && !states.is_dead(*actor))
+            .map(|(actor, _, session)| (actor, session))
             .collect::<Vec<_>>();
         let owner = &mut states.soul_war_callbacks;
         let entry = &owner.observed[index];

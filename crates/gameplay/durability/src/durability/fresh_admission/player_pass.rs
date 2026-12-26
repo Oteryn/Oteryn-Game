@@ -27,16 +27,14 @@ pub(super) fn player_keys(
     ]))
 }
 
-/// The pass of these owners beside the others, or the ordinary one with one write connection.
+/// The pass of these owners beside the others, or one that is alone in the whole database.
 #[track_caller]
 pub(super) fn issue_player_pass(
     backend: &JournalBackend,
     keys: Option<PassKeys>,
 ) -> impl Future<Output = Result<Option<IssuedSemanticPass>, DurabilityError>> + Send + '_ {
     let pass = match (backend, keys) {
-        (JournalBackend::Root(root), Some(keys)) if root.has_write_lanes() => {
-            Ok(root.issue_owned_pass(keys))
-        }
+        (JournalBackend::Root(root), Some(keys)) => Ok(root.issue_owned_pass(keys)),
         _ => Err(backend.try_issue_root()),
     };
     async move {

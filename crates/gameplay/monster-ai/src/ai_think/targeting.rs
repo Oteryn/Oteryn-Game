@@ -116,7 +116,8 @@ pub(super) fn perceive_mode(
         .filter(|player| perceives(native, creature, player.position))
         .copied()
         .collect::<Vec<_>>();
-    perceived.sort_by_key(|candidate| canonical_key(creature, candidate));
+    // The identity is a hash: once per candidate, not per comparison.
+    perceived.sort_by_cached_key(|candidate| canonical_key(creature, candidate));
     perceived.truncate(ResourceLimit::PerceptionCandidates.maximum());
     perceived
 }

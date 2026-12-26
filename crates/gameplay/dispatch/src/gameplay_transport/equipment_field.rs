@@ -137,7 +137,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     if lane.is_some_and(|lane| lane.pending.is_some()) {
                         return Err(unavailable());
                     }
-                    if elapsed >= remaining {
+                    // The row is behind the clock while its entry waits for the save.
+                    let over = lane
+                        .and_then(|lane| lane.deadline_ms)
+                        .is_some_and(|deadline| {
+                            u128::from(deadline) <= self.clock_origin.elapsed().as_millis()
+                        });
+                    if over || elapsed >= remaining {
                         continue;
                     }
                 }

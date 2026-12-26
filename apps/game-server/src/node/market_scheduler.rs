@@ -12,6 +12,10 @@ use oteryn_foundation::CancellationToken;
 use std::time::Duration;
 
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_secs(60);
+/// The steps of one pass.
+const STEPS: u64 = 100;
+/// The pause after a pass that found more than it may do at once.
+const BACKLOG_INTERVAL: Duration = Duration::from_secs(1);
 
 pub(super) async fn run(
     root: &DurabilityRoot,
@@ -25,7 +29,7 @@ pub(super) async fn run(
         let mut pass = pass(Worker::Market, "market_world_pass", Some(POLL_INTERVAL));
         let mut advanced = 0_u64;
         let mut failed = false;
-        for _ in 0..100 {
+        for _ in 0..STEPS {
             let Some(result) = super::cancellation::first(
                 root.advance_market(authority, node, world),
                 stop.cancelled(),
@@ -45,7 +49,12 @@ pub(super) async fn run(
         }
         pass.span.field("advanced", advanced);
         pass.finish(!failed);
-        if super::cancellation::first(tokio::time::sleep(POLL_INTERVAL), stop.cancelled())
+        let pause = if advanced == STEPS {
+            BACKLOG_INTERVAL
+        } else {
+            POLL_INTERVAL
+        };
+        if super::cancellation::first(tokio::time::sleep(pause), stop.cancelled())
             .await
             .is_none()
         {

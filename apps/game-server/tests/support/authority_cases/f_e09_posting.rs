@@ -175,6 +175,30 @@ async fn exercise(h: &native::Harness, case: Case) -> TestResult {
                 return Err("delivered parcel did not open".into());
             };
             assert_eq!(view.container, roots[0]);
+            // Another owner holds the write connection: the locker and the parcel still open.
+            let reads = h.root.clone().with_test_read_connections(1);
+            let held = h.root.issue_ready_semantic_pass().await?;
+            let locker = reads
+                .read_locker_mail(&authority, &h.node, recipient, MailInboxRead::Locker)
+                .await;
+            let parcel = reads
+                .read_locker_mail(
+                    &authority,
+                    &h.node,
+                    recipient,
+                    MailInboxRead::Parcel(*first),
+                )
+                .await;
+            drop(held);
+            drop(reads);
+            assert!(matches!(
+                locker?,
+                Some(MailInboxView::Locker(items)) if items == roots
+            ));
+            assert!(matches!(
+                parcel?,
+                Some(MailInboxView::Parcel(opened)) if opened.entries.len() == 2
+            ));
             assert_eq!(view.entries.len(), 2);
             for (entry, label) in view.entries.iter().zip([second_label, *first_label]) {
                 assert_eq!(entry.item.item_instance_id, label);
