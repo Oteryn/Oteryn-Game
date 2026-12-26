@@ -592,6 +592,14 @@ impl BundleFacts {
         self.doors.finish();
     }
 
+    /// Whether quest furniture sends a player back from `pos`, whatever doors stand there.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn qualification_walks_back(&self, pos: TilePos) -> bool {
+        self.blocks_player_entry(pos, |requirement| {
+            !matches!(requirement, door::DoorEntryRequirement::WalkBack)
+        })
+    }
+
     pub(super) fn blocks_player_entry(
         &self,
         pos: TilePos,

@@ -612,7 +612,9 @@ mod tests {
                 .actor_active_speed_delta(demon, None, SemanticTimeMicros::from_micros(now))
                 .map_err(debug)
         };
-        assert!(speed(&runtime, now)? > 0);
+        // condition.cpp getFormulaValues draws a target between 0.66 and 1.32 times the base
+        // speed above 40; the base 128 gives 98 to 156, so the haste may also slow it down.
+        assert!((98 - 128..=157 - 128).contains(&speed(&runtime, now)?));
         assert_eq!(speed(&runtime, now + 5_000_000)?, 0);
         assert!(apply_speed(&mut runtime, native, &haste, now).is_none());
 

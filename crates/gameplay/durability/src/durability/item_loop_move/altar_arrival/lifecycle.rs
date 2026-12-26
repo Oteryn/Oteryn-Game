@@ -39,6 +39,7 @@ impl DurabilityRoot {
             // connection until there is work to prove.
             let world = scope.world_id();
             let pending = self.run_unfenced_look(move |tx| Box::pin(async move {
+                crate::durability::db::bound_periodic_lock_wait(tx).await?;
                 Ok(sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM game_elemental_boss_latches WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND reset_epoch=$3)")
                     .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(epoch).fetch_one(&mut **tx).await?)
             })).await?;

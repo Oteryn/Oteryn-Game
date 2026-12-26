@@ -710,6 +710,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         if let Some(probe) = &probe {
             probe.pause().await;
+            // The probe contends this read, not the inventory that the first pass handed on.
+            super::use_admission::forget_use_inventory();
         }
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         loop {

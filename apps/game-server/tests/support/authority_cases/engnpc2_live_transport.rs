@@ -422,7 +422,7 @@ async fn call(
         if let Some(outcome) = owner
             .use_event_item(actor, command, intent.clone(), source, visible)
             .await
-            .map_err(|_| "composed quest caller unavailable")?
+            .map_err(|error| format!("composed event item caller unavailable: {error:?}"))?
         {
             return Ok(Some(outcome.disposition));
         }
@@ -438,7 +438,7 @@ async fn call(
         )
         .await
         .map(|outcome| outcome.map(|outcome| outcome.disposition))
-        .map_err(|_| "composed quest caller unavailable".into())
+        .map_err(|error| format!("composed quest caller unavailable: {error:?}").into())
 }
 
 pub(super) async fn seed_tool(

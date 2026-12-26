@@ -1,10 +1,33 @@
 //! Registered expected bindings never substitute for current Game authority.
 use super::*;
+/// Whether the projections stay locked until the end of the pass.
+#[derive(Clone, Copy)]
+pub(super) enum CutPass {
+    /// A read-only look, which may take no row lock.
+    Look,
+    /// A pass that stores journal rows under the cut it checked.
+    Write,
+}
+impl CutPass {
+    const fn epoch(self) -> &'static str {
+        match self {
+            Self::Look => "SELECT game_journal_projection_epoch_observed()",
+            Self::Write => "SELECT game_journal_projection_epoch()",
+        }
+    }
+    const fn account(self) -> &'static str {
+        match self {
+            Self::Look => "SELECT game_journal_account_projection_observed($1::text::uuid)",
+            Self::Write => "SELECT game_journal_account_projection($1::text::uuid)",
+        }
+    }
+}
 /// Called only after independently checking current owner, World, Character
 /// revision and recovery generation. Validate every remaining receipt member.
 pub(super) async fn approved_cut(
     tx: &mut Transaction<'_, Postgres>,
     s: &ReadGameJournalCursorV1,
+    pass: CutPass,
 ) -> Result<bool> {
     let deleted: bool =
         sqlx::query_scalar("SELECT game_journal_deleted($1::text::uuid,$2::text::uuid)")
@@ -18,7 +41,7 @@ pub(super) async fn approved_cut(
     let Some(character) = &s.character_id else {
         return Ok(true);
     };
-    let epoch: Option<String> = sqlx::query_scalar("SELECT game_journal_projection_epoch()")
+    let epoch: Option<String> = sqlx::query_scalar(pass.epoch())
         .fetch_one(&mut **tx)
         .await?;
     if epoch.as_ref() != s.projection_epoch.as_ref() {
@@ -58,11 +81,10 @@ pub(super) async fn approved_cut(
     if !accepted {
         return Ok(false);
     }
-    let projection: Option<String> =
-        sqlx::query_scalar("SELECT game_journal_account_projection($1::text::uuid)")
-            .bind(&s.account_id)
-            .fetch_one(&mut **tx)
-            .await?;
+    let projection: Option<String> = sqlx::query_scalar(pass.account())
+        .bind(&s.account_id)
+        .fetch_one(&mut **tx)
+        .await?;
     let expected = s
         .to_projection_revision
         .as_deref()

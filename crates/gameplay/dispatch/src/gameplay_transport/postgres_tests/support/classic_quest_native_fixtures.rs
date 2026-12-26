@@ -764,7 +764,8 @@ async fn reward_pair(
             use_object(owner, admitted, gate, 1).await?,
             UseDisposition::Committed
         );
-        step(owner, admitted, StepDirection::North).await?;
+        // Both chests stand beside the doorway, and neither lets a player stand on it.
+        assert_eq!(at(owner, admitted).await?, gate);
     }
     for (index, selected) in if reverse { [1, 0] } else { [0, 1] }
         .into_iter()
@@ -1986,6 +1987,10 @@ pub(super) fn walkable(owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position)
             z: -i32::from(at.floor),
         },
     ) == Ok(CollisionClass::Walkable)
+        // A quest chest sends the player back to the tile it came from.
+        && owner
+            .bundle_map()
+            .is_none_or(|map| !map.facts.qualification_walks_back(tile(at)))
 }
 
 pub(super) async fn walk_to(

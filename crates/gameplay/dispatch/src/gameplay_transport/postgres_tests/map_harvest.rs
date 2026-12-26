@@ -836,6 +836,9 @@ fn scenario(
             ] {
                 sqlx::query("UPDATE game_terrain_tool_receipts SET committed_at=clock_timestamp()-$1*interval '1 hour'")
                     .bind(age_hours).execute(&harness.pool).await?;
+                // A second apart, so that only the twenty hours can refuse and never the
+                // limit of five uses a second.
+                restored.clock_origin -= std::time::Duration::from_secs(2);
                 let command = next.continuity.next_command_id;
                 let (current, opened, _) =
                     exchange(&restored, next, command, &payload, None).await?;

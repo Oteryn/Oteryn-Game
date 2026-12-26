@@ -1065,6 +1065,7 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                 &mut command,
                 &mut position,
                 local(entry),
+                0,
             )
             .await?;
             assert_eq!(
@@ -1189,7 +1190,13 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                 &mut admitted,
                 &mut command,
                 &mut position,
-                destination,
+                // Beside the chest: its own tile and those of its neighbours send a player back.
+                MovementLocalPosition {
+                    x: i32::from(x),
+                    y: i32::from(y),
+                    floor: -i16::from(floor),
+                },
+                1,
             )
             .await?;
             let key = if fire_axe || alawar || skull {
@@ -1783,23 +1790,19 @@ async fn walk(
     stream: &mut crate::gameplay_transport::connection::AdmittedSession,
     command: &mut u64,
     position: &mut MovementLocalPosition,
-    destination: MovementLocalPosition,
+    target: MovementLocalPosition,
+    reach: u32,
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_spatial::{
-        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDisposition, decode_step_result,
         encode_step_intent,
     };
-    assert_eq!(position.floor, destination.floor);
-    while *position != destination {
-        let (direction, dx, dy) = if position.x < destination.x {
-            (StepDirection::East, 1, 0)
-        } else if position.x > destination.x {
-            (StepDirection::West, -1, 0)
-        } else if position.y < destination.y {
-            (StepDirection::South, 0, 1)
-        } else {
-            (StepDirection::North, 0, -1)
-        };
+    assert_eq!(position.floor, target.floor);
+    let path = super::desert_earned_route_fixtures::source_path(owner, stream, target, |cell| {
+        cell.x.abs_diff(target.x).max(cell.y.abs_diff(target.y)) <= reach
+    })
+    .await?;
+    for (direction, next) in path {
         let reply = super::quest_world_callbacks_fixtures::wire(
             owner,
             stream,
@@ -1813,8 +1816,7 @@ async fn walk(
             StepDisposition::Moved
         );
         *command += 1;
-        position.x += dx;
-        position.y += dy;
+        *position = next;
     }
     Ok(())
 }
