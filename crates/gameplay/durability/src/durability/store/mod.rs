@@ -10,6 +10,7 @@ mod hireling_capacity;
 mod hireling_delivery;
 mod hireling_model;
 mod hireling_reservation;
+pub(in crate::durability) mod main_character;
 mod outbox;
 pub use outbox::StoreClaimSource;
 pub(in crate::durability) use outbox::claim_source_in_transaction;

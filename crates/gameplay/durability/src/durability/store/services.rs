@@ -61,6 +61,7 @@ pub enum StoreService {
         count: i16,
     },
     TempleTeleport,
+    MainCharacterChange,
     PremiumTime { days: u16 },
     Blessings { blessing_id: Option<u8>, count: i16 },
 }
@@ -72,7 +73,10 @@ const fn one_access() -> i16 {
 impl StoreService {
     pub fn matches_price(self, price: u64) -> bool {
         match self {
-            Self::PreyWildcards { .. } | Self::WeeklyTaskExpansion | Self::TempleTeleport => price > 0,
+            Self::PreyWildcards { .. }
+            | Self::WeeklyTaskExpansion
+            | Self::TempleTeleport
+            | Self::MainCharacterChange => price > 0,
             Self::InstantRewardAccess { count } => matches!(count, 1 | 30) && price > 0,
             Self::PremiumTime { days } => matches!(days, 30 | 90 | 180 | 360) && price > 0,
             Self::Blessings { blessing_id, count } => {
@@ -101,6 +105,7 @@ impl StoreService {
             Self::WeeklyTaskExpansion => "WEEKLY_TASK_EXPANSION",
             Self::InstantRewardAccess { .. } => "INSTANT_REWARD_ACCESS",
             Self::TempleTeleport => "TEMPLE_TELEPORT",
+            Self::MainCharacterChange => "MAIN_CHARACTER_CHANGE",
             Self::PremiumTime { .. } => "PREMIUM_TIME",
         }
     }
@@ -110,7 +115,7 @@ impl StoreService {
             Self::PreyWildcards { count } => count.quantity(),
             Self::XpBoost { tier } => tier,
             Self::Blessings { count, .. } | Self::InstantRewardAccess { count } => count,
-            Self::WeeklyTaskExpansion | Self::TempleTeleport => 1,
+            Self::WeeklyTaskExpansion | Self::TempleTeleport | Self::MainCharacterChange => 1,
             Self::PremiumTime { days } => i16::try_from(days).unwrap_or_default(),
         }
     }
@@ -451,6 +456,9 @@ pub(in crate::durability) async fn settle_service(
             .await?;
             raise_owner_revision(tx, &identity.character_id).await?;
         }
+        StoreService::MainCharacterChange => {
+            super::main_character::set(tx, &identity.account_id, &identity.character_id).await?;
+        }
         // The Platform purchase transaction has already granted the days. Its
         // authenticated intent registers delivery. Game's premium snapshot remains authoritative here.
         StoreService::WeeklyTaskExpansion
@@ -490,6 +498,9 @@ fn retained_service(kind: &str, amount: i16, keys: &[String]) -> Option<StoreSer
             Some(StoreService::InstantRewardAccess { count: amount })
         }
         "TEMPLE_TELEPORT" if keys.is_empty() && amount == 1 => Some(StoreService::TempleTeleport),
+        "MAIN_CHARACTER_CHANGE" if keys.is_empty() && amount == 1 => {
+            Some(StoreService::MainCharacterChange)
+        }
         "PREMIUM_TIME" if keys.is_empty() && matches!(amount, 30 | 90 | 180 | 360) => {
             Some(StoreService::PremiumTime {
                 days: u16::try_from(amount).ok()?,
@@ -606,6 +617,14 @@ async fn reserve(
             if super::temple_teleport::waiting(tx, &request.character_id, world)
                 .await?
                 .is_some()
+            {
+                return Ok(false);
+            }
+            None
+        }
+        StoreService::MainCharacterChange => {
+            if super::main_character::is_main(tx, &request.account_id, &request.character_id)
+                .await?
             {
                 return Ok(false);
             }

@@ -56,6 +56,7 @@ pub enum StoreServiceEffect {
     HirelingSexChange,
     CharacterRename,
     CharacterSexChange,
+    MainCharacterChange,
 }
 
 /// Who asks for the decision. Only a change of the Character itself needs it: it
@@ -968,6 +969,10 @@ impl Context<'_> {
                 let service = StoreService::XpBoost { tier };
                 return Ok(Ok(self.settle(tx, request, service).await?));
             }
+            (StoreServiceEffect::MainCharacterChange, _) => {
+                let service = StoreService::MainCharacterChange;
+                return Ok(Ok(self.settle(tx, request, service).await?));
+            }
             // The proof of the delivery row adds the copy.
             (StoreServiceEffect::Blessing(key), _) => {
                 entitlement = Some(format!("store-blessing:{key}"));
@@ -1293,6 +1298,13 @@ async fn refusal(
                 (today >= store_hunting_xp::DAILY_BOOSTS).then_some(ServiceCode::LimitReached)
             })
         }
+        StoreService::MainCharacterChange => Ok(super::main_character::is_main(
+            tx,
+            subject.account.as_bytes(),
+            subject.character.as_bytes(),
+        )
+        .await?
+        .then_some(ServiceCode::AlreadyOwned)),
         _ => Ok(Some(ServiceCode::Unsupported)),
     }
 }
