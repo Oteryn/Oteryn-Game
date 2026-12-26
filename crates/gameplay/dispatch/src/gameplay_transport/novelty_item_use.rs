@@ -15,7 +15,9 @@ use oteryn_gameplay_items::novelty_items::{
 };
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
 
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::novelty_item_use::lantern_feedback;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::novelty_item_use::{
+    carries_lantern_key, is_watch, is_watch_id, lantern_feedback,
+};
 
 #[path = "novelty_ground_use.rs"]
 mod ground;
@@ -26,16 +28,6 @@ mod pending;
 tokio::task_local! {
     pub(super) static NOVELTY_PROBE_COMMIT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
     pub(super) static BEFORE_NOVELTY_WRITE: std::cell::Cell<Option<super::logout::RetryBarrier>>;
-}
-
-pub(super) fn is_watch(key: &str) -> bool {
-    key.strip_prefix("oteryn:item.tibia.i")
-        .and_then(|id| id.parse().ok())
-        .is_some_and(is_watch_id)
-}
-
-pub(super) fn is_watch_id(id: u16) -> bool {
-    matches!(id, 2445..=2448 | 2771 | 2906 | 6091)
 }
 
 fn outcome(disposition: UseDisposition) -> UseOutcome {
@@ -556,20 +548,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Ok(outcome(receipt.disposition))
     }
-}
-
-pub(super) fn carries_lantern_key(
-    inventory: &crate::durability::item_use::ItemUseInventory,
-) -> bool {
-    inventory
-        .equipment
-        .iter()
-        .chain(
-            inventory
-                .backpack
-                .iter()
-                .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item)),
-        )
-        .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
-        .any(|item| item.definition.production_key == "oteryn:item.tibia.i23733")
 }
