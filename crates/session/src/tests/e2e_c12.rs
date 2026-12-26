@@ -170,7 +170,7 @@ fn read_witness(root: &Path, text: &str) -> Result<Witness, BoxError> {
         witness.damage,
     ) {
         return Err(
-            "C12 replay needs exact equipped Greater Tiger Clash damage at 800 basis points".into(),
+            "C12 replay needs exact equipped Greater Tiger Clash damage at 800, 400 and 400 basis points".into(),
         );
     }
     if witness.session == witness.prior
@@ -194,13 +194,28 @@ fn read_witness(root: &Path, text: &str) -> Result<Witness, BoxError> {
     Ok(witness)
 }
 
+/// The item adds 8 %, then Fists proficiency levels 1 and 3 add 4 % each. The server truncates
+/// every step (`with_augments` in the row that writes the capture).
 fn exact_equipped_damage(before: u64, augmented: u64, critical: bool, committed: u64) -> bool {
-    before.checked_mul(8).is_some_and(|scaled| {
-        let increase = scaled / 100;
-        increase != 0
-            && before.checked_add(increase) == Some(augmented)
-            && augmented.checked_add(if critical { augmented / 10 } else { 0 }) == Some(committed)
-    })
+    let selected = [8, 4, 4].into_iter().try_fold(before, |value, percent| {
+        value
+            .checked_mul(percent)
+            .map(|scaled| scaled / 100)
+            .filter(|increase| *increase != 0)
+            .and_then(|increase| value.checked_add(increase))
+    });
+    selected == Some(augmented)
+        && augmented.checked_add(if critical { augmented / 10 } else { 0 }) == Some(committed)
+}
+
+#[test]
+fn equipped_damage_needs_the_item_and_both_perks() {
+    assert!(exact_equipped_damage(37, 41, false, 41));
+    assert!(exact_equipped_damage(37, 41, true, 45));
+    assert!(exact_equipped_damage(42, 47, false, 47));
+    // The item alone, and a critical hit that adds nothing.
+    assert!(!exact_equipped_damage(42, 45, false, 45));
+    assert!(!exact_equipped_damage(37, 41, true, 41));
 }
 
 fn capture_root(root: Option<PathBuf>) -> Result<PathBuf, BoxError> {

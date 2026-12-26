@@ -4102,6 +4102,8 @@ async fn profile_journey(
         |at| is_logout_rest_tile(world, at),
         |at| !occupied.contains(&at),
     )
+    // Rats can fill the narrow way out. The walk then waits for them or fights its way through.
+    .or_else(|| route(world, from, |at| is_logout_rest_tile(world, at)))
     .ok_or("profile combat has no walking route to a logout protection tile")?;
     walk(&mut client, world, &shelter).await?;
     if !is_logout_rest_tile(world, tile(client.world_spatial().actor_position)?) {

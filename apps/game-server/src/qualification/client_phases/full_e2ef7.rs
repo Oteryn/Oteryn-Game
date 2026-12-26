@@ -5598,17 +5598,19 @@ async fn imbuement_journey(
             *grants.entry(id).or_insert(0) += count;
         }
     }
+    // Albinius sells a Blank Imbuement Scroll only to a player who carries five Heavy Old Tomes.
+    grants.insert(23986, 5);
     let grants: Vec<_> = grants.into_iter().collect();
     character_prep::declare_seeded(
         "P21",
-        &format!("carried crystal coins and Strike materials {grants:?}"),
-        "imbuement fees cost about 150,000 gold and no reachable vendor sells the materials",
+        &format!("carried crystal coins, Strike materials and Heavy Old Tomes {grants:?}"),
+        "imbuement fees cost about 150,000 gold and no reachable vendor sells the materials or tomes",
     );
     character_prep::grant_items(client, &grants).await?;
     character_prep::declare_seeded(
         "P21",
-        "forgotten-knowledge-tomes",
-        "every shrine imbuement needs the quest tomes",
+        "forgotten-knowledge-tomes-and-completion",
+        "every shrine imbuement needs the quest tomes and the blank scroll needs the completed quest",
     );
     release_when_unlocked(client, Duration::from_secs(920)).await?;
     character_prep::seed_quest_track(
@@ -5619,6 +5621,7 @@ async fn imbuement_journey(
         1,
     )
     .await?;
+    character_prep::seed_quest_completed(clients, 1, "oteryn:quest.forgotten_knowledge_quest").await?;
     *client = connect_character(clients, 0xf1, 1).await?;
     let definitions = provisioning::item_index()?;
     let input = native_input()?;
