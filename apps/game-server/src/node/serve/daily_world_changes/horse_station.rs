@@ -7,7 +7,8 @@ use sha2::{Digest, Sha256};
 pub(crate) struct Stable {
     from: (u16, u16),
     to: (u16, u16),
-    counts: [usize; 3],
+    floor: i8,
+    creatures: [(&'static str, usize); 3],
 }
 
 // Crystal, Global silent on exact paddock bounds and the domestic mix:
@@ -15,10 +16,9 @@ pub(crate) struct Stable {
 // horse_station_world_change.lua:1-9,18-22,39-43.
 
 oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/world-changes/horse-station.json"),
-    floor: i8,
-    horses: [Key;3],
-    west: ((u16,u16),(u16,u16),[usize;3]),
-    east: ((u16,u16),(u16,u16),[usize;3]),
+    source: Key,
+    stable: [([u16;3],[u16;3],[(Key,usize);3]);2],
+    escaped: [([u16;3],[u16;3],[(Key,usize);4]);2],
 );
 
 #[test]
@@ -29,19 +29,28 @@ fn loads_horse_station() -> Result<(), serde_json::Error> {
     assert_eq!(
         source,
         serde_json::json!({
-            "floor":PROFILE.floor, "horses":PROFILE.horses,
-            "west":PROFILE.west,"east":PROFILE.east
+            "source":PROFILE.source, "stable":PROFILE.stable,"escaped":PROFILE.escaped
         })
     );
     Ok(())
 }
 
-const fn stable((from, to, counts): ((u16, u16), (u16, u16), [usize; 3])) -> Stable {
-    assert!(from.0 <= to.0 && from.1 <= to.1 && PROFILE.floor >= -15 && PROFILE.floor <= 0);
-    Stable { from, to, counts }
+// The cycle owner also uses the escaped cohorts. Boot projects only stabled horses.
+const fn stable(index: usize) -> Stable {
+    let (from, to, creatures) = PROFILE.stable[index];
+    assert!(from[0] <= to[0] && from[1] <= to[1] && from[2] == to[2] && from[2] <= 15);
+    Stable {
+        from: (from[0], from[1]),
+        to: (to[0], to[1]),
+        floor: -(from[2] as i8),
+        creatures,
+    }
 }
 
-pub(crate) const STABLES: [Stable; 2] = [stable(PROFILE.west), stable(PROFILE.east)];
+pub(crate) const STABLES: [Stable; 2] = {
+    let _ = (PROFILE.source, PROFILE.escaped);
+    [stable(0), stable(1)]
+};
 
 impl Stable {
     #[cfg(test)]
@@ -50,7 +59,7 @@ impl Stable {
     }
 
     pub(crate) fn cohort(&self) -> impl Iterator<Item = (&'static str, usize)> {
-        PROFILE.horses.into_iter().zip(self.counts)
+        self.creatures.into_iter()
     }
 
     fn cells(&self) -> impl Iterator<Item = TilePos> {
@@ -58,7 +67,7 @@ impl Stable {
             (self.from.0..=self.to.0).map(move |x| TilePos {
                 x,
                 y,
-                floor: PROFILE.floor,
+                floor: self.floor,
             })
         })
     }

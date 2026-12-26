@@ -1,38 +1,11 @@
 {
-  "floor": -7,
-  "horses": [
-    "oteryn:creature.horse",
-    "oteryn:creature.grey_horse",
-    "oteryn:creature.brown_horse"
+  "source": "Crystal 201189f8 horse_station_world_change.lua:1-55, horse_station.lua:44-76, npc/palomino.lua:56-163; from, to, creature counts",
+  "stable": [
+    [[32438, 32231, 7], [32442, 32238, 7], [["oteryn:creature.horse", 3], ["oteryn:creature.grey_horse", 1], ["oteryn:creature.brown_horse", 2]]],
+    [[32846, 32114, 7], [32850, 32120, 7], [["oteryn:creature.horse", 1], ["oteryn:creature.grey_horse", 1], ["oteryn:creature.brown_horse", 1]]]
   ],
-  "west": [
-    [
-      32438,
-      32231
-    ],
-    [
-      32442,
-      32238
-    ],
-    [
-      3,
-      1,
-      2
-    ]
-  ],
-  "east": [
-    [
-      32846,
-      32114
-    ],
-    [
-      32850,
-      32120
-    ],
-    [
-      1,
-      1,
-      1
-    ]
+  "escaped": [
+    [[32456, 32193, 7], [32491, 32261, 7], [["oteryn:creature.wild_horse", 3], ["oteryn:creature.horse", 3], ["oteryn:creature.grey_horse", 3], ["oteryn:creature.brown_horse", 3]]],
+    [[32431, 32240, 7], [32464, 32280, 7], [["oteryn:creature.wild_horse", 3], ["oteryn:creature.horse", 3], ["oteryn:creature.grey_horse", 3], ["oteryn:creature.brown_horse", 3]]]
   ]
 }
