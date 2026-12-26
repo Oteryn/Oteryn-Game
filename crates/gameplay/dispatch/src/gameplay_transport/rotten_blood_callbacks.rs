@@ -240,10 +240,8 @@ pub(super) async fn refresh_taints(
 ) -> Result<(), ()> {
     let binding = context(runtime);
     if states.rotten_blood_callbacks.read_context != Some(binding) {
-        states.rotten_blood_callbacks = RottenBloodCallbacks {
-            read_context: Some(binding),
-            ..Default::default()
-        };
+        states.rotten_blood_callbacks = RottenBloodCallbacks::default();
+        states.rotten_blood_callbacks.read_context = Some(binding);
     }
     states.rotten_blood_callbacks.read_stamp = None;
     let census = runtime.positioned_melee_census().map_err(|_| ())?;
