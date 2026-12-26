@@ -54,12 +54,7 @@ pub(in crate::node) fn project(
     };
     let servants = terrain_tools::voice_servants(draw);
     let mage = terrain_tools::voice_mage(draw(255));
-    for key in [
-        "oteryn:creature.diamond_servant",
-        "oteryn:creature.golden_servant",
-        "oteryn:creature.iron_servant",
-        "oteryn:creature.mad_mage",
-    ] {
+    for key in RAID_PROJECTION.voice {
         if oteryn_gameplay_world_change::owner::counter_admitted(CounterKind::TheirMastersVoice) {
             let policy = runtime.companion_policy(key)?;
             profiles.insert(
@@ -519,9 +514,13 @@ pub(in crate::node) fn project_map_parts(
     // World decisions cover every Channel, including regional bundles. Only
     // project physical sources on tiles this Channel actually loaded; a loaded
     // source still has to satisfy its exact appearance/revision checks.
+    let (x, y, floor) = RAID_PROJECTION.tower;
     if counter_admitted(K::MagesTower)
-        && base.tile(33143, 31527, -2).is_some()
-        && !facts.project_mage_tower_entry(base, day.counter_stages[K::MagesTower.index()] == 4)
+        && base.tile(x, y, floor).is_some()
+        && !facts.project_mage_tower_entry(
+            base,
+            day.counter_stages[K::MagesTower.index()] == RAID_PROJECTION.tower_stage,
+        )
     {
         return Err(refused());
     }

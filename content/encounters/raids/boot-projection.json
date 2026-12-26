@@ -1,0 +1,11 @@
+{
+  "post_save": ["oteryn:raid.raid.grynch_clan_goblin_invasion", "oteryn:raid.raid.undead_jester_invasion"],
+  "voice": [
+    "oteryn:creature.diamond_servant",
+    "oteryn:creature.golden_servant",
+    "oteryn:creature.iron_servant",
+    "oteryn:creature.mad_mage"
+  ],
+  "tower": [33143, 31527, -2],
+  "tower_stage": 4
+}
