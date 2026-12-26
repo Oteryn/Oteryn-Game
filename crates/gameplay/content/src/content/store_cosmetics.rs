@@ -170,7 +170,7 @@ mod tests {
             ("guidon-bearer", 1186, 1187, 870),
             ("herbalist", 1021, 1020, 750),
             ("herder", 1279, 1280, 750),
-            ("jouster", 1331, 1332, 870),
+            ("jouster", 1331, 1332, 750),
             ("lion-of-war", 1206, 1207, 1750),
             ("lupine-warden", 899, 900, 840),
             ("martial-artist", 1837, 1838, 870),

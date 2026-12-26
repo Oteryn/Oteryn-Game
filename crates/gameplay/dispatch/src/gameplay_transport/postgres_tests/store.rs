@@ -1701,6 +1701,7 @@ async fn verify_crystal_charge_purchases(
                 ("strong-health-keg", 25904, 53),
                 ("strong-mana-keg", 25909, 43),
                 ("supreme-health-keg", 25907, 288),
+                ("ultimate-health-keg", 25906, 175),
                 ("ultimate-mana-keg", 25911, 202),
                 ("ultimate-spirit-keg", 25914, 202),
             ][..],
@@ -1790,9 +1791,37 @@ async fn verify_crystal_charge_purchases(
             );
         }
     }
-    assert_eq!(count(harness, inbox_count).await? - initial, 13);
-    let unavailable = purchase(owner, admitted, purchase_request(seed, "store:ultimate-health-keg", 175)?).await?;
+    assert_eq!(count(harness, inbox_count).await? - initial, 14);
+    let unavailable = purchase(owner, admitted, purchase_request(seed, "store:not-for-sale", 175)?).await?;
     assert_eq!(unavailable.code, wire::StorePurchaseCode::OfferUnavailable);
-    assert_eq!(ledger.lock().expect("ledger").purchases, 13);
+    assert_eq!(ledger.lock().expect("ledger").purchases, 14);
+
+    // A pack over one stack is paid once and arrives as full stacks. Platform loses the
+    // receipt of the first stack: the repeat finishes the purchase without a further mint.
+    let pack = purchase_request(seed + 1, "store:health-potion-125", 6)?;
+    ledger.lock().expect("ledger").lose_next_delivery_receipt_ack = true;
+    let pending = serve_pending_purchase(owner, admitted, &pack).await?;
+    for finished in [false, true] {
+        let result = if finished {
+            purchase(owner, admitted, pack.clone()).await?
+        } else {
+            recover_purchase(owner, admitted, pending).await?
+        };
+        assert_eq!(result.code, wire::StorePurchaseCode::Accepted);
+        let stacks: Vec<i64> = sqlx::query_scalar(
+            "SELECT i.quantity::bigint FROM game_item_instances i
+             JOIN game_item_character_inbox_locations l USING(item_instance_id,world_id)
+             WHERE i.definition_production_key='oteryn:item.tibia.i266' AND i.lifecycle=1
+             ORDER BY 1 DESC",
+        )
+        .fetch_all(&harness.pool)
+        .await?;
+        assert_eq!(stacks, [100, 25]);
+    }
+    let (purchases, debit) = {
+        let platform = ledger.lock().expect("ledger");
+        (platform.purchases, platform.debits.last().copied())
+    };
+    assert_eq!((purchases, debit), (15, Some(6)));
     Ok(())
 }

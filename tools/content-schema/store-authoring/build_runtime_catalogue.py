@@ -33,6 +33,9 @@ PREY_PRODUCTS = {
 }
 BLESSINGS = ROOT / "rulesets/character/blessings/catalogue.json"
 CRYSTAL_CHARGED = Path(__file__).with_name("crystal-charged-offers.json")
+CRYSTAL_STACKS = Path(__file__).with_name("crystal-stack-offers.json")
+# One fulfilment unit is one stack of the Store Inbox.
+LARGEST_STACK = 100
 CONVERTER_VARIANTS = {"25719", "28526"}
 
 
@@ -90,8 +93,8 @@ CHARACTER_SERVICES = (
 )
 
 
-# Crystal 201189f8, gamestore.lua:6536.
-PREY_WILDCARD_PACKS = ((5, 25), (20, 100))
+# Pack sizes: Crystal 201189f8, gamestore.lua:6536. Prices: the global Store (owner, 2026-12-25).
+PREY_WILDCARD_PACKS = ((5, 50), (20, 200))
 
 # Crystal gamestore/init.lua ExpBoostValues, with the offer from gamestore.lua:6485.
 XP_BOOST_PRICES = (30, 45, 90, 180, 360)
@@ -202,15 +205,14 @@ def with_crystal_charged(catalogue: dict, items: dict[str, tuple[str, int]]) -> 
     keys = {row["key"] for row in offers}
     crystal_keys = []
     for row in extract["offers"]:
-        # Crystal dispatch reads only charges. A donor row that supplies count
-        # instead has no deliverable purchase and must stay off the active list.
-        if "charges" not in row:
-            continue
+        # Crystal's dispatch reads only charges, so its Ultimate Health Keg row with a
+        # count cannot be delivered there. The global Store sells that keg.
+        charges = row.get("charges", row.get("count"))
         key = "store:" + row["title"].lower().replace(" ", "-")
         item_key = row["item_key"]
         admitted = items.get(item_key)
-        if admitted is None or admitted[1] != row["charges"]:
-            raise ValueError(f"{key}: no admitted item with {row['charges']} charges")
+        if admitted is None or admitted[1] != charges:
+            raise ValueError(f"{key}: no admitted item with {charges} charges")
         if key in keys:
             raise ValueError(f"{key}: duplicate Store offer")
         keys.add(key)
@@ -225,7 +227,7 @@ def with_crystal_charged(catalogue: dict, items: dict[str, tuple[str, int]]) -> 
                 "item": {
                     "key": item_key,
                     "revision": admitted[0],
-                    "charges": row["charges"],
+                    "charges": charges,
                 },
                 "source_line": row["source_line"],
             }
@@ -257,6 +259,74 @@ def admitted_items() -> dict[str, tuple[str, int]]:
                 charges["value"]["count"]["value"],
             )
     return items
+
+
+def stackable_items() -> dict[str, str]:
+    """Item key -> revision for admitted stackable inventory items."""
+    items = {}
+    for record in json.loads(PROFILES.read_text(encoding="utf-8"))["records"]:
+        admission = record.get("admission") or {}
+        if (
+            admission.get("materializable")
+            and admission.get("stack_class") == "StackCapable"
+            and "CharacterInventory" in admission.get("legal_destinations", [])
+        ):
+            item = record["production_definition"]
+            items[item["production_key"]] = item["revision_ref"]
+    return items
+
+
+def stack_sizes(count: int) -> list[int]:
+    """A pack as full stacks and one rest: 250 is 100, 100 and 50."""
+    full, rest = divmod(count, LARGEST_STACK)
+    return [LARGEST_STACK] * full + ([rest] if rest else [])
+
+
+def with_stack_offers(catalogue: dict, items: dict[str, str]) -> dict:
+    extract = json.loads(CRYSTAL_STACKS.read_text(encoding="utf-8"))
+    previous = set(catalogue["source"].get("stack_items", {}).get("offer_keys", []))
+    offers = [row for row in catalogue["offers"] if row["key"] not in previous]
+    keys = {row["key"] for row in offers}
+    stack_keys = []
+    for row in extract["offers"]:
+        name = row["title"].lower().replace(" ", "-")
+        key = f"store:{name}-{row['count']}"
+        if row["item_key"] not in items:
+            raise ValueError(f"{key}: no admitted stackable item")
+        if key in keys:
+            raise ValueError(f"{key}: duplicate Store offer")
+        keys.add(key)
+        stack_keys.append(key)
+        first, *more = (
+            {
+                "key": row["item_key"],
+                "revision": items[row["item_key"]],
+                "charges": 0,
+                "count": count,
+            }
+            for count in stack_sizes(row["count"])
+        )
+        offers.append(
+            {
+                "key": key,
+                "category": row["category"],
+                "title": f"{row['count']}x {row['title']}",
+                "price": row["price"],
+                "currency": "TIBIA_COIN",
+                "item": first,
+                **({"more_items": more} if more else {}),
+                "source_line": row["source_line"],
+            }
+        )
+    source = catalogue["source"] | {
+        "stack_items": {
+            "crystal": extract["source"],
+            "wiki": extract["wiki_source"],
+            "offer_keys": sorted(stack_keys),
+        }
+    }
+    offers.sort(key=lambda row: row["key"])
+    return catalogue | {"source": source, "offers": offers}
 
 
 def parse_offers(lua: str) -> list[dict]:
@@ -316,7 +386,9 @@ def build(lua: str) -> dict:
                 "source_line": offer["line"],
             }
         )
-    return with_character_services(with_prey_offers(catalogue))
+    return with_stack_offers(
+        with_character_services(with_prey_offers(catalogue)), stackable_items()
+    )
 
 
 def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> bytes:
@@ -356,6 +428,7 @@ def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> by
     for row in current_offers:
         kind = "SERVICE"
         product = "character_service"
+        quantities = [1]
         revision = "1"
         grant = row.get("unlock_key", row["key"])
         if item := row.get("item"):
@@ -363,6 +436,13 @@ def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> by
             product = "item_grant"
             grant = item["key"]
             revision = item["revision"].removeprefix("definition-r")
+            stacks = [item, *row.get("more_items", [])]
+            if any(
+                (stack["key"], stack["revision"]) != (item["key"], item["revision"])
+                for stack in stacks
+            ):
+                raise ValueError(f"{row['key']}: one pack holds one kind of item")
+            quantities = [stack.get("count", 1) for stack in stacks]
         elif preview := row.get("preview"):
             if preview["kind"] in (2, 3):
                 kind = "COSMETIC"
@@ -381,8 +461,9 @@ def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> by
                         "unit_kind": kind,
                         "grant_key": grant,
                         "grant_revision": revision,
-                        "quantity": 1,
+                        "quantity": quantity,
                     }
+                    for quantity in quantities
                 ],
             }
         )
@@ -431,6 +512,9 @@ def check(platform_base: dict | None = None) -> list[str]:
         errors.append("Character service offers need regeneration")
     if catalogue != with_crystal_charged(catalogue, items):
         errors.append("Crystal charged offers need regeneration")
+    stackable = stackable_items()
+    if catalogue != with_stack_offers(catalogue, stackable):
+        errors.append("Stack offers need regeneration")
     extract = json.loads(CRYSTAL_CHARGED.read_bytes())
     weights = extract["converter_weights"]
     profiles = {
@@ -449,6 +533,8 @@ def check(platform_base: dict | None = None) -> list[str]:
         row["key"] for row in with_character_services({"offers": []})["offers"]
     }
     for offer in catalogue["offers"]:
+        if offer["key"] in catalogue["source"]["stack_items"]["offer_keys"]:
+            continue  # Compared with the extract and the item profiles above.
         if offer["key"] in service_keys:
             continue  # Exact positive prices and coin class were checked against source above.
         if offer.get("unlock_key") in PREY_PRODUCTS:
@@ -494,6 +580,7 @@ def main() -> int:
         catalogue = with_crystal_charged(
             with_character_services(with_prey_offers(catalogue)), admitted_items()
         )
+        catalogue = with_stack_offers(catalogue, stackable_items())
         OUT.write_text(json.dumps(catalogue, indent=2) + "\n", encoding="utf-8")
     platform_base = (
         json.loads(args.platform_base.read_bytes()) if args.platform_base else None

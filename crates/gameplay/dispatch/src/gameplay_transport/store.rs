@@ -199,9 +199,19 @@ pub(super) fn platform_unit_kind(revision: &str, offer_key: &str) -> Option<&'st
         // including native outfit and mount unlocks.
         return Some("ITEM");
     }
-    platform_unit(revision, offer_key)?["unit_kind"]
-        .as_str()
-        .filter(|kind| matches!(*kind, "ITEM" | "COSMETIC" | "SERVICE"))
+    let units = platform_offer(revision, offer_key)?["units"].as_array()?;
+    let kind = units.first()?["unit_kind"].as_str()?;
+    (units.iter().all(|unit| unit["unit_kind"] == kind)
+        && (units.len() == 1 || kind == "ITEM")
+        && matches!(kind, "ITEM" | "COSMETIC" | "SERVICE"))
+    .then_some(kind)
+}
+
+/// How many fulfilment units Platform issues for one offer. Older revisions had one each.
+fn platform_unit_count(revision: &str, offer_key: &str) -> usize {
+    platform_offer(revision, offer_key)
+        .and_then(|offer| offer["units"].as_array())
+        .map_or(1, Vec::len)
 }
 
 /// Every Platform catalogue this build knows, the active one first.
@@ -1231,7 +1241,7 @@ state
             return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
         };
         state
-    } else if let rules::DeliveryKind::Item { item_key, .. } = delivery {
+    } else if let rules::DeliveryKind::Item { .. } = delivery {
         if let Some(answer) = owner.root.read_store_purchase_answer(journal.clone()).await.inspect_err(purchase_recovery::flag).ok()? {
             PurchaseRequestState::Answered(answer)
         } else {
@@ -1241,13 +1251,15 @@ state
             }
             let native = owner.active_generation?.native_gameplay()?;
             let weights = super::item_ref_admission::NativeInboxItemWeights::new(native, owner);
-            let definition = TypedDefinitionRef {
-                family: "Item".into(),
-                production_key: item_key.clone(),
-                revision_ref: catalogue.item_revision(&binding.offer_key)?.into(),
-            };
+            let units = catalogue.item_units(&binding.offer_key).iter().map(|unit| {
+                (TypedDefinitionRef {
+                    family: "Item".into(),
+                    production_key: unit.key.clone(),
+                    revision_ref: unit.revision.clone(),
+                }, u32::from(unit.count))
+            }).collect();
             let Some(state) = owner.root.reserve_store_item_purchase(
-                owner.character, owner.holder, current, journal.clone(), definition, &weights,
+                owner.character, owner.holder, current, journal.clone(), units, &weights,
             ).await.inspect_err(purchase_recovery::flag).ok()? else {
                 return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
             };
@@ -1326,14 +1338,21 @@ services::deliver(owner,&platform,admitted,&binding,journal,effect,(prey_retry::
         let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
         if hireling_purchase.is_some() && answer.operation_ids.len()!=1 {return None;
         }
-        for operation in &answer.operation_ids {
+        // Every unit gets its turn: one that waits must not hold back the others. The
+        // purchase stays open until all are delivered, and a repeat skips finished units.
+        let mut all_delivered = true;
+        for (position, operation) in answer.operation_ids.iter().enumerate() {
+            let command = if position == 0 { command } else { unit_command(command, &uuid_bytes(operation)?)? };
             let delivered = if let Some(product) = prey_product {
                 prey_retry::deliver(owner, &platform, admitted, &binding, operation, product).await
             } else {
                 deliver(owner, &platform, admitted, catalogue, &binding, command, operation, hireling_purchase.as_ref(), purchase_world,
                 ).await
             };
-            delivered?;
+            all_delivered &= delivered.is_some();
+        }
+        if !all_delivered {
+            return None;
         }
     }
     Some(wire::StorePurchaseResult {
@@ -1392,7 +1411,7 @@ async fn request_platform_purchase(
     let answer = owner.root.without_holder_reservation(async {
         let mut client = platform.lock().await;
         purchase_recovery::platform_sent();
-        client.purchase(
+        client.purchase_units(
         &PurchaseStoreOffer {
             purchase_request_id: uuid_text(&journal.purchase_request_id),
             account_id: uuid_text(&journal.account_id),
@@ -1403,7 +1422,7 @@ async fn request_platform_purchase(
             world_id: uuid_text(&world),
             quantity: 1,
             currency: currency.into(),
-        }, unit_kind,
+        }, unit_kind, platform_unit_count(&binding.catalog_revision, &binding.offer_key),
         ).await
     }).await;
     if unit_kind == service_session::UNIT_KIND && answer == Err(ProtocolError::Conflict) {
@@ -1499,6 +1518,22 @@ async fn retain_platform_answer(
     result
 }
 
+/// The native mint admits one Inbox write per command. Further units of a purchase write under
+/// their own id, the same for every repeat of the client command. The high bit keeps it
+/// apart from client command sequences.
+fn unit_command(command: CommandRef, operation: &[u8; 16]) -> Option<CommandRef> {
+    let digest: [u8; 32] = Sha256::new()
+        .chain_update(b"oteryn:store-unit-command:v1\0")
+        .chain_update(operation)
+        .chain_update(command.command_id().get().to_be_bytes())
+        .finalize()
+        .into();
+    let mut raw = [0; 8];
+    raw.copy_from_slice(&digest[..8]);
+    let id = CommandId::new(u64::from_be_bytes(raw) | 1 << 63).ok()?;
+    Some(CommandRef::new(command.game_session_id(), id))
+}
+
 /// Read the Platform intent and apply its effect under the current gameplay fence.
 /// Already fulfilled operations replay their receipt for publication to Platform.
 #[allow(clippy::too_many_arguments, reason = "the existing Store delivery owner receives the optional immutable Hireling reservation")]
@@ -1581,15 +1616,23 @@ async fn deliver(
         };
         return publish(owner, platform, operation_id, &intent, &receipt).await;
     }
-    let item_key=if purchase.is_some() {"oteryn:item.tibia.i29432"} else {
-        let [rules::DeliveryEffect::MintStoreInbox {item_key,count:1}]=effects.as_slice() else {return None;
-        };
-        item_key.as_str()
-    };
+    if purchase.is_none()
+        && !matches!(effects.as_slice(), [rules::DeliveryEffect::MintStoreInbox { .. }])
+    {
+        return None;
+    }
+    // Platform names the unit of this operation; the admitted offer must list the same stack.
+    let quantity = intent.quantity?;
+    let unit = match catalogue.item_units(&binding.offer_key) {
+        [unit] => (unit.count == quantity).then_some(unit),
+        units => units.iter().find(|unit| {
+            intent.grant_key.as_deref() == Some(unit.key.as_str()) && unit.count == quantity
+        }),
+    }?;
     let definition = TypedDefinitionRef {
         family: "Item".into(),
-        production_key: item_key.to_owned(),
-        revision_ref: catalogue.item_revision(&binding.offer_key)?.to_owned(),
+        production_key: unit.key.clone(),
+        revision_ref: unit.revision.clone(),
     };
     let native = owner.active_generation?.native_gameplay()?;
     let item = if matches!(purchase.map(|p| &p.action),Some(HirelingStoreAction::Hire {..})) {
@@ -1617,7 +1660,7 @@ async fn deliver(
             sim_revision: "store-v1".into(),
             outputs: vec![RewardClaimInboxMintOutput {
                 source_line: 0,
-                quantity: 1,
+                quantity: u32::from(unit.count),
                 key_number: None,
                 item,
             }],
@@ -1683,7 +1726,8 @@ async fn delivery_intent(
             crate::native_admission_source::store::OperationKind::Deliver, operation,
         ).await
     }).await.ok()?;
-    (intent.quantity == Some(1)
+    let stack = intent.unit_kind == "ITEM" && intent.quantity.is_some_and(|quantity| quantity > 0);
+    ((stack || intent.quantity == Some(1))
         && intent.account_id == uuid_text(binding.account_id.as_bytes())
         && intent.offer_key.as_deref() == Some(binding.offer_key.as_str())
         && intent.catalog_revision.as_deref() == Some(binding.catalog_revision.as_str()))

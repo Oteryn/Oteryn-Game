@@ -19,21 +19,35 @@ pub(super) async fn can_reserve_lamp(
         production_key: "oteryn:item.tibia.i29432".into(),
         revision_ref: "definition-r1".into(),
     };
-    can_receive_item(tx, fence, weights, &lamp).await
+    can_receive_items(tx, fence, weights, &[(lamp, 1)]).await
 }
 
-async fn can_receive_item(
+/// Room for every unit of one offer: an Inbox entry each and the weight of all of them.
+async fn can_receive_items(
     tx: &mut Transaction<'_, Postgres>,
     fence: &CurrentCharacterGameplayFence,
     weights: &dyn ItemWeightLookup,
-    definition: &TypedDefinitionRef,
+    units: &[(TypedDefinitionRef, u32)],
 ) -> Result<bool, DurabilityError> {
-    if inbox_occupancy(tx, fence.character_id.as_bytes()).await? >= 20 {
-        return Ok(false);
-    }
-    let Ok(unit) = weights.weight_of(definition) else {
+    let Ok(slots) = i64::try_from(units.len()) else {
         return Ok(false);
     };
+    if inbox_occupancy(tx, fence.character_id.as_bytes()).await? + slots > 20 {
+        return Ok(false);
+    }
+    let mut added = 0_u64;
+    for (definition, count) in units {
+        let Ok(unit) = weights.weight_of(definition) else {
+            return Ok(false);
+        };
+        let Some(total) = u64::from(unit)
+            .checked_mul(u64::from(*count))
+            .and_then(|weight| added.checked_add(weight))
+        else {
+            return Ok(false);
+        };
+        added = total;
+    }
     let carried = match carried_weight(
         tx,
         fence.character_id,
@@ -49,7 +63,7 @@ async fn can_receive_item(
     };
     let capacity = read_derived_transfer_capacity_centi_oz(tx, fence.character_id, weights).await?;
     Ok(carried
-        .checked_add(u64::from(unit))
+        .checked_add(added)
         .is_some_and(|total| total <= capacity))
 }
 
@@ -61,15 +75,14 @@ pub(super) async fn inbox_occupancy(
     Ok(sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM game_item_character_inbox_locations WHERE character_id=encode($1,'hex')::uuid)
          +(SELECT count(*) FROM game_hireling_store_reservations WHERE character_id=encode($1,'hex')::uuid AND state=1 AND kind=1)
-         +(SELECT count(*) FROM game_store_item_reservations r JOIN store_purchase_requests p USING(purchase_request_id)
-           WHERE r.character_id=encode($1,'hex')::uuid
-             AND NOT EXISTS(SELECT 1 FROM game_store_restore_conflicts conflict
-                 WHERE conflict.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid))",
+         +(SELECT COALESCE(sum(LEAST(r.slots,COALESCE(game_store_open_operations(p.answer),r.slots))),0)
+           FROM game_store_item_reservations r JOIN store_purchase_requests p USING(purchase_request_id)
+           WHERE r.character_id=encode($1,'hex')::uuid)",
     ).bind(character.as_slice()).fetch_one(&mut **tx).await?)
 }
 
 impl super::super::DurabilityRoot {
-    /// Reserve one Inbox slot together with the exact Platform request journal.
+    /// Reserve one Inbox slot per unit together with the exact Platform request journal.
     #[allow(clippy::too_many_arguments, reason = "the buyer, session and active item definition are independent authorities")]
     pub async fn reserve_store_item_purchase(
         &self,
@@ -77,7 +90,7 @@ impl super::super::DurabilityRoot {
         node: &super::super::runtime_scope_assignment::NodeIncarnationProof,
         fence: CurrentCharacterGameplayFence,
         request: super::PurchaseRequest,
-        definition: TypedDefinitionRef,
+        units: Vec<(TypedDefinitionRef, u32)>,
         weights: &dyn ItemWeightLookup,
     ) -> Result<Option<super::PurchaseRequestState>, super::StoreDurabilityError> {
         use super::super::character_authority::assert_recovery_fence;
@@ -88,6 +101,8 @@ impl super::super::DurabilityRoot {
         if request.character_id != *fence.character_id.as_bytes() {
             return Err(StoreDurabilityError::AuthorityRejected);
         }
+        let slots = i16::try_from(units.len()).ok().filter(|slots| (1..=8).contains(slots))
+            .ok_or(StoreDurabilityError::AuthorityRejected)?;
         let recovery = authority.record_for(self).map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
         let mut weights = weights;
@@ -118,17 +133,17 @@ impl super::super::DurabilityRoot {
                 .fetch_one(&mut *tx).await?;
             if !reserved {
                 // A legacy Sent journal can precede the first Platform call. Replaying
-                // it can debit, so require a slot and capacity before making that call.
-                if !can_receive_item(&mut tx, &fence, *weights, &definition).await? {
+                // it can debit, so require every slot and capacity before making that call.
+                if !can_receive_items(&mut tx, &fence, *weights, &units).await? {
                     return Ok(Ok(None));
                 }
                 if state.is_none() && let Err(error) = super::purchase::insert_request(&mut tx, &request).await {
                     return Ok(Err(error));
                 }
                 sqlx::query(
-                    "INSERT INTO game_store_item_reservations(purchase_request_id,character_id)
-                     VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid)",
-                ).bind(request.purchase_request_id.as_slice()).bind(request.character_id.as_slice())
+                    "INSERT INTO game_store_item_reservations(purchase_request_id,character_id,slots)
+                     VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3)",
+                ).bind(request.purchase_request_id.as_slice()).bind(request.character_id.as_slice()).bind(slots)
                     .execute(&mut *tx).await?;
             }
             commit_semantic_transaction(tx, deadline).await?;
