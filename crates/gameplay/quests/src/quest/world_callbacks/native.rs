@@ -59,11 +59,17 @@ pub(super) fn valid_native_callback(callback: &Callback, rule: NativeRule) -> bo
             )
         }
     };
+    // The map file holds no action for a symbol, so its row may name the object there as well.
+    let symbol_object = matches!(rule, NativeRule::CultsSymbol { .. })
+        && callback.selector.native.as_ref().is_some_and(|object| {
+            Some(&object.position) == callback.selector.position.as_ref() && object.appearance != 0
+        });
     callback.quest == rule.quest()
         && callback.selector.native
             == match rule {
                 NativeRule::BarbarianMead => Some(crate::quest::barbarian_mead::NATIVE),
                 NativeRule::SeaSerpentTelescope => Some(crate::quest::sea_serpent::TELESCOPE),
+                NativeRule::CultsSymbol { .. } if symbol_object => callback.selector.native.clone(),
                 _ => None,
             }
         && callback.trigger == trigger
