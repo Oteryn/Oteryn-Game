@@ -1,0 +1,10 @@
+{
+  "cities": {
+    "oteryn:npc.benny_the_baker": "Carlin",
+    "oteryn:npc.biff_the_baker": "Thais",
+    "oteryn:npc.brian_the_baker": "Edron",
+    "oteryn:npc.balduin_the_baker": "Darashia",
+    "oteryn:npc.billy_the_baker": "Liberty Bay"
+  },
+  "item": "oteryn:item.tibia.i12143"
+}
