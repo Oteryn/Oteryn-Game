@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "npcs": [
+    {
+      "npc": "oteryn:npc.maeryn",
+      "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/maeryn.lua:85-105,178; data/npclib/npc_system/npc_handler.lua:82",
+      "note": "The werewolf helmet (22062) choice starting at maeryn.lua:134 belongs to the Grimvale reward callbacks.",
+      "opening": {
+        "greet": "Greetings, visitor. I wonder what may lead you to this {dangerous} place.",
+        "farewell": "Good bye, |PLAYERNAME|.",
+        "keywords": [
+          {
+            "trigger": "dangerous",
+            "reply": "So you don't know it yet. This island, Grimvale, is affected by were-sickness. Many {pitiful}, who are stricken with the curse, dwell in the {tunnels} and caverns underneath the village and the nearby hurst."
+          },
+          {
+            "trigger": "beasts",
+            "reply": "So you don't know it yet. This island, Grimvale, is affected by were-sickness. Many {pitiful}, who are stricken with the curse, dwell in the {tunnels} and caverns underneath the village and the nearby hurst."
+          },
+          {
+            "trigger": "tunnels",
+            "reply": "We are not sure what they are doing down there. We're glad if they stay in the caverns and leave us alone. Only at full moon do they come up and threaten the island's surface and village. ... I, however, have a {hunch} as to why they dwell so deep under the earth."
+          },
+          {
+            "trigger": "hunch",
+            "reply": "There are old legends about a subterranean temple that was once built in this area. Supposedly many {artefacts} are still hidden down there. ... I don't have the time to tell you the entire tale, but there is a book downstairs in which you may read the whole story."
+          },
+          {
+            "trigger": "artefacts",
+            "reply": "Yes, the story goes that there are ancient artefacts still hidden in the temple ruins, such as helmets in the form of wolven heads, for example. It is said that moonlight crystals are needed to enchant these artefacts."
+          }
+        ]
+      }
+    }
+  ]
+}
