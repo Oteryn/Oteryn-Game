@@ -275,11 +275,11 @@ impl DurabilityRoot {
             let key = item.definition.production_key.as_str();
             if death.boss_key == phosphorus_world::FINAL_CREATURE {
                 match key {
-                    "oteryn:item.tibia.i54651" => {
-                        return difficulty.is_some_and(|level| level >= 15);
+                    key if key == PHOSPHORUS_LOOT.item => {
+                        return difficulty.is_some_and(|level| level >= PHOSPHORUS_LOOT.item_minimum);
                     }
                     phosphorus_world::AURIC_MOON_SIGIL => {
-                        return difficulty.is_some_and(|level| level >= 25);
+                        return difficulty.is_some_and(|level| level >= PHOSPHORUS_LOOT.sigil_minimum);
                     }
                     _ => {}
                 }
@@ -564,4 +564,24 @@ mod tests {
         value.contributors.push(value.contributors[0].clone());
         assert!(validate_death(&value).is_none());
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PhosphorusLoot {
+    item: &'static str,
+    item_minimum: i16,
+    sigil_minimum: i16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PHOSPHORUS_LOOT: std::sync::LazyLock<PhosphorusLoot> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../../content/encounters/bosses/phosphorus-loot.json"))
+        .expect("invalid encounters/bosses/phosphorus-loot.json")
+});
+
+#[test]
+fn loads_phosphorus_loot() {
+    assert!(PHOSPHORUS_LOOT.item_minimum > 0 && PHOSPHORUS_LOOT.sigil_minimum > 0);
 }

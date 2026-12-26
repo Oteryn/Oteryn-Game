@@ -1,4 +1,5 @@
 //! Immutable item selection in the fenced death transaction (DEATH-COMPLETE0 §4.3).
+use crate::durability::item_mint::DEATH_ITEMS;
 use super::*;
 use crate::domain::death::{EquipmentSlot, EquippedItem, PveDeathInput, calculate_pve_death};
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
@@ -118,7 +119,7 @@ pub(super) async fn select<const N: usize>(
         amulet |= !custody_protected
             && slot == EquipmentSlot::Necklace
             && row.try_get::<String, _>("definition_family")? == "Item"
-            && row.try_get::<String, _>("definition_production_key")? == "oteryn:item.tibia.i3057";
+            && row.try_get::<String, _>("definition_production_key")? == DEATH_ITEMS.amulet;
         equipment.push(EquippedItem {
             slot,
             item: uuid_text(row.try_get("item_instance_id")?)?,

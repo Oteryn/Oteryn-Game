@@ -6,6 +6,7 @@
 //! item in it, so the players can open and loot it at once. The queued write later reserves these
 //! causes and mints them with the statements of the ordinary kill in one transaction. It refuses
 //! when the result is not the one that was shown.
+use crate::durability::item_mint::DEATH_ITEMS;
 use super::super::ground_cell_limit::GROUND_CELL_ROOT_LIMIT;
 use super::super::item_queue::{
     NewCorpse, QueuedFuture, QueuedItem, QueuedItemError, QueuedItemWrite, QueuedWriteContext,
@@ -139,7 +140,7 @@ async fn corpse_room(
     let death = &request.cause.death;
     // A death that reached its transaction before keeps the ids of its reservation. The remains
     // of Koshei have a limit of their own.
-    if request.cause.loot_table.production_key == KOSHEI_CORPSE_KEY
+    if request.cause.loot_table.production_key == DEATH_ITEMS.koshei_corpse
         || load_reservation(tx, &request.cause).await?.is_some()
         || !fence_is_live(tx, death, node).await?
     {

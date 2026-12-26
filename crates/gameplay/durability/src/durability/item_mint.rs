@@ -99,7 +99,6 @@ pub(super) const PERMANENT_REMAINS_MAX: i64 = 20_000;
 // Reserve space for every Koshei corpse the former combined cap allowed. Count
 // its whole chain at mint so a later permanent transform needs no new slot.
 pub(super) const KOSHEI_REMAINS_HEADROOM: i64 = 128;
-const KOSHEI_CORPSE_KEY: &str = "oteryn:item.tibia.i7535";
 
 /// Equality on the full tagged cause tuple, parameters `$1..$10`; never a hash.
 macro_rules! cause_key {
@@ -2721,7 +2720,7 @@ async fn corpse_ground_admits(
     .bind(death.world_id.as_bytes().as_slice())
     .bind(death.channel_bytes())
     .bind(death.instance_bytes())
-    .bind(KOSHEI_CORPSE_KEY)
+    .bind(DEATH_ITEMS.koshei_corpse)
     .bind(&request.cause.loot_table.production_key)
     .bind(&request.item.production_key)
     .bind(KOSHEI_REMAINS_HEADROOM)
@@ -3842,4 +3841,25 @@ mod tests {
         assert!(native_instance_corpse_ref(source.cause.death, true).is_none());
         assert!(intent_binding_format(&source, None, true).is_err());
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct DeathItems {
+    pub(in crate::durability) koshei_corpse: &'static str,
+    pub(in crate::durability) dead_human: &'static str,
+    pub(in crate::durability) replacement_bag: &'static str,
+    pub(in crate::durability) amulet: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static DEATH_ITEMS: std::sync::LazyLock<DeathItems> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/items/death-items.json"))
+        .expect("invalid items/death-items.json")
+});
+
+#[test]
+fn loads_death_items() {
+    assert!(DEATH_ITEMS.koshei_corpse != DEATH_ITEMS.dead_human && DEATH_ITEMS.replacement_bag != DEATH_ITEMS.amulet);
 }

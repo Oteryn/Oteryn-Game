@@ -3,6 +3,7 @@
 //! these primitives neither select items nor change CharacterRevision or receipt constraints.
 //! The caller holds its exact scope spell lane from before begin through commit (key-33 Ground).
 //! Contents retain their parent identity: no child ItemInstance is rewritten or expanded into audit lines.
+use crate::durability::item_mint::DEATH_ITEMS;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{assert_item_only_fence, numeric_u64, uuid_text};
 use super::db::{begin_type2_transaction, lock_admission_relations};
@@ -20,7 +21,6 @@ use sqlx::{PgConnection, Row};
 const NECKLACE_SLOT: u8 = 7;
 const BACKPACK_SLOT: u8 = 9;
 // Tibia manual §characters, §Death, capture 2026-09-28: a fresh empty bag.
-const REPLACEMENT_BAG: &str = "oteryn:item.tibia.i2853";
 
 pub mod audit;
 mod recovery;
@@ -528,7 +528,7 @@ async fn write(
             world_id: world_id.as_bytes().to_vec(),
             definition: Some(mint::OneItemTypedDefinitionRevisionV1 {
                 family: "Item".into(),
-                production_key: REPLACEMENT_BAG.into(),
+                production_key: DEATH_ITEMS.replacement_bag.into(),
                 revision_ref: "definition-r1".into(),
             }),
             quantity: 1,
