@@ -360,6 +360,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             match capture {
                 Captured::At(capture) => {
+                    operator_event(&format!(
+                        "event=session_rest_saved food_ms={:?} write_sequence={}",
+                        capture.record.rest.map(|rest| rest[1]),
+                        capture.write_sequence,
+                    ));
                     let position = FinalLastPosition {
                         record: capture.record,
                         write_sequence: capture.write_sequence,

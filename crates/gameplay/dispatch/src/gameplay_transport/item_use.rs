@@ -2897,6 +2897,25 @@ fn flask_plan(
         .map_err(|_| UseDisposition::Rejected)
 }
 
+/// Whether a character of `vocation` can ever use this item. A level it has yet to reach does not
+/// count, and an item without a stated vocation is for everyone.
+pub(super) fn usable_by_vocation(
+    native: &NativeGameplayState,
+    definition: &TypedDefinitionRef,
+    vocation: Vocation,
+) -> bool {
+    let Some(record) = record(native, definition) else {
+        return true;
+    };
+    match &record.semantics.use_requirements {
+        ReferenceItemField::Known(ReferenceItemUseRequirements {
+            vocations: ReferenceItemField::Known(vocations),
+            ..
+        }) => vocations.contains(&base_vocation(vocation)),
+        _ => true,
+    }
+}
+
 /// Level, magic level and vocation from content (§6.2). A value content does not know is not
 /// enforced (`PARITY_PENDING`: food carries none); a conflicting one fails closed.
 fn requirements_met(

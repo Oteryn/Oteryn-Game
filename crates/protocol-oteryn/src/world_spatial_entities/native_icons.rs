@@ -1,6 +1,8 @@
 //! Pinned Crystal creatures_definitions.hpp: native categories and icon IDs.
 use super::*;
 pub const CAPABILITY_NATIVE_CREATURE_ICONS_V1: u32 = 372;
+/// Entry field 17: the source hides this creature's name and health bar.
+pub const CAPABILITY_CREATURE_HEALTH_HIDDEN_V1: u32 = 803;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NativeCreatureIcon {
     pub category: u8,
@@ -27,6 +29,7 @@ impl NativeCreatureIcon {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NativeCreatureIcons {
     entries: [Option<NativeCreatureIcon>; 3],
+    health_hidden: bool,
 }
 impl NativeCreatureIcons {
     pub fn new(entries: &[NativeCreatureIcon]) -> Result<Self, WorldSpatialError> {
@@ -39,6 +42,18 @@ impl NativeCreatureIcons {
             *slot = Some(*entry);
         }
         Ok(result)
+    }
+    /// The same icons on a creature whose name and health bar the source hides.
+    pub const fn with_health_hidden(mut self) -> Self {
+        self.health_hidden = true;
+        self
+    }
+    pub const fn health_hidden(&self) -> bool {
+        self.health_hidden
+    }
+    /// Neither an icon nor the health-hidden mark.
+    pub fn is_empty(&self) -> bool {
+        !self.health_hidden && self.iter().next().is_none()
     }
     pub fn iter(&self) -> impl Iterator<Item = NativeCreatureIcon> + '_ {
         self.entries.iter().flatten().copied()

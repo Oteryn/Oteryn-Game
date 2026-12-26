@@ -451,10 +451,10 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
             reference.get(),
         );
         if population {
-            // The tail of the Keeper is still admitted by the Crystal Market catalogue alone.
+            // The tail of the Keeper belongs to the Crystal Market catalogue and has its own profile.
             let key = "oteryn:item.tibia.i11367";
             let revision = "definition-r1";
-            assert!(native.item_policy(key, revision).is_none());
+            assert!(native.item_policy(key, revision).is_some());
             assert!(native.marketable_definition(key, revision));
             let reference = index
                 .definition_ref("Item", key, revision)
@@ -710,6 +710,32 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
             assert!(
                 found,
                 "{key} omitted from market catalogue"
+            );
+            // The Crystal catalogue alone admits the Tibia Coin: it is the last ware no Item profile states.
+            let unprofiled = ("oteryn:item.tibia.i22118", "definition-r1");
+            assert!(native.item_policy(unprofiled.0, unprofiled.1).is_none());
+            assert!(native.marketable_definition(unprofiled.0, unprofiled.1));
+            let unprofiled = index
+                .definition_ref("Item", unprofiled.0, unprofiled.1)
+                .ok_or("unprofiled ware Item reference")?
+                .get();
+            let earlier = (1..unprofiled)
+                .filter_map(|number| index.definition_at(std::num::NonZeroU32::new(number)?))
+                .filter(|(key, revision)| native.marketable_definition(key, revision))
+                .count();
+            let payload = encode_request(MarketRequest {
+                page: u32::try_from(earlier / 32)?,
+                ..empty
+            })
+            .map_err(debug)?;
+            let reply = owner
+                .market_command(admitted, 908, &payload)
+                .await
+                .ok_or("unprofiled catalogue reply")?;
+            let reply = decode_reply(&reply).map_err(debug)?;
+            assert!(
+                reply.rows.iter().any(|row| row.definition == unprofiled),
+                "ware without a profile omitted from market catalogue"
             );
             // Crystal item.cpp:3504 rejects imbuements even on a marketable type.
             let mut retained = harness.pool.begin().await?;

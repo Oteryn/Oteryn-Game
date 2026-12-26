@@ -544,7 +544,7 @@ fn a_seal_boss_opens_his_way_out_and_charges_the_kill() -> Result<(), CarrierErr
 }
 
 #[test]
-fn azerus_keeps_his_five_minutes_in_an_open_room() -> Result<(), CarrierError> {
+fn azerus_leaves_a_portal_where_he_fell_for_two_minutes() -> Result<(), CarrierError> {
     // actions_last_fight.lua: a wave of six each minute, Azerus after 18 seconds, killable
     // after three minutes, everything gone after five.
     let mut fight = enter(
@@ -574,12 +574,52 @@ fn azerus_keeps_his_five_minutes_in_an_open_room() -> Result<(), CarrierError> {
     assert!(fight.actors("azerus2").is_empty());
     assert_eq!(fight.at("azerus"), Some(local(tile(32783, 31167, 10))));
     assert!(fight.kill("azerus", 200));
-    assert!(fight.tick(299)?, "his death does not end the time");
-    assert!(!fight.tick(300)?);
+    // creaturescritps_azerus_kill.lua: a portal where he fell, for two minutes, and no
+    // other monster stays.
+    assert!(fight.tick(201)?);
     for left in ["rift_scythe", "rift_brood", "war_golem"] {
         assert!(fight.actors(left).is_empty());
     }
+    let portal = local(tile(32783, 31167, 10));
+    let open = Cue::Item {
+        at: portal,
+        appearance: 1949,
+        remove: false,
+    };
+    assert!(fight.fight.cues.contains(&open));
+    assert!(fight.tick(319)?, "two minutes for the portal");
+    assert!(!fight.tick(322)?);
     assert!(fight.moved.borrow().is_empty(), "nobody is sent away");
+    Ok(())
+}
+
+#[test]
+fn azerus_killed_in_the_last_moment_still_leaves_his_portal() -> Result<(), CarrierError> {
+    let mut fight = enter(
+        "azerus",
+        &[
+            ("rift_worm", 2_800),
+            ("rift_scythe", 3_600),
+            ("rift_brood", 3_000),
+            ("war_golem", 4_300),
+            ("azerus2", 7_500),
+            ("azerus", 7_500),
+        ],
+    )?;
+    for second in [0, 18, 60, 120, 180] {
+        assert!(fight.tick(second)?);
+    }
+    assert!(fight.kill("azerus", 299));
+    assert!(fight.tick(301)?, "the portal outlives the five minutes");
+    let open = Cue::Item {
+        at: local(tile(32783, 31167, 10)),
+        appearance: 1949,
+        remove: false,
+    };
+    assert!(fight.fight.cues.contains(&open));
+    assert!(fight.actors("war_golem").is_empty());
+    assert!(fight.tick(419)?);
+    assert!(!fight.tick(422)?);
     Ok(())
 }
 

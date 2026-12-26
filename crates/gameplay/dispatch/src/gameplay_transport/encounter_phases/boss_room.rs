@@ -225,7 +225,10 @@ pub(super) struct RoomFight {
     deadline: u64,
     empty_since: Option<u64>,
     won: bool,
-    portal_open: bool,
+    /// The tile of the open portal.
+    portal_open: Option<MovementLocalPosition>,
+    /// Where the creature fell whose death won the fight.
+    won_at: Option<MovementLocalPosition>,
     swapped: Vec<(Position, u16, u16)>,
     placed: BTreeSet<(Position, u16)>,
     sequence: u64,
@@ -296,7 +299,8 @@ impl RoomFight {
             deadline: now_us.saturating_add(u64::from(room.limit_ms) * 1_000),
             empty_since: None,
             won: false,
-            portal_open: false,
+            portal_open: None,
+            won_at: None,
             swapped: Vec::new(),
             placed: BTreeSet::new(),
             sequence: now_us,
@@ -365,13 +369,18 @@ impl RoomFight {
         });
         if done && !self.won {
             self.won = true;
+            self.won_at = Some(at);
             // Nothing planned before the victory still happens; the last death may
             // start its own rules.
             self.due.clear();
             self.late.clear();
             self.events.clear();
+            let leave_by = now_us.saturating_add(u64::from(self.room.after_kill_ms) * 1_000);
             if !self.room.open {
-                self.deadline = now_us.saturating_add(u64::from(self.room.after_kill_ms) * 1_000);
+                self.deadline = leave_by;
+            } else if self.room.doors.is_empty() {
+                // Without a door nobody else comes in for this fight, so it only may end sooner.
+                self.deadline = self.deadline.min(leave_by);
             }
         }
         self.events.push(Event::Death(creature, at));
@@ -709,7 +718,13 @@ impl RoomFight {
             .is_some_and(|since| now_us >= since.saturating_add(DEAD_END_US));
         // An open room keeps its hour: anybody may still come in.
         let deserted = !self.room.open && (players.is_empty() || dead_end);
-        if now_us >= self.deadline || deserted {
+        // The death of the boss in the last moment still gets its rules, which may give more time.
+        let last_death = self.won
+            && self
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Death(..)));
+        if (now_us >= self.deadline && !last_death) || deserted {
             return self.close(runtime, stage, &players, feedback);
         }
         self.leave_due(runtime, now_us);
@@ -1016,11 +1031,11 @@ impl RoomFight {
                 remove: true,
             });
         }
-        if std::mem::take(&mut self.portal_open)
+        if let Some(at) = self.portal_open.take()
             && let Some(portal) = self.room.current().and_then(|fight| fight.portal)
         {
             self.cues.push(Cue::Item {
-                at: super::opposed_forces::local(portal.at),
+                at,
                 appearance: portal.item,
                 remove: true,
             });
@@ -1140,9 +1155,12 @@ impl RoomFight {
         if !self.won {
             return Ok(());
         }
-        let at = super::opposed_forces::local(portal.at);
-        if !self.portal_open {
-            self.portal_open = true;
+        let at = self
+            .won_at
+            .filter(|_| portal.at_death)
+            .unwrap_or_else(|| super::opposed_forces::local(portal.at));
+        if self.portal_open.is_none() {
+            self.portal_open = Some(at);
             self.cues.push(Cue::Item {
                 at,
                 appearance: portal.item,

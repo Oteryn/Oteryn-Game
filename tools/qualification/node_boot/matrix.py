@@ -91,13 +91,15 @@ GROUP_ROWS = {
     "c19a": ("C19a.full",),
     "core": (
         "I01.full", "I04.full", "I06.full", "I07.full", "I08.full", "I09.full", "I12.full",
-        "I13.full", "I15.full", "I16.full", "M01.full", "M01.step-relogin", "M01.turn-result",
+        "I13.full", "I15.full", "I16.full", "M01.diagonal-step", "M01.full", "M01.step-relogin",
+        "M01.turn-result",
         "M02.full", "M03.floor-step-relogin", "M03.full", "M04.full", "M05.full", "M07.full",
         "S18.say-echo", "S18.whisper-echo", "W15a.list-relogin",
     ),
     "corerows": (
         "I01.full", "I04.full", "I06.full", "I07.full", "I08.full", "I09.full", "I12.full",
-        "I13.full", "I15.full", "I16.full", "M01.step-relogin", "M01.turn-result",
+        "I13.full", "I15.full", "I16.full", "M01.diagonal-step", "M01.step-relogin",
+        "M01.turn-result",
         "M03.floor-step-relogin", "S18.say-echo", "S18.whisper-echo", "W15a.list-relogin",
     ),
     "f4": ("E01.full", "E03.full", "E04.full", "E05.full", "E07.full", "S01.full", "S03.full",

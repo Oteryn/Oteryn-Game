@@ -1592,17 +1592,32 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
         }
         // Crystal's retained Lua and appearance IDs bind these carried Items
         // and discharge targets outside the older binding inventory.
-        let cloot3_bindings: Vec<super::project::ProjectV2SourceIdentityBinding> =
-            serde_json::from_slice(include_bytes!(
-                "../../../../../tools/content-schema/native-gameplay/cloot3-item-bindings.json"
-            ))
-            .map_err(|_| invalid("CLOOT3 exact Item binding"))?;
-        for binding in cloot3_bindings {
-            if admitted
-                .insert(binding.external_id.clone(), binding)
-                .is_some()
-            {
-                return Err(invalid("CLOOT3 Item binding collision"));
+        for (bindings, refusal, collision) in [
+            (
+                &include_bytes!(
+                    "../../../../../tools/content-schema/native-gameplay/cloot3-item-bindings.json"
+                )[..],
+                "CLOOT3 exact Item binding",
+                "CLOOT3 Item binding collision",
+            ),
+            // Client Items that Global trades in Market and the donor XML omits.
+            (
+                &include_bytes!(
+                    "../../../../../tools/content-schema/native-gameplay/market-ware-item-bindings.json"
+                )[..],
+                "Market ware exact Item binding",
+                "Market ware Item binding collision",
+            ),
+        ] {
+            let bindings: Vec<super::project::ProjectV2SourceIdentityBinding> =
+                serde_json::from_slice(bindings).map_err(|_| invalid(refusal))?;
+            for binding in bindings {
+                if admitted
+                    .insert(binding.external_id.clone(), binding)
+                    .is_some()
+                {
+                    return Err(invalid(collision));
+                }
             }
         }
         // Crystal 201189f8 appearances.dat and arbaziloth_fight.lua bind the
@@ -4071,6 +4086,8 @@ mod tests {
         // Quest callback rewards add six (quest_callback_profiles.py: i3547, i3548, i6113,
         // i9626, i9627, i12740) and the storm arrows five (storm_arrow_profiles.py:
         // i53168-i53172).
+        // The Global client Market adds 200 wares (market_ware_item_profiles.py), and the
+        // Heart of Destruction the worn ring of Silversun i22170.
         assert_eq!(
             state.item_profiles().count(),
             10_818
@@ -4093,6 +4110,8 @@ mod tests {
                 + 1
                 + 6
                 + 5
+                + 200
+                + 1
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();

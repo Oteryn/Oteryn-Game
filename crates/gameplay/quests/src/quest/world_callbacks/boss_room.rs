@@ -176,7 +176,11 @@ impl BossWin {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct BossPortal {
+    /// Where it opens; with `at_death` only when the place of the last death is unknown.
     pub at: Position,
+    /// It opens where the creature fell whose death won the fight.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub at_death: bool,
     pub to: Position,
     pub item: u16,
 }

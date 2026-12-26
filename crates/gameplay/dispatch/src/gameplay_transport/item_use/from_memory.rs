@@ -351,15 +351,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         fence: &CurrentCharacterItemFence,
     ) -> StoredItems {
-        // First the gate, then the save: no shot comes between the two.
+        // First the gate, then the save: no shot comes between the two. The command may take the
+        // worn weapon out of the equipment, and the store finds the charges of its swings only on
+        // a worn or carried item. So they are recorded before the gate closes, or nothing moves.
         if let Some((journal, session)) = self.journal_of(fence) {
-            journal.begin_command(session.game_session);
-            // The command may take the worn weapon out of the equipment, and the store finds the
-            // charges of its swings only on a worn or carried item. So they are saved before it.
-            self.states
-                .timed_items
-                .weapon_charges
-                .record(fence, journal);
+            let charges = &self.states.timed_items.weapon_charges;
+            // A swing that already looked at the gate ends before the count is taken.
+            let _no_swing = if self.wears_charged_weapon(session.game_session) {
+                Some(self.runtime.lock().await)
+            } else {
+                None
+            };
+            if !charges.record_before_command(fence, journal) {
+                return StoredItems::Behind;
+            }
             // What a kill reads of this Character may change with the command.
             self.states.kill_copies.forget(session.game_session);
             self.states

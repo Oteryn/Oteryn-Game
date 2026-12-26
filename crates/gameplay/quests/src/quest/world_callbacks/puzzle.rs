@@ -312,7 +312,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
         || effects.eject_players.is_some();
     (!puzzle
         || (callback.actor_kind == ActorKind::Player
-            && matches!(callback.trigger, Trigger::Use | Trigger::StepIn)
+            && (matches!(callback.trigger, Trigger::Use | Trigger::StepIn)
+                || (callback.trigger == Trigger::StepOut
+                    && effects.timed_swap.is_none()
+                    && effects.timed_swap_close.is_none()))
             && effects.scene.is_none()))
         && effects.timed_swap.as_ref().is_none_or(TimedSwap::valid)
         && effects.timed_swap_close.as_deref().is_none_or(valid_name)

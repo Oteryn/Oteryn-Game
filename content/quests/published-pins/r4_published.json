@@ -1754,6 +1754,60 @@
       "note": "Palimuth takes the Yalaharian crest and grants the side's achievement on the spoken route. Measured with quest_definition_hashes on bca4431b."
     },
     {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "current": "e7b93071256675e0761e1f327fdedbd5aa17626185b4c01dec3d8dfe505cb6a9",
+      "previous": [
+        "e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"
+      ],
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.giant_smithhammer_quest",
+      "current": "4171d531d08696fa925b568af648b827d6cadee7b482f867c30fd34fee33e8b8",
+      "previous": [
+        "4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"
+      ],
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "current": "890287ace9f140629fb561d9fe71818e5aea353839bb825cd6c78f5079cc9ae4",
+      "previous": [
+        "d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"
+      ],
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.grimvale_quest",
+      "current": "64b400dc438cb39a182397f76a4ec07c8dd421bbd680673dd0aba17bb8910d80",
+      "previous": [
+        "a0c4905807edd2e05a53a4c0b8df9cf95a29998f8019c55ac861477612c12787"
+      ],
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.heart_of_destruction_quest",
+      "current": "98cff065d68c1f5565ebad4bb82723a5273b7512563131ea0018f0028525d5b4",
+      "previous": [
+        "4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"
+      ],
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.hidden_threats_quest",
+      "current": "2c130e9eb2cc128d40c09f1f6d36c4c377d3073c18ba2d8534b0e01afeacd285",
+      "previous": [
+        "0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"
+      ],
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
       "kind": "native_gameplay",
       "quest": "oteryn:quest.the_new_frontier_quest",
       "current": "61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f",
@@ -2338,6 +2392,104 @@
       "train": "4882256357664b3fb934eaed28527802aab62faec37084f65f4e6d6daa840193"
     },
     {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620",
+      "train": "e7b93071256675e0761e1f327fdedbd5aa17626185b4c01dec3d8dfe505cb6a9",
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "69a1b3cfaa0d7f3b921da0ea7bb3bafd1de62a22e484e4c333541ba29c9b2a79",
+      "train": "e7b93071256675e0761e1f327fdedbd5aa17626185b4c01dec3d8dfe505cb6a9",
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "2c5453b476d04277fef5fcb9a0816805c039d3361eea70bf28ffda1846693c8f",
+      "train": "e7b93071256675e0761e1f327fdedbd5aa17626185b4c01dec3d8dfe505cb6a9",
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.giant_smithhammer_quest",
+      "unit": "4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1",
+      "train": "4171d531d08696fa925b568af648b827d6cadee7b482f867c30fd34fee33e8b8",
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.giant_smithhammer_quest",
+      "unit": "02d322ad993f1194f9b16fab996570c08b8d23b29d85d1cc39c19f1473e5c3e4",
+      "train": "4171d531d08696fa925b568af648b827d6cadee7b482f867c30fd34fee33e8b8",
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.giant_smithhammer_quest",
+      "unit": "50bcf5c02dbbbd3a4ac6326dcd43ea563fa96fc8b1ca5d9274d3aa989a04d215",
+      "train": "4171d531d08696fa925b568af648b827d6cadee7b482f867c30fd34fee33e8b8",
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "unit": "d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a",
+      "train": "890287ace9f140629fb561d9fe71818e5aea353839bb825cd6c78f5079cc9ae4",
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "unit": "9f8957002452ecfe907a4be7430a5910db697ac88b74efe8dfaeab0dce568531",
+      "train": "890287ace9f140629fb561d9fe71818e5aea353839bb825cd6c78f5079cc9ae4",
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.grimvale_quest",
+      "unit": "a0c4905807edd2e05a53a4c0b8df9cf95a29998f8019c55ac861477612c12787",
+      "train": "64b400dc438cb39a182397f76a4ec07c8dd421bbd680673dd0aba17bb8910d80",
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.grimvale_quest",
+      "unit": "ec073be1d536c213bf81c914202b663a7f862ae7f78316fd97053173e3127823",
+      "train": "64b400dc438cb39a182397f76a4ec07c8dd421bbd680673dd0aba17bb8910d80",
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.grimvale_quest",
+      "unit": "d5d2674b5443b88874c4b864bc012815adc5ef6d89d99da93f00e72dc63525cd",
+      "train": "64b400dc438cb39a182397f76a4ec07c8dd421bbd680673dd0aba17bb8910d80",
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.grimvale_quest",
+      "unit": "8485475de7287c1d16beffe6e14612fac04e2c8717c5c25ffb49012ea79d4de8",
+      "train": "64b400dc438cb39a182397f76a4ec07c8dd421bbd680673dd0aba17bb8910d80",
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.heart_of_destruction_quest",
+      "unit": "4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f",
+      "train": "98cff065d68c1f5565ebad4bb82723a5273b7512563131ea0018f0028525d5b4",
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.hidden_threats_quest",
+      "unit": "0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc",
+      "train": "2c130e9eb2cc128d40c09f1f6d36c4c377d3073c18ba2d8534b0e01afeacd285",
+      "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
+    },
+    {
       "kind": "authored_gameplay",
       "quest": "oteryn:quest.bored_mini_world_change",
       "current": "fdd442fa935b131c13ee941c9f04b7fcf879c8a3f9c401e41e33832351a72dcf",
@@ -2527,7 +2679,7 @@
     {
       "kind": "npc_snapshot",
       "quest": "oteryn:quest.grave_danger_quest",
-      "active": "d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a",
+      "active": "890287ace9f140629fb561d9fe71818e5aea353839bb825cd6c78f5079cc9ae4",
       "saved": "9f3e5b1cb514d0aa4c8b475fd041fc61910791a53da2ce3ebd1cc80c9d31d2ab",
       "replacement": "62b1a9c525aea095845afd89a9bfa0d478b729b851dc86d006eacb3b5b405e2f"
     },

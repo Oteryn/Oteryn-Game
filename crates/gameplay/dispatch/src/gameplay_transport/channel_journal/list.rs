@@ -1243,6 +1243,10 @@ impl List {
         self.commanded.insert(game_session);
     }
 
+    pub(super) fn in_command(&self, game_session: GameSessionId) -> bool {
+        self.commanded.contains(&game_session)
+    }
+
     /// Whether a command had begun.
     pub(super) fn end_command(&mut self, game_session: GameSessionId) -> bool {
         self.commanded.remove(&game_session)
@@ -1262,7 +1266,7 @@ impl List {
         }
         if !item.beside
             || (item.scope, item.generation) != self.scope()
-            || self.commanded.contains(&session.game_session)
+            || self.in_command(session.game_session)
             || self
                 .writing
                 .iter()

@@ -788,8 +788,9 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
         let (status, bytes) = exchange(&owner, &mut admitted, 4, tab, &[9, 0, 0, 1]).await?;
         assert_eq!(status, CommandStatus::Accepted);
         let defence = CombatStats::decode(&bytes).map_err(debug)?;
-        // The equipped sword has defence 12 and an extra shield modifier of +1.
-        assert_eq!(defence.get(Stat::DefenceEquipment), Some(12));
+        // The equipped sword has defence 12 and an extra defence of +1. Crystal
+        // player.cpp getDefenseEquipment adds the extra defence of a weapon without a shield too.
+        assert_eq!(defence.get(Stat::DefenceEquipment), Some(13));
         assert_eq!(defence.get(Stat::Armor), Some(i64::from(armor)));
         assert_eq!(defence.get(Stat::PhysicalReflection), Some(99));
         assert_eq!(defence.get(Stat::Dodge), None);
@@ -1320,12 +1321,14 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
         (
             112_u8,
             weapon,
-            6_i16,
+            // The tiered sword is wielded in the weapon hand; the hand-defence case keeps its
+            // item in the shield hand.
+            if hand_defence_only { 6_i16 } else { 5 },
             if hand_defence_only { 0_i16 } else { 10 },
         ),
         (114, "oteryn:item.tibia.i6529", 4, 10),
     ] {
-        if elemental.is_some() && slot == 6 {
+        if elemental.is_some() && seed == 112 {
             continue;
         }
         if elemental == Some(ElementalMeleeCase::WandDamageHealing) && slot == 4 {

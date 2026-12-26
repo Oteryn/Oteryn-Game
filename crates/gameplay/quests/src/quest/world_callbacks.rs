@@ -30,8 +30,8 @@ pub const MAX_CALLBACKS: usize = 512;
 pub const BRAINDEATH_COFFIN: &str = "oteryn:quest-callback/authored-braindeath-coffin";
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
-// Five 512-callback documents: the merged q115 train outgrew the four-document bound.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 2560;
+// Eight documents' worth: the authored quest rows outgrew the five- and six-document bounds.
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 8 * MAX_CALLBACKS;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
@@ -4885,6 +4885,11 @@ mod tests {
                     {
                         assert_eq!(callback.quest, "oteryn:quest.roshamuul_quest");
                         "oteryn:quest-progress/roshamuul/dream-warden/"
+                    } else if callback
+                        .key
+                        .starts_with("oteryn:quest-callback/authored-ferumbras-well/")
+                    {
+                        bounded_tests::blood_well_namespace(callback)
                     } else {
                         "oteryn:quest-progress/chosen/"
                     };

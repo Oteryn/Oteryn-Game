@@ -2930,7 +2930,8 @@
         "kind": 2,
         "key": "oteryn:outfit.dragon_slayer"
       },
-      "source_line": 6759
+      "source_line": 6759,
+      "enabled": false
     },
     {
       "key": "store:outfit:entrepreneur",
@@ -3092,7 +3093,7 @@
       "key": "store:outfit:jouster",
       "category": "cosmetics.outfits",
       "title": "Jouster (full outfit)",
-      "price": 870,
+      "price": 750,
       "currency": "TIBIA_COIN",
       "unlock_key": "oteryn:outfit.jouster",
       "preview": {
@@ -3112,7 +3113,8 @@
         "kind": 2,
         "key": "oteryn:outfit.lion_of_war"
       },
-      "source_line": 6844
+      "source_line": 6844,
+      "enabled": false
     },
     {
       "key": "store:outfit:lupine-warden",

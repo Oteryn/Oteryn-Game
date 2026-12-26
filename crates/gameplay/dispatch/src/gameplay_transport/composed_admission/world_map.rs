@@ -279,32 +279,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     u8::try_from(percent.clamp(i128::from(current > 0), 100)).ok()
                 })
                 .unwrap_or(100);
+            // Crystal protocolgame.cpp AddCreature: a creature with hidden health shows neither
+            // its name nor its health. Every client gets a full bar in its place; one that
+            // selected capability 803 is told to draw none.
+            let health_hidden = kind == VisibleKind::Creature
+                && creature
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.state.policy.flags.health_hidden);
+            let health_percent = if health_hidden && health_percent > 0 {
+                100
+            } else {
+                health_percent
+            };
+            let icons = source_icons(
+                &runtime,
+                kind,
+                entry.actor,
+                in_control.get(&slot_key(entry.actor)).copied(),
+                player_state.and_then(|state| state.soul_war_torment_icon_count()),
+                timira.as_ref().is_some_and(|sessions| {
+                    timira_charge_room(entry.position)
+                        && members
+                            .get(&slot_key(entry.actor))
+                            .and_then(|session| {
+                                let session = *session;
+                                let copy = sessions.get(&session)?.copy.as_ref()?;
+                                let shared =
+                                    self.states.quest_callbacks.timira_shared_charge_active(
+                                        &runtime,
+                                        entry.actor,
+                                        session,
+                                        now.get(),
+                                    );
+                                Some(timira_red_shield(copy.tracks(), unix_seconds, shared))
+                            })
+                            .unwrap_or(false)
+                }),
+            );
             world_spatial::ChannelEntity {
-                source_icons: source_icons(
-                    &runtime,
-                    kind,
-                    entry.actor,
-                    in_control.get(&slot_key(entry.actor)).copied(),
-                    player_state.and_then(|state| state.soul_war_torment_icon_count()),
-                    timira.as_ref().is_some_and(|sessions| {
-                        timira_charge_room(entry.position)
-                            && members
-                                .get(&slot_key(entry.actor))
-                                .and_then(|session| {
-                                    let session = *session;
-                                    let copy = sessions.get(&session)?.copy.as_ref()?;
-                                    let shared =
-                                        self.states.quest_callbacks.timira_shared_charge_active(
-                                            &runtime,
-                                            entry.actor,
-                                            session,
-                                            now.get(),
-                                        );
-                                    Some(timira_red_shield(copy.tracks(), unix_seconds, shared))
-                                })
-                                .unwrap_or(false)
-                    }),
-                ),
+                source_icons: if health_hidden {
+                    icons.with_health_hidden()
+                } else {
+                    icons
+                },
                 motion: runtime.actor_motion(entry.actor).map(
                     |(translation_revision, step_duration_ms, mount_look_type, _)| {
                         oteryn_protocol_oteryn::actor_motion::ActorMotion {
@@ -397,10 +414,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // CLOCK-1 (§11.4): an actor's light is its brightest current LIGHT condition, from the
         // runtime actor-condition owner (players and creatures) and, for a player, its spell
-        // state, read under the same runtime lock (lock order: runtime, then spell_states). A
-        // store whose owner time is ahead of `now_us` gives no light. Equipped items and monster
-        // content carry no light source yet, so they add none. The census includes players whose
-        // control was lost: they stay visible during reconnect grace, so their light stays too.
+        // state and its ridden mount, read under the same runtime lock (lock order: runtime, then
+        // spell_states). A store whose owner time is ahead of `now_us` gives no light. Equipped
+        // items and monster content carry no light source yet, so they add none. The census
+        // includes players whose control was lost: they stay visible during reconnect grace, so
+        // their light stays too.
         let now_us = self.owner_now().get();
         let mut lights = world_spatial::EntityLights::new();
         if let Some(census) = census {
@@ -426,19 +444,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .actor_conditions_at(actor, session, now_us)
                     .ok()
                     .and_then(|conditions| conditions.light_at(now_us));
-                let brightest = match (spell, owned) {
-                    (Some(a), Some(b)) => Some(if b.0 > a.0 { b } else { a }),
-                    (a, b) => a.or(b),
-                };
-                if let Some((level, color)) = brightest
-                    && level != 0
+                let mount = session
+                    .and_then(|_| runtime.actor_motion(actor))
+                    .and_then(|(_, _, look_type, _)| crate::world_clock::mount_light(look_type))
+                    .map(|(level, color)| (level, Some(color)));
+                if let Some((level, color)) =
+                    crate::world_clock::brightest_light([spell, owned, mount])
                 {
                     lights.insert(
                         actor.placement_identity(),
-                        world_spatial::EntityLight {
-                            level,
-                            color: color.unwrap_or(crate::world_clock::LIGHT_COLOR),
-                        },
+                        world_spatial::EntityLight { level, color },
                     );
                 }
             }

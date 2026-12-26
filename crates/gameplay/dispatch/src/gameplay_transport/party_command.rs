@@ -287,6 +287,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let presence = {
             let runtime = self.runtime.lock().await;
             world_party::CurrentPartyPresence::qualify(&runtime, actor, admitted.game_session_id)
+                .filter(|_| {
+                    // A write of this Character in flight does not stop the look.
+                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                        .ok()
+                        .and_then(|character| {
+                            crate::foundation::CharacterLease::new(
+                                character,
+                                fence.character_lease_generation,
+                            )
+                            .ok()
+                        })
+                        .is_some_and(|lease| {
+                            runtime.player_slot_matches_lease(
+                                actor,
+                                admitted.game_session_id,
+                                lease,
+                            )
+                        })
+                })
         };
         let Some(presence) = presence else {
             return PartyLook::NotCurrent;
@@ -856,6 +875,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             break outcome;
         };
+        if intent.is_some() {
+            let (stored, changed) = match &outcome {
+                Ok(Ok(Some((receipt, source, ..)))) => (
+                    Some(&source.source),
+                    receipt
+                        .as_ref()
+                        .is_some_and(|receipt| receipt.disposition == "APPLIED"),
+                ),
+                Ok(_) => (None, false),
+                // The commit may have landed without its answer.
+                Err(_) => {
+                    self.states.kill_copies.forget_all();
+                    (None, true)
+                }
+            };
+            if changed {
+                runtime.note_party_change(*fence.character_id.as_bytes(), stored);
+            }
+        }
         match outcome {
             Ok(Ok(None)) if let Some((payload, snapshot)) = hunt_reply => {
                 let _ = runtime.project_world_party(actor, admitted.game_session_id, snapshot);

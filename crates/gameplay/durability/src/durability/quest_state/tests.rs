@@ -413,7 +413,7 @@ fn srx3_rotten_area_source_think_cause_has_its_own_occurrence_namespace() {
 }
 
 #[test]
-fn a_nearby_use_credit_is_one_occurrence_per_use_and_row() -> Result<(), DurabilityError> {
+fn a_nearby_use_credit_is_one_occurrence_per_use_and_row() -> Result<()> {
     let used = SourceStepOccurrence::nearby_use(command(24, 7), "oteryn:quest-callback/pump-4");
     let cause = QuestCause::NearbyUse(used);
     let (id, ordinal) = cause.key();

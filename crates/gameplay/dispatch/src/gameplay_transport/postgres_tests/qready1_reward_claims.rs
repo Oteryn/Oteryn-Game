@@ -377,7 +377,6 @@ async fn enter_mining_helmet_room(
 ) -> TestResult {
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
-    use oteryn_protocol_oteryn::world_spatial::StepDirection;
 
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
@@ -421,7 +420,17 @@ async fn enter_mining_helmet_room(
     let opened = super::quest_callbacks::wire_use_targets_retained(owner, admitted, &[(next, &target)])
         .await?;
     assert_eq!(opened[0].1, UseDisposition::Committed);
-    super::desert_earned_route_fixtures::step(owner, admitted, StepDirection::South).await
+    // The door is the tile beside the chest, which itself lets no player stand on it.
+    let actor = admitted.runtime_actor.ok_or("Mining Helmet actor")?;
+    let position = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    assert_eq!((position.x, position.y), (32467, 31969));
+    Ok(())
 }
 
 #[test]

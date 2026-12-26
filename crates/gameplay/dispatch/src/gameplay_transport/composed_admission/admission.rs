@@ -178,7 +178,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await?
                 .map_err(|reason| refuse_permanently("namelock", reason))?
             {
-                return Err(Classified(N8::AdmissionGrantSecurityStateRevoked));
+                return Err(Classified(N8::AdmissionCharacterNameLocked));
             }
             let authorization = FreshAdmissionCommitAuthorizationV1::new(
                 &facts,
@@ -469,7 +469,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(FreshAdmissionDurableOutcomeV1::RejectedNamelock) => {
                     self.rollback_runtime_player(reservation).await?;
                     connection::join_recovery::clear_join();
-                    return Err(Classified(N8::AdmissionGrantSecurityStateRevoked));
+                    return Err(Classified(N8::AdmissionCharacterNameLocked));
                 }
                 // The commit may have landed with its acknowledgement lost: keep
                 // the exact operation and reconcile it until the outcome is proven.

@@ -165,6 +165,29 @@ impl StoreTransport for FakePlatform {
                         intent["entitlement_id"] = key.as_str().into();
                         answer["units"][0]["entitlement_id"] = key.as_str().into();
                     }
+                    // A pack over one stack is one unit, and one operation, per stack.
+                    let stacks = platform_stacks(&request);
+                    if stacks.len() > 1 {
+                        for field in ["grant_key", "quantity"] {
+                            intent[field] = stacks[0][field].clone();
+                        }
+                        for (position, stack) in stacks.iter().enumerate().skip(1) {
+                            let mut raw = id(100 + n);
+                            raw[1] = u8::try_from(position).expect("few stacks");
+                            let operation = uuid(&raw);
+                            let mut further = intent.clone();
+                            for field in ["operation_id", "entitlement_id"] {
+                                further[field] = operation.as_str().into();
+                            }
+                            for field in ["grant_key", "quantity"] {
+                                further[field] = stack[field].clone();
+                            }
+                            answer["units"].as_array_mut().expect("units").push(serde_json::json!({
+                                "unit_kind":"ITEM","entitlement_id":operation,"delivery_operation_id":operation
+                            }));
+                            ledger.intents.insert(operation, further);
+                        }
+                    }
                     ledger.intents.insert(operation.clone(), intent);
                     ledger.answers.insert(request_id, (body.to_owned(), answer.clone()));
                     if std::mem::take(&mut ledger.lose_next_debit_answer) {
@@ -512,6 +535,16 @@ pub(super) fn platform_answer(request: &serde_json::Value, accepted: Option<(&st
         answer["units"] = serde_json::json!([{"unit_kind":platform_intent(request, operation, order)["unit_kind"],"entitlement_id":operation,"delivery_operation_id":operation}]);
     }
     answer
+}
+
+/// The units that the Platform catalogue of the bound revision lists for the offer.
+fn platform_stacks(request: &serde_json::Value) -> Vec<serde_json::Value> {
+    let revision = request["catalog_revision"].as_str().expect("revision");
+    crate::gameplay_transport::store::platform_document(revision)
+        .and_then(|document| document["offers"].as_array())
+        .and_then(|offers| offers.iter().find(|row| row["offer_key"] == request["offer_key"]))
+        .and_then(|row| row["units"].as_array().cloned())
+        .unwrap_or_default()
 }
 
 pub(super) fn platform_intent(request: &serde_json::Value, operation: &str, order: &str) -> serde_json::Value {

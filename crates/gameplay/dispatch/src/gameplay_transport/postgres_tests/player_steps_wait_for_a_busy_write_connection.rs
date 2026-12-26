@@ -33,6 +33,13 @@ async fn scenario(admin: String) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "steps_wait_writes", true, false).await?;
     super::reset();
     prepare_current_session(&h).await?;
+    // The fixture changes the stored sex below, so the recovery proof comes first.
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -55,12 +62,6 @@ async fn scenario(admin: String) -> TestResult {
     .bind(id(42).as_slice())
     .execute(&h.pool)
     .await?;
-    let seal = h.recovery.seal_current().map_err(debug)?;
-    let authority = h
-        .root
-        .open_character_authority(&seal)
-        .await
-        .map_err(debug)?;
     let deps = Dependencies::new()?;
     let owner = deps.owner(&h, &authority);
     deps.initialize(&owner).await;

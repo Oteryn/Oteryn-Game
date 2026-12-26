@@ -28,6 +28,12 @@ def current_pg_pins():
     }
 
 
+# Both gate jobs carry another name on a PR into staging, where they always skip.
+GATE_NAME = ("    name: ${{ github.event.pull_request.base.ref == 'main' && 'heavy-gate'"
+             " || 'heavy tests (staging, no gate)' }}\n")
+GATE_IF = "    if: always() && github.event.pull_request.base.ref == 'main'\n"
+
+
 def step_script(workflow, name):
     step = workflow.read_text().split(f"      - name: {name}\n", 1)[1]
     lines = step.split("        run: |\n", 1)[1].splitlines(keepends=True)
@@ -670,6 +676,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
         self.assertIsNotNone(job)
         expression = job.split("    if: >-\n", 1)[1].split("    uses:", 1)[0]
         expression = " ".join(expression.split()).replace("needs.physical_scope.outputs.required", "needs.required")
+        expression = expression.replace("labels.*.name", "labels.map(x=>x.name)")
         for action, label, base, required, expected in (
             ("synchronize", "", None, "true", True), ("opened", "", None, "true", True),
             ("labeled", "heavy-tests", None, "true", True), ("edited", "", {"ref": {"from": "staging"}}, "true", True),
@@ -677,8 +684,10 @@ print(json.dumps([{"jobs": run["jobs"]}]))
             ("labeled", "node-boot", None, "true", False), ("edited", "", None, "true", False),
         ):
             with self.subTest(action=action, label=label, base=base, required=required):
-                context = {"event": {"action": action, "label": {"name": label}, "changes": {"base": base}}}
+                context = {"event": {"action": action, "label": {"name": label}, "changes": {"base": base},
+                                     "pull_request": {"base": {"ref": "main"}, "draft": False, "labels": []}}}
                 script = ("const github=JSON.parse(process.argv[1]);const needs={required:process.argv[2]};"
+                          "const cancelled=()=>false,contains=(a,b)=>a.includes(b);"
                           "process.stdout.write(JSON.stringify(" + expression + "));")
                 actual = subprocess.check_output(["node", "-e", script, json.dumps(context), required], text=True)
                 self.assertEqual(json.loads(actual), expected)
@@ -786,12 +795,12 @@ print(json.dumps([{"jobs": run["jobs"]}]))
     def test_reconcile_job_contract(self):
         job = indented_yaml_mapping_block(self.text, "heavy_gate_reconcile", 2)
         self.assertIsNotNone(job)
-        for fragment in ("    name: heavy-gate\n", "    needs: [prepare, heavy_gate]\n", "    if: always()\n",
+        for fragment in (GATE_NAME, "    needs: [prepare, heavy_gate]\n", GATE_IF,
                          "    timeout-minutes: 10\n", "      actions: read\n", "      pull-requests: read\n",
                          "          GATE_RESULT: ${{ needs.heavy_gate.result }}\n",
                          "          IS_REAL: ${{ needs.prepare.result != 'skipped' }}\n"):
             self.assertIn(fragment, job)
-        self.assertEqual(self.text.count("    name: heavy-gate\n"), 2)
+        self.assertEqual(self.text.count(GATE_NAME), 2)
         self.assertTrue(self.text.rstrip().endswith("test \"$conclusion\" = 'success'"))
         # Both jobs select the real run with the same code.
         function = re.compile(r"^ *real_verdict\(\) \{\n.*?^ *\}\n", re.MULTILINE | re.DOTALL)
@@ -801,9 +810,9 @@ print(json.dumps([{"jobs": run["jobs"]}]))
 
     def test_job_contract_and_event_classification(self):
         self.assertIsNotNone(self.job)
-        for fragment in ("    name: heavy-gate\n",
+        for fragment in (GATE_NAME,
                          "    needs: [prepare, archive_lanes, legacy_harness, unlabelled_scope, physical_scope, physical_qualification]\n",
-                         "    if: always()\n", "    runs-on: ubuntu-24.04\n", "    timeout-minutes: 10\n",
+                         GATE_IF, "    runs-on: ubuntu-24.04\n", "    timeout-minutes: 10\n",
                          "      checks: read\n", "      pull-requests: read\n",
                          "          PR_NUMBER: ${{ github.event.pull_request.number }}\n", "          GH_TOKEN: ${{ github.token }}\n"):
             self.assertIn(fragment, self.job)
@@ -834,9 +843,51 @@ print(json.dumps([{"jobs": run["jobs"]}]))
                 actual = subprocess.check_output(["node", "-e", script, json.dumps(context)], text=True)
                 self.assertEqual(json.loads(actual), expected)
 
+    def test_staging_labels_select_their_own_heavy_tests(self):
+        def condition(job):
+            block = indented_yaml_mapping_block(self.text, job, 2)
+            value = re.search(r"^    if: (?:>-\n((?:      .*\n)+)|(.*)\n)", block, re.M)
+            text = " ".join((value[1] or value[2]).split())
+            return text.replace("labels.*.name", "labels.map(x=>x.name)")
+
+        jobs = {"pg": "prepare", "node": "physical_qualification", "node_boot": "node_boot_plan",
+                "scope": "unlabelled_scope", "paths": "physical_scope", "gate": "heavy_gate",
+                "reconcile": "heavy_gate_reconcile"}
+        script = (
+            "const [github,required]=JSON.parse(process.argv[1]);"
+            "const always=()=>true,cancelled=()=>false,contains=(a,b)=>a.includes(b);"
+            "const needs={physical_scope:{outputs:{required}}};process.stdout.write(JSON.stringify({"
+            + ",".join(f"{key}:Boolean({condition(job)})" for key, job in jobs.items()) + "}));"
+        )
+        main = {"scope", "paths", "gate", "reconcile"}
+        for base, labels, action, label, draft, expected in (
+            # Without a label a PR into staging starts nothing here.
+            ("staging", [], "opened", "", False, set()),
+            ("staging", ["heavy-tests", "node-boot"], "synchronize", "", False, set()),
+            ("staging", ["test-pg"], "synchronize", "", False, {"pg"}),
+            ("staging", ["test-node"], "synchronize", "", False, {"node"}),
+            ("staging", ["test-pg", "test-node"], "synchronize", "", False, {"pg", "node"}),
+            # Adding a label starts only its own tests.
+            ("staging", ["test-pg", "test-node"], "labeled", "test-pg", False, {"pg"}),
+            ("staging", ["test-pg", "test-node"], "labeled", "test-node", False, {"node"}),
+            ("staging", ["test-pg", "bug"], "labeled", "bug", False, set()),
+            ("staging", ["test-node"], "unlabeled", "test-pg", False, set()),
+            ("staging", ["test-pg", "test-node"], "edited", "", False, set()),
+            ("staging", ["test-pg", "test-node"], "synchronize", "", True, set()),
+            # The labels of staging select nothing on a PR into main.
+            ("main", ["test-pg", "test-node"], "synchronize", "", False, main | {"node"}),
+            ("main", ["heavy-tests"], "synchronize", "", False, (main - {"scope"}) | {"pg", "node"}),
+        ):
+            with self.subTest(base=base, labels=labels, action=action, label=label, draft=draft):
+                github = {"event": {"action": action, "label": {"name": label}, "changes": {"base": None},
+                                    "pull_request": {"base": {"ref": base}, "draft": draft, "user": {"login": "owner"},
+                                                     "labels": [{"name": name} for name in labels]}}}
+                # The path scope skips on staging and leaves an empty output.
+                required = "true" if base == "main" else ""
+                output = subprocess.check_output(["node", "-e", script, json.dumps([github, required])], text=True)
+                self.assertEqual({key for key, value in json.loads(output).items() if value}, expected)
+
     def test_node_boot_shards_match_protected_main_and_the_qualification_workflow(self):
-        build = indented_yaml_mapping_block(self.text, "prepare", 2)
-        heavy_if = build.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0]
         qualification = (ROOT / ".github/workflows/node-boot-qualification.yml").read_text()
         reference_steps = indented_yaml_mapping_block(qualification, "node-boot", 2).split("    steps:\n", 1)[1]
         artifact_mode = "needs.node_boot_plan.outputs.artifact_mode"
@@ -890,9 +941,13 @@ print(json.dumps([{"jobs": run["jobs"]}]))
                     self.assertIn("      artifact_mode: ${{ steps.artifact_support.outputs.mode }}\n", plan)
                     self.assertIn(f"    if: needs.node_boot_plan.result == 'success' && {shared}\n", build)
                     # On out-of-scope PRs, node boot is still opt-in via its label.
-                    node_boot_if = heavy_if.replace("'heavy-tests'", "'node-boot'")
-                    node_boot_if = node_boot_if.replace("      && contains", "      && github.event.pull_request.user.login != 'dependabot[bot]'\n      && contains", 1)
-                    self.assertEqual(heavy_if.count("'heavy-tests'"), 2)
+                    node_boot_if = (
+                        "      github.event.pull_request.draft == false\n"
+                        "      && github.event.pull_request.user.login != 'dependabot[bot]'\n"
+                        "      && contains(github.event.pull_request.labels.*.name, 'node-boot')\n"
+                        "      && github.event.action != 'unlabeled' && (github.event.action != 'labeled' || github.event.label.name == 'node-boot')\n"
+                        "      && (github.event.action != 'edited' || github.event.changes.base != null)\n"
+                    )
                     self.assertEqual(plan.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0],
                                      node_boot_if + "      && needs.physical_scope.outputs.required == 'false'\n")
                     eligibility = shard.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0]
