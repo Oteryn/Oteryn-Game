@@ -159,6 +159,14 @@ fn swamp() -> Value {
 #[test]
 fn a_script_without_a_player_asks_and_reaches_no_player_of_its_own() {
     assert!(read(swamp()).is_ok());
+    let mut fence = swamp();
+    fence["then"][0]["do"] = json!([{"send_back": {"effect": 11}}]);
+    assert!(read(fence.clone()).is_ok());
+    fence["on"] = json!({"step": {"positions": [at(1000)]}});
+    assert!(
+        read(fence).is_err(),
+        "a player is refused with a landing instead"
+    );
     let death = json!({"death": {"creatures": ["oteryn:creature.a"]}});
     let every = json!({"every": {"every_ms": 1000, "near": {"from": at(1000), "to": at(1001)}}});
     for (pointer, value) in [
@@ -179,6 +187,7 @@ fn a_script_without_a_player_asks_and_reaches_no_player_of_its_own() {
             json!({"move": {"to": {"position": at(1000)}}}),
         ),
         ("/then/0/do/1/become/to", json!("oteryn:creature.a")),
+        ("/then/0/do/2", json!({"send_back": {"effect": 0}})),
         // Only a creature that walks leaves a tile behind.
         ("/on", death),
         ("/on", every.clone()),

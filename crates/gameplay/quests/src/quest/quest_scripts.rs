@@ -241,6 +241,11 @@ pub enum Action {
         #[serde(default)]
         effect: Option<u16>,
     },
+    /// The creature that started the script goes back to the tile that it came from.
+    SendBack {
+        #[serde(default)]
+        effect: Option<u16>,
+    },
     /// Living creatures of these kinds in the area take another form in place.
     Become {
         creatures: Vec<String>,
@@ -582,6 +587,7 @@ impl Action {
                     && !(*behind && area.is_some())
             }
             Self::Move { to, area, effect } => to.valid() && area_or_none(area) && magic(*effect),
+            Self::SendBack { effect } => magic(*effect),
             Self::Become {
                 creatures,
                 area,
@@ -701,9 +707,13 @@ impl Script {
         let refused_player = |condition: &Condition| {
             condition.message.is_some() || condition.effect.is_some() || condition.say.is_some()
         };
-        let behind = self
-            .actions()
-            .any(|action| matches!(action, Action::Credit { behind: true, .. }));
+        // These need the tile that a creature came from.
+        let behind = self.actions().any(|action| {
+            matches!(
+                action,
+                Action::Credit { behind: true, .. } | Action::SendBack { .. }
+            )
+        });
         match self.on {
             On::CreatureStep(_) | On::Death(_) | On::Every(_) => {
                 !self.require.iter().any(refused_player)

@@ -3,7 +3,7 @@
 //! Locks and waiting steps are Channel memory. A restart drops both, and the map comes back as its
 //! file shows it, so a change that a later step would have undone is gone as well. Nothing that a
 //! player keeps waits here except a due credit, which is tried again while the Channel runs.
-use super::script_actors::{facing, roll};
+use super::script_actors::{facing, roll, send_back};
 use super::*;
 use crate::durability::quest_state::SourceStepOccurrence;
 use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
@@ -1020,6 +1020,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     {
                         map.facts.emit_movement_effect(tile(target), *effect);
                     }
+                }
+            }
+            Action::SendBack { effect } => {
+                if let Some(from) = turn.from
+                    && send_back(runtime, turn, from)
+                    && let Some(effect) = effect
+                {
+                    map.facts.emit_movement_effect(tile(from), *effect);
                 }
             }
             Action::Become {

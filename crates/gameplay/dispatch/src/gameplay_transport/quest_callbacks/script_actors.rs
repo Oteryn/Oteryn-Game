@@ -172,6 +172,22 @@ pub(super) fn facing(runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> Option
     })
 }
 
+/// Only while the creature still stands where it started the script, and its old tile is free.
+pub(super) fn send_back(runtime: &mut ChannelRuntimeV1, turn: &Turn, from: Position) -> bool {
+    let to = local(from);
+    if !runtime.contains_live_creature(turn.actor) || !runtime.native_summon_cell_free(to) {
+        return false;
+    }
+    let mut movement = runtime.borrow_movement_position();
+    let Ok(before) = movement.read(turn.actor) else {
+        return false;
+    };
+    before.position() == local(turn.at)
+        && movement
+            .commit_creature_relocation(turn.actor, before, to)
+            .is_ok()
+}
+
 /// The words of a refusal. A retry time that could not be read tells nothing false.
 fn refusal_words(condition: &Condition, waits: &BossWaits) -> Option<String> {
     let message = condition.message.as_deref()?;
