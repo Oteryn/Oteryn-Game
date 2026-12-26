@@ -134,7 +134,8 @@ fn draft(
 ) -> Option<String> {
     // Crystal src/game/game.cpp:4876-4880 selects unwrap for the decoration
     // kit; its appearance eligibility never authorizes a wrap-to-self action.
-    if request.action == wire::Action::Wrap && definition == "oteryn:item.tibia.i23398" {
+    if request.action == wire::Action::Wrap && definition == crate::durability::store::FURNITURE_KIT
+    {
         return None;
     }
     if let Some(target) = target {

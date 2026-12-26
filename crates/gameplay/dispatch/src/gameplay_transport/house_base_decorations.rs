@@ -49,37 +49,18 @@ fn catalogue() -> Option<&'static Catalogue> {
 }
 fn source_rule(id: u32, rotate: bool) -> Option<(&'static Pair, bool)> {
     let catalogue = catalogue()?;
-    // Crystal items.xml:24109-24129 identifies the dormant pair. Global
-    // requires an enchanted emerald to charge either form.
-    static DORMANT_DRACOYLE_ROTATION: Pair = Pair {
-        item_id: 9040,
-        target: 9035,
-        kind: None,
-        noop: false,
-    };
-    // Crystal 201189f8 items.xml:35424-35427. Static placement rotation
-    // changes the map definition without converting a live container graph.
-    static DRAWER_ROTATION: Pair = Pair {
-        item_id: 17358,
-        target: 17356,
-        kind: None,
-        noop: false,
-    };
-    static VERDANT_HEAD_ROTATION: Pair = Pair {
-        item_id: 26096,
-        target: 23398,
-        kind: None,
-        noop: false,
-    };
-    if rotate
-        && let Some(pair) = [
-            &DORMANT_DRACOYLE_ROTATION,
-            &DRAWER_ROTATION,
-            &VERDANT_HEAD_ROTATION,
-        ]
-        .into_iter()
-        .find(|pair| pair.item_id == id)
-    {
+    // Crystal items.xml:24109-24129,35424-35427 and the verdant head.
+    static STATIC_PAIRS: std::sync::LazyLock<[Pair; 3]> = std::sync::LazyLock::new(|| {
+        [ROTATIONS.dracoyle, ROTATIONS.drawer, ROTATIONS.verdant_head].map(|(item_id, target)| {
+            Pair {
+                item_id,
+                target,
+                kind: None,
+                noop: false,
+            }
+        })
+    });
+    if rotate && let Some(pair) = STATIC_PAIRS.iter().find(|pair| pair.item_id == id) {
         return Some((pair, false));
     }
     if !rotate && let Some(pair) = catalogue.windows.iter().find(|pair| pair.item_id == id) {
@@ -546,7 +527,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Movement and placement consume this exact release from the House owner.
         let releases_verdant_head = rotate
             && (rule.item_id, rule.target, before_solid, after_solid)
-                == (26096, 23398, Some(true), Some(false));
+                == (
+                    ROTATIONS.verdant_head.0,
+                    ROTATIONS.verdant_head.1,
+                    Some(true),
+                    Some(false),
+                );
         if before_solid.is_none() || (before_solid != after_solid && !releases_verdant_head) {
             return outcome(UseDisposition::NotPossible);
         }
@@ -647,4 +633,32 @@ mod tests {
             );
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RotationsContent {
+    dracoyle: (u32, u32),
+    drawer: (u32, u32),
+    verdant_head: (u32, u32),
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ROTATIONS: std::sync::LazyLock<RotationsContent> = std::sync::LazyLock::new(|| {
+    let content: RotationsContent = serde_json::from_str(include_str!(
+        "../../../../../content/houses/static-rotations.json"
+    ))
+    .expect("invalid houses/static-rotations content");
+
+    content
+});
+
+#[test]
+fn load_rotations_content() {
+    assert!(
+        [ROTATIONS.dracoyle, ROTATIONS.drawer, ROTATIONS.verdant_head]
+            .iter()
+            .all(|(source, target)| source != target)
+    );
 }
