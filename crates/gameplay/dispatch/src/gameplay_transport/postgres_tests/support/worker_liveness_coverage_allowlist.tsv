@@ -3,14 +3,14 @@ activity room lifecycle pass	crates/gameplay/dispatch/src/gameplay_transport/act
 bazaar transport snapshot	crates/gameplay/durability/src/durability/bazaar/publication.rs:205	Needs mixed retained Bazaar decisions with a scripted transport acknowledgement.
 boss respawn claims	crates/gameplay/dispatch/src/gameplay_transport/world_respawns.rs:183	Needs two registered boss timers under the same World fence.
 Channel list saver	crates/gameplay/dispatch/src/gameplay_transport/list_saver.rs:67	Owns the Channel save worker of a served Channel and reports it. Needs a served Channel with background_save on and a save that is refused.
-Channel save worker	crates/gameplay/dispatch/src/gameplay_transport/channel_journal/saver.rs:84	Saves the action list of one Channel. The journal tests cover a refused entry against a store in memory. Needs a refused and a valid entry in one served Channel on PostgreSQL.
+Channel save worker	crates/gameplay/dispatch/src/gameplay_transport/channel_journal/saver.rs:149	Saves the action list of one Channel. The journal tests cover a refused entry against a store in memory. Needs a refused and a valid entry in one served Channel on PostgreSQL.
 checkpoint native source publication	crates/gameplay/durability/src/durability/native_admission_source.rs:729	Needs independently fenced publication slots and a committed successor checkpoint.
 departed activity ground	crates/gameplay/dispatch/src/gameplay_transport/activity_departed.rs:210	Needs two departed Instances with independently verified Ground custody.
 departed activity participants	crates/gameplay/dispatch/src/gameplay_transport/activity_departed.rs:57	Needs two departed Instances with retained participant return proofs.
 drain due	crates/gameplay/durability/src/durability/item_loop_move/floor_transform/expiry.rs:8	Needs two due floor transforms with distinct custody and retirement evidence.
 drain elemental altar boss unit	crates/gameplay/dispatch/src/gameplay_transport/loop_move/elemental_arrival.rs:49	Needs two authorized altar realizations and visible boss spawn results.
 drain native activity attempts	crates/gameplay/dispatch/src/gameplay_transport/native_activity/replay.rs:107	Needs two native attempts with independently controlled admission receipts.
-drain source house dispositions	crates/gameplay/dispatch/src/gameplay_transport/house_move_out.rs:112	Needs two House disposition records and separate custody receipts.
+drain source house dispositions	crates/gameplay/dispatch/src/gameplay_transport/house_move_out.rs:116	Needs two House disposition records and separate custody receipts.
 drain source party deadlines bounded	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:361	Needs two due parties and observable expiry under refusal.
 due	crates/admin/agent/src/store/reconcile.rs:77	Needs an admin journal fixture with two operations and an observable retry clock.
 durability lost commit	crates/gameplay/durability/src/durability/db/write_lanes.rs:270	Waits for the server process of one lost commit to end and takes no queued rows. Needs two lost commits with separately ended server processes.
@@ -23,7 +23,7 @@ grizzly entry units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss
 grizzly return units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:49	Needs two return attempts and distinct successor placement receipts.
 market projection by	crates/gameplay/durability/src/durability/market/projection.rs:35	Reads a request-scoped market projection. Needs a composed pagination case.
 monster turn facts	crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/memory_turn.rs:143	Refreshes one copy for one room and takes no queued rows. Needs a failed refresh followed by a successful one.
-Platform stream transport	crates/gameplay/social/src/platform_streams.rs:846	Needs a scripted signed Platform stream spanning a refusal and a later page.
+Platform stream transport	crates/gameplay/social/src/platform_streams.rs:948	Needs a scripted signed Platform stream spanning a refusal and a later page.
 produce	crates/gameplay/durability/src/durability/item_forge_live/inventory.rs:552	Builds a single Forge output plan. No separate queued consumer drives this function.
 publish activity raid presence	crates/gameplay/dispatch/src/gameplay_transport/gameplay_idle_presence.rs:226	Needs two activity owners and a durable publication observer.
 read bazaar audit	crates/gameplay/durability/src/durability/bazaar/audit.rs:49	Needs two retained audit envelopes and a production acknowledgement consumer.
@@ -42,17 +42,17 @@ retire registered activity units	crates/gameplay/dispatch/src/gameplay_transport
 return shared soulpit	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:476	Needs two participants in one Instance with separate Channel return outcomes.
 run	apps/game-server/src/node/recovery_locator.rs:119	Needs two independently recoverable Characters under the node recovery locator.
 run raid effects with clock	crates/gameplay/dispatch/src/gameplay_transport/raid_live.rs:930	Needs scripted clock ticks over two separately acknowledged raid firings.
-Store purchase answer recovery	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:393	Needs retained purchase and Platform answer fixtures crossing a page boundary.
+Store purchase answer recovery	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:398	Needs retained purchase and Platform answer fixtures crossing a page boundary.
 Store receipts	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:32	Needs a peer that returns distinct terminal answers for two retained receipt publications.
-Store reopened services	crates/gameplay/dispatch/src/gameplay_transport/store/service_worker.rs:748	Reads the reopened services for the operator restore tool and decides nothing. No scheduled worker calls it.
+Store reopened services	crates/gameplay/dispatch/src/gameplay_transport/store/service_worker.rs:785	Reads the reopened services for the operator restore tool and decides nothing. No scheduled worker calls it.
 Store restore reconciliation	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:116	Needs a restored generation with two independently retained decisions.
 training login clock locked	crates/gameplay/durability/src/durability/fresh_admission/training_lineage.rs:34	Resolves one Character training lineage. Needs a caller-level recovery case.
 transferred loss history locked	crates/gameplay/durability/src/durability/fresh_admission/house_lifecycle.rs:208	Reads one transferred session history under its fence. Needs a caller-level recovery case.
 try lock job book	crates/gameplay/durability/src/durability/market/book.rs:22	Acquires a single market book lock. Its locked-book behavior needs a separate settlement fixture.
-unacknowledged lineage	crates/gameplay/durability/src/durability/activity_handoff/transfer_recovery.rs:525	Reads a single transfer lineage within recovery. A successor case needs a recovery owner fixture.
+unacknowledged lineage	crates/gameplay/durability/src/durability/activity_handoff/transfer_recovery.rs:540	Reads a single transfer lineage within recovery. A successor case needs a recovery owner fixture.
 verify	crates/gameplay/durability/src/durability/offline_training_state.rs:109	Validates one Character offline-training chain. Needs a caller-level recovery case.
-verify all character proficiency histories	crates/gameplay/durability/src/durability/character_authority.rs:1729	Walks proficiency histories within one authority validation. Needs a caller-level recovery case.
-verify character audit payloads	crates/gameplay/durability/src/durability/character_authority.rs:1691	Walks an audit cut within one authority validation. Needs a caller-level recovery case.
+verify all character proficiency histories	crates/gameplay/durability/src/durability/character_authority.rs:1763	Walks proficiency histories within one authority validation. Needs a caller-level recovery case.
+verify character audit payloads	crates/gameplay/durability/src/durability/character_authority.rs:1725	Walks an audit cut within one authority validation. Needs a caller-level recovery case.
 verify familiar chain	crates/gameplay/durability/src/durability/character_familiar.rs:1090	Validates one Character familiar chain. Needs a caller-level recovery case.
 verify familiar group	crates/gameplay/durability/src/durability/spell_familiar_group.rs:250	Validates one familiar group history. Needs a caller-level recovery case.
-verify spell item chain	crates/gameplay/durability/src/durability/spell_item_transaction.rs:3442	Validates one spell item history. Needs a caller-level recovery case.
+verify spell item chain	crates/gameplay/durability/src/durability/spell_item_transaction.rs:3454	Validates one spell item history. Needs a caller-level recovery case.

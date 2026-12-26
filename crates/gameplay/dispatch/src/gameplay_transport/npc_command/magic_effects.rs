@@ -1,5 +1,5 @@
 //! Publish a committed NPC receipt through the ordinary scoped presentation journal.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use oteryn_gameplay_quests::quest::npc_magic::{Cue, Target};
 

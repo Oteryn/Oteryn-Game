@@ -1,6 +1,6 @@
 //! P13 read-only account loyalty and trained-skill display.
-use super::{AdmissionRetryBudget, connection::AdmissionRefusal};
-use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
+use super::task_board::host::{AdmissionRefusal, AdmissionRetryBudget};
+use super::task_board::host::{AdmittedSession, ComposedFreshAdmission, OfferedCapability};
 use crate::durability::character_build::{CombatLoyaltyProjection, DurableBuildState};
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -37,7 +37,7 @@ pub(super) use authority_methods;
 
 fn combat_read_refusal(error: crate::durability::DurabilityError) -> AdmissionRefusal {
     if let Some(busy) = error.holder_busy() {
-        super::flag_busy(busy);
+        super::task_board::host::flag_busy(busy);
     }
     AdmissionRefusal::Unavailable
 }

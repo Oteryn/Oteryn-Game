@@ -1,7 +1,7 @@
 //! HOUSE-WIRE-1. Only the composed server owner supplies authority and the live pin.
-use super::{
-    AdmissionRetryBudget, ComposedFreshAdmission,
-    connection::{AdmissionRefusal, FreshAdmissionAuthority, UseCommand},
+use super::house_query::host::{
+    AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission, FreshAdmissionAuthority,
+    UseCommand,
 };
 use crate::durability::house_management::{HouseManagementError, HouseManagementRequest};
 use crate::durability::house_ownership::HouseOwnershipError;
@@ -108,7 +108,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 kind: kind.database(),
                 catalogue_rent,
             };
-            self.retain_house_guild_command(command_ref, fence, super::use_receipt_recovery::HouseGuildCommandReceipt::Bid(request.clone()));
+            self.retain_house_guild_command(
+                command_ref,
+                fence,
+                super::house_query::host::HouseGuildCommandReceipt::Bid(request.clone()),
+            );
             return match retry_house_holder(
                 self.root,
                 async || {
@@ -260,7 +264,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             action,
             content_digest,
         };
-        self.retain_house_guild_command(request.command, fence, super::use_receipt_recovery::HouseGuildCommandReceipt::Management(request.clone()));
+        self.retain_house_guild_command(
+            request.command,
+            fence,
+            super::house_query::host::HouseGuildCommandReceipt::Management(request.clone()),
+        );
         reply_selected(
             retry_management(self.root, async || {
                 self.root
@@ -330,10 +338,10 @@ fn reply_selected(result: Result<u64, HouseManagementError>, selected: &[u32]) -
     Some(rejected(selected, reason))
 }
 pub(super) fn offer_guild_acl(
-    base: &[super::capabilities::OfferedCapability],
+    base: &[super::house_query::host::OfferedCapability],
     available: bool,
-) -> Vec<super::capabilities::OfferedCapability> {
-    use super::capabilities::OfferedCapability;
+) -> Vec<super::house_query::host::OfferedCapability> {
+    use super::house_query::host::OfferedCapability;
     let mut offers = base.to_vec();
     if !available
         || !offers
@@ -356,9 +364,9 @@ pub(super) fn offer_guild_acl(
 }
 
 pub(super) fn offer_guild_acl_snapshot(
-    base: &[super::capabilities::OfferedCapability],
+    base: &[super::house_query::host::OfferedCapability],
     available: bool,
-) -> Vec<super::capabilities::OfferedCapability> {
+) -> Vec<super::house_query::host::OfferedCapability> {
     let mut offers = base.to_vec();
     if !available
         || !base

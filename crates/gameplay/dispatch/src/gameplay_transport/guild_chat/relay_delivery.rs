@@ -114,7 +114,7 @@ impl ChatRuntime {
 
     pub(in super::super) fn accept_private_channel_line(
         &self,
-        admitted: &crate::gameplay_transport::connection::AdmittedSession,
+        admitted: &super::host::AdmittedSession,
         candidate: &ChatLine,
         destination: crate::chat::egress::PrivateChannelChatDestination,
         allowed: bool,

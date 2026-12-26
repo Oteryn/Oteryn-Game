@@ -57,11 +57,8 @@ async fn prepare_with_domain(
         let runtime = admission.runtime.lock().await;
         let (gold, platinum, crystal) =
             bank_coin_definitions(admission, &runtime).ok_or_else(rejected)?;
-        let index = crate::gameplay_transport::item_ref_admission::pinned_index(
-            &runtime,
-            admission.active_generation,
-        )
-        .ok_or_else(rejected)?;
+        let index = super::super::host::pinned_index(&runtime, admission.active_generation)
+            .ok_or_else(rejected)?;
         let revision = index
             .revision("oteryn:item.tibia.i2854")
             .ok_or_else(rejected)?;
@@ -76,7 +73,7 @@ async fn prepare_with_domain(
             },
         )
     };
-    let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::super::host::AdmissionRetryBudget::for_command(admission.root);
     let current = super::super::observe_npc_backpack(admission, fence.character_id, &budget)
         .await
         .map_err(|error| Box::new(error.reply(intent, command, "quest_purchase_backpack")))?;
@@ -89,8 +86,7 @@ async fn prepare_with_domain(
         .map(|bag| &bag.backpack.definition)
         .unwrap_or(&default_backpack);
     let backpack =
-        crate::gameplay_transport::item_ref_admission::generation_item_facts(native, definition)
-            .map_err(|_| rejected())?;
+        super::super::host::generation_item_facts(native, definition).map_err(|_| rejected())?;
     let derive = |slot: u8| {
         crate::gameplay_transport::npc_trade_command::derived(
             format!("{domain}:{slot}").as_bytes(),

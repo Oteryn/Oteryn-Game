@@ -1,7 +1,6 @@
 //! Native Prey command and admission boundary. No client supplies payment or clock facts.
-use super::{
-    ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession,
-    guild_intent::GuildReply,
+use super::task_board::host::{
+    AdmittedSession, ComposedFreshAdmission, GuildReply, OfferedCapability,
 };
 use crate::durability::character_progression::CharacterProgressionError as Error;
 use crate::durability::prey::{PreyCatalogue, PreyCommandError, PreyMutation, PreyRefusal};
@@ -50,10 +49,10 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
 }
 
 pub(super) fn command_occurrence(session: GameSessionId, id: u64) -> [u8; 16] {
-    super::npc_trade_command::derived(b"prey:command:v1", session, id)
+    super::task_board::host::derived(b"prey:command:v1", session, id)
 }
 
-struct Premium<'a>(Option<&'a super::spell_premium_coordinator::SpellPremiumCoordinator>);
+struct Premium<'a>(Option<&'a super::task_board::host::SpellPremiumCoordinator>);
 impl WheelPremiumGate for Premium<'_> {
     async fn allocation_permitted(
         &self,
@@ -113,7 +112,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(Reason::InvalidRequest);
         };
         if self.drain_kill_rewards(admitted.game_session_id).await
-            != super::kill_reward::DrainOutcome::Drained
+            != super::task_board::host::DrainOutcome::Drained
         {
             return Err(Reason::Busy);
         }
@@ -126,10 +125,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .prey_is_deferred(admitted.game_session_id)
         {
-            let budget = super::AdmissionRetryBudget::for_command(self.root);
+            let budget = super::task_board::host::AdmissionRetryBudget::for_command(self.root);
             match Box::pin(self.load_deferred_prey(admitted, &budget)).await {
                 Ok(()) => {}
-                Err(super::AdmissionRefusal::Unavailable) => return Err(Reason::Busy),
+                Err(super::task_board::host::AdmissionRefusal::Unavailable) => {
+                    return Err(Reason::Busy);
+                }
                 Err(_) => return Err(Reason::Unavailable),
             }
         }
@@ -146,7 +147,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states.command_ingress.bind_use_receipt(
                 CommandRef::new(admitted.game_session_id, command),
                 payload,
-                super::session_ingress::UseReceipt::Prey(fence),
+                super::task_board::host::UseReceipt::Prey(fence),
             );
         }
         match self
@@ -201,7 +202,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(PreyCommandError::Refused(reason)) => Err(refusal_detail(reason)),
             Err(PreyCommandError::Progression(Error::Unavailable(DurabilityError::CommitOutcomeUnknown))) => {
-                super::command_write::record_unresolved();
+                super::task_board::host::record_unresolved();
                 self.retain_prey_checkpoint(admitted.game_session_id, checkpoints).await;
                 Ok(GuildReply::Unavailable)
             }
@@ -240,7 +241,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let expected = admitted.item_fence.ok_or(Error::AuthorityRejected)?;
         let mut slot = self.revision_sequencer.acquire(expected.character_id).await;
         let fence =
-            super::character_gameplay_fence::current_once(self, admitted.game_session_id, true)
+            super::task_board::host::current_once(self, admitted.game_session_id, true)
                 .await
                 .map_err(|error| {
                     if error.is_holder_unavailable() {
@@ -265,7 +266,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &runtime,
                 None,
                 [
-                    super::npc_trade_command::derived(
+                    super::task_board::host::derived(
                         b"prey:change:gold",
                         admitted.game_session_id,
                         u64::from_be_bytes(
@@ -274,7 +275,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 .map_err(|_| Error::InvalidInput)?,
                         ),
                     ),
-                    super::npc_trade_command::derived(
+                    super::task_board::host::derived(
                         b"prey:change:platinum",
                         admitted.game_session_id,
                         u64::from_be_bytes(
@@ -325,7 +326,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let catalogue = self.prey_catalogue()?;
         let expected = admitted.item_fence?;
         let mut slot = self.revision_sequencer.acquire(expected.character_id).await;
-        let mut fence = super::character_gameplay_fence::current(self, admitted.game_session_id, true).await?;
+        let mut fence =
+            super::task_board::host::current(self, admitted.game_session_id, true).await?;
         if fence.connection_generation != expected.connection_generation
             || fence.character_lease_generation != expected.character_lease_generation
             || fence.scope_ownership_generation != expected.scope_ownership_generation
@@ -346,16 +348,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn prepare_admission_prey(
         &self,
         admitted: AdmittedSession,
-        budget: Option<&super::AdmissionRetryBudget<'_>>,
-    ) -> Result<Option<(wire::Reply, [bool; 3])>, super::AdmissionRefusal> {
+        budget: Option<&super::task_board::host::AdmissionRetryBudget<'_>>,
+    ) -> Result<Option<(wire::Reply, [bool; 3])>, super::task_board::host::AdmissionRefusal> {
         if self.prey_catalogue().is_none() {
             return Ok(None);
         }
         // Each admission may initialize newly unlocked slots. Keep the occurrence
         // across holder retries so a completed initialization is never redrawn.
-        let Some(mut occurrence) = super::SecureIdentifiers::random::<16>() else {
-            super::connection::join_recovery::retain_entry_refusal("prey", "occurrence_unavailable");
-            return Err(super::AdmissionRefusal::Rejected);
+        let Some(mut occurrence) = super::task_board::host::SecureIdentifiers::random::<16>()
+        else {
+            super::task_board::host::retain_entry_refusal("prey", "occurrence_unavailable");
+            return Err(super::task_board::host::AdmissionRefusal::Rejected);
         };
         occurrence[6] = (occurrence[6] & 15) | 0x70;
         occurrence[8] = (occurrence[8] & 63) | 0x80;
@@ -364,10 +367,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|error| {
                     let error = error.into();
-                    super::connection::join_recovery::retain_entry_refusal(
+                    super::task_board::host::retain_entry_refusal(
                         "prey", format_args!("{error:?}"),
                     );
-                    super::post_entry_progression_refusal(error)
+                    super::task_board::host::post_entry_progression_refusal(error)
                 })
         };
         // A receipt replay returns its original bytes; admission needs the current projection.
@@ -393,13 +396,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn admit_prey_or_defer(
         &self,
         admitted: AdmittedSession,
-    ) -> Result<(), super::AdmissionRefusal> {
+    ) -> Result<(), super::task_board::host::AdmissionRefusal> {
         // The steps before share one window and may have used all of it, so Prey takes its own.
-        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let budget = super::task_board::host::AdmissionRetryBudget::for_command(self.root);
         match self.admit_prey_with_budget(admitted, Some(&budget)).await {
-            Err(super::AdmissionRefusal::Unavailable) => {
+            Err(super::task_board::host::AdmissionRefusal::Unavailable) => {
                 self.states.spell_states.lock().await.defer_prey(admitted);
-                super::operator_event("event=prey_load_deferred");
+                super::task_board::host::operator_event("event=prey_load_deferred");
                 Ok(())
             }
             outcome => outcome,
@@ -411,18 +414,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     async fn load_deferred_prey(
         &self,
         admitted: AdmittedSession,
-        budget: &super::AdmissionRetryBudget<'_>,
-    ) -> Result<(), super::AdmissionRefusal> {
+        budget: &super::task_board::host::AdmissionRetryBudget<'_>,
+    ) -> Result<(), super::task_board::host::AdmissionRefusal> {
         let Some((reply, permanent)) = self.prepare_admission_prey(admitted, Some(budget)).await?
         else {
             return Ok(());
         };
         let actor = admitted
             .runtime_actor
-            .ok_or(super::AdmissionRefusal::Rejected)?;
+            .ok_or(super::task_board::host::AdmissionRefusal::Rejected)?;
         let defense_mode = self
             .prey_catalogue()
-            .ok_or(super::AdmissionRefusal::Rejected)?
+            .ok_or(super::task_board::host::AdmissionRefusal::Rejected)?
             .rules()
             .defense_mode;
         let runtime = self.runtime.lock().await;
@@ -466,8 +469,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         self.root
             .with_background_operation(async {
-                let budget = super::AdmissionRetryBudget::for_optional_read(self.root);
-                let Ok(Some(fence)) = super::character_gameplay_fence::current_once(
+                let budget = super::task_board::host::AdmissionRetryBudget::for_optional_read(self.root);
+                let Ok(Some(fence)) = super::task_board::host::current_once(
                     self,
                     admitted.game_session_id,
                     true,
@@ -486,16 +489,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn admit_prey_with_budget(
         &self,
         admitted: AdmittedSession,
-        budget: Option<&super::AdmissionRetryBudget<'_>>,
-    ) -> Result<(), super::AdmissionRefusal> {
+        budget: Option<&super::task_board::host::AdmissionRetryBudget<'_>>,
+    ) -> Result<(), super::task_board::host::AdmissionRefusal> {
         let prepared = self.prepare_admission_prey(admitted, budget).await?;
         let Some((reply, permanent)) = prepared else {
             return Ok(());
         };
         if let Some(actor) = admitted.runtime_actor {
             let Some(catalogue) = self.prey_catalogue() else {
-                super::connection::join_recovery::retain_entry_refusal("prey", "catalogue_missing");
-                return Err(super::AdmissionRefusal::Rejected);
+                super::task_board::host::retain_entry_refusal("prey", "catalogue_missing");
+                return Err(super::task_board::host::AdmissionRefusal::Rejected);
             };
             let runtime = self.runtime.lock().await;
             self.states.spell_states.lock().await.load_prey(

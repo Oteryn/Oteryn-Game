@@ -1,9 +1,9 @@
 //! GUILD-BANK-1: admitted wire -> native fenced writer. No Account/World comes from the payload.
-use super::ComposedFreshAdmission;
-use super::connection::AdmittedSession;
+use super::chat_intent::host::AdmittedSession;
+use super::chat_intent::host::ComposedFreshAdmission;
+use super::chat_intent::host::HouseGuildCommandReceipt;
+use super::chat_intent::host::UseReceipt;
 use super::guild_intent::GuildReply;
-use super::session_ingress::UseReceipt;
-use super::use_receipt_recovery::HouseGuildCommandReceipt;
 use crate::domain::guild::GuildId;
 use crate::durability::guild::{
     GuildCommand, GuildDisbandJobRequest, GuildDisbandOutcome, GuildDisbandRequest, GuildError,
@@ -15,9 +15,9 @@ use oteryn_protocol_oteryn::guild_bank::{self as wire, GuildBankAction, GuildBan
 use sha2::{Digest, Sha256};
 
 pub(super) fn offer_entry_source(
-    offers: &[super::capabilities::OfferedCapability],
+    offers: &[super::chat_intent::host::OfferedCapability],
     available: bool,
-) -> Vec<super::capabilities::OfferedCapability> {
+) -> Vec<super::chat_intent::host::OfferedCapability> {
     offers
         .iter()
         .copied()
@@ -106,7 +106,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let command = CommandRef::new(admitted.game_session_id, command_id);
         let derive =
-            |tag: &[u8]| super::npc_trade_command::derived(tag, admitted.game_session_id, id);
+            |tag: &[u8]| super::chat_intent::host::derived(tag, admitted.game_session_id, id);
         let Some(now) = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .ok()
@@ -247,7 +247,7 @@ fn reply(result: Result<GuildBankReply, GuildError>) -> GuildReply {
 fn failure(error: GuildError) -> GuildReply {
     match error {
         GuildError::Unavailable(error) if error.is_holder_unavailable() => {
-            super::command_write::record_prewrite_read_error(&error);
+            super::chat_intent::host::record_prewrite_read_error(&error);
             GuildReply::Unavailable
         }
         GuildError::InvalidInput | GuildError::NotCurrent | GuildError::ConflictingOccurrence => {

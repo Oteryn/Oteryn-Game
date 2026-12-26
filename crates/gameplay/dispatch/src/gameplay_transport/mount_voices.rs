@@ -3,8 +3,8 @@
 //! Mount voices are speech, not sound-effect ids. Use the existing bounded local chat route.
 //! Same-floor viewport delivery: src/game/game.cpp:6957-6969.
 use super::ChatRuntime;
+use super::host::{AdmittedSession, ComposedFreshAdmission};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
-use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_protocol_oteryn::{
     chat::{ChatLine, ChatSpeaker, ChatSpeechMode},
     world_spatial::ActorPosition,

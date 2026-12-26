@@ -133,7 +133,7 @@ impl ChatRuntime {
     pub(in crate::gameplay_transport) fn publish_npc_voice(
         &self,
         runtime: &ChannelRuntimeV1,
-        proposal: &crate::gameplay_transport::npc_voice::NpcVoiceProposal,
+        proposal: &super::host::NpcVoiceProposal,
     ) {
         if runtime.owner_fence().is_err() || runtime.npc_key(proposal.occurrence.actor).is_none() {
             return;

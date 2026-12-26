@@ -1,4 +1,4 @@
-use super::super::ComposedFreshAdmission;
+use super::super::chat_intent::host::ComposedFreshAdmission;
 use super::*;
 use crate::domain::guild::GuildId;
 use oteryn_protocol_oteryn::chat::{

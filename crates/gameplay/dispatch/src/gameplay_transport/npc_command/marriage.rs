@@ -1,5 +1,5 @@
 //! Confirmed non-quest Lynda service. Pending prompts confer no durable authority.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use crate::durability::npc_marriage::{
     self, MarriageAction, MarriageOutcome, MarriageReceipt, MarriageRequest,
@@ -161,7 +161,7 @@ pub(super) async fn replay(
         command.game_session_id,
         CommandId::new(command.command_id).ok()?,
     );
-    match super::super::AdmissionRetryBudget::for_command(admission.root)
+    match super::host::AdmissionRetryBudget::for_command(admission.root)
         .retry_command_guard(async || {
             admission
                 .root
@@ -242,7 +242,7 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(pending.fence.character_id)
         .await;
-    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let fence = match super::read_npc_quest_fence(admission, command, &budget).await {
         Ok(fence) => fence,
         Err(error) => {
@@ -273,9 +273,7 @@ pub(super) async fn apply(
     else {
         return rejected();
     };
-    let Some(index) =
-        super::super::item_ref_admission::pinned_index(&runtime, admission.active_generation)
-    else {
+    let Some(index) = super::host::pinned_index(&runtime, admission.active_generation) else {
         return rejected();
     };
     let definition = |key: &str| {
@@ -316,8 +314,7 @@ pub(super) async fn apply(
         action,
         definitions: [ring, outfit_box, engraved],
     };
-    let weights =
-        super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
+    let weights = super::host::NativeItemWeights(native).for_admission(admission);
     let result = budget
         .retry_command_guard(async || {
             super::npc_read_attempt(

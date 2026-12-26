@@ -1,7 +1,7 @@
 //! The source spell party view joins a same-transaction strong World read with current
 //! colocated physical actors/player states. It never authorizes membership from Slot cache.
-use super::actor_spell::ChannelSpellStates;
-use super::actor_spell::native_combat_cast::CastReads;
+use super::chat_intent::host::CastReads;
+use super::chat_intent::host::ChannelSpellStates;
 use crate::durability::{
     admission_journal::party_target_binding,
     spell_item_transaction::{SpellItemAuthority, SpellItemError},
@@ -416,7 +416,7 @@ fn compose_source_party_world(
     })
 }
 
-impl super::ComposedFreshAdmission<'_, '_, '_> {
+impl super::chat_intent::host::ComposedFreshAdmission<'_, '_, '_> {
     /// Actual admission/current owner producer, committed before the projection is cached.
     pub async fn refresh_source_party_presence(
         &self,
@@ -600,11 +600,11 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
-                crate::gameplay_transport::flag_busy(busy);
+                super::chat_intent::host::flag_busy(busy);
                 None
             }
             crate::durability::CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
+                super::chat_intent::host::report_checkout_failure(&error);
                 None
             }
         })?;

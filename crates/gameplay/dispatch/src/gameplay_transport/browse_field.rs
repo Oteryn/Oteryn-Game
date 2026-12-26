@@ -1,9 +1,9 @@
 //! I18: session-fenced tile observation for the existing ephemeral container owner.
 
-use super::ComposedFreshAdmission;
-use super::container_view::{ContainerObservation, browse_projection, browse_rules};
-use super::item_ref_admission::pinned_index;
-use super::item_view::ItemKey;
+use super::house_query::host::ComposedFreshAdmission;
+use super::house_query::host::ItemKey;
+use super::house_query::host::pinned_index;
+use super::house_query::host::{ContainerObservation, browse_projection, browse_rules};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::ExactActorRef;
 use crate::map::overlay::TilePos;
@@ -21,14 +21,20 @@ pub(super) async fn observe_with_retry(
     key: ItemKey,
 ) -> Option<ContainerObservation> {
     // Retry after dropping the lane held by each individual observation.
-    let retry = super::AdmissionRetryBudget::for_command(admission.root);
+    let retry = super::house_query::host::AdmissionRetryBudget::for_command(admission.root);
     loop {
-        let observed = super::without_holder_wait(async {
-            Ok(PARK_ON_FENCE_CONTENTION.scope((), observe(admission, actor, fence, key)).await)
-        }).await;
+        let observed = super::house_query::host::without_holder_wait(async {
+            Ok(PARK_ON_FENCE_CONTENTION
+                .scope((), observe(admission, actor, fence, key))
+                .await)
+        })
+        .await;
         match observed {
             Ok(result) => return result,
-            Err(_) if retry.retries_unavailable(super::AdmissionRefusal::Unavailable).await => {}
+            Err(_)
+                if retry
+                    .retries_unavailable(super::house_query::host::AdmissionRefusal::Unavailable)
+                    .await => {}
             Err(_) => return None,
         }
     }
@@ -56,8 +62,10 @@ pub(super) async fn observe(
     // The lane serializes the actor's movement and Ground projection. It is not a
     // durable browse lock: each item move independently proves custody and its fence.
     // A guarded attempt cannot wait for a busy holder: it is flagged for its own retry.
-    let _permit = if super::holder_wait_guarded() {
-        super::flag_lane_checkout(admission.try_spell_lane_permit().await.checkout_outcome())?
+    let _permit = if super::house_query::host::holder_wait_guarded() {
+        super::house_query::host::flag_lane_checkout(
+            admission.try_spell_lane_permit().await.checkout_outcome(),
+        )?
     } else {
         admission.optional_spell_lane_permit().await?
     };
@@ -76,7 +84,11 @@ pub(super) async fn observe(
         {
             return Some(ContainerObservation::Gone);
         }
-        let at = super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)?;
+        let at = super::house_query::host::bundle_map_position(
+            &mut runtime,
+            admission.movement_cells(),
+            actor,
+        )?;
         let here = WorldTilePosition {
             x: at.at.x,
             y: at.at.y,
@@ -94,7 +106,8 @@ pub(super) async fn observe(
         return Some(ContainerObservation::Gone);
     }
     let native = admission.active_generation?.native_gameplay()?;
-    let ground = super::loop_move::loop_ground(admission, map.overlay.base(), Some(index)).await?;
+    let ground =
+        super::house_query::host::loop_ground(admission, map.overlay.base(), Some(index)).await?;
     let facts = map.facts.pinned();
     let entries = browse_projection::project(
         ground.overlay(),
@@ -145,7 +158,9 @@ async fn current(
     fence: CurrentCharacterItemFence,
 ) -> Option<bool> {
     #[cfg(test)]
-    if super::PARK_COMMAND.try_with(|_| ()).is_ok()
+    if super::house_query::host::PARK_COMMAND
+        .try_with(|_| ())
+        .is_ok()
         && FENCE_READ_BARRIER
             .try_with(|(pause_at, reads, _)| {
                 let count = reads.get() + 1;
@@ -158,16 +173,17 @@ async fn current(
         barrier.0.notify_one();
         barrier.1.notified().await;
     }
-    let session = super::FreshAdmissionStore::from_root(admission.root.clone())
+    let session = super::house_query::host::FreshAdmissionStore::from_root(admission.root.clone())
         .current_session_at(fence.game_session_id)
         .await
         .inspect_err(|error| {
-            let _ = PARK_ON_FENCE_CONTENTION.try_with(|()| super::flag_checkout_ref(error));
+            let _ = PARK_ON_FENCE_CONTENTION
+                .try_with(|()| super::house_query::host::flag_checkout_ref(error));
         })
         .ok()?
         .0;
     Some(
-        session.session_state() == super::GameSessionState::Active
-            && super::item_fence_of(session) == Some(fence),
+        session.session_state() == super::house_query::host::GameSessionState::Active
+            && super::house_query::host::item_fence_of(session) == Some(fence),
     )
 }

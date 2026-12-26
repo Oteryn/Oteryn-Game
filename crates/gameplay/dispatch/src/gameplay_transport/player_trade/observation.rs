@@ -1,5 +1,5 @@
-use super::super::item_ref_admission::{NativeItemWeights, definition_ref, pinned_index};
-use super::super::world_spatial::VisibleKind;
+use super::host::VisibleKind;
+use super::host::{NativeItemWeights, definition_ref, pinned_index};
 use super::*;
 
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
@@ -22,15 +22,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<()> {
         let actor = admitted.runtime_actor?;
         let command_id = admitted.continuity.next_command_id;
-        let name = match super::super::connection::join_recovery::join_name(actor) {
+        let name = match super::host::join_name(actor) {
             Some(name) => name.as_str().ok()?.to_owned(),
             None => {
                 let budget =
-                    crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(
+                    super::host::AdmissionRetryBudget::for_foreground_command(
                         self.root,
                     )
                     .inspect_err(|error| {
-                        super::super::operator_event(&format!(
+                        super::host::operator_event(&format!(
                             "event=join_prepare_failed phase=trade_holder error={error:?} command_id={command_id}",
                         ));
                     })
@@ -38,7 +38,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Box::pin(self.chat_speaker_name_with_budget(admitted.game_session_id, &budget))
                     .await
                     .inspect_err(|error| {
-                        super::super::operator_event(&format!(
+                        super::host::operator_event(&format!(
                             "event=join_prepare_failed phase=trade_character error={error:?} command_id={command_id}",
                         ));
                     })
@@ -50,7 +50,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         runtime
             .player_control_facts(actor, admitted.game_session_id)
             .inspect_err(|error| {
-                super::super::operator_event(&format!(
+                super::host::operator_event(&format!(
                     "event=join_prepare_failed phase=trade_actor error={error:?} command_id={command_id}",
                 ));
             })
@@ -109,15 +109,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<[CurrentCharacterItemFence; 2], CheckError> {
         let mut fences = Vec::new();
         for live in lives {
-            let current = super::super::FreshAdmissionStore::from_root(self.root.clone())
+            let current = super::host::FreshAdmissionStore::from_root(self.root.clone())
                 .current_session_at(live.admitted.game_session_id)
                 .await
                 .map_err(CheckError::from)?
                 .0;
-            if current.session_state() != super::super::GameSessionState::Active {
+            if current.session_state() != super::host::GameSessionState::Active {
                 return Err(ResultCode::Stale.into());
             }
-            let fence = super::super::item_fence_of(current).ok_or(ResultCode::Rejected)?;
+            let fence = super::host::item_fence_of(current).ok_or(ResultCode::Rejected)?;
             if Some(fence) != live.admitted.item_fence {
                 return Err(ResultCode::Stale.into());
             }
@@ -129,7 +129,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn capture_trade_pair(
         &self,
         runtime: &ChannelRuntimeV1,
-        states: &crate::gameplay_transport::actor_spell::ChannelSpellStates,
+        states: &super::host::ChannelSpellStates,
         lives: &[Live; 2],
     ) -> Result<[crate::foundation::MovementPositionSnapshot; 2], CheckError> {
         if lives
@@ -188,7 +188,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|e| (VisibleKind::Player, e))
             .chain(visible.creatures.iter().map(|e| (VisibleKind::Creature, e)))
             .chain(visible.npcs.iter().map(|e| (VisibleKind::Npc, e)))
-            .map(|(kind, e)| super::super::world_spatial::ChannelEntity {
+            .map(|(kind, e)| super::host::ChannelEntity {
                 source_icons:
                     oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcons::default(),
                 motion: None,
@@ -207,14 +207,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 kind,
                 identity: e.actor.placement_identity(),
                 generation: e.generation,
-                position: super::super::world_spatial::ActorPosition {
+                position: super::host::ActorPosition {
                     x: e.position.x,
                     y: e.position.y,
                     floor: e.position.floor,
                 },
                 revision: e.revision,
             })
-            .chain(super::super::item_ref_admission::visible_corpses_near(
+            .chain(super::host::visible_corpses_near(
                 runtime,
                 self.active_generation,
                 from,
@@ -222,14 +222,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ))
             .collect::<Vec<_>>();
         for side in 0..2 {
-            let channel = super::super::world_spatial::ChannelEntities {
+            let channel = super::host::ChannelEntities {
                 observer: lives[side].actor.placement_identity(),
                 content_generation: runtime.content_pin().client_artifact_digest(),
                 entities: entities.clone(),
                 lights: Default::default(),
                 observed_at_ms: self.owner_now().get() / 1000,
             };
-            let mut view = super::super::world_spatial::SessionVisibility::default();
+            let mut view = super::host::SessionVisibility::default();
             view.snapshot(&channel, &mut |_| Ok(()))
                 .map_err(|_| ResultCode::Rejected)?;
             if !view.shows(entity(lives[1 - side].actor)) {
@@ -429,7 +429,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             generation.identity().client_artifact_digest()
                 == runtime.content_pin().client_artifact_digest()
         }) {
-            offer.appearance_id = super::super::item_ref_admission::native_item_appearance(
+            offer.appearance_id = super::host::native_item_appearance(
                 native,
                 &definition.production_key,
                 &definition.revision_ref,

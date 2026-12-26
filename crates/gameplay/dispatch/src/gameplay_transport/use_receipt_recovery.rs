@@ -613,13 +613,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if lost.item_fence != Some(*original) {
                 return None;
             }
-            return super::store::claim::recover(self, reference, *original, recovery, &wire).await;
+            return super::store::recover_claim(self, reference, *original, recovery, &wire).await;
         }
         if let UseReceipt::StorePurchase(original, recovery) = &receipt {
             if lost.item_fence != Some(*original) {
                 return None;
             }
-            return super::store::purchase_recovery::recover(self, reference, recovery).await;
+            return super::store::recover_purchase(self, reference, recovery).await;
         }
         if let UseReceipt::Prey(fence) = receipt {
             if lost.item_fence != Some(fence) {

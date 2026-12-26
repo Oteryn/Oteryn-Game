@@ -1,6 +1,6 @@
 //! W18: explicit, capability-gated rotation and current native House selection.
-use super::session_ingress::{ItemMutationReceipt, RotationReply};
-use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
+use super::house_query::host::{AdmittedSession, ComposedFreshAdmission, OfferedCapability};
+use super::house_query::host::{ItemMutationReceipt, RotationReply};
 use crate::durability::consume_transform::{
     ConsumeTransformRequest, HouseActionContext, is_placed_house_rotatable,
 };
@@ -72,7 +72,7 @@ pub(super) use composed_methods;
 /// A read that met a busy holder parks the command: nothing is written yet, so it runs again
 /// instead of telling the player that the furniture cannot be listed.
 fn checked_out<T>(read: Result<T, crate::durability::DurabilityError>) -> Option<T> {
-    read.map_err(super::flag_checkout).ok()
+    read.map_err(super::house_query::host::flag_checkout).ok()
 }
 
 pub(super) async fn execute(
@@ -117,7 +117,7 @@ pub(super) async fn execute(
         return owner
             .rotate_house_base_decoration(
                 actor,
-                super::connection::UseCommand {
+                super::house_query::host::UseCommand {
                     game_session_id: admitted.game_session_id,
                     command_id: id,
                     item_fence: Some(fence),
@@ -132,7 +132,7 @@ pub(super) async fn execute(
     let _lane = checked_out(owner.spell_lane_permit().await)?;
     let context = {
         let runtime = owner.runtime.lock().await;
-        if super::item_ref_admission::pinned_index(&runtime, owner.active_generation).is_none() {
+        if super::house_query::host::pinned_index(&runtime, owner.active_generation).is_none() {
             return refuse(UseDisposition::StaleState);
         }
         let Ok(context) =
@@ -181,7 +181,7 @@ pub(super) async fn execute(
                 native,
             );
             #[cfg(test)]
-            let write = super::command_write::test_use_writer(write);
+            let write = super::house_query::host::test_use_writer(write);
             match write.await {
                 Ok(reply) => Some(wire::Reply::Applied(reply.disposition)),
                 Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
@@ -260,7 +260,7 @@ async fn query(
             .await,
     )??;
     let base = map.facts.base_only();
-    let facts = super::world_map::DecoratedFacts {
+    let facts = super::house_query::host::DecoratedFacts {
         base: &base,
         changes: &changes,
     };
@@ -286,7 +286,7 @@ async fn query(
                 let MapDefinition::Item(reference) = entry.facts.definition else {
                     continue;
                 };
-                let definition = super::item_look::typed_definition(index, reference)?;
+                let definition = super::house_query::host::typed_definition(index, reference)?;
                 if !super::house_base_decorations::is_static_rotatable(&definition.production_key) {
                     continue;
                 }

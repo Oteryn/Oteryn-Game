@@ -1,8 +1,6 @@
 //! Cook and package commands keep the existing native economic owners and replay before NPC state.
-use super::super::super::item_ref_admission::{
-    NativeItemWeights, generation_item_facts, pinned_index,
-};
 use super::super::super::npc_trade_command::{derived, occurrence, unix_ms_now};
+use super::super::host::{NativeItemWeights, generation_item_facts, pinned_index};
 use super::*;
 use crate::domain::currency::{COIN_DEFINITION_FAMILY, Coin};
 use crate::domain::hireling::food::FoodPlan;
@@ -118,7 +116,7 @@ async fn change(
             command.command_id,
         ),
     ];
-    let budget = super::super::super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::super::host::AdmissionRetryBudget::for_command(admission.root);
     let bag = observe_npc_backpack(admission, fence.character_id, &budget).await?;
     let Some(bag) = bag else {
         return Ok(HirelingFeeChange::BankOnly {
@@ -197,7 +195,7 @@ pub(super) async fn cook(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let budget = super::super::super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::super::host::AdmissionRetryBudget::for_command(admission.root);
     let fence = match read_npc_quest_fence(admission, command, &budget).await {
         Ok(fence) => fence,
         Err(error) => return error.reply(intent, command, "hireling_cook_fence"),
@@ -247,9 +245,7 @@ pub(super) async fn cook(
     admission.mark_house_command(
         CommandRef::new(command.game_session_id, command_id),
         fence.item_fence(),
-        crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::HirelingFood(
-            intent_binding(intent),
-        ),
+        super::super::host::HouseCommandReceipt::HirelingFood(intent_binding(intent)),
     );
     let weights = NativeItemWeights(native).for_admission(admission);
     let writing = admission.root.commit_hireling_food(
@@ -403,9 +399,7 @@ pub(super) async fn package(
     admission.mark_house_command(
         CommandRef::new(command.game_session_id, command_id),
         fence,
-        crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::HirelingPackage(
-            intent_binding(intent),
-        ),
+        super::super::host::HouseCommandReceipt::HirelingPackage(intent_binding(intent)),
     );
     let weights = NativeItemWeights(native).for_admission(admission);
     let writing = admission.root.commit_hireling_package(
@@ -481,7 +475,7 @@ pub(super) async fn resume(
     // Periodic gameplay reads share the holder with durable replay. A busy
     // holder is transient, while an intent-binding conflict is final.
     let Ok(budget) =
-        crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(admission.root)
+        super::super::host::AdmissionRetryBudget::for_foreground_command(admission.root)
     else {
         return Some(unknown());
     };

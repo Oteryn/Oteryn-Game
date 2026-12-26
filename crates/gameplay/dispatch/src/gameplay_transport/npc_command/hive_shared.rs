@@ -1,5 +1,5 @@
 //! Orockle's full-objective turn-in selects existing fenced QuestState transitions.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::quest_dialogue::{self, Choice, Step};
 use super::*;
 use crate::durability::DurabilityError;

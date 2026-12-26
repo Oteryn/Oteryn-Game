@@ -1,6 +1,6 @@
 //! Grizzly Adams uses command 7, its existing NPC conversation and the fenced quest writer.
 //! Conversation choices are transient; confirmed actions and refusals have durable receipts.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use crate::domain::CharacterId;
 use crate::durability::quest_state::grizzly::NoGrizzlyPremium;
@@ -567,7 +567,7 @@ pub(super) async fn talk(
     };
     // Read before the lane, which forbids a wait for the holder. The slot below supplies the
     // revision at commit.
-    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let fence = match super::read_npc_quest_fence(admission, command, &budget).await {
         Ok(fence) => fence,
         Err(super::NpcReadRefusal::Durability(error)) => {

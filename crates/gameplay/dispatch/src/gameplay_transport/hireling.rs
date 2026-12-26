@@ -1,5 +1,5 @@
 //! E12: one durable Hireling owner, native lamp USE/Inbox custody, and scoped NPC projection.
-use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::{AdmittedSession,UseCommand}};
+use super::npc_command::host::{AdmittedSession, ComposedFreshAdmission, OfferedCapability, UseCommand};
 use crate::durability::house_hireling::{HirelingLampPlacement,HirelingLampReturn,HirelingLampInput,HirelingReturnInput,HIRELING_LAMP_KEY,command_identity};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_use::{ItemUseKind,ItemUseRequest,ItemUseFlaskPlan};
@@ -37,7 +37,7 @@ pub(super) async fn execute(owner:&ComposedFreshAdmission<'_,'_,'_>,admitted:Adm
     if !resolve_pending_lamp(owner,actor,admitted.game_session_id).await{return None}
     let house=owner.runtime.lock().await.house_actor_state(actor,admitted.game_session_id).ok()?.house;
     let use_command=UseCommand{game_session_id:admitted.game_session_id,command_id:command,item_fence:Some(fence)};
-    owner.mark_house_command(reference(use_command)?, fence, super::use_receipt_recovery::HouseCommandReceipt::Hireling(request));
+    owner.mark_house_command(reference(use_command)?, fence, super::npc_command::host::HouseCommandReceipt::Hireling(request));
     match request {
         wire::Request::Query=>{
             let reply=owner.root.query_legacy_hireling(owner.character,owner.holder,fence,*owner.channel_id.as_bytes(),command).await.ok()?;
@@ -92,7 +92,7 @@ pub(super) async fn refresh(
     {
         return None;
     }
-    let retry = super::AdmissionRetryBudget::for_command(owner.root);
+    let retry = super::npc_command::host::AdmissionRetryBudget::for_command(owner.root);
     retry
         .retry_durability("house_hirelings", async || {
             owner
@@ -164,7 +164,7 @@ async fn record_refusal(owner:&ComposedFreshAdmission<'_,'_,'_>,command:UseComma
     // The refusal pass returned, so its receipt is durable (fresh or replayed). Settle the
     // House ordinal issuance it raised, as a found bound receipt does in return_to_lamp_input;
     // otherwise a definitive USE refusal is misread as an uncertain write and recovered.
-    if super::current_write().has_issued_write(){super::record_committed();}
+    if super::npc_command::host::current_write().has_issued_write(){super::npc_command::host::record_committed();}
     Some(reply)
 }
 
@@ -172,7 +172,7 @@ fn reference(command:UseCommand)->Option<CommandRef>{Some(CommandRef::new(comman
 
 async fn lamp_definition(owner:&ComposedFreshAdmission<'_,'_,'_>)->Option<TypedDefinitionRef>{
     let runtime=owner.runtime.lock().await;
-    let index=super::item_ref_admission::pinned_index(&runtime,owner.active_generation)?;
+    let index=super::npc_command::host::pinned_index(&runtime,owner.active_generation)?;
     Some(TypedDefinitionRef{family:"Item".into(),production_key:HIRELING_LAMP_KEY.into(),revision_ref:index.revision(HIRELING_LAMP_KEY)?.into()})
 }
 
@@ -184,7 +184,7 @@ pub(super) async fn use_lamp(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exact
         let _lane=owner.optional_spell_lane_permit().await?;
         if let Some(reply)=pending::replay(owner,actor,command,input).await.ok()? {return Some(reply)}
     }
-    if let Some(refused)=super::item_use::hireling_refusal(&*owner.states.spell_states.lock().await,actor,command.game_session_id,command.command_id){return Some(refused)}
+    if let Some(refused)=super::npc_command::host::hireling_refusal(&*owner.states.spell_states.lock().await,actor,command.game_session_id,command.command_id){return Some(refused)}
     let Some(hireling)=owner.root.hireling_lamp_identity(owner.character,fence,lamp).await.ok()? else {
         record_refusal(owner,command,input.binding(),Refusal::NotOwner).await?;
         return Some(UseDisposition::Rejected)
@@ -204,7 +204,7 @@ pub(super) async fn use_lamp(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exact
     // Crystal hireling_lamp.lua:7-24: the exact player's House tile, never a door tile.
     if let Some(map)=owner.bundle_map(){
         let tile=crate::map::overlay::TilePos{x,y,floor};
-        let house_id=super::house_query::source_house_id(&state.house)?;
+        let house_id=super::npc_command::host::source_house_id(&state.house)?;
         if map.facts.house_id(tile)!=Some(house_id)||map.facts.house_door(tile,house_id).is_some(){record_refusal(owner,command,input.binding(),Refusal::Conflict).await?;return Some(UseDisposition::Rejected)}
     }else{
         let cell=crate::content::LogicalCell{x:state.position.x,y:state.position.y,z:i32::from(state.position.floor)};
@@ -254,17 +254,17 @@ async fn return_to_lamp_input(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exac
     use crate::durability::character_inbox::{RewardClaimInboxPlan,RewardClaimInboxMintRequest,RewardClaimInboxMintOutput};
     let fence=command.item_fence?;
     if let Some(reply)=owner.root.read_hireling_bound_receipt(owner.character,fence,command.command_id,input.binding(hireling)).await.ok()?{
-        super::record_committed();
+        super::npc_command::host::record_committed();
         refresh_if_house(owner,actor,command).await?;return Some(reply)
     }
     if owner.runtime.lock().await.house_actor_state(actor,command.game_session_id).is_err(){
         return record_refusal(owner,command,input.binding(hireling),Refusal::NotInHouse).await
     }
     tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
-    super::with_fresh_command_window(async {
+    super::npc_command::host::with_fresh_command_window(async {
     let definition=lamp_definition(owner).await?;
     let native=owner.active_generation?.native_gameplay()?;
-    let item=super::item_ref_admission::generation_inbox_item_facts(native,&definition).ok()?;
+    let item=super::npc_command::host::generation_inbox_item_facts(native,&definition).ok()?;
     let inventory=owner.root.read_hireling_use_inventory(owner.character,owner.holder,fence,*owner.channel_id.as_bytes()).await.ok()?;
     let reference=reference(command)?;
     let source=RewardClaimInboxPlan{command:reference,character_id:fence.character_id,world_id:owner.world_id,channel_id:owner.channel_id,
@@ -288,7 +288,7 @@ async fn return_to_lamp_input(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exac
     }
     // The return removes an NPC under the durable House lock. Its item
     // transaction does not consume the player's position within that House.
-    let reply = match owner.root.return_hireling_to_lamp(owner.character,owner.holder,fence,HirelingLampReturn{hireling,input,source,mint},&super::item_ref_admission::NativeInboxItemWeights::new(native, owner)).await {
+    let reply = match owner.root.return_hireling_to_lamp(owner.character,owner.holder,fence,HirelingLampReturn{hireling,input,source,mint},&super::npc_command::host::NativeInboxItemWeights::new(native, owner)).await {
         Ok(reply) => reply,
         Err(crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected) => return Some(Reply::Refused(Refusal::Conflict)),
         Err(_) => return None,
@@ -298,7 +298,7 @@ async fn return_to_lamp_input(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exac
 }
 
 /// Runs on the existing House disposition/recovery pass, including while the former owner is offline. `budget` decides whether a busy holder is waited for.
-pub(super) async fn recall_lost_houses(owner:&ComposedFreshAdmission<'_,'_,'_>,budget:&super::AdmissionRetryBudget<'_>)->Option<()> {
+pub(super) async fn recall_lost_houses(owner:&ComposedFreshAdmission<'_,'_,'_>,budget:&super::npc_command::host::AdmissionRetryBudget<'_>)->Option<()> {
     use crate::durability::character_inbox::{RewardClaimInboxMintRequest,RewardClaimInboxMintOutput};
     let pending=budget.retry_command_guard(async||owner.root.pending_hireling_recalls(owner.character,owner.holder,owner.world_id).await).await.ok()?;
     if pending.is_empty(){return Some(())}
@@ -306,7 +306,7 @@ pub(super) async fn recall_lost_houses(owner:&ComposedFreshAdmission<'_,'_,'_>,b
     let pending = pending.into_iter().nth(start)?;
     let definition=lamp_definition(owner).await?;
     let native=owner.active_generation?.native_gameplay()?;
-    let item=super::item_ref_admission::generation_inbox_item_facts(native,&definition).ok()?;
+    let item=super::npc_command::host::generation_inbox_item_facts(native,&definition).ok()?;
     let mint=RewardClaimInboxMintRequest{claim:definition,content_revision:pending.content_revision,ruleset_revision:pending.ruleset_revision,
         sim_revision:crate::interaction_chest_use::entry_chest::SIM_REVISION.into(),outputs:vec![RewardClaimInboxMintOutput{source_line:0,item,quantity:1,key_number:None}]};
     // The recall is idempotent by its source command, so a refused pass repeats the same request.

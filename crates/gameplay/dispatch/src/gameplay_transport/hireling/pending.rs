@@ -1,10 +1,10 @@
 //! Frozen native lamp USE work belongs to the existing actor spell owner.
 //! An unknown commit or cancelled projection never becomes a cached wire refusal.
+use super::super::npc_command::host::ChannelSpellStates;
 use super::*;
-use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::house_hireling::HirelingReceiptRead;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::GameSessionId;
-use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 
 #[derive(Debug, Clone)]
 pub(in crate::gameplay_transport) struct PendingLampUse {
@@ -72,10 +72,10 @@ pub(super) async fn replay(
         }
         Ok(HirelingReceiptRead::Conflict|HirelingReceiptRead::Found(_))=>Ok(Some(UseDisposition::Rejected)),
         Err(error) => {
-            if let Some(busy) = super::super::checkout_outcome(&error) {
-                super::super::park_command(busy);
+            if let Some(busy) = super::super::npc_command::host::checkout_outcome(&error) {
+                super::super::npc_command::host::park_command(busy);
             } else {
-                super::super::command_write::record_read_failed();
+                super::super::npc_command::host::record_read_failed();
             }
             Ok(Some(UseDisposition::Rejected))
         }
@@ -124,7 +124,7 @@ pub(super) async fn run_parked(
             match owner.root.commit_hireling_lamp(owner.character,owner.holder,pending.fence,(**plan).clone()).await {
                 Ok(reply)=>reply,
                 Err(crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected) => {
-                    super::super::command_write::record_definitive_refusal();
+                    super::super::npc_command::host::record_definitive_refusal();
                     Reply::Refused(Refusal::Conflict)
                 }
                 // This read serializes behind the original writer's CommandRef lock.
@@ -132,7 +132,7 @@ pub(super) async fn run_parked(
                     pending.command_id,pending.input.binding()).await.ok()? {
                     HirelingReceiptRead::Found(reply)=>reply,
                     HirelingReceiptRead::Conflict | HirelingReceiptRead::Missing => {
-                        super::super::command_write::record_definitive_refusal();
+                        super::super::npc_command::host::record_definitive_refusal();
                         Reply::Refused(Refusal::Conflict)
                     }
                 },
@@ -167,7 +167,7 @@ async fn finish(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:ExactActorRef,sess
             .complete_item_use(reference,disposition)?,
     }
     states.pending_hireling_lamps.swap_remove(index);
-    super::super::item_use::remember_hireling_result(&mut states,actor,session,command.command_id,disposition);
+    super::super::npc_command::host::remember_hireling_result(&mut states,actor,session,command.command_id,disposition);
     Some(disposition)
 }
 
@@ -192,7 +192,7 @@ pub(in crate::gameplay_transport) async fn recover_ingress(
     let Some(pending)=pending else{return true};
     let Some(reference)=reference(pending.command()) else{return false};
     if !owner.states.command_ingress.pending_reconciliation(reference){return true}
-    let retry=super::super::AdmissionRetryBudget::for_command(owner.root);
+    let retry=super::super::npc_command::host::AdmissionRetryBudget::for_command(owner.root);
     if !retry.retry_until(async || resolve(owner,actor,admitted.game_session_id).await).await{return false}
     !owner.states.command_ingress.pending_reconciliation(reference)
 }

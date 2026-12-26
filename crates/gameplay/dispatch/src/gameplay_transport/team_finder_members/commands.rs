@@ -1,10 +1,10 @@
 //! Fenced dispatch for the existing Team Finder owner and ordinary party invitation.
+use super::super::chat_intent::host::{AdmittedSession, ComposedFreshAdmission};
 use super::actor::{actor_is_current, party_target};
 use super::handles::{HandleKind, SessionTeamFinderView};
 use super::projection::{DatabaseResult, project};
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, team_finder};
 use crate::foundation::{CommandId, CommandRef};
-use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_protocol_oteryn::team_finder_members::*;
 use sha2::{Digest, Sha256};
 
@@ -123,7 +123,9 @@ pub(in crate::gameplay_transport) async fn execute(
     let fence = admitted.item_fence?;
     let actor = admitted.runtime_actor?;
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-    let permit = crate::gameplay_transport::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
+    let permit = super::super::chat_intent::host::flag_lane_checkout(
+        owner.try_spell_lane_permit().await.checkout_outcome(),
+    )?;
     #[cfg(test)]
     let _ = super::RUNTIME_WAIT.try_with(|notify| notify.notify_one());
     let runtime = owner.runtime.lock().await;
@@ -147,7 +149,9 @@ pub(in crate::gameplay_transport) async fn execute(
     hash.update(command_type.to_be_bytes());
     hash.update(payload);
     let binding = hash.finalize().into();
-    let pass = crate::gameplay_transport::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())?;
+    let pass = super::super::chat_intent::host::flag_lane_checkout(
+        owner.root.checkout_semantic_pass().checkout_outcome(),
+    )?;
     let mut context = (owner, runtime.as_deref());
     let outcome = pass.run_with_context(&mut context, move |holder, deadline, context| {
         Box::pin(async move {

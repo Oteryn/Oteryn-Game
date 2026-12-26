@@ -1,5 +1,5 @@
 //! Source-scoped Isle dialogue selection; the shared QuestState caller owns execution.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::quest_dialogue::{self, Choice, Step, Topic};
 use super::*;
 use oteryn_gameplay_quests::quest::isle_of_evil as quest;

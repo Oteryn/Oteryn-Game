@@ -11,6 +11,8 @@
 //! deadline are written per Character. Chat lines are transient.
 
 mod cake_speech;
+#[path = "chat_intent/host.rs"]
+pub(super) mod host;
 mod item_actions;
 mod monster_speech;
 mod private_echo;
@@ -30,10 +32,7 @@ use oteryn_protocol_oteryn::npc_service::{
 };
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
-use super::ComposedFreshAdmission;
-use super::actor_spell::ChannelSpellStates;
 use super::chat_relay::ChatRelay;
-use super::npc_talk::{NpcTalkBook, TalkNpc, render_dialogue, talk};
 use crate::chat::relay::{RelayDestination, RelayLine};
 use crate::chat::{
     ChatEgress, ChatLimiter, ChatPosition, ChatRefusal, ChatText, SpeechMode, YellGate, local_line,
@@ -43,6 +42,9 @@ use crate::domain::character_name::CharacterName;
 use crate::domain::premium::PremiumGate;
 use crate::durability::character_authority::CharacterAuthorityError;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use host::ChannelSpellStates;
+use host::ComposedFreshAdmission;
+use host::{NpcTalkBook, TalkNpc, npc_talk as talk, render_dialogue};
 use oteryn_protocol_oteryn::chat::ChatRoomSet;
 
 /// Chat state refresh and retry cadence. Relay delivery can wake a connection earlier.
@@ -819,9 +821,9 @@ impl ChatRuntime {
         &self,
         session: GameSessionId,
         now: SemanticTimeMicros,
-    ) -> Option<super::actor_spell::SpellCastOutcome> {
+    ) -> Option<host::SpellCastOutcome> {
         self.is_muted(session, now)
-            .then(super::actor_spell::SpellCastOutcome::rejected)
+            .then(host::SpellCastOutcome::rejected)
     }
 
     /// The gate in front of the Channel lock (CHAT-0 §6): a line of a muted session or beyond its
@@ -1363,14 +1365,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some((until, offences)) = pending else {
             return true;
         };
-        let retry = super::AdmissionRetryBudget::for_command(self.root);
+        let retry = host::AdmissionRetryBudget::for_command(self.root);
         let saved = retry
             .retry_command_guard(async || {
                 let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
                     self.root.clone(),
                 );
                 let (current, _) = store.current_session_at(session).await?;
-                let Some(fence) = super::item_fence_of(current) else {
+                let Some(fence) = host::item_fence_of(current) else {
                     return Ok(false);
                 };
                 self.root
@@ -1408,7 +1410,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: GameSessionId,
     ) -> Option<(String, [u8; 16], u32)> {
-        let retry = super::AdmissionRetryBudget::for_foreground_command(self.root).ok()?;
+        let retry = host::AdmissionRetryBudget::for_foreground_command(self.root).ok()?;
         Box::pin(self.chat_speaker_name_with_budget(session, &retry))
             .await
             .ok()
@@ -1419,8 +1421,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn chat_speaker_name_with_budget(
         &self,
         session: GameSessionId,
-        retry: &super::AdmissionRetryBudget<'_>,
-    ) -> Result<(String, [u8; 16], u32), super::connection::AdmissionRefusal> {
+        retry: &host::AdmissionRetryBudget<'_>,
+    ) -> Result<(String, [u8; 16], u32), host::AdmissionRefusal> {
         let facts = self.chat_speaker_facts_with_budget(session, retry).await?;
         Ok((
             facts.name.as_str().to_owned(),
@@ -1432,12 +1434,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     async fn chat_speaker_facts_with_budget(
         &self,
         session: GameSessionId,
-        retry: &super::AdmissionRetryBudget<'_>,
-    ) -> Result<
-        crate::durability::character_chat_name::SessionChatSpeaker,
-        super::connection::AdmissionRefusal,
-    > {
-        use super::connection::AdmissionRefusal;
+        retry: &host::AdmissionRetryBudget<'_>,
+    ) -> Result<crate::durability::character_chat_name::SessionChatSpeaker, host::AdmissionRefusal>
+    {
+        use host::AdmissionRefusal;
 
         retry
             .retry_unavailable(async || {
@@ -1446,7 +1446,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .map_err(|error| match error {
                         CharacterAuthorityError::Unavailable(error) => {
-                            if super::transient_preparation(&super::periodic_read_contention(
+                            if host::transient_preparation(&host::periodic_read_contention(
                                 "chat_speaker_fence",
                                 error,
                             )) {
@@ -1475,10 +1475,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn ensure_chat_open(
         &self,
         session: GameSessionId,
-    ) -> Result<(), super::connection::AdmissionRefusal> {
+    ) -> Result<(), host::AdmissionRefusal> {
         if !self.states.chat.knows(session) {
-            let retry = super::AdmissionRetryBudget::for_foreground_command(self.root)
-                .map_err(|_| super::connection::AdmissionRefusal::Unavailable)?;
+            let retry = host::AdmissionRetryBudget::for_foreground_command(self.root)
+                .map_err(|_| host::AdmissionRefusal::Unavailable)?;
             let (facts, limiter) = self.chat_admission_details(session, &retry).await?;
             self.states.chat.admit_limiter(
                 session,
@@ -1504,13 +1504,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn chat_admission_details(
         &self,
         session: GameSessionId,
-        retry: &super::AdmissionRetryBudget<'_>,
+        retry: &host::AdmissionRetryBudget<'_>,
     ) -> Result<
         (
             crate::durability::character_chat_name::SessionChatSpeaker,
             ChatLimiter,
         ),
-        super::connection::AdmissionRefusal,
+        host::AdmissionRefusal,
     > {
         let facts = self.chat_speaker_facts_with_budget(session, retry).await?;
         let (db_now, offences, until) = facts.spam_mute.clone();
@@ -1560,12 +1560,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             _ => PremiumGate::CLOSED,
         };
         let (mut runtime, states) =
-            super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
+            host::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
         let mut jimmy_remaining = None;
         use oteryn_gameplay_quests::quest::reward_callbacks::PARCEL_TRACK_PREFIX;
         let quest_tracks = self.states.quest_sessions.lock().ok().and_then(|sessions| {
             let copy = sessions.get(&session)?.copy.as_ref()?;
-            jimmy_remaining = super::npc_command::jimmy::remaining(copy.tracks());
+            jimmy_remaining = host::jimmy_remaining(copy.tracks());
             Some(
                 oteryn_gameplay_npc::quest_greetings::CONDITIONAL_QUEST_TRACKS
                     .into_iter()
@@ -1595,7 +1595,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if states.is_dead(actor) {
                         Err(NpcIntentDisposition::Rejected)
                     } else {
-                        super::npc_command::jimmy::greet(self, runtime, remaining)
+                        host::greet_jimmy(self, runtime, remaining)
                     }
                 })
             },
@@ -1635,7 +1635,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(states);
         drop(runtime);
-        let lines = match super::npc_command::reward_callbacks::local_iriana_greeting(
+        let lines = match host::local_iriana_greeting(
             self,
             actor,
             session,
@@ -1740,7 +1740,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return result(ChatDisposition::NotOnline);
                 };
                 // A chat command is never parked, so a busy holder is waited for here.
-                let found = super::AdmissionRetryBudget::for_command(self.root)
+                let found = host::AdmissionRetryBudget::for_command(self.root)
                     .retry_durability("chat_recipient", || async {
                         match self
                             .root

@@ -1,13 +1,6 @@
 //! Full weekly/bounty Task Board. All actions share one fenced durable owner.
 use std::sync::Arc;
 
-use super::{
-    ComposedFreshAdmission,
-    capabilities::OfferedCapability,
-    connection::AdmittedSession,
-    operator_event,
-    owner_copy::{Part, Whose},
-};
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, ExperienceRewardOccurrence,
 };
@@ -15,6 +8,9 @@ use crate::durability::quest_state::QuestCause;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::task_board::{TaskBoardCatalogue, TaskBoardCommand, TaskBoardCommit};
 use crate::foundation::{CommandId, CommandRef};
+use host::{
+    AdmittedSession, ComposedFreshAdmission, OfferedCapability, Part, Whose, operator_event,
+};
 use oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction;
 use oteryn_protocol_oteryn::task_board as wire;
 
@@ -27,6 +23,8 @@ tokio::task_local! {
 
 #[path = "bounty_talisman.rs"]
 pub(super) mod bounty_talisman;
+#[path = "task_board/host.rs"]
+pub(super) mod host;
 #[path = "task_board_projection.rs"]
 pub(super) mod projection;
 #[path = "task_board_quest_entries.rs"]
@@ -248,22 +246,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return TaskBoardReply::Rejected;
             }
-            markers_selected
-                && super::item_ref_admission::pinned_index(&runtime, self.active_generation)
-                    .is_some()
+            markers_selected && host::pinned_index(&runtime, self.active_generation).is_some()
         };
         // Every contributor and shared-XP member can own task credit from another
         // principal's queue. Drain it before changing the board, then retain the
         // lane only after checking that no intervening death remains unresolved.
         let permit = match self.task_board_lane_after_kills().await {
-            super::CheckoutOutcome::Acquired(Some(permit)) => permit,
-            super::CheckoutOutcome::Acquired(None) => return TaskBoardReply::Rejected,
-            super::CheckoutOutcome::Busy(busy) => {
-                super::park_command(busy);
+            host::CheckoutOutcome::Acquired(Some(permit)) => permit,
+            host::CheckoutOutcome::Acquired(None) => return TaskBoardReply::Rejected,
+            host::CheckoutOutcome::Busy(busy) => {
+                host::park_command(busy);
                 return TaskBoardReply::Unavailable;
             }
-            super::CheckoutOutcome::Failed(error) => {
-                super::report_checkout_failure(&error);
+            host::CheckoutOutcome::Failed(error) => {
+                host::report_checkout_failure(&error);
                 return TaskBoardReply::Rejected;
             }
         };
@@ -271,7 +267,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .current_quest_fence_durable(admitted.game_session_id)
             .await;
         let Some(Some(fence)) =
-            super::flag_lane_checkout(super::CheckoutResult::classify(fence).checkout_outcome())
+            host::flag_lane_checkout(host::CheckoutResult::classify(fence).checkout_outcome())
         else {
             return TaskBoardReply::Rejected;
         };
@@ -298,12 +294,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             bind.notified().await;
         }
         if !self.bind_use_receipt_owner(
-            super::connection::UseCommand {
+            host::UseCommand {
                 game_session_id: admitted.game_session_id,
                 command_id: id,
                 item_fence: Some(item_fence),
             },
-            Some(super::session_ingress::UseReceipt::TaskBoard),
+            Some(host::UseReceipt::TaskBoard),
         ) {
             return TaskBoardReply::Rejected;
         }
@@ -319,7 +315,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let result = match operation.await {
             Ok(result) => result,
             Err(CharacterProgressionError::TaskBoardReadFailed(_)) => {
-                super::command_write::record_read_failed();
+                host::record_read_failed();
                 return TaskBoardReply::Rejected;
             }
             Err(CharacterProgressionError::Unavailable(
@@ -327,7 +323,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 | crate::durability::DurabilityError::CommitRejected,
             )) => return TaskBoardReply::Rejected,
             Err(CharacterProgressionError::Unavailable(error)) => {
-                super::flag_checkout(error);
+                host::flag_checkout(error);
                 return TaskBoardReply::Unavailable;
             }
             Err(_) => return TaskBoardReply::Unavailable,
@@ -337,7 +333,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return TaskBoardReply::Unavailable;
         }
         drop(permit);
-        let quest_entry_committed = super::without_command_parking(async {
+        let quest_entry_committed = host::without_command_parking(async {
             self.refresh_quest_session(admitted.game_session_id, false)
                 .await;
             if programme_acceptance
@@ -347,7 +343,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return quest_entries::after_acceptance(
                     self,
                     actor,
-                    super::connection::UseCommand {
+                    host::UseCommand {
                         game_session_id: admitted.game_session_id,
                         command_id: id,
                         item_fence: Some(item_fence),

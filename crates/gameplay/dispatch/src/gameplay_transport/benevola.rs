@@ -24,10 +24,10 @@ fn encoded(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 fn observed(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: &NpcTalkIntent,
 ) -> Option<BenevolaSource> {
     let context = admission.states.npc_conversations.current_npc(
@@ -71,9 +71,9 @@ fn observed(
     })
 }
 pub(super) fn prepare(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: &NpcTalkIntent,
     runtime: &ChannelRuntimeV1,
 ) -> Option<Step> {
@@ -145,9 +145,9 @@ pub(super) fn prepare(
     Some(Step::Commit(Box::new(pending)))
 }
 pub(super) async fn apply(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: NpcTalkIntent,
     step: Step,
 ) -> NpcTalkOutcome {
@@ -185,7 +185,7 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(pending.fence.character_id)
         .await;
-    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let fence = match super::read_npc_quest_fence(admission, command, &budget).await {
         Ok(fence) => fence,
         Err(error) => return error.reply(&intent, command, "benevola_fence"),
@@ -325,9 +325,9 @@ pub(super) async fn apply(
 /// Reconcile retained history before conversation/calendar checks. A changed source
 /// can acknowledge the old receipt, but can never execute its old debit or credit.
 pub(super) async fn resume(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: &NpcTalkIntent,
 ) -> Option<NpcTalkOutcome> {
     let pending = admission

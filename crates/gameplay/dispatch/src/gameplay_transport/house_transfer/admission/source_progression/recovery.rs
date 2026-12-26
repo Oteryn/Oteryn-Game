@@ -1,16 +1,14 @@
 //! Lost handoff acknowledgement reconstructs observations, never source writes.
+use super::super::super::super::house_query::host::{
+    AdmissionRefusal, AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission,
+    ProgressionUnbound, QuestSession, SessionProgressionBinding, item_fence_of, operator_event,
+};
 use crate::domain::{CharacterId, CharacterRevision};
 use crate::durability::DurabilityError;
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::house_scope_handoff::HouseId;
 use crate::foundation::{ChannelRuntimeV1, GameSessionState};
-use crate::gameplay_transport::{
-    AdmissionRetryBudget, ComposedFreshAdmission, QuestSession, SessionProgressionBinding,
-    character_progression_binding::ProgressionUnbound,
-    connection::{AdmissionRefusal, AdmittedSession},
-    item_fence_of, operator_event,
-};
 use std::sync::Arc;
 
 impl ComposedFreshAdmission<'_, '_, '_> {

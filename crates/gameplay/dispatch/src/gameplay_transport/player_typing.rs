@@ -10,7 +10,7 @@ use oteryn_protocol_oteryn::chat::ChatSpeaker;
 use oteryn_protocol_oteryn::player_typing::{CAPABILITY_PLAYER_TYPING_V1, TypingUpdate};
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::chat_intent::host::{AdmittedSession, ComposedFreshAdmission};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 
 macro_rules! authority_methods {

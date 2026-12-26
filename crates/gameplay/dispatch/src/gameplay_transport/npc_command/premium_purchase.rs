@@ -1,5 +1,5 @@
 //! NPC Premium service composition. The Character slot covers live checks, gate and COMMIT.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use crate::content::npc_catalogue::premium_services::PremiumNpcService;
 use crate::durability::item_fee_burn::FeeChangeFacts;
@@ -215,7 +215,7 @@ async fn quote_wisdom(
     let level = match held {
         Some(level) => level,
         None => {
-            super::super::AdmissionRetryBudget::for_command(admission.root)
+            super::host::AdmissionRetryBudget::for_command(admission.root)
                 .retry_command_guard(async || {
                     match admission
                         .root
@@ -233,7 +233,7 @@ async fn quote_wisdom(
         }
     };
     let price = blessing.price(level);
-    let (runtime, spell_states) = super::super::lock_runtime_and_spell_states(
+    let (runtime, spell_states) = super::host::lock_runtime_and_spell_states(
         &admission.runtime,
         &admission.states.spell_states,
     )
@@ -280,7 +280,7 @@ fn keep_offer(
 async fn read_facts(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
-    budget: &super::super::AdmissionRetryBudget<'_>,
+    budget: &super::host::AdmissionRetryBudget<'_>,
 ) -> Result<
     (
         crate::durability::character_progression::CurrentCharacterGameplayFence,
@@ -302,7 +302,7 @@ struct Purchase<'a> {
     account: [u8; 16],
     fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
     request: NpcPurchaseRequest,
-    gate: &'a crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator,
+    gate: &'a super::host::SpellPremiumCoordinator,
 }
 
 /// Why a purchase ended before its write was sent.
@@ -333,18 +333,18 @@ async fn commit_in_turn(
     ),
     NotStarted,
 > {
+    use super::host::{Part, Whose};
     use crate::durability::DurabilityError;
     use crate::durability::character_progression::CharacterProgressionError;
-    use crate::gameplay_transport::owner_copy::{Part, Whose};
     let session = command.game_session_id;
     let under_lane = lane.is_some();
     let mut held = Some((slot, lane));
-    super::super::with_fresh_command_window(async {
-        let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    super::host::with_fresh_command_window(async {
+        let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
         loop {
             let first = held.take();
             // Its caller decides whether a refusal still counts, once no attempt is left.
-            let (attempt, flagged) = super::super::observe_parking(Box::pin(async {
+            let (attempt, flagged) = super::host::observe_parking(Box::pin(async {
                 let (mut slot, lane) = match first {
                     Some(held) => held,
                     None => {
@@ -410,13 +410,13 @@ async fn commit_in_turn(
             if matches!(&attempt, Err(NotStarted::Unavailable(error, _)) if error.is_holder_unavailable())
             {
                 if budget
-                    .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
+                    .retries_unavailable(super::host::AdmissionRefusal::Unavailable)
                     .await
                 {
                     continue;
                 }
                 if let Some(busy) = flagged {
-                    super::super::flag_busy(busy);
+                    super::host::flag_busy(busy);
                 }
             }
             return attempt;
@@ -460,7 +460,7 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(pending.fence.character_id)
         .await;
-    let holder_budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let holder_budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let facts = read_facts(admission, command, &holder_budget).await;
     let (facts, slot, holder_budget, trade_permit) = if matches!(
         &facts,
@@ -472,8 +472,8 @@ pub(super) async fn apply(
         drop(slot);
         drop(trade_permit);
         let facts =
-            super::super::with_fresh_window(crate::durability::ROOT_RECOVERY_WINDOW, async {
-                let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+            super::host::with_fresh_window(crate::durability::ROOT_RECOVERY_WINDOW, async {
+                let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
                 read_facts(admission, command, &budget).await
             })
             .await;
@@ -504,7 +504,7 @@ pub(super) async fn apply(
             .revision_sequencer
             .acquire(pending.fence.character_id)
             .await;
-        let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+        let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
         (facts, slot, budget, permit)
     } else {
         (facts, slot, holder_budget, trade_permit)
@@ -533,9 +533,7 @@ pub(super) async fn apply(
     let Some((gold, platinum, crystal)) = bank_coin_definitions(admission, &runtime) else {
         return rejected();
     };
-    let Some(index) =
-        super::super::item_ref_admission::pinned_index(&runtime, admission.active_generation)
-    else {
+    let Some(index) = super::host::pinned_index(&runtime, admission.active_generation) else {
         return rejected();
     };
     let Some(default_backpack_revision) = index.revision("oteryn:item.tibia.i2854") else {
@@ -557,8 +555,7 @@ pub(super) async fn apply(
         .as_ref()
         .map(|current| &current.backpack.definition)
         .unwrap_or(&default_backpack);
-    let Ok(backpack) = super::super::item_ref_admission::generation_item_facts(native, definition)
-    else {
+    let Ok(backpack) = super::host::generation_item_facts(native, definition) else {
         return rejected();
     };
     let service = purchase_service(&pending.service);
@@ -668,7 +665,7 @@ pub(super) async fn apply(
             _,
         )) => unknown(),
         Err(error) => {
-            super::super::operator_event(&format!("npc_premium_purchase_refused reason={error}"));
+            super::host::operator_event(&format!("npc_premium_purchase_refused reason={error}"));
             rejected()
         }
     }

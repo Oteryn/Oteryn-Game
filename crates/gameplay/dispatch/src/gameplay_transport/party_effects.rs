@@ -1,5 +1,5 @@
 //! GAP-SV7 S13c read-only own party effects.
-use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
+use super::chat_intent::host::{AdmittedSession, ComposedFreshAdmission, OfferedCapability};
 use oteryn_protocol_oteryn::party_effects::{CAPABILITY_PARTY_EFFECTS_V1, PartyEffects};
 
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {

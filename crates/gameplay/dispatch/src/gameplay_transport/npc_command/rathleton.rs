@@ -1,5 +1,5 @@
 //! Marvin uses the existing NPC conversation, reward writer and command receipt.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::quest_dialogue::{self, Choice, Step, Topic};
 use super::*;
 use oteryn_gameplay_world_change::owner::civic::{Election, rathleton};

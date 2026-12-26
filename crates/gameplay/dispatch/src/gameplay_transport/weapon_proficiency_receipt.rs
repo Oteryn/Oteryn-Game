@@ -1,8 +1,8 @@
-use super::{
-    ComposedFreshAdmission, battle_instinct_status::actor_is_current, capabilities::OfferedCapability,
-    connection::{AdmittedSession, FreshAdmissionAuthority},
-    weapon_proficiency_select,
+use super::task_board::host::{
+    AdmittedSession, ComposedFreshAdmission, FreshAdmissionAuthority, OfferedCapability,
+    actor_is_current,
 };
+use super::weapon_proficiency_select;
 use crate::durability::weapon_proficiency_state::{
     ProficiencySubmission, ProficiencySubmissionReceipt,
 };

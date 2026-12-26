@@ -1,5 +1,5 @@
 //! Observe an accepted native programme after its receipt commits.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use crate::foundation::ExactActorRef;
 use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
 
@@ -50,7 +50,7 @@ pub(in crate::gameplay_transport) async fn after_acceptance(
             .collect()
     };
     // Root independently verifies this exact command's immutable native receipt.
-    super::super::quest_stage_events::commit_keys(owner, actor, command, keys, true).await
+    super::host::commit_keys(owner, actor, command, keys, true).await
 }
 
 pub(in crate::gameplay_transport) fn recovery_can_complete(quest_entry_committed: bool) -> bool {

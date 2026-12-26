@@ -1,6 +1,6 @@
 //! Dynamic Hirelings reuse command 7 conversations and command 8 trade windows.
 //! Durable admission proves the current House, placement and owner's current entitlements.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use crate::domain::hireling::{
     Skill, catalogue,
@@ -171,7 +171,7 @@ pub(super) async fn talk(
                 admission.mark_house_command(
                     crate::foundation::CommandRef::new(command.game_session_id, id),
                     fence,
-                    crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::HirelingReturnLamp(snapshot.id),
+                    super::host::HouseCommandReceipt::HirelingReturnLamp(snapshot.id),
                 );
             }
             match super::super::hireling::return_to_lamp(admission, actor, command, snapshot.id).await {

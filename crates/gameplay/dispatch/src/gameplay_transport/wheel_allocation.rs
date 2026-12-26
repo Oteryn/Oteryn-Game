@@ -1,5 +1,5 @@
 //! WHEEL-LIVE-1 client allocation boundary.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::task_board::host::{AdmittedSession, ComposedFreshAdmission};
 
 use oteryn_gameplay_progression::atelier::vessels as gem_vessels;
 use oteryn_gameplay_progression::wheel::WheelRefusal;
@@ -92,7 +92,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let change = self
             .commit_gem_build_at(
                 admitted.game_session_id,
-                super::atelier::GemBuildCommand::Wheel(Box::new(request)),
+                super::task_board::host::GemBuildCommand::Wheel(Box::new(request)),
                 removal_permitted,
                 Some(item_fence),
                 None,
@@ -103,7 +103,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .finish_gem_build(admitted.game_session_id, change)
             .await;
         match change {
-            Ok(super::atelier::GemBuildOutcome::Wheel(outcome)) => match *outcome {
+            Ok(super::task_board::host::GemBuildOutcome::Wheel(outcome)) => match *outcome {
                 WheelCommitOutcome::Refused(reason) => FencedWheelChange::Done(Some(reason)),
                 WheelCommitOutcome::RecordedVesselRefusal { reason, reply } => reply.map_or(
                     FencedWheelChange::Rejected(RefusalDetail::Unavailable),
@@ -274,8 +274,8 @@ pub(super) async fn removal_permitted(
         .await
         .and_then(|zones| zones.protection_zone);
     let fact = owner.combat_lock_fact(actor, session).await;
-    super::logout::in_fight_logout_retry(
-        fact.pvp == super::combat_lock_fact::PvpLockSource::LiveBlocked,
+    super::task_board::host::in_fight_logout_retry(
+        fact.pvp == super::task_board::host::PvpLockSource::LiveBlocked,
         fact.pve_in_fight_until.map(|until| until.get()),
         fact.sampled_at().get(),
         in_protection_zone,

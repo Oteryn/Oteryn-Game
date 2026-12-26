@@ -15,9 +15,9 @@ pub(super) enum Order {
 }
 
 pub(super) fn prepare(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: &NpcTalkIntent,
     runtime: &ChannelRuntimeV1,
 ) -> Option<Order> {
@@ -76,9 +76,9 @@ fn status(state: crate::durability::world_event::production::Production) -> Stri
 }
 
 pub(super) async fn apply(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: NpcTalkIntent,
     order: Order,
 ) -> NpcTalkOutcome {

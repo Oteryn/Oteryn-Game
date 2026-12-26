@@ -1,6 +1,6 @@
 //! Resolve the retained NPC request before the existing session stream can reopen.
+use super::super::host::AdmittedSession;
 use super::*;
-use crate::gameplay_transport::connection::AdmittedSession;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn prepare_grizzly_npc_resume(

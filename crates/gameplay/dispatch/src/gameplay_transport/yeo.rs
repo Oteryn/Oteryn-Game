@@ -1,6 +1,6 @@
 //! Native Yeo barter ingress. Text/placement are native adaptations of retained wiki ratio.
-use super::super::item_ref_admission::{generation_item_facts, pinned_index};
 use super::super::npc_trade_command::{derived, occurrence};
+use super::host::{generation_item_facts, pinned_index};
 use super::*;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -28,10 +28,10 @@ pub(super) enum Step {
     Commit(Box<Pending>),
 }
 fn source(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: &NpcTalkIntent,
 ) -> Option<Source> {
     let context = admission.states.npc_conversations.current_npc(
@@ -62,7 +62,7 @@ fn source(
         digest: runtime.content_pin().server_artifact_digest(),
     })
 }
-fn clear(admission: &super::super::ComposedFreshAdmission<'_, '_, '_>, session: GameSessionId) {
+fn clear(admission: &super::host::ComposedFreshAdmission<'_, '_, '_>, session: GameSessionId) {
     if let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock()
         && let Some(state) = sessions.get_mut(&session)
     {
@@ -76,9 +76,9 @@ fn success(intent: &NpcTalkIntent) -> NpcTalkOutcome {
     reply
 }
 pub(super) async fn resume(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: &NpcTalkIntent,
 ) -> Option<NpcTalkOutcome> {
     let pending = admission
@@ -140,9 +140,9 @@ pub(super) async fn resume(
     }
 }
 pub(super) fn prepare(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: &NpcTalkIntent,
     runtime: &ChannelRuntimeV1,
 ) -> Option<Step> {
@@ -182,9 +182,9 @@ pub(super) fn prepare(
     Some(Step::Commit(Box::new(pending)))
 }
 pub(super) async fn apply(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: NpcTalkIntent,
     step: Step,
 ) -> NpcTalkOutcome {
@@ -286,7 +286,7 @@ pub(super) async fn apply(
                 },
             )
         };
-        let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+        let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
         let backpack =
             match super::observe_npc_backpack(admission, pending.fence.character_id, &budget).await
             {
@@ -353,8 +353,7 @@ pub(super) async fn apply(
     {
         state.yeo_last_request = Some(request.clone());
     }
-    let weights =
-        super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
+    let weights = super::host::NativeItemWeights(native).for_admission(admission);
     match admission
         .root
         .commit_yeo_barter(

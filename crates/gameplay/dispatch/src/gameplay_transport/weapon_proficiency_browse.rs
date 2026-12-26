@@ -1,5 +1,5 @@
 //! CL7 P08: read-only, pinned catalogue and live session progress. No custody or XP writes.
-use super::{ComposedFreshAdmission, item_ref_admission::pinned_index};
+use super::task_board::host::{ComposedFreshAdmission, pinned_index};
 use crate::foundation::{ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::weapon_proficiency::{
     PROFICIENCY_PAGE_SIZE, ProficiencyPage, ProficiencyRow,

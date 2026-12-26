@@ -39,11 +39,7 @@ pub(super) async fn dispatch(
     let budget = AdmissionRetryBudget::for_command(owner.root);
     let current = match budget
         .retry_durability("bestiary_session", || {
-            super::super::character_gameplay_fence::current_once(
-                owner,
-                admitted.game_session_id,
-                false,
-            )
+            super::super::task_board::host::current_once(owner, admitted.game_session_id, false)
         })
         .await
     {
@@ -55,10 +51,12 @@ pub(super) async fn dispatch(
         return GuildReply::Rejected;
     }
     let runtime = owner.runtime.lock().await;
-    if !super::super::battle_instinct_status::actor_is_current(&runtime, admitted) {
+    if !super::super::task_board::host::actor_is_current(&runtime, admitted) {
         return GuildReply::Rejected;
     }
-    let Some(index) = super::super::item_ref_admission::pinned_index(&runtime, owner.active_generation) else {
+    let Some(index) =
+        super::super::task_board::host::pinned_index(&runtime, owner.active_generation)
+    else {
         return GuildReply::Rejected;
     };
     drop(runtime);
@@ -82,7 +80,7 @@ pub(super) async fn dispatch(
         return super::charm_details::page(owner.imported_charms, after).and_then(|page| wire::encode_page(&page).ok()).map_or(GuildReply::Rejected, GuildReply::Payload);
     }
     if drops_requested {
-        let content = super::super::item_ref_admission::NativeItemWeights(native);
+        let content = super::super::task_board::host::NativeItemWeights(native);
         let mut references = Vec::new();
         let catalogue = project_with_drops(native, request, |entry| {
             let item = &entry.item;

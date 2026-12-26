@@ -1,12 +1,13 @@
-use super::{ComposedFreshAdmission, connection::AdmittedSession, guild_intent::GuildReply};
+use super::chat_intent::host::{AdmittedSession, ComposedFreshAdmission};
+use super::guild_intent::GuildReply;
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::guild_war::{self as wire, GuildWarIntent};
 use sha2::{Digest, Sha256};
 
 pub(super) fn offer_stakes(
-    offers: &[super::capabilities::OfferedCapability],
+    offers: &[super::chat_intent::host::OfferedCapability],
     available: bool,
-) -> Vec<super::capabilities::OfferedCapability> {
+) -> Vec<super::chat_intent::host::OfferedCapability> {
     offers
         .iter()
         .copied()
@@ -76,7 +77,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let command = CommandRef::new(admitted.game_session_id, command_id);
         let derive =
-            |tag: &[u8]| super::npc_trade_command::derived(tag, admitted.game_session_id, id);
+            |tag: &[u8]| super::chat_intent::host::derived(tag, admitted.game_session_id, id);
         let war = match intent {
             GuildWarIntent::Declare { .. }
             | GuildWarIntent::DeclareStaked { .. }
@@ -96,7 +97,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.retain_house_guild_command(
             command,
             fence,
-            super::use_receipt_recovery::HouseGuildCommandReceipt::War { digest, two_stakes },
+            super::chat_intent::host::HouseGuildCommandReceipt::War { digest, two_stakes },
         );
         match self
             .root
@@ -123,7 +124,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // A busy holder may have prevented a replay from seeing its receipt.
             Err(crate::durability::guild::GuildError::Unavailable(error)) => {
                 if error.is_holder_unavailable() {
-                    super::command_write::record_prewrite_read_error(&error);
+                    super::chat_intent::host::record_prewrite_read_error(&error);
                 }
                 GuildReply::Unavailable
             }

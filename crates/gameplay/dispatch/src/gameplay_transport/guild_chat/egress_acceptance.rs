@@ -1,4 +1,4 @@
-use super::super::connection::AdmittedSession;
+use super::host::AdmittedSession;
 use super::*;
 
 impl ChatRuntime {

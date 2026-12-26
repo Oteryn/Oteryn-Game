@@ -1,7 +1,7 @@
-use super::super::channel_journal::NotReady;
-use super::super::item_ref_admission::NativeItemWeights;
-use super::super::item_use::from_memory::SAVED_BEFORE_COMMAND;
-use super::super::owner_copy::{Part, Whose, Writing};
+use super::host::NativeItemWeights;
+use super::host::NotReady;
+use super::host::SAVED_BEFORE_COMMAND;
+use super::host::{Part, Whose, Writing};
 use super::*;
 use crate::durability::channel_batch::SaveSession;
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -26,7 +26,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if outcome.code == ResultCode::Rejected
             && let Some(intent) = label
         {
-            super::super::operator_event(&format!(
+            super::host::operator_event(&format!(
                 "event=player_trade_refused intent={intent} code=rejected cause={}",
                 outcome.cause
             ));
@@ -75,7 +75,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // gives the lane and the runtime back first. So the wait blocks this trader alone, and it
         // may last as long as a STEP waits: a batch of other owners holds the one holder longer
         // than the one second command window.
-        let Ok(budget) = super::super::AdmissionRetryBudget::for_foreground_root(
+        let Ok(budget) = super::host::AdmissionRetryBudget::for_foreground_root(
             &admitted.game_session_id,
             self.root,
         ) else {
@@ -99,7 +99,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             if !outcome.holder_unavailable
                 || !budget
-                    .retries_unavailable(super::super::connection::AdmissionRefusal::Unavailable)
+                    .retries_unavailable(super::host::AdmissionRefusal::Unavailable)
                     .await
             {
                 return Some(outcome);
@@ -162,12 +162,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<CommandOutcome> {
         let (permit, runtime) = loop {
             let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
-                crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
-                crate::gameplay_transport::CheckoutOutcome::Busy(_) => {
+                super::host::CheckoutOutcome::Acquired(permit) => permit,
+                super::host::CheckoutOutcome::Busy(_) => {
                     return Some(CommandOutcome::budget_exhausted());
                 }
-                crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
-                    crate::gameplay_transport::report_checkout_failure(&error);
+                super::host::CheckoutOutcome::Failed(error) => {
+                    super::host::report_checkout_failure(&error);
                     return None
                 },
             };
@@ -570,7 +570,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(ResultCode::Rejected.into());
         };
         let proof = async {
-            super::super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+            super::host::pinned_index(&runtime, self.active_generation)
                 .ok_or(ResultCode::Rejected)?;
             if record.binding != runtime.binding()
                 || record.digest != runtime.content_pin().server_artifact_digest()
@@ -843,8 +843,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         #[cfg(test)]
         if self.root.has_holder_waiter()
-            && let Ok(barrier) = super::super::paced_movement::STEP_TRADE_CHECKOUT_BARRIER
-                .try_with(std::sync::Arc::clone)
+            && let Ok(barrier) =
+                super::host::STEP_TRADE_CHECKOUT_BARRIER.try_with(std::sync::Arc::clone)
         {
             barrier.0.notify_one();
             barrier.1.notified().await;
@@ -866,10 +866,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let mut fences = request.participants.each_ref().map(|p| p.accepted);
                 for fence in &mut fences {
                     if let Ok((current, _)) =
-                        super::super::FreshAdmissionStore::from_root(self.root.clone())
+                        super::host::FreshAdmissionStore::from_root(self.root.clone())
                             .current_session_at(fence.game_session_id)
                             .await
-                        && let Some(current) = super::super::item_fence_of(current)
+                        && let Some(current) = super::host::item_fence_of(current)
                     {
                         *fence = current;
                     }

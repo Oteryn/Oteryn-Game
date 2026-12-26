@@ -8,7 +8,7 @@
 
 mod current_map;
 
-use super::chat_intent::ChatRuntime;
+use super::npc_command::host::ChatRuntime;
 use crate::ai_think::profile_schedule::decision_occurrence;
 use crate::ai_think::targeting::sees;
 use crate::ai_think::{CREATURE_THINK_INTERVAL_MILLIS, ThinkOccurrence};

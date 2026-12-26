@@ -1,8 +1,10 @@
 //! W18: ordinary USE and map presentation of immutable House decorations.
-use super::connection::{UseCommand, UseOutcome};
-use super::session_ingress::{ItemMutationReceipt, RotationReply};
-use super::world_map::{DecoratedFacts, HouseBaseMapEntry, MapViewSource, resolve_map_target};
-use super::{ComposedFreshAdmission, ExactActorRef};
+use super::house_query::host::{ComposedFreshAdmission, ExactActorRef};
+use super::house_query::host::{
+    DecoratedFacts, HouseBaseMapEntry, MapViewSource, resolve_map_target,
+};
+use super::house_query::host::{ItemMutationReceipt, RotationReply};
+use super::house_query::host::{UseCommand, UseOutcome};
 use crate::durability::DurabilityError;
 use crate::durability::consume_transform::HouseActionContext;
 use crate::durability::house_base_decorations::{
@@ -210,7 +212,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let view::MapEntryKey::Base(key) = entry.source.key() else { return None; };
                 if expected_key.is_some_and(|expected| key!=expected) || entry.facts.bound { return None; }
                 let MapDefinition::Item(reference)=entry.facts.definition else { return None; };
-                let definition = super::item_look::typed_definition(index,reference)?;
+                let definition = super::house_query::host::typed_definition(index,reference)?;
                 let policy = native.item_policy(&definition.production_key,&definition.revision_ref)?.record();
                 if !matches!(&policy.semantics.classification,crate::content::ReferenceItemField::Known(classification)
                     if classification.item_type==crate::content::ReferenceItemField::Known(crate::content::ReferenceItemType::Bed)) {
@@ -295,8 +297,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if entry.facts.bound {
                             continue;
                         }
-                        let definition = super::item_look::typed_definition(index, reference)
-                            .ok_or(DurabilityError::InvalidStoredState)?;
+                        let definition =
+                            super::house_query::host::typed_definition(index, reference)
+                                .ok_or(DurabilityError::InvalidStoredState)?;
                         if definition.revision_ref == "definition-r1"
                             && timed.contains(&definition.production_key)
                         {
@@ -402,7 +405,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ),
             RotationReply::WorldUse => (
                 world_object::COMMAND_TYPE_USE_INTENT,
-                match super::connection::original_wire(
+                match super::house_query::host::original_wire(
                     command_ref,
                     world_object::COMMAND_TYPE_USE_INTENT,
                 ) {
@@ -454,7 +457,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(context) => context,
                 Err(_) => return outcome(UseDisposition::StaleState),
             };
-            if super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_none() {
+            if super::house_query::host::pinned_index(&runtime, self.active_generation).is_none() {
                 return outcome(UseDisposition::StaleState);
             }
             (context, runtime.content_pin().client_artifact_digest())
@@ -489,7 +492,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let native = self.active_generation?.native_gameplay()?;
         let index = native.item_index()?;
-        let definition = super::item_look::typed_definition(index, reference)?;
+        let definition = super::house_query::host::typed_definition(index, reference)?;
         let (rule, window) =
             item_id(&definition.production_key).and_then(|id| source_rule(id, rotate))?;
         if before.bound {

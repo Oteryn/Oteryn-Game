@@ -1,4 +1,4 @@
-use super::{ComposedFreshAdmission, connection::AdmittedSession, death_protection::query_fence};
+use super::task_board::host::{AdmittedSession, ComposedFreshAdmission, query_fence};
 use oteryn_protocol_oteryn::wheel::GiftActivationReply;
 use sha2::{Digest, Sha256};
 

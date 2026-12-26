@@ -4,10 +4,10 @@ use crate::content::npc_catalogue::healing::{HealingProfile, profile};
 use crate::domain::condition::{ConditionType, DotElement, StatusKind};
 
 pub(super) fn apply(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     runtime: &mut ChannelRuntimeV1,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: &NpcTalkIntent,
 ) -> Option<NpcTalkOutcome> {
     let session = command.game_session_id;

@@ -1,5 +1,5 @@
 //! HOUSE-1b owner commands composed from the admitted actor and current Channel owner.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::house_query::host::{AdmittedSession, ComposedFreshAdmission};
 use crate::durability::{house_disposition::HouseDispositionError, house_scope_handoff::HouseId};
 use crate::foundation::{CommandId, CommandRef, RuntimeScopeRefV1};
 use oteryn_gameplay_housing::house_move_out::HouseMoveOutCommand;
@@ -45,7 +45,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || admitted.world_id != binding.world_id()
                 || (matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
                     && Some(admitted.channel_id) != binding.channel_id())
-                || !super::composed_admission::current_item_actor(&runtime, &spells, actor, fence)
+                || !super::house_query::host::current_item_actor(&runtime, &spells, actor, fence)
             {
                 return HouseMoveOutReply::Rejected(Reason::AuthorityChanged);
             }
@@ -66,8 +66,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     HouseMoveOutCommand::Cancel
                 };
                 self.retain_house_guild_command(
-                    command, fence,
-                    super::use_receipt_recovery::HouseGuildCommandReceipt::MoveOut(house.clone(), action),
+                    command,
+                    fence,
+                    super::house_query::host::HouseGuildCommandReceipt::MoveOut(
+                        house.clone(),
+                        action,
+                    ),
                 );
                 self.root
                     .apply_house_move_out_command(
@@ -85,7 +89,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let reason = match result {
             Ok(result) => {
                 let (runtime, spells) = self.runtime_with_spell_states().await;
-                if !super::composed_admission::current_item_actor(&runtime, &spells, actor, fence) {
+                if !super::house_query::host::current_item_actor(&runtime, &spells, actor, fence) {
                     return HouseMoveOutReply::Unavailable;
                 }
                 return wire::encode_house_move_out_reply(&result)
@@ -119,7 +123,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if index == 0 {
                     self.drain_source_house_disposition_unit().await
                 } else {
-                    super::hireling::recall_lost_houses(self, &super::AdmissionRetryBudget::for_optional_read(self.root)).await.ok_or(HouseDispositionError::Rejected)
+                    super::house_query::host::recall_lost_houses(self, &super::house_query::host::AdmissionRetryBudget::for_optional_read(self.root)).await.ok_or(HouseDispositionError::Rejected)
                 }
             }).await;
             if let Err(error) = result { failure = Some(error); }
@@ -149,7 +153,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .inspect_err(|_| {
-                super::operator_event("house_disposition_deferred reason=delivery_failed items_retained");
+                super::house_query::host::operator_event(
+                    "house_disposition_deferred reason=delivery_failed items_retained",
+                );
             })?;
         drop(permit);
         Ok(())

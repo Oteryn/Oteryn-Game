@@ -1,6 +1,6 @@
 //! GUILD-EMBLEM-1: Tibia's guild emblem of each positioned player, relative to the session's
 //! character, from the durable guild membership and guild-war owner.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::chat_intent::host::{AdmittedSession, ComposedFreshAdmission};
 use oteryn_protocol_oteryn::guild_emblem::{CAPABILITY_GUILD_EMBLEM_V1, GuildEmblem};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 

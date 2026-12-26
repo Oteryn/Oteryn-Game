@@ -1,6 +1,6 @@
 //! Crystal201189f brutus_the_baker.lua:59-162; the NPC talk owner resolves
 //! source choices and the normal audited MINT owner consumes annual categories.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintRequest};
@@ -67,7 +67,7 @@ pub(super) async fn apply(
     let Some(_permit) = admission.optional_spell_lane_permit().await else {
         return rejected();
     };
-    let holder_budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let holder_budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let fence = match super::read_npc_quest_fence(admission, command, &holder_budget).await {
         Ok(fence) => fence,
         Err(error) => return error.reply(&intent, command, "cake_fence"),
@@ -120,9 +120,8 @@ pub(super) async fn apply(
     else {
         return rejected();
     };
-    let facts = |definition: &TypedDefinitionRef| {
-        super::super::item_ref_admission::generation_item_facts(native, definition)
-    };
+    let facts =
+        |definition: &TypedDefinitionRef| super::host::generation_item_facts(native, definition);
     let definition = TypedDefinitionRef {
         family: "Item".into(),
         production_key: format!("oteryn:item.tibia.i{id}"),
@@ -160,8 +159,7 @@ pub(super) async fn apply(
         quest_transition: None,
         key_number: None,
     };
-    let weights =
-        super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
+    let weights = super::host::NativeItemWeights(native).for_admission(admission);
     match admission
         .root
         .claim_cake_reward(

@@ -1,6 +1,6 @@
 //! VIP command composition; optional capability 258 adds World presence.
-use super::ComposedFreshAdmission;
-use super::connection::{AdmittedSession, FreshAdmissionAuthority};
+use super::chat_intent::host::ComposedFreshAdmission;
+use super::chat_intent::host::{AdmittedSession, FreshAdmissionAuthority};
 use crate::domain::premium::PremiumStatus;
 use crate::durability::{DurabilityError, item_transfer::CurrentCharacterItemFence, vip::VipPrepared};
 use crate::foundation::{CommandId, CommandRef};
@@ -104,7 +104,7 @@ pub(super) async fn execute(
         Ok(prepared) => prepared,
         // A busy root issued no semantic pass; no new VIP write has started.
         Err(error) if error.is_holder_unavailable() => {
-            super::command_write::record_prewrite_read_error(&error);
+            super::chat_intent::host::record_prewrite_read_error(&error);
             let detail = if admitted
                 .continuity
                 .selected_capabilities
@@ -117,7 +117,7 @@ pub(super) async fn execute(
             return wire::encode_result(9, 0, 0, 0, detail).ok();
         }
         Err(_) => {
-            super::command_write::record_read_failed();
+            super::chat_intent::host::record_read_failed();
             return refused();
         }
     };
@@ -129,7 +129,7 @@ pub(super) async fn execute(
             .bind_use_receipt(
                 reference,
                 payload,
-                super::session_ingress::UseReceipt::Vip(fence, kind),
+                super::chat_intent::host::UseReceipt::Vip(fence, kind),
             )
             .is_none()
     {
@@ -199,7 +199,7 @@ pub(super) async fn execute(
         VipPrepared::Fresh(write) => {
             let commit = write.commit(PremiumStatus::NotCurrent, None);
             #[cfg(test)]
-            let commit = super::world_event::stall_commit(&STALL_WRITE_COMMIT, commit);
+            let commit = super::chat_intent::host::stall_commit(&STALL_WRITE_COMMIT, commit);
             match commit.await {
                 Ok(result) => result,
                 Err(error) => return write_failure(&error),
@@ -210,9 +210,9 @@ pub(super) async fn execute(
 }
 
 fn write_failure(error: &DurabilityError) -> Option<Vec<u8>> {
-    if let Some(busy) = super::checkout_outcome(error) {
-        super::park_command(busy);
-    } else if super::command_write::record_use_error(error) {
+    if let Some(busy) = super::chat_intent::host::checkout_outcome(error) {
+        super::chat_intent::host::park_command(busy);
+    } else if super::chat_intent::host::record_use_error(error) {
         return None;
     }
     refused()
@@ -264,8 +264,8 @@ fn log_premium_refusal(
         _ if class == PremiumClass::StaleWithinBound => "stale",
         _ => "not_current",
     };
-    let trace = super::connection::diagnostic_connection_trace()
-        .map(super::format_connection_trace);
+    let trace = super::chat_intent::host::diagnostic_connection_trace()
+        .map(super::chat_intent::host::format_connection_trace);
     emit(
         "oteryn-game-server",
         &Line::new(Level::Warn, "gameplay_transport", "vip_premium_gate_refused")

@@ -1,6 +1,6 @@
 //! ANIMUS-1 admitted, character-owned mastery query.
 
-use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
+use super::task_board::host::{AdmittedSession, ComposedFreshAdmission, OfferedCapability};
 use oteryn_protocol_oteryn::animus_mastery::{
     CAPABILITY_ANIMUS_MASTERY_V1, CAPABILITY_ANIMUS_MASTERY_XP_V1, MAX_ANIMUS_PAGE_KEYS,
 };

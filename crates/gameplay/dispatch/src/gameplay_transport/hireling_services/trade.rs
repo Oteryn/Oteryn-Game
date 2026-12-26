@@ -76,10 +76,8 @@ pub(super) async fn open(
     {
         return rejected();
     }
-    let Some(items) = super::super::super::item_ref_admission::pinned_index(
-        &runtime,
-        admission.active_generation,
-    ) else {
+    let Some(items) = super::super::host::pinned_index(&runtime, admission.active_generation)
+    else {
         return rejected();
     };
     let Some(window) = render(category, page, context.0, items) else {

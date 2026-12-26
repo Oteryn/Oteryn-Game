@@ -10,10 +10,10 @@
 #[path = "imbuement/knowledge.rs"]
 mod knowledge;
 
-use super::connection::{UseCommand, UseOutcome};
-use super::item_ref_admission::{generation_item_facts, pinned_index};
-use super::item_view::{ItemKey, SessionItemView};
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::task_board::host::{AdmittedSession, ComposedFreshAdmission};
+use super::task_board::host::{ItemKey, SessionItemView};
+use super::task_board::host::{UseCommand, UseOutcome};
+use super::task_board::host::{generation_item_facts, pinned_index};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::{ReferenceItemField, ReferenceItemImbuement};
 use crate::durability::imbuement::StoredImbuement;
@@ -318,7 +318,7 @@ pub(super) fn decide(
 /// Shrine access: an imbuing shrine on the actor's floor within one tile (Canary
 /// `imbuement_shrine` is used from an adjacent tile).
 fn shrine_in_reach(
-    at: &super::bundle_map_position::BundleMapPosition<'_>,
+    at: &super::task_board::host::BundleMapPosition<'_>,
     index: &ItemDefinitionIndex,
 ) -> bool {
     let facts = at.map.facts.pinned();
@@ -383,11 +383,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         target: &WorldObjectTarget,
     ) -> Option<UseOutcome> {
-        use super::world_map::{MapViewSource, resolve_map_target};
+        use super::task_board::host::{MapViewSource, resolve_map_target};
         let mut runtime = self.runtime.lock().await;
         let actor = imbuement_actor(&runtime, admitted)?;
         let index = pinned_index(&runtime, self.active_generation)?;
-        let at = super::bundle_map_position(&mut runtime, self.movement_cells(), actor)?;
+        let at = super::task_board::host::bundle_map_position(
+            &mut runtime,
+            self.movement_cells(),
+            actor,
+        )?;
         let facts = at.map.facts.pinned();
         let source = MapViewSource {
             overlay: &at.map.overlay,
@@ -429,7 +433,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use crate::durability::character_progression::CharacterProgressionError;
 
         // Both reads change nothing, so a busy holder is retried within the command budget.
-        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let budget = super::task_board::host::AdmissionRetryBudget::for_command(self.root);
         let Ok(Some(current)) = budget
             .retry_command_guard(async || {
                 self.current_quest_fence_durable(admitted.game_session_id)
@@ -502,7 +506,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => {}
             Err(error) => {
                 if let ImbuementWriteError::Unavailable(error) = error {
-                    super::command_write::record_prewrite_read_error(&error);
+                    super::task_board::host::record_prewrite_read_error(&error);
                 }
                 return Some(outcome(UseDisposition::Rejected));
             }
@@ -519,7 +523,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some(value)) => value,
             Ok(None) => return None,
             Err(error) => {
-                super::command_write::record_prewrite_read_error(&error);
+                super::task_board::host::record_prewrite_read_error(&error);
                 return Some(outcome(UseDisposition::Rejected));
             }
         };
@@ -539,7 +543,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some(value)) => value,
             Ok(None) => return Some(outcome(UseDisposition::StaleState)),
             Err(error) => {
-                super::command_write::record_prewrite_read_error(&error);
+                super::task_board::host::record_prewrite_read_error(&error);
                 return Some(outcome(UseDisposition::Rejected));
             }
         };
@@ -578,7 +582,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some(current)) => current,
             Ok(None) => return Some(outcome(UseDisposition::Rejected)),
             Err(_) => {
-                super::command_write::record_read_failed();
+                super::task_board::host::record_read_failed();
                 return Some(outcome(UseDisposition::Rejected));
             }
         };
@@ -586,7 +590,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(outcome(UseDisposition::Rejected));
         }
         let derived = |tag: &[u8]| {
-            super::npc_trade_command::derived(tag, command.game_session_id, command.command_id)
+            super::task_board::host::derived(tag, command.game_session_id, command.command_id)
         };
         let durable = ImbuementItemCommand {
             transaction_id: derived(b"oteryn:imbuement-item-transaction:v1"),
@@ -598,11 +602,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             source_production_key: source_facts.definition.production_key,
             target,
             write,
-            occurred_at_unix_ms: super::npc_trade_command::unix_ms_now(),
+            occurred_at_unix_ms: super::task_board::host::unix_ms_now(),
         };
         if !self.bind_use_receipt_owner(
             command,
-            Some(super::session_ingress::UseReceipt::ImbuementItem { binding }),
+            Some(super::task_board::host::UseReceipt::ImbuementItem { binding }),
         ) {
             return Some(outcome(UseDisposition::Rejected));
         }
@@ -615,11 +619,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(ImbuementResult::SlotOccupied) => UseDisposition::Occupied,
             Ok(_) => UseDisposition::StaleState,
             Err(ImbuementWriteError::Unavailable(crate::durability::DurabilityError::HolderBusy(busy))) => {
-                super::park_command(busy);
+                super::task_board::host::park_command(busy);
                 UseDisposition::Rejected
             }
             Err(ImbuementWriteError::Unavailable(error)) => {
-                let unknown = super::command_write::record_use_error(&error);
+                let unknown = super::task_board::host::record_use_error(&error);
                 if unknown {
                     return Some(outcome(UseDisposition::Rejected));
                 }
@@ -629,7 +633,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         #[cfg(test)]
         if IMBUEMENT_ITEM_LOST_ACK.try_with(|()| ()).is_ok() {
-            super::command_write::record_unresolved();
+            super::task_board::host::record_unresolved();
             return Some(outcome(UseDisposition::Rejected));
         }
         self.complete_consumable(command, disposition);
@@ -677,7 +681,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(Some(result)) => return encode(&reply(result)),
                 Ok(None) => (),
                 Err(ImbuementWriteError::Unavailable(error)) => {
-                    super::command_write::record_prewrite_read_error(&error);
+                    super::task_board::host::record_prewrite_read_error(&error);
                     return ImbuementReply::Unavailable;
                 }
                 Err(_) => return ImbuementReply::Rejected,
@@ -702,7 +706,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     Ok(target) => target,
                     Err(error) => {
-                        super::command_write::record_prewrite_read_error(&error);
+                        super::task_board::host::record_prewrite_read_error(&error);
                         return ImbuementReply::Unavailable;
                     }
                 };
@@ -835,8 +839,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(index) = pinned_index(&runtime, self.active_generation) else {
                 return ImbuementReply::Unavailable;
             };
-            let reach = super::bundle_map_position(&mut runtime, self.movement_cells(), actor)
-                .is_some_and(|at| shrine_in_reach(&at, index));
+            let reach = super::task_board::host::bundle_map_position(
+                &mut runtime,
+                self.movement_cells(),
+                actor,
+            )
+            .is_some_and(|at| shrine_in_reach(&at, index));
             if !reach {
                 return encode(&reply(ImbuementResult::RequirementNotMet));
             }
@@ -891,7 +899,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return ImbuementReply::Unavailable;
         };
         let derived =
-            |tag: &[u8]| super::npc_trade_command::derived(tag, admitted.game_session_id, id);
+            |tag: &[u8]| super::task_board::host::derived(tag, admitted.game_session_id, id);
         let Some(index) = native.item_index() else {
             return ImbuementReply::Unavailable;
         };
@@ -928,7 +936,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crystal,
                 backpack,
             },
-            occurred_at_unix_ms: super::npc_trade_command::unix_ms_now(),
+            occurred_at_unix_ms: super::task_board::host::unix_ms_now(),
         };
         let use_command = UseCommand {
             game_session_id: admitted.game_session_id,
@@ -937,7 +945,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if !self.bind_use_receipt_owner(
             use_command,
-            Some(super::session_ingress::UseReceipt::Imbuement { binding }),
+            Some(super::task_board::host::UseReceipt::Imbuement { binding }),
         ) {
             return ImbuementReply::Rejected;
         }
@@ -948,7 +956,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let write = self.root.commit_imbuement_command(self.character, self.holder, current, command);
         #[cfg(test)]
-        let write = super::command_write::test_use_writer(write);
+        let write = super::task_board::host::test_use_writer(write);
         match write.await {
             Ok(result) => {
                 #[cfg(test)]
@@ -961,16 +969,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::durability::DurabilityError::CommitRejected
                 | crate::durability::DurabilityError::CommitTransactionTimeout,
             )) => ImbuementReply::Rejected,
-            Err(ImbuementWriteError::Unavailable(error)) if super::checkout_outcome(&error).is_some() => {
+            Err(ImbuementWriteError::Unavailable(error))
+                if super::task_board::host::checkout_outcome(&error).is_some() =>
+            {
                 // The holder refused checkout before the writer could start.
                 // Redispatch must not inherit this unissued receipt binding.
-                if !super::current_write().has_issued_write() {
+                if !super::task_board::host::current_write().has_issued_write() {
                     self.states.command_ingress.clear_unissued_imbuement(
                         CommandRef::new(admitted.game_session_id, ordinal),
                         binding,
                     );
                 }
-                super::command_write::record_prewrite_read_error(&error);
+                super::task_board::host::record_prewrite_read_error(&error);
                 ImbuementReply::Rejected
             }
             Err(ImbuementWriteError::Unavailable(_)) => ImbuementReply::Unavailable,

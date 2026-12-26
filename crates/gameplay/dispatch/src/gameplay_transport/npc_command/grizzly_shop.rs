@@ -14,7 +14,7 @@ pub(super) fn admitted_items(
         .into_iter()
         .flatten()
         .filter(|offer| {
-            super::super::item_ref_admission::generation_item_facts(
+            super::host::generation_item_facts(
                 native,
                 &crate::durability::item_mint::TypedDefinitionRef {
                     family: "Item".into(),
