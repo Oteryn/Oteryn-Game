@@ -96,12 +96,16 @@ impl NativeRule {
         }
     }
 
-    const fn valid_id(self) -> bool {
+    fn valid_id(self) -> bool {
         match self {
             Self::BarbarianMead | Self::SeaSerpentTelescope => true,
-            Self::LionTrial { trial } => trial < 3,
+            Self::LionTrial { trial } => {
+                usize::from(trial) < super::mechanic_tables::get().lion_trials.len()
+            }
             Self::CultsSymbol { symbol } => symbol < cults_of_tibia::SYMBOL_COUNT,
-            Self::UnnaturalDance { tile } => tile >= 1 && tile <= 9,
+            Self::UnnaturalDance { tile } => {
+                tile >= 1 && usize::from(tile) <= unnatural_selection::TILES.len()
+            }
             Self::IceSealPaint { seal } => seal < ice_islands_seals::targets::TARGET_COUNT,
             Self::SoulWarRemorse | Self::SoulWarEnergy => true,
             Self::CitadelCrystals { .. } | Self::MakeBelieveGong { .. } => true,

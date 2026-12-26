@@ -195,8 +195,7 @@ pub fn marapur_dive(callback: &super::Callback) -> bool {
     use super::{ActorKind, StepInTransition, Trigger};
     if !matches!(
         callback.key.as_str(),
-        "oteryn:quest-callback/authored-within-the-tides/reef-dive"
-            | "oteryn:quest-callback/authored-within-the-tides/lovers-pearl-dive"
+        super::witness::REEF_DIVE | super::witness::PEARL_DIVE
     ) {
         return false;
     }
@@ -266,12 +265,12 @@ pub(super) fn entry_admitted(callback: &super::Callback) -> bool {
     };
     let (track, source, shape) = match callback.quest.as_str() {
         ANNIVERSARY => {
-            let Some(part) = (if callback.key == "oteryn:quest-callback/qm03/anniversary" {
+            let Some(part) = (if callback.key == super::witness::ANNIVERSARY_USE {
                 Some(DEFAULT_PART)
             } else {
                 callback
                     .key
-                    .strip_prefix("oteryn:quest-callback/qm03/anniversary-")
+                    .strip_prefix(super::witness::ANNIVERSARY_PREFIX)
                     .and_then(|part| part.parse::<u16>().ok())
                     .and_then(|appearance| appearance.checked_sub(FIRST_APPEARANCE))
                     .filter(|part| usize::from(*part) < ENTRANCES.len() && *part != DEFAULT_PART)
@@ -297,7 +296,7 @@ pub(super) fn entry_admitted(callback: &super::Callback) -> bool {
         PITS => (
             PITS_TRACK,
             "content/quests/definitions/quests-00000-00099.json#/records/89",
-            callback.key == "oteryn:quest-callback/m03/pits-of-inferno-entry"
+            callback.key == super::witness::PITS_ENTRY
                 && callback.trigger == Trigger::StepIn
                 && callback.minimum_level == Some(PITS_LEVEL)
                 && !requirements.promoted

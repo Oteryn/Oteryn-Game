@@ -4,12 +4,20 @@ use super::world_callbacks::{Callback, NativeSelector, Position, Selector, Trigg
 use crate::r4_entries::present;
 use serde::Deserialize;
 
+fn quest_key<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Key, D::Error> {
+    let key = leaked(deserializer)?;
+    if !key.starts_with(super::const_profile::QUEST_PREFIX) || !super::valid_quest_key(key) {
+        return Err(serde::de::Error::custom("invalid carried step quest"));
+    }
+    Ok(key)
+}
+
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recipe {
     #[serde(deserialize_with = "leaked")]
     pub key: Key,
-    #[serde(deserialize_with = "leaked")]
+    #[serde(deserialize_with = "quest_key")]
     quest: Key,
     appearance: u16,
     ordinal: u8,

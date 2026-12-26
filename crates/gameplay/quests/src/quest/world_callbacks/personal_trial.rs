@@ -29,9 +29,7 @@ pub fn admitted(callback: &Callback) -> bool {
 
 /// The basin consumes one real bait and schedules native capture subjects.
 pub fn damselfly_lure(callback: &Callback) -> bool {
-    let Some(row) = super::witness::TIDES
-        .get("oteryn:quest-callback/authored-within-the-tides/lovers-damselfly-lure")
-    else {
+    let Some(row) = super::witness::TIDES.get(super::witness::DAMSELFLY) else {
         return false;
     };
     let (Some(bait), Some(trial)) = (&row.item_on_target, &row.effects.encounter) else {

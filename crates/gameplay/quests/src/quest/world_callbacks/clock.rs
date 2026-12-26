@@ -21,7 +21,7 @@ impl Callback {
                 && self.effects.target_transform.is_some()
                 && self
                     .key
-                    .strip_prefix("oteryn:quest-callback/m44-lions-amphora-")
+                    .strip_prefix(super::witness::AMPHORA_PREFIX)
                     .is_some_and(|tail| {
                         tail.len() == 1
                             && tail.as_bytes()[0].is_ascii_digit()
@@ -32,10 +32,7 @@ impl Callback {
     }
 
     pub(super) fn is_foolish_pie_confiscation(&self) -> bool {
-        if !self
-            .key
-            .starts_with("oteryn:quest-callback/foolish-confiscate-pies-")
-        {
+        if !self.key.starts_with(super::witness::PIE_PREFIX) {
             return false;
         }
         let Some(row) = super::witness::FOOLISH.get(&self.key) else {
@@ -57,10 +54,7 @@ impl Callback {
     }
 
     fn is_tattered_feather_step(&self) -> bool {
-        if !self
-            .key
-            .starts_with("oteryn:quest-callback/authored-threatened-dreams/swan-feather-")
-        {
+        if !self.key.starts_with(super::witness::FEATHER_PREFIX) {
             return false;
         }
         let Some(row) = super::witness::THREATENED.get(&self.key) else {
@@ -98,7 +92,7 @@ impl Callback {
             && self.effects.item_reward_cycle.is_none()
             && self
                 .key
-                .strip_prefix("oteryn:quest-callback/m44-lions-flower-")
+                .strip_prefix(super::witness::FLOWER_PREFIX)
                 .is_some_and(|tail| {
                     tail.len() == 1 && (b'0'..=(b'0' + LAST_INDEX)).contains(&tail.as_bytes()[0])
                 })

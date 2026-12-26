@@ -9,5 +9,7 @@
   "required_stage": 27,
   "completed_stage": 28,
   "mission_complete": 2,
-  "potion_ready": 1
+  "potion_ready": 1,
+  "topics": 32,
+  "help_end": 34
 }

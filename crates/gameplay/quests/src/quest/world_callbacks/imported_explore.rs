@@ -27,7 +27,7 @@ pub(super) fn admitted(callback: &Callback) -> bool {
     let Some(native) = &callback.selector.native else {
         return false;
     };
-    callback.key.starts_with("oteryn:quest-callback/m01b/")
+    callback.key.starts_with(super::witness::EXPLORE_PREFIX)
         && callback.trigger == Trigger::StepIn
         && callback.actor_kind == ActorKind::Player
         && callback.requires_world_admission
@@ -116,7 +116,7 @@ pub(super) fn initial(callback: &Callback, storage: &Storage) -> i64 {
                     source == "OTERYN_CHOSEN_ADMISSION:recipe.requirements;initial-entry-only"
                 })
         });
-    if (chosen_entry && callback.key != "oteryn:quest-callback/qm03/pits")
+    if (chosen_entry && callback.key != super::witness::PITS)
         || (admitted(callback) && !storage.track.is_empty())
     {
         0

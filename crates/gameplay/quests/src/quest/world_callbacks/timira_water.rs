@@ -1,7 +1,10 @@
 //! The two projected Timira sparkle forms share the exact water cells.
 use super::{Callback, ItemOnTarget, Position, Trigger};
 
-use super::timira_group::{PREFIX, QUEST};
+use super::timira_group::{
+    FIRST_WATER, QUEST, SECOND_WATER, SHATTERED, SHATTERED_OPEN, SHORE_DIRTY, SHORE_EMPTY,
+    SHORE_SPARKLES,
+};
 
 // Crystal actions_boss_timira_fight.lua:64–80, 88–94, 262–296, 298–338.
 // The retained cells in WATER project whichever sparkle is currently present.
@@ -36,8 +39,8 @@ pub fn matches_source(callback: &Callback, at: Position, appearance: u16) -> boo
         return false;
     };
     let key = match appearance {
-        FIRST_SPARKLE => "timira-sparkling-water-1722",
-        SECOND_SPARKLE => "timira-sparkling-water-1723",
+        FIRST_SPARKLE => FIRST_WATER,
+        SECOND_SPARKLE => SECOND_WATER,
         _ => return false,
     };
     let (x, y) = WATER[0];
@@ -45,7 +48,7 @@ pub fn matches_source(callback: &Callback, at: Position, appearance: u16) -> boo
         && callback.selector.position == Some(source.position)
         && source.ordinal == 0
         && source.appearance == appearance
-        && callback.key.strip_prefix(PREFIX) == Some(key)
+        && callback.key == key
 }
 
 pub fn is_sparkle_callback(callback: &Callback) -> bool {
@@ -72,10 +75,7 @@ pub fn is_dump_tool(tool: &ItemOnTarget) -> bool {
 }
 
 pub fn shore_use(callback: &Callback) -> Option<ShoreUse> {
-    let name = callback
-        .key
-        .strip_prefix(PREFIX)?
-        .strip_prefix("timira-shore-")?;
+    let name = callback.key.as_str();
     let source = callback.selector.native.as_ref()?;
     let tool = callback.item_on_target.as_ref()?;
     let at = source.position;
@@ -90,11 +90,13 @@ pub fn shore_use(callback: &Callback) -> Option<ShoreUse> {
         return None;
     }
     match (name, tool.item.as_str(), tool.replacement.as_deref()) {
-        ("sparkles", EMPTY_BUCKET, Some(SPARKLING_BUCKET)) => {
+        (SHORE_SPARKLES, EMPTY_BUCKET, Some(SPARKLING_BUCKET)) => {
             Some(ShoreUse::Fill { sparkling: true })
         }
-        ("dirty", EMPTY_BUCKET, Some(DIRTY_BUCKET)) => Some(ShoreUse::Fill { sparkling: false }),
-        ("empty", DIRTY_BUCKET, Some(EMPTY_BUCKET)) => Some(ShoreUse::Empty),
+        (SHORE_DIRTY, EMPTY_BUCKET, Some(DIRTY_BUCKET)) => {
+            Some(ShoreUse::Fill { sparkling: false })
+        }
+        (SHORE_EMPTY, DIRTY_BUCKET, Some(EMPTY_BUCKET)) => Some(ShoreUse::Empty),
         _ => None,
     }
 }
@@ -105,10 +107,7 @@ pub fn accepts_tool(callback: &Callback) -> bool {
             tool.selected_instance
                 && ((tool.item == EMPTY_BUCKET && is_sparkle_callback(callback))
                     || (tool.item == SPARKLING_BUCKET
-                        && matches!(
-                            callback.key.strip_prefix(PREFIX),
-                            Some("timira-shattered-water" | "timira-shattered-water-open")
-                        )
+                        && matches!(callback.key.as_str(), SHATTERED | SHATTERED_OPEN)
                         && callback.quest == QUEST))
         })
 }

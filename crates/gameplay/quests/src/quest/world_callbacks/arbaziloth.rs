@@ -1,7 +1,7 @@
 //! Exact source contract for the stateless Arbaziloth party entry.
 use super::{Callback, Document, EncounterPhase};
 
-pub(super) const KEY: &str = "oteryn:quest-callback/nrwicked/arbaziloth";
+pub(super) const KEY: &str = super::witness::ARBAZILOTH;
 pub(super) const DOCUMENT: &str =
     include_str!("../../../../../../content/quests/world-callbacks/nrwicked-arbaziloth.json");
 

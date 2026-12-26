@@ -18,6 +18,8 @@ crate::quest::const_profile::profile! { "wrath-sleeping-dragon.json";
     COMPLETED_STAGE: i64 = completed_stage: number,
     MISSION_COMPLETE: i64 = mission_complete: number,
     POTION_READY: i64 = potion_ready: number,
+    TOPICS: u8 = topics: byte,
+    HELP_END: u8 = help_end: byte,
 }
 
 #[derive(Deserialize)]
@@ -63,12 +65,17 @@ fn dialogue() -> Option<&'static Dialogue> {
                 != "58d58e2b0f81be49c29082555c6486175d81817a0f62d1c56f30bc0fc510385a"
             || data.npc != NPC
             || data.entry_keyword != "SOLOSARASATIQUARIUM"
-            || data.steps.len() != 32
+            || data.steps.len() != usize::from(TOPICS)
             || !messages_fit(&data.entry_messages)
             || !messages_fit(&data.help_messages)
             || data.steps.iter().enumerate().any(|(index, step)| {
                 usize::from(step.topic) != index + 1
-                    || usize::from(step.next_topic) != if index == 31 { 0 } else { index + 2 }
+                    || usize::from(step.next_topic)
+                        != if index + 1 == data.steps.len() {
+                            0
+                        } else {
+                            index + 2
+                        }
                     || !(86..=185).contains(&step.source_line)
                     || step.keyword.is_empty()
                     || !messages_fit(&step.messages)
@@ -102,7 +109,7 @@ pub fn respond(questline: i64, potion: i64, topic: u8, message: &str) -> Option<
         });
     }
     let lowered = message.to_ascii_lowercase();
-    if lowered == "help" && (1..34).contains(&topic) {
+    if lowered == "help" && (1..HELP_END).contains(&topic) {
         return Some(Reply {
             topic,
             messages: &data.help_messages,

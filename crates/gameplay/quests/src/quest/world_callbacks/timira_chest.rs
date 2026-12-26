@@ -39,12 +39,8 @@ impl Room {
 
     pub fn from_completed_crystal(key: &str) -> Option<Self> {
         match key {
-            "oteryn:quest-callback/authored-within-the-tides/timira-shattered-water-open" => {
-                Some(Self::Water)
-            }
-            "oteryn:quest-callback/authored-within-the-tides/timira-corrupted-water-open" => {
-                Some(Self::Corruption)
-            }
+            super::timira_group::SHATTERED_OPEN => Some(Self::Water),
+            super::timira_group::CORRUPTED_OPEN => Some(Self::Corruption),
             _ => None,
         }
     }

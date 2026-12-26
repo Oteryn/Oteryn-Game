@@ -9,8 +9,21 @@ crate::quest::const_profile::profile! { "timira-group.json";
     pub QUEST: &'static str = quest: text,
     pub STORY: &'static str = story: text,
     LEVER: &'static str = lever: text,
-    pub(super) PREFIX: &'static str = prefix: text,
     SHARED_TRACKS: [&'static str; 5] = shared_tracks: text[5],
+    pub(super) SHORE_SPARKLES: &'static str = shore_sparkles: text,
+    pub(super) SHORE_DIRTY: &'static str = shore_dirty: text,
+    pub(super) SHORE_EMPTY: &'static str = shore_empty: text,
+    pub(super) FIRST_WATER: &'static str = first_water: text,
+    pub(super) SECOND_WATER: &'static str = second_water: text,
+    pub(super) SHATTERED: &'static str = shattered: text,
+    CORRUPTED: &'static str = corrupted: text,
+    pub(super) SHATTERED_OPEN: &'static str = shattered_open: text,
+    pub(super) CORRUPTED_OPEN: &'static str = corrupted_open: text,
+    CORRUPTION_ROOM: &'static str = corruption_room: text,
+    FIGHT: &'static str = fight: text,
+    FIRST_EXIT: &'static str = first_exit: text,
+    SECOND_EXIT: &'static str = second_exit: text,
+    BOSS_EXIT: &'static str = boss_exit: text,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,26 +48,19 @@ pub fn route(callback: &Callback) -> Option<Route> {
     if let Some(room) = timira_chest::room(callback) {
         return Some(Route::Shared(Operation::Claim(room)));
     }
-    let key = callback.key.strip_prefix(PREFIX)?;
+    let key = callback.key.as_str();
     let action = match (callback.trigger, key) {
-        (
-            Trigger::Use,
-            "timira-shore-sparkles"
-            | "timira-shore-dirty"
-            | "timira-shore-empty"
-            | "timira-sparkling-water-1722"
-            | "timira-sparkling-water-1723",
-        ) => Operation::Bucket,
-        (Trigger::Use, "timira-shattered-water") => Operation::Charge(Room::Water),
-        (Trigger::Use, "timira-corrupted-water") => Operation::Charge(Room::Corruption),
-        (Trigger::Use, "timira-shattered-water-open" | "timira-corrupted-water-open") => {
+        (Trigger::Use, SHORE_SPARKLES | SHORE_DIRTY | SHORE_EMPTY | FIRST_WATER | SECOND_WATER) => {
+            Operation::Bucket
+        }
+        (Trigger::Use, SHATTERED) => Operation::Charge(Room::Water),
+        (Trigger::Use, CORRUPTED) => Operation::Charge(Room::Corruption),
+        (Trigger::Use, SHATTERED_OPEN | CORRUPTED_OPEN) => {
             return Some(Route::SoloOpens);
         }
-        (Trigger::StepIn, "timira-corruption-room") => Operation::Passage(Room::Water),
-        (Trigger::StepIn, "timira-fight") => Operation::Passage(Room::Corruption),
-        (Trigger::StepIn, "timira-first-exit" | "timira-second-exit" | "timira-boss-exit") => {
-            Operation::Exit
-        }
+        (Trigger::StepIn, CORRUPTION_ROOM) => Operation::Passage(Room::Water),
+        (Trigger::StepIn, FIGHT) => Operation::Passage(Room::Corruption),
+        (Trigger::StepIn, FIRST_EXIT | SECOND_EXIT | BOSS_EXIT) => Operation::Exit,
         _ => return None,
     };
     Some(Route::Shared(action))

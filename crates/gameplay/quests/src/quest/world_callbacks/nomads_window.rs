@@ -3,7 +3,7 @@
 //! Crystal 201189f data/items/items.xml:5020-5024,6245-6247 identifies both Items.
 use super::{Callback, WorldRequirement, witness};
 
-pub(super) const KEY: &str = "oteryn:quest-callback/m02/nomads-land/window";
+pub(super) const KEY: &str = witness::WINDOW_KEY;
 
 pub(super) fn requirements() -> Vec<WorldRequirement> {
     witness::WINDOW
@@ -20,7 +20,7 @@ pub(super) fn callback() -> Result<Callback, String> {
 }
 
 pub(super) fn exact(callback_: &Callback) -> bool {
-    callback().is_ok_and(|canonical| callback_ == &canonical)
+    witness::WINDOW.get(KEY) == Some(callback_)
 }
 
 /// Both strictly admitted arrangements earn the same window completion proof.
@@ -35,7 +35,7 @@ pub fn alternate_completion_receipt(
         return None;
     };
     (quest == window.quest
-        && transition == "oteryn:quest-callback/engenc2/nomads-land-window"
+        && transition == witness::ALTERNATE_WINDOW
         && track == proof.track
         && value == proof.set)
         .then_some(KEY)

@@ -21,7 +21,7 @@ pub(super) fn admitted(callback: &Callback) -> bool {
         && callback.requires_world_admission
         && (callback.selector.native.is_some()
             || dreamer_tokens(callback)
-            || (callback.key == "oteryn:quest-callback/great-dragon-hunt-hoard"
+            || (callback.key == super::witness::HOARD
                 && super::witness::DRAGON
                     .get(&callback.key)
                     .is_some_and(|row| {
@@ -54,8 +54,7 @@ pub(super) fn admitted(callback: &Callback) -> bool {
 }
 
 fn dreamer_tokens(callback: &Callback) -> bool {
-    let Some(row) = super::witness::DREAMER.get("oteryn:quest-callback/dreamers-challenge/tokens")
-    else {
+    let Some(row) = super::witness::DREAMER.get(super::witness::TOKENS) else {
         return false;
     };
     let [_, stage, ..] = row.storage.as_slice() else {

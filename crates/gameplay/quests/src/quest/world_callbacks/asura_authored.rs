@@ -2,9 +2,7 @@
 use super::Callback;
 
 pub(super) fn admitted(callback: &Callback) -> bool {
-    if !callback
-        .key
-        .starts_with("oteryn:quest-callback/engenc/asura/")
+    if !callback.key.starts_with(super::witness::ASURA_PREFIX)
         || !callback
             .sources
             .iter()
