@@ -288,9 +288,9 @@ impl Table {
 
 impl Row {
     // Claim definitions across files, never references such as a gate's counter recipe.
-    fn claim_keys(&self, seen: &mut BTreeSet<Key>) -> Result<(), String> {
-        let mut claim = |key: Key| {
-            if seen.insert(key) {
+    fn claim_keys(&self, seen: &mut BTreeSet<String>) -> Result<(), String> {
+        let mut claim = |key: &str| {
+            if seen.insert(key.to_owned()) {
                 Ok(())
             } else {
                 Err(format!("duplicate mechanic key {key}"))
@@ -298,7 +298,9 @@ impl Row {
         };
         match self {
             Self::CarriedStep(row) => claim(row.key),
+            Self::CreatureStep(row) => claim(&row.key),
             Self::FireFeatheredOrb(row) => claim(row.key),
+            Self::GroundAdd(row) => claim(&row.key),
             Self::LightVessel(row) => {
                 claim(row.empty)?;
                 claim(row.filled)?;
@@ -317,6 +319,8 @@ impl Row {
             Self::RottenFlame(row) => claim(row.key),
             Self::SharedGate(row) => claim(row.key),
             Self::SharedSwitch(row) => claim(row.key),
+            Self::StepHazard(row) => claim(&row.key),
+            Self::TimedToggle(row) => claim(&row.key),
             Self::KeyList(_)
             | Self::KosheiStatue(_)
             | Self::LionObject(_)
