@@ -224,14 +224,14 @@ pub fn paint_target(
     appearance: u16,
     snapshot: Snapshot,
 ) -> Result<Snapshot, QuestRefusal> {
-    if appearance != 7178 {
-        return Err(QuestRefusal::NotSupported);
-    }
     let index = SEALS
         .iter()
         .position(|&(position, ordinal)| target.position == position && target.ordinal == ordinal)
         .ok_or(QuestRefusal::NotSupported)?;
     let index = u16::try_from(index).map_err(|_| QuestRefusal::NotSupported)?;
+    if super::callbacks::appearance(index) != Some(appearance) {
+        return Err(QuestRefusal::NotSupported);
+    }
     super::paint(index, snapshot)
 }
 
