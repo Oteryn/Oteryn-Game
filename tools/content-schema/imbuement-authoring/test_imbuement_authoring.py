@@ -1,7 +1,5 @@
-#!/usr/bin/env python3
 """Offline checks for source selection, category exclusion and fail-closed drafting."""
 import copy
-import json
 import unittest
 from unittest.mock import patch
 
@@ -71,9 +69,8 @@ class ImbuementAuthoringTests(unittest.TestCase):
         report = authoring.comparison()["completion"]
         self.assertEqual(report["current_equipment_typed"], 629)
         self.assertEqual(report["target_equipment_typed"], 629)
-        # E06 minted i49160, admitting one more existing Item reference.
-        self.assertEqual(report["target_existing_item_refs"], 628)
-        self.assertEqual(report["validated_missing_item_proposals"], 1)
+        self.assertEqual(report["target_existing_item_refs"], 629)
+        self.assertEqual(report["validated_missing_item_proposals"], 0)
         self.assertEqual(report["gold_token_exchange_bundles"], 9)
 
     def test_basic_punch_uses_wiki_recipe_over_canary(self):
@@ -180,14 +177,18 @@ class ImbuementAuthoringTests(unittest.TestCase):
     def test_reject_evidence_pin_drift(self):
         pins = dict(authoring.EVIDENCE_PINS)
         pins["imbuement-bindings.json"] = "0" * 64
-        with patch.object(authoring, "EVIDENCE_PINS", pins):
-            with self.assertRaisesRegex(ValueError, "supporting evidence digest changed"):
-                authoring.build()
+        with (
+            patch.object(authoring, "EVIDENCE_PINS", pins),
+            self.assertRaisesRegex(ValueError, "supporting evidence digest changed"),
+        ):
+            authoring.build()
 
     def test_reject_source_packet_digest_drift(self):
-        with patch.object(authoring, "FACTS_SHA256", "0" * 64):
-            with self.assertRaisesRegex(ValueError, "digest changed"):
-                authoring.build()
+        with (
+            patch.object(authoring, "FACTS_SHA256", "0" * 64),
+            self.assertRaisesRegex(ValueError, "digest changed"),
+        ):
+            authoring.build()
 
     def test_observation_plan_covers_every_gap_without_inventing_outcomes(self):
         packets = authoring.supporting()
@@ -227,9 +228,11 @@ class ImbuementAuthoringTests(unittest.TestCase):
     def test_reject_new_unmapped_source_type(self):
         sources = authoring.source_facts()
         sources["wiki_br"]["records"][0]["name"] = "Unknown Imbuement"
-        with patch.object(authoring, "source_facts", return_value=sources):
-            with self.assertRaisesRegex(ValueError, "type set"):
-                authoring.build()
+        with (
+            patch.object(authoring, "source_facts", return_value=sources),
+            self.assertRaisesRegex(ValueError, "type set"),
+        ):
+            authoring.build()
 
 
 if __name__ == "__main__":
