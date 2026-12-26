@@ -15,6 +15,7 @@ const SOURCE: &str = "oteryn:task-board";
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[serde(bound(deserialize = "'de: 'static"))]
 struct BoardAwards {
     weekly_kills: [(&'static str, u32); 4],
     weekly: [(&'static str, u32); 2],

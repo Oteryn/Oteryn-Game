@@ -79,6 +79,7 @@ pub(in crate::durability) async fn advance(
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[serde(bound(deserialize = "'de: 'static"))]
 struct FoodSale {
     items: [&'static str; 2],
     price: u64,

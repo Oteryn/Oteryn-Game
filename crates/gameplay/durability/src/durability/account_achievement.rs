@@ -1127,6 +1127,7 @@ mod tests {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[serde(bound(deserialize = "'de: 'static"))]
 struct DeathAwards {
     creatures: [&'static str; 3],
     oberon: [&'static str; 2],

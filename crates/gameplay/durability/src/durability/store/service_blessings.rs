@@ -5,6 +5,7 @@ use sqlx::{Postgres, Transaction};
 // Crystal blessing IDs, bound to the existing Game death/NPC catalogue keys.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[serde(bound(deserialize = "'de: 'static"))]
 struct BlessingOrder {
     keys: [&'static str; 8],
 }

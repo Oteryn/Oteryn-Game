@@ -309,6 +309,7 @@ use oteryn_gameplay_content::content::npc_catalogue::quest_shops::{
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[serde(bound(deserialize = "'de: 'static"))]
 struct PurchaseRules {
     fluid_containers: [&'static str; 7],
     blank_scroll_price: u64,

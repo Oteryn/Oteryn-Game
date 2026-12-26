@@ -84,6 +84,7 @@ pub(super) async fn apply(
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[serde(bound(deserialize = "'de: 'static"))]
 struct SingleChargeRewards {
     items: [&'static str; 6],
 }
