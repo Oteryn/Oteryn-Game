@@ -64,6 +64,10 @@ EXPLORER_SAMPLE_WEIGHTS = {
     )
 }
 MOLTEN_GOLD = "oteryn:item.tibia.i12804"
+# Crystal 201189f data-global/scripts/quests/the_dream_courts/actions_strange_bucket.lua:20-24,32-47.
+# Cyclopedia items.jsonl:3697-3699 and Crystal data/items/items.xml:55486-55500
+# agree on the three fill levels' weights and terminal expiry times.
+ECTOPLASM_BUCKETS = frozenset(f"oteryn:item.tibia.i{n}" for n in (29307, 29308, 29309))
 ICE_SAMPLE = "oteryn:item.tibia.i4837"
 EXPLORER_TRACING_SHEETS = {"oteryn:item.tibia.i4842", "oteryn:item.tibia.i4843"}
 # Orc powder already uses the world-change Item owner, later in native composition.
@@ -479,6 +483,7 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
     # Crystal 201189f: quest_system2.lua and Lazaran both grant the same skull.
     authored_keys.add("oteryn:item.tibia.i10159")
     authored_keys.add(MOLTEN_GOLD)
+    authored_keys.update(ECTOPLASM_BUCKETS)
     # The Chyllfroest recipe joins the tinder box and the fireproof horn into this
     # portable melting horn (Crystal 201189f data/items/items.xml:41285-41289).
     authored_keys.add("oteryn:item.tibia.i20355")
@@ -940,6 +945,7 @@ def admit(
         root, extra_keys, native_profile_admission=True
     )
     import container_native
+
     import lion_trial_item_profiles
 
     document = json.loads(generated[profile_path])
@@ -1026,7 +1032,12 @@ def admit(
         for key in authored_keys & EXPLORER_TRACING_SHEETS & present.keys()
         if not present[key]["admission"]["materializable"]
     }
-    require_custody = (authored_keys - present.keys()) | tracing_ground_only | {text_carrier}
+    require_custody = (
+        (authored_keys - present.keys())
+        | tracing_ground_only
+        | {text_carrier}
+        | ECTOPLASM_BUCKETS
+    )
     missing_authored = [
         definitions[key] for key in sorted(require_custody) if key in definitions
     ]
@@ -1093,6 +1104,20 @@ def admit(
                 definition, present.get(key)
             )
         identity = definition["identity"]
+        if key in ECTOPLASM_BUCKETS:
+            # The captured buckets expire without a decay target. Check the
+            # same source deadline on first admission and on provider replay.
+            profile = authored_quest_item_custody.qualify(
+                root, definition, raw, terminal_expiry=True, _inputs=custody_inputs
+            )
+            if key in present:
+                record = present[key]
+                authored_quest_item_custody.reuse_existing(definition, record, bindings)
+                if record["semantics"]["temporal"] != profile["semantics"]["temporal"]:
+                    raise ValueError(f"DREAM_COURTS_BUCKET_EXPIRY_DRIFT:{key}")
+            else:
+                document["records"].append(profile)
+            continue
         if key == MOLTEN_GOLD:
             # The exchange starts the absolute deadline at mint, like the ice sample.
             node = next(item for item in source_items if item.get("id") == "12804")
