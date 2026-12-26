@@ -2,6 +2,35 @@
 use oteryn_gameplay_content::content::npc_catalogue::premium_services::PremiumNpcService;
 use oteryn_gameplay_content::content::npc_catalogue::rotem_valos::PROMOTION_SERVICE;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    phoenix: &'a str,
+    henricus: &'a str,
+    advancement: &'a str,
+    promotion: &'a str,
+    blessing: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    let source = include_str!("../../../../content/npcs/promotion-prompts.json");
+    assert!(source.trim_start().starts_with('{'));
+    let lines: Lines = serde_json::from_str(source).expect("invalid promotion-prompts text");
+    assert!(lines.blessing.contains("{}"));
+    assert_eq!(source.matches('{').count(), 2);
+    assert_eq!(source.matches('}').count(), 2);
+    lines
+});
+
+#[test]
+fn embedded_promotion_prompts_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
 pub fn select<'a>(text: &str, services: &'a [PremiumNpcService]) -> Option<&'a PremiumNpcService> {
     let text = text.trim_matches(' ');
     services.iter().find(|service| match service {
@@ -31,18 +60,13 @@ pub fn select<'a>(text: &str, services: &'a [PremiumNpcService]) -> Option<&'a P
 
 pub fn prompt(service: &PremiumNpcService) -> String {
     match service {
-        PremiumNpcService::PhoenixPreparation => "Do you want me to prepare you to receive the Spark of the Phoenix from Pydar?".into(),
-        PremiumNpcService::Henricus => "Do you want all five regular blessings at your current level price plus 10%? You must have completed The Inquisition Quest and hold none of these blessings.".into(),
+        PremiumNpcService::PhoenixPreparation => LINES.phoenix.into(),
+        PremiumNpcService::Henricus => LINES.henricus.into(),
         PremiumNpcService::Promotion { service } if service == PROMOTION_SERVICE => {
-            "Do you want to be promoted in your vocation for 20000 gold?".into()
+            LINES.advancement.into()
         }
-        PremiumNpcService::Promotion { .. } => {
-            "Do you want to be promoted for 20000 gold coins?".into()
-        }
-        PremiumNpcService::Blessing(blessing) => format!(
-            "Do you want to buy {} at the price for your current level?",
-            blessing.name
-        ),
+        PremiumNpcService::Promotion { .. } => LINES.promotion.into(),
+        PremiumNpcService::Blessing(blessing) => LINES.blessing.replace("{}", &blessing.name),
     }
 }
 
