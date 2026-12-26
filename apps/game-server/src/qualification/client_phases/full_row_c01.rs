@@ -136,6 +136,59 @@ impl ArmorObservation {
 /// Rats one mode may use up: a good first hit can kill one before it bites back.
 const MODE_TARGETS: usize = 8;
 
+/// The chase ended while other creatures held every way to the held one.
+const WAY_BLOCKED: &str = "step=chase observed=every-way-held-by-other-creatures";
+
+/// Whether a chase from `from` finds a tile next to `target` without stepping on `occupied`.
+/// The bounds are the server's: all eight directions, one floor, no protection zone, and at
+/// most `CHASE_SEARCH_DISTANCE` (12) tiles from the start.
+fn chase_way_open(
+    world: &BundleWorld,
+    from: TilePos,
+    target: TilePos,
+    occupied: &BTreeSet<TilePos>,
+) -> bool {
+    use oteryn_protocol_oteryn::world_spatial::StepDirection as Step;
+    if from.floor != target.floor {
+        return false;
+    }
+    let gap = |a: TilePos, b: TilePos| a.x.abs_diff(b.x).max(a.y.abs_diff(b.y));
+    let mut seen = BTreeSet::from([from]);
+    let mut open = vec![from];
+    while let Some(at) = open.pop() {
+        if gap(at, target) <= 1 {
+            return true;
+        }
+        for step in [
+            Step::North,
+            Step::East,
+            Step::South,
+            Step::West,
+            Step::NorthEast,
+            Step::SouthEast,
+            Step::SouthWest,
+            Step::NorthWest,
+        ] {
+            let Some(next) = destination(world, at, step) else {
+                continue;
+            };
+            // A stair or teleport lands elsewhere; a chase never takes one.
+            let path_tile = next.floor == from.floor
+                && gap(at, next) == 1
+                && gap(from, next) <= 12
+                && !occupied.contains(&next)
+                && world
+                    .base()
+                    .tile(next.x, next.y, next.floor)
+                    .is_some_and(|tile| !tile.protection_zone());
+            if path_tile && seen.insert(next) {
+                open.push(next);
+            }
+        }
+    }
+    false
+}
+
 /// The held creature left the view or shows no health.
 fn target_died(client: &DevClientSession, creature: EntityRef) -> bool {
     client.world_entities().is_none_or(|entities| {
@@ -288,7 +341,7 @@ async fn settle_hits(
     }
 }
 
-/// `None`: the creature died before the mode was proven, so the player needs another one.
+/// `None`: the creature died, or others held every way to it, before the mode was proven, so the player needs another one.
 /// The first value is the damage the creature dealt; zero when the armor blocked every bite.
 async fn mode_attack(
     client: &mut DevClientSession,
@@ -306,6 +359,9 @@ async fn mode_attack(
     let starting_hp = client.actor_vitals().ok_or("step=armor observed=no-vitals")?.health;
     let counted_from = tokio::time::Instant::now();
     let mut taken = 0_u64;
+    // One regenerated point can hide a one-point hit, so a shown hit also has to be seen as a drop.
+    let mut last_hp = starting_hp;
+    let mut fell = false;
     let EntityDetail::Actor { health_percent: mut before, .. } = client.world_entities()
         .and_then(|entities| entities.get(&creature)).ok_or("step=mode observed=target-vanished")?.detail
     else { return Err("step=mode observed=target-without-health".into()); };
@@ -351,6 +407,10 @@ async fn mode_attack(
             attacking = Some(tokio::time::Instant::now() + Duration::from_secs(5));
         }
         client.service_liveness(Duration::from_millis(50)).await?;
+        if let Some(vitals) = client.actor_vitals() {
+            fell |= vitals.health < last_hp;
+            last_hp = vitals.health;
+        }
         targeted |= client
             .session_mut()
             .combat_state()
@@ -415,19 +475,22 @@ async fn mode_attack(
             .actor_vitals()
             .ok_or("step=armor observed=post-vitals-absent")?
             .health;
+        fell |= ending_hp < last_hp;
+        last_hp = ending_hp;
         let elapsed_ms = counted_from.elapsed().as_millis();
         let regenerated = u32::try_from(
             elapsed_ms
                 / u128::from(oteryn_gameplay_progression::regeneration::FED_HEALTH_PERIOD_MS),
         )? + 1;
         let expected_hp = starting_hp.checked_sub(u32::try_from(taken)?);
-        if expected_hp
-            .is_some_and(|low| (low..=low.saturating_add(regenerated)).contains(&ending_hp))
+        if (taken == 0 || fell)
+            && expected_hp
+                .is_some_and(|low| (low..=low.saturating_add(regenerated)).contains(&ending_hp))
         {
             break;
         }
         if settled {
-            return Err(format!("step=armor observed=hp-{starting_hp}->{ending_hp}/shown-{taken}/elapsed-ms-{elapsed_ms} need=matching-observed-delta-plus-at-most-{regenerated}-regenerated").into());
+            return Err(format!("step=armor observed=hp-{starting_hp}->{ending_hp}/shown-{taken}/fell-{fell}/elapsed-ms-{elapsed_ms} need=matching-observed-delta-plus-at-most-{regenerated}-regenerated").into());
         }
         taken = taken.saturating_add(settle_hits(client, own, &mut armor_block).await?);
         settled = true;
@@ -436,6 +499,10 @@ async fn mode_attack(
     {
         // A STAND failure is a server step and counts whatever happened to the creature.
         if target_died(client, creature) && !error.to_string().starts_with("step=stand") {
+            return Ok(None);
+        }
+        if error.to_string().starts_with(WAY_BLOCKED) {
+            evidence(&format!("C01 {error}"));
             return Ok(None);
         }
         return Err(error);
@@ -498,6 +565,15 @@ async fn chase_or_stand(
             }
         }
         let target = at(client)?;
+        let now = tile(client.world_spatial().actor_position)?;
+        // Other creatures that hold every way to the target say nothing about CHASE, so the
+        // caller proves the mode on another creature. With a detour open, the chase is at fault.
+        if chase == ChaseMode::Chase
+            && chase_way_open(world, now, target, &BTreeSet::new())
+            && !chase_way_open(world, now, target, &visible_blocking_tiles(client))
+        {
+            return Err(format!("{WAY_BLOCKED} moved-{moved}-from-{left:?} player={now:?} target={target:?}").into());
+        }
         return match chase {
             ChaseMode::Stand if !moved => Ok(()),
             ChaseMode::Stand => Err(format!("step=stand observed=player-moved-from-{left:?} need=no-server-step").into()),
@@ -505,7 +581,7 @@ async fn chase_or_stand(
                 closed_in += 1;
                 continue;
             }
-            _ => Err(format!("step=chase observed=moved-{moved}-from-{left:?} target={target:?} closed-in={closed_in} need=server-steps-back-next-to-target").into()),
+            _ => Err(format!("step=chase observed=moved-{moved}-from-{left:?} player={now:?} target={target:?} closed-in={closed_in} need=server-steps-back-next-to-target").into()),
         };
     }
 }
@@ -569,11 +645,11 @@ async fn prove_modes(
                     break;
                 }
                 evidence(&format!(
-                    "C01 mode={name}-{suffix} target-died-before-proof"
+                    "C01 mode={name}-{suffix} target-lost-before-proof"
                 ));
             }
             let (incoming, blocked) = fought
-                .ok_or_else(|| format!("step={name}-{suffix} observed={MODE_TARGETS}-targets-died-before-proof need=both-damage-deltas"))?;
+                .ok_or_else(|| format!("step={name}-{suffix} observed={MODE_TARGETS}-targets-lost-before-proof need=both-damage-deltas"))?;
             dealt += u64::from(incoming);
             if blocked {
                 row.pass("armor-defence", "server-attributed-full-armor-block");
