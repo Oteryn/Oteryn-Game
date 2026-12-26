@@ -541,7 +541,7 @@ def test_package_tree_contract():
             )["record_count"],
             "NPC": 1296,
             "Dialogue": 859,
-            "Service.Trade": 342,  # 329 and the 13 gold shops only the client capture knows.
+            "Service.Trade": 345,  # 342 plus Coco, Jimbin and his beer variant.
             "Service.Travel": 59,
             "Service.Bank": 2,
             "Service.Promotion": 7,
@@ -606,7 +606,7 @@ def test_package_tree_contract():
         "index": "content/dialogues/definitions/index.json",
     }
     assert manifest["families"]["Service.Trade"] == {
-        "records": 342,  # 329 and the 13 gold shops only the client capture knows.
+        "records": 345,  # 342 plus Coco, Jimbin and his beer variant.
         "index": "content/services/trade/index.json",
     }
     assert manifest["families"]["Service.Travel"] == {

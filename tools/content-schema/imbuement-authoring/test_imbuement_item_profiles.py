@@ -30,10 +30,10 @@ class CrystalCaptureTests(unittest.TestCase):
 
             schema = "OTERYN_NATIVE_ITEM_PROFILES/v1"
             native_path = "content/items/definitions/base.json"
-            rows = [record(key) for key in range(12_637)]
+            rows = [record(key) for key in range(12_698)]
             base = write(native_path, {"schema": schema, "records": rows})
             updates = write("content/items/definitions/updates.json", {
-                "schema": "OTERYN_NATIVE_ITEM_UPDATES/v1", "records": [record(0), record(12_637)],
+                "schema": "OTERYN_NATIVE_ITEM_UPDATES/v1", "records": [record(0), record(12_698)],
                 "base_sha256": base["sha256"],
             })
             descriptor = {"path": native_path, "sha256": base["sha256"], "record_count": len(rows)}
@@ -41,16 +41,16 @@ class CrystalCaptureTests(unittest.TestCase):
             for path in ("content/manifest.json", "content/content.lock.json"):
                 write(path, {"spell_import": {"collections": {"Item": [descriptor]}}})
             with patch.object(profiles, "application_audit_rows", return_value={}):
-                for count in (12_639, 12_640):
+                for count in (12_700, 12_701):
                     supplement = write("content/items/definitions/starter.json", {
-                        "schema": schema, "records": [record(key) for key in range(12_638, count)],
+                        "schema": schema, "records": [record(key) for key in range(12_699, count)],
                     })
                     write(NATIVE_MANIFEST, {"item_profiles": base, "item_profile_updates": updates,
                                             "starting_loadout_item_profiles": supplement})
-                    if count == 12_639:
+                    if count == 12_700:
                         self.assertIn(native_path, profiles.application_outputs(root))
                     else:
-                        with self.assertRaisesRegex(ValueError, r"ITEM_PROFILE_RECORD_BOUND 12640 > 12639"):
+                        with self.assertRaisesRegex(ValueError, r"ITEM_PROFILE_RECORD_BOUND 12701 > 12700"):
                             profiles.application_outputs(root)
 
     def test_stage_crystal_checks_historical_facts_with_expanded_native_catalogue(self):

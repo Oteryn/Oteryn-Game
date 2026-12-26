@@ -4,7 +4,7 @@
   "quest": {
     "key": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
     "path": "content/quests/definitions/quests-00300-00351.json",
-    "sha256": "d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7"
+    "sha256": "9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd"
   },
   "sources": [
     "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231#Tides_Hint",

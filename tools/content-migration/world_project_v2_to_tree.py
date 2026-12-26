@@ -1643,7 +1643,7 @@ def convert_tree(stage) -> int:
     service_records = [
         row for row in declarations["records"] if row.get("kind") == "Service"
     ]
-    if len(service_records) != 420:
+    if len(service_records) != 423:
         raise RuntimeError(f"SERVICE_SOURCE_COUNT_MISMATCH:{len(service_records)}")
 
     service_shards: dict[str, list[str]] = {}

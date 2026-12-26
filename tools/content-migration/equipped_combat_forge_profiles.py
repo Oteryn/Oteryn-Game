@@ -38,6 +38,8 @@ def records(document):
 
 
 def global_combat(fact, capture):
+    from item_detail_source_facts import GLOBAL_WEAPON_RANGES
+
     stats = fact["stats"].copy()
     basic = capture.get(fact["id"], {}).get("basic", {})
     for name, label in [
@@ -53,6 +55,8 @@ def global_combat(fact, capture):
         observed = re.search(r"(\d+) fields?$", basic.get("Attack", ""))
         if observed:
             stats["range"] = int(observed[1])
+        if fact["id"] in GLOBAL_WEAPON_RANGES:
+            stats["range"] = GLOBAL_WEAPON_RANGES[fact["id"]]
     return stats
 
 

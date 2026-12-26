@@ -44,7 +44,7 @@ runtime_observation_revision = "obs.1"
 # Both equal [interpretation] below, where the rule for changing them is written.
 ruleset_revision = "<ACTIVE_RULESET_REVISION>"
 content_revision = "<ACTIVE_CONTENT_REVISION>"
-map_revision = "617741e92a345f24b752f5b3459c25a8ba057902ac592f6f3c5160a11714a85d"  # [world_bundle] enabled: the bare 64-hex bundle digest below (equals the pin digest)
+map_revision = "2cbd94d3d25f34ef12b39a8a08ec947813067aa9f7349e1abc561c87c2b3fb10"  # [world_bundle] enabled: the bare 64-hex bundle digest below (equals the pin digest)
 world_policy_revision = "wp.1"
 offer_revision = "offer.1"
 
@@ -56,7 +56,7 @@ offer_revision = "offer.1"
 # The file is the `world-bundle-*` artifact of the World bundle job, staged by the deploy workflow.
 enabled = true
 path = "<BASE>/world/world.otbundle"
-digest = "617741e92a345f24b752f5b3459c25a8ba057902ac592f6f3c5160a11714a85d"
+digest = "2cbd94d3d25f34ef12b39a8a08ec947813067aa9f7349e1abc561c87c2b3fb10"
 project_format_version = "OTERYN_WORLD_PROJECT_ROOT/v2"
 world_schema_version = "reference-schema-v1"
 content_revision = "cyclopedia-creatures-crystal-201189f-r1"

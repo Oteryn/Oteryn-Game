@@ -14,7 +14,6 @@ import json
 from itertools import chain
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE = Path('tools/content-migration/forge-item-profile-evidence.tsv')
 CORRECTIONS = Path('tools/content-migration/forge-item-profile-corrections.json')

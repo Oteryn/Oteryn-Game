@@ -5,14 +5,22 @@ body digests are frozen by EXPECTED_PARENT_ROWS_SHA256. A new canonical root
 alone cannot bless changed source semantics. Existing source caches are read
 only; no engine or tool installation is required.
 """
+import argparse
+import copy
+import hashlib
+import json
+import re
+import sys
 from pathlib import Path
-import argparse, copy, hashlib, json, re, sys
+
 import death_event_source as p
+
 ROOT=Path(__file__).resolve().parents[3]
 CORRECTIONS_ROOT=ROOT
 sys.path.insert(0,str(CORRECTIONS_ROOT/'tools/content-migration'))
 from creature_reference_corrections import install_native
-EXPECTED_PARENT_ROWS_SHA256='b1bf9c1bfd96546210bea8160636d8df97b3bfb0455d34418278a5efe86eaab2'
+
+EXPECTED_PARENT_ROWS_SHA256='338fa796202b23040bc1cb2590fc5ea335f8725d1cbd4f8498c167aae6c6f3ca'
 # At the captured Canary revision the two empty-registration parents name
 # the fresh bodies. The old native capture used their first decay successors.
 FRESH_ROOTTHING_BODIES = {
