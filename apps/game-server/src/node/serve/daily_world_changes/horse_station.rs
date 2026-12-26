@@ -63,7 +63,7 @@ impl Stable {
     }
 
     fn cells(&self) -> impl Iterator<Item = TilePos> {
-        (self.from.1..=self.to.1).flat_map(|y| {
+        (self.from.1..=self.to.1).flat_map(move |y| {
             (self.from.0..=self.to.0).map(move |x| TilePos {
                 x,
                 y,
