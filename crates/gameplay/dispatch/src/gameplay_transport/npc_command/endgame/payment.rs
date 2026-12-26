@@ -63,7 +63,7 @@ async fn prepare_with_domain(
         )
         .ok_or_else(rejected)?;
         let revision = index
-            .revision("oteryn:item.tibia.i2854")
+            .revision(ACCESS_PAYMENT.backpack)
             .ok_or_else(rejected)?;
         (
             gold,
@@ -71,7 +71,7 @@ async fn prepare_with_domain(
             crystal,
             crate::durability::item_mint::TypedDefinitionRef {
                 family: "Item".into(),
-                production_key: "oteryn:item.tibia.i2854".into(),
+                production_key: ACCESS_PAYMENT.backpack.into(),
                 revision_ref: revision.into(),
             },
         )
@@ -123,18 +123,37 @@ pub(super) fn reply(intent: &NpcTalkIntent, result: &QuestTransitionOutcome) -> 
         QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_) => {
             NpcTalkOutcome {
                 inventory_changed: true,
-                ..NpcConversations::bank_reply(
-                    intent,
-                    "The bargain has been made. You may enter the sacred blood.".into(),
-                )
+                ..NpcConversations::bank_reply(intent, ACCESS_PAYMENT.accepted.into())
             }
         }
-        QuestTransitionOutcome::Refused(_) => NpcConversations::bank_reply(
-            intent,
-            "You already have access, or do not have enough gold and room for the payment.".into(),
-        ),
+        QuestTransitionOutcome::Refused(_) => {
+            NpcConversations::bank_reply(intent, ACCESS_PAYMENT.refused.into())
+        }
         QuestTransitionOutcome::ObligationClosed => {
             NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AccessPayment<'a> {
+    backpack: &'a str,
+    accepted: &'a str,
+    refused: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ACCESS_PAYMENT: std::sync::LazyLock<AccessPayment<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../../content/npcs/blood-access.json"
+        ))
+        .expect("invalid blood-access content")
+    });
+
+#[test]
+fn loads_access_payment() {
+    assert!(!ACCESS_PAYMENT.accepted.is_empty());
 }

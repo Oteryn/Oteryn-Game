@@ -98,10 +98,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .is_sole_current_actor_on_cell(actor)
                         .unwrap_or(false))
             {
-                self.states.chat.push_quest_feedback(
-                    command.game_session_id,
-                    "Step inside the elevator to use it.",
-                );
+                self.states
+                    .chat
+                    .push_quest_feedback(command.game_session_id, WINCH.refusal);
                 return UseDisposition::Rejected;
             }
             let from = local(Position {
@@ -254,7 +253,8 @@ mod tests {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Winch {
+struct Winch<'a> {
+    refusal: &'a str,
     x: u16,
     y: u16,
     floors: [i8; 2],
@@ -262,7 +262,7 @@ struct Winch {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static WINCH: std::sync::LazyLock<Winch> = std::sync::LazyLock::new(|| {
+static WINCH: std::sync::LazyLock<Winch<'static>> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../../../../content/quests/rafzane-winch.json"
     ))

@@ -25,7 +25,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .finalize();
         let mut entropy = [0; 8];
         entropy.copy_from_slice(&digest[..8]);
-        let damage = crate::spell::uniform_draw(u64::from_be_bytes(entropy), 10, 30);
+        let damage = crate::spell::uniform_draw(
+            u64::from_be_bytes(entropy),
+            BLACKOUT.minimum_bite,
+            BLACKOUT.maximum_bite,
+        );
         let Ok(damage) = u32::try_from(damage) else {
             return UseDisposition::Rejected;
         };
@@ -41,9 +45,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Ok(position) = runtime.read_actor_position(actor)
             && let Some(position) = native(position.position())
         {
-            map.facts.emit_movement_effect(position, 3);
+            map.facts.emit_movement_effect(position, BLACKOUT.poff);
         }
-        for line in ["Grr.", "The bear is not amused by the disturbance."] {
+        for line in BLACKOUT.bear {
             self.states
                 .chat
                 .publish_quest_speech(runtime, actor, session, line);
@@ -157,13 +161,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         // Source addCondition is best effort; the committed failed sip still emits HITBYPOISON.
-        map.facts.emit_movement_effect(position, 17)
+        map.facts.emit_movement_effect(position, BLACKOUT.effect)
     }
 }
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Blackout<'a> {
+    minimum_bite: i64,
+    maximum_bite: i64,
+    bear: [&'a str; 2],
+    poff: u16,
+    effect: u16,
     outfit: &'a str,
     duration_ms: u32,
 }

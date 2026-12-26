@@ -207,10 +207,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.owner_now().get() / 1000,
             );
             if destination.is_none() {
-                self.states.chat.push_quest_feedback(
-                    session,
-                    "Defeat all four Lich Knights to break the ritual.",
-                );
+                self.states
+                    .chat
+                    .push_quest_feedback(session, PORTAL_BINDINGS.ritual);
             }
             destination.unwrap_or(origin.position())
         } else if zelos_legacy_exit
@@ -397,6 +396,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PortalBindings<'a> {
+    ritual: &'a str,
     pythius: (u16, u16, i8, u16),
     questpc7_grave_knight_passage_4: &'a str,
 }

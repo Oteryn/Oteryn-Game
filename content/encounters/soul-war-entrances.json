@@ -1,0 +1,68 @@
+{
+  "gates": [
+    [
+      [
+        33615,
+        31422,
+        10
+      ],
+      [
+        34009,
+        31014,
+        9
+      ]
+    ],
+    [
+      [
+        33618,
+        31422,
+        10
+      ],
+      [
+        33972,
+        31041,
+        11
+      ]
+    ],
+    [
+      [
+        33621,
+        31422,
+        10
+      ],
+      [
+        33894,
+        31019,
+        8
+      ]
+    ],
+    [
+      [
+        33624,
+        31422,
+        10
+      ],
+      [
+        33858,
+        31831,
+        3
+      ]
+    ],
+    [
+      [
+        33627,
+        31422,
+        10
+      ],
+      [
+        33887,
+        31188,
+        10
+      ]
+    ]
+  ],
+  "low_level": "You need level 250 to enter here.",
+  "denied": "Your soul does not yet resonate with the frequency required to enter here.",
+  "reward": "Defeat Goshnar's Megalomania before entering the reward room.",
+  "level": 250
+}

@@ -113,7 +113,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
                 self.states
                     .chat
-                    .push_quest_feedback(session, "The supply ship has arrived in Salgadora.");
+                    .push_quest_feedback(session, VOYAGE.arrival);
             }
         }
     }
@@ -229,6 +229,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Voyage<'a> {
+    arrival: &'a str,
     story: &'a str,
     storehouse: &'a str,
     departed_at: &'a str,

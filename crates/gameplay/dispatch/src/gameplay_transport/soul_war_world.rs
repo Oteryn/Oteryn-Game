@@ -170,13 +170,15 @@ async fn hunt_entry(
     let at = committed.position();
     let frame = context.source_frame();
     let entrance = match frame.source_position((at.x, at.y, at.floor)) {
-        Some([33615, 31422, 10]) => Entrance::Hunt([34009, 31014, 9]),
-        Some([33618, 31422, 10]) => Entrance::Hunt([33972, 31041, 11]),
-        Some([33621, 31422, 10]) => Entrance::Hunt([33894, 31019, 8]),
-        Some([33624, 31422, 10]) => Entrance::Hunt([33858, 31831, 3]),
-        Some([33627, 31422, 10]) => Entrance::Hunt([33887, 31188, 10]),
         Some(REWARD_GATE) if step.translated == committed => Entrance::Reward,
-        _ => return Ok(false),
+        Some(at) => {
+            let Some((_, destination)) = HUNT_GATES.gates.iter().find(|(source, _)| *source == at)
+            else {
+                return Ok(false);
+            };
+            Entrance::Hunt(*destination)
+        }
+        None => return Ok(false),
     };
     let reward = matches!(entrance, Entrance::Reward);
     // The relocation rides on the STEP acknowledgement while its receipt is live.
@@ -228,10 +230,10 @@ async fn hunt_entry(
     };
     let (message, destination) = match entrance {
         Entrance::Hunt(destination) => {
-            let message = if player.character_facts().level < 250 {
-                Some("You need level 250 to enter here.")
+            let message = if player.character_facts().level < HUNT_GATES.level {
+                Some(HUNT_GATES.low_level)
             } else if !state.access() {
-                Some("Your soul does not yet resonate with the frequency required to enter here.")
+                Some(HUNT_GATES.denied)
             } else {
                 None
             };
@@ -247,7 +249,7 @@ async fn hunt_entry(
         }
     };
     let reward_return = reward && destination.is_none();
-    let reward_message = "Defeat Goshnar's Megalomania before entering the reward room.";
+    let reward_message = HUNT_GATES.reward;
     let destination = if let Some(destination) = destination {
         let Some((x, y, floor)) = frame.physical_position(destination) else {
             return Ok(true);
@@ -340,4 +342,28 @@ async fn hunt_entry(
     }
     effect(destination);
     Ok(true)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HuntGates<'a> {
+    gates: [([i32; 3], [i32; 3]); 5],
+    low_level: &'a str,
+    denied: &'a str,
+    reward: &'a str,
+    level: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static HUNT_GATES: std::sync::LazyLock<HuntGates<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/soul-war-entrances.json"
+    ))
+    .expect("invalid soul-war-entrances content")
+});
+
+#[test]
+fn loads_hunt_gates() {
+    assert!(HUNT_GATES.gates.iter().all(|(from, to)| from != to));
 }

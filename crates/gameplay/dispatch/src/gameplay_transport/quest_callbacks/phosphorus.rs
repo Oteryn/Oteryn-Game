@@ -227,7 +227,7 @@ impl Trial {
                             .is_ok_and(|at| battle.admits(at.position()))
                 })
                 && self.rematches[index].spawn(runtime, map, cells, self.difficulty)
-                && self.level() >= 10
+                && self.level() >= TRIAL_RULES.mid_level
                 && battle == Battle::Phosphorus
             {
                 for at in [TRIAL_RULES.sentinel_west, TRIAL_RULES.sentinel_east] {
@@ -336,8 +336,8 @@ impl Trial {
         let final_active = self.rematches[Battle::Phosphorus.index()].actor.is_some()
             && !self.rematches[Battle::Phosphorus.index()].defeated;
         let extra = match (final_active, self.level()) {
-            (true, 15..) => 3,
-            (true, 10..) => 1,
+            (true, level) if level >= TRIAL_RULES.high_level => TRIAL_RULES.high_extra,
+            (true, level) if level >= TRIAL_RULES.mid_level => TRIAL_RULES.mid_extra,
             _ => 0,
         };
         let field_count = 1 + extra;
@@ -375,7 +375,7 @@ impl Trial {
             // Native client presentation bindings: CONST_ME_ENERGYAREA.
             map.facts.emit_movement_effect(tile, TRIAL_RULES.effect);
         }
-        if self.level() >= 15
+        if self.level() >= TRIAL_RULES.high_level
             && let Some(round) = self.rematches.iter().find(|round| {
                 !round.defeated
                     && round
@@ -438,7 +438,10 @@ impl Trial {
         }
         match self.phase {
             Phase::Exposed(until) => {
-                if self.level() >= 10 && now < until && self.next_protector <= now {
+                if self.level() >= TRIAL_RULES.mid_level
+                    && now < until
+                    && self.next_protector <= now
+                {
                     self.next_protector = now.saturating_add(TRIAL_RULES.rift_us);
                     self.spawn_add(
                         runtime,
@@ -508,7 +511,7 @@ impl Trial {
                     self.creatures
                         .retain(|actor| runtime.contains_live_creature(*actor));
                     self.creatures.push(*rival);
-                    if self.level() >= 10 {
+                    if self.level() >= TRIAL_RULES.mid_level {
                         self.spawn_add(runtime, map, cells, TRIAL_RULES.moonsilver_augur, retreat);
                     }
                 }
@@ -533,7 +536,7 @@ impl Trial {
         if now >= self.expires {
             return false;
         }
-        if self.level() >= 10
+        if self.level() >= TRIAL_RULES.mid_level
             && self.creatures.contains(&actor)
             && runtime
                 .borrow_combat_death()
@@ -631,7 +634,11 @@ fn publish_portal(map: &BundleMap, phase: &str, visible: bool) -> bool {
         name if name == AFTER_REMATCH[1] => TRIAL_RULES.mimar_tile,
         _ => return false,
     };
-    let position = TilePos { x, y, floor: -15 };
+    let position = TilePos {
+        x,
+        y,
+        floor: TRIAL_RULES.portal_floor,
+    };
     let Some(key) = placement_key(position, 1) else {
         return false;
     };
@@ -863,6 +870,11 @@ pub(in crate::gameplay_transport) fn root_contact(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TrialRules<'a> {
+    high_extra: usize,
+    mid_extra: usize,
+    high_level: u8,
+    mid_level: u8,
+    portal_floor: i8,
     retreat: &'a str,
     boss: &'a str,
     hall_floor: i16,

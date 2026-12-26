@@ -196,7 +196,7 @@ pub(super) async fn use_board(
 
 fn memorial_feedback(names: &[String]) -> String {
     if names.is_empty() {
-        return "The Golden Outfit memorial has no inscriptions yet.".into();
+        return EVENT_SOURCES.empty.into();
     }
     let mut line = format!(
         "Golden Outfit commissioners: {}",
@@ -226,6 +226,7 @@ pub(super) async fn stall_commit<F: std::future::Future>(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EventSources<'a> {
+    empty: &'a str,
     boards: [&'a str; 2],
     memorial: (u16, u16),
     quest: &'a str,

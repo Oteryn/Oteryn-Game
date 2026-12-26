@@ -82,5 +82,10 @@
     33879,
     32752
   ],
-  "curse_interval_ms": 2000
+  "curse_interval_ms": 2000,
+  "high_extra": 3,
+  "mid_extra": 1,
+  "high_level": 15,
+  "mid_level": 10,
+  "portal_floor": -15
 }

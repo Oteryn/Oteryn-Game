@@ -123,24 +123,43 @@ pub(super) fn supported(active: Option<&crate::content::ActiveGeneration>) -> bo
     let Some(index) = native.item_index() else {
         return false;
     };
-    ["oteryn:item.tibia.i3081", "oteryn:item.tibia.i6529"]
-        .iter()
-        .all(|key| {
-            let Some(revision) = index.revision(key) else {
-                return false;
-            };
-            facts(
-                native,
-                &TypedDefinitionRef {
-                    family: "Item".into(),
-                    production_key: (*key).into(),
-                    revision_ref: revision.into(),
-                },
-            )
-            .is_some()
-        })
+    TIMED_ADMISSION.required.iter().all(|key| {
+        let Some(revision) = index.revision(key) else {
+            return false;
+        };
+        facts(
+            native,
+            &TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: (*key).into(),
+                revision_ref: revision.into(),
+            },
+        )
+        .is_some()
+    })
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "timed_item_content_crystal_parity_tests.rs"]
 mod crystal_parity_tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TimedAdmission<'a> {
+    required: [&'a str; 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TIMED_ADMISSION: std::sync::LazyLock<TimedAdmission<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/timed-admission.json"
+        ))
+        .expect("invalid timed-admission content")
+    });
+
+#[test]
+fn loads_timed_admission() {
+    assert!(TIMED_ADMISSION.required[0] != TIMED_ADMISSION.required[1]);
+}

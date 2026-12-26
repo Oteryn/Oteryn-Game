@@ -7,5 +7,6 @@
     31518,
     31523
   ],
-  "quest": "oteryn:quest.golden_outfits_quest"
+  "quest": "oteryn:quest.golden_outfits_quest",
+  "empty": "The Golden Outfit memorial has no inscriptions yet."
 }

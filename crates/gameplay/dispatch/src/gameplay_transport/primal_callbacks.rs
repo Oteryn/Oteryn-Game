@@ -594,7 +594,7 @@ fn emit_pod_speech(
             runtime,
             actor,
             36,
-            "The primal pod explode and wild emerges from it.",
+            PRIMAL_ROOM.emerge,
         )
     {
         collision.map().facts.emit_movement_speech(speech);
@@ -923,7 +923,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 self.states.server_messages.send_current(
                     pending.session,
                     oteryn_protocol_oteryn::zones_nologout::ServerMessage::StatusText(
-                        "You stepped too late on the primal pod and it explodes.".into(),
+                        PRIMAL_ROOM.explode.into(),
                     ),
                 );
             }
@@ -1554,7 +1554,9 @@ fn primal_parent_registered(runtime: &ChannelRuntimeV1, boss: ExactActorRef) -> 
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PrimalRoom {
+struct PrimalRoom<'a> {
+    emerge: &'a str,
+    explode: &'a str,
     x: (i32, i32),
     y: (i32, i32),
     floor: i16,
@@ -1563,7 +1565,7 @@ struct PrimalRoom {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static PRIMAL_ROOM: std::sync::LazyLock<PrimalRoom> = std::sync::LazyLock::new(|| {
+static PRIMAL_ROOM: std::sync::LazyLock<PrimalRoom<'static>> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../../../content/encounters/primal-room.json"
     ))

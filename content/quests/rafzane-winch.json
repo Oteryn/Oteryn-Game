@@ -4,5 +4,6 @@
   "floors": [
     -6,
     -7
-  ]
+  ],
+  "refusal": "Step inside the elevator to use it."
 }

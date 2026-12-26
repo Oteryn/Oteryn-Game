@@ -18,5 +18,6 @@
   "gong_x": 34091,
   "gong_y": 32367,
   "gong_floor": 8,
-  "gong_radius": 7
+  "gong_radius": 7,
+  "arrival": "The supply ship has arrived in Salgadora."
 }

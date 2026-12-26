@@ -1,0 +1,16 @@
+{
+  "topics": [
+    "mission",
+    "orbs",
+    "energies",
+    "completed",
+    "yes"
+  ],
+  "help": [
+    "orbs",
+    "energies"
+  ],
+  "npc": "oteryn:npc.guardian_of_the_deep_seas",
+  "complete": "You have returned the three orb energies. The Fire-Feathered Sea Serpent's task is complete.",
+  "instructions": "Bring the darkness, life and light energies. The darkness orb needs one mind stone, the life orb one seacrest pearl, and the light orb a bottle of gloo. You keep the bottle."
+}
