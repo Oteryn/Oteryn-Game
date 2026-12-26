@@ -1,5 +1,8 @@
 //! Core part of `gameplay_transport::actor_spell`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+#[cfg(any(test, feature = "test-support"))]
+#[allow(clippy::expect_used)]
+pub mod test_runtime;
 pub mod activity_transfer;
 pub mod actor_conditions;
 pub mod actor_invisibility;

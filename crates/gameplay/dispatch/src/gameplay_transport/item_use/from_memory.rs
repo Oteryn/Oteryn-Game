@@ -17,6 +17,7 @@ use crate::gameplay_transport::channel_journal::{ChannelJournal, NotRecorded};
 use crate::gameplay_transport::item_view::{
     InventoryItems, SessionItemView, ViewItem, appearance_of, inventory_from_backpack,
 };
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::SAVED_BEFORE_COMMAND;
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, wire_slot};
 use oteryn_protocol_oteryn::world_object::PotionUtterance;
 use std::sync::{Mutex, PoisonError};
@@ -28,9 +29,6 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 pub(in crate::gameplay_transport) const PLANS: usize = 4;
 /// How long an action waits for the save of the actions before it. As one attempt of a save.
 pub(in crate::gameplay_transport) const SAVED_WITHIN: Duration = Duration::from_secs(5);
-/// The same for a command that needs the stored items. It leaves the command time of its own
-/// window (`COMMAND_HOLDER_WINDOW`), and a save that is due takes far less.
-pub(in crate::gameplay_transport) const SAVED_BEFORE_COMMAND: Duration = Duration::from_millis(600);
 /// How long the world bonuses of potions stand, and when they are too old to be used.
 const BONUS_FRESH: Duration = Duration::from_secs(30);
 const BONUS_LIMIT: Duration = Duration::from_secs(120);

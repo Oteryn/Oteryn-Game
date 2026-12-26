@@ -28,3 +28,10 @@ impl PlayerTradeContent for NativeItemWeights<'_> {
         Some((flag, pickupable))
     }
 }
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    /// Parks the resolver of an open exchange that finds the holder busy.
+    pub static STEP_TRADE_CHECKOUT_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
