@@ -132,16 +132,3 @@ pub(super) fn tick_owned(
         }
     }
 }
-
-pub(in crate::gameplay_transport) fn owns_final_curse(
-    states: &ChannelSpellStates,
-    runtime: &ChannelRuntimeV1,
-    issuer: ExactActorRef,
-) -> bool {
-    states.phosphorus_trial.lock().is_ok_and(|slot| {
-        slot.as_ref().is_some_and(|trial| {
-            trial.scope == runtime.encounter_owner_scope()
-                && trial.rematches[Battle::Phosphorus.index()].actor == Some(issuer)
-        })
-    })
-}

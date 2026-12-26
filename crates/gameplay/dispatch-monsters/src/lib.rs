@@ -9,7 +9,9 @@ pub mod gameplay_transport;
 
 use oteryn_gameplay_combat::ability;
 use oteryn_gameplay_combat::combat;
+use oteryn_gameplay_combat::creature_area_heal;
 use oteryn_gameplay_combat::creature_auto_attack;
+use oteryn_gameplay_combat::creature_chain_attack;
 use oteryn_gameplay_combat::player_lethal;
 use oteryn_gameplay_content::content;
 use oteryn_gameplay_durability::durability;
