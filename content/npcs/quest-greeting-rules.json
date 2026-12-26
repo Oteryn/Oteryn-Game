@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "oteryn:npc.a_sleeping_dragon": {
+      "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+      "stage": {
+        "Equal": 27
+      },
+      "variant": "dream"
+    },
+    "oteryn:npc.jack_springer": {
+      "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+      "stage": {
+        "AtLeast": 1
+      },
+      "variant": "started"
+    }
+  },
+  "arito": "oteryn:npc.arito",
+  "arito_stage": 2,
+  "excluded": "oteryn:npc.spectulus"
+}

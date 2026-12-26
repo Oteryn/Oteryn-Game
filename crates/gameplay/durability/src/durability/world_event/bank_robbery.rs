@@ -46,6 +46,7 @@ struct Roll {
 #[serde(deny_unknown_fields)]
 pub struct City {
     pub key: String,
+    bankers: Vec<String>,
     weight: u32,
     pub robber: String,
     pub cell: [u16; 3],
@@ -441,14 +442,24 @@ pub const BOARD_LINE: &str = "Several banks in major coastal towns are being rob
 pub const TOWNCRYER: &str = "oteryn:npc.towncryer";
 pub const TOWNCRYER_LINE: &str = "Hear ye! Hear ye! Stand and deliver!";
 
-pub fn banker_city(npc: &str) -> Option<&'static str> {
-    match npc {
-        "oteryn:npc.naji" | "oteryn:npc.suzy" => Some("thais"),
-        "oteryn:npc.eva" => Some("carlin"),
-        "oteryn:npc.rokyn" => Some("venore"),
-        "oteryn:npc.finarfin" => Some("ab_dendriel"),
-        _ => None,
+#[test]
+fn loads_bankers() -> Result<(), DurabilityError> {
+    for city in cities()? {
+        assert!(!city.bankers.is_empty());
+        for npc in &city.bankers {
+            assert_eq!(banker_city(npc), Some(city.key.as_str()));
+        }
     }
+    Ok(())
+}
+
+pub fn banker_city(npc: &str) -> Option<&'static str> {
+    let city = config()
+        .ok()?
+        .cities
+        .iter()
+        .find(|city| city.bankers.iter().any(|key| key == npc))?;
+    Some(&city.key)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

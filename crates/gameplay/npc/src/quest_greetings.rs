@@ -113,35 +113,83 @@ pub const CONDITIONAL_QUEST_TRACKS: [&str; 3] = [
     ARITO_TASK,
 ];
 
+#[derive(Deserialize)]
+enum Stage {
+    Equal(i64),
+    AtLeast(i64),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VariantRule {
+    track: String,
+    stage: Stage,
+    variant: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GreetingRules {
+    variants: BTreeMap<String, VariantRule>,
+    arito: String,
+    arito_stage: i64,
+    excluded: String,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static GREETING_RULES: std::sync::LazyLock<GreetingRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/npcs/quest-greeting-rules.json"
+    ))
+    .expect("invalid embedded GreetingRules")
+});
+
+#[test]
+fn loads_greeting_rules() {
+    assert!(
+        !GREETING_RULES.variants.is_empty()
+            && GREETING_RULES
+                .variants
+                .iter()
+                .all(
+                    |(npc, rule)| CONDITIONAL_QUEST_TRACKS.contains(&rule.track.as_str())
+                        && get(npc).is_some_and(|entry| entry.variants.contains_key(&rule.variant))
+                )
+    );
+}
+
 pub fn uses_quest_progress(npc: &str) -> bool {
-    matches!(
-        npc,
-        "oteryn:npc.a_sleeping_dragon" | "oteryn:npc.arito" | "oteryn:npc.jack_springer"
-    )
+    npc == GREETING_RULES.arito || GREETING_RULES.variants.contains_key(npc)
 }
 
 /// `None` cache is unreadable, not a new character. A readable copy with an
 /// absent track selects the source's default branch; neither guard treats -1 as started.
 pub fn select(npc: &str, tracks: Option<&BTreeMap<String, i64>>) -> Option<&'static str> {
-    if npc == "oteryn:npc.arito" {
-        return Some(if tracks?.get(ARITO_TASK) == Some(&2) {
-            "Thank god you are back!! Did you find....err...what we were talking about??"
-        } else {
-            ARITO_GREETING
-        });
+    if npc == GREETING_RULES.arito {
+        return Some(
+            if tracks?.get(ARITO_TASK) == Some(&GREETING_RULES.arito_stage) {
+                "Thank god you are back!! Did you find....err...what we were talking about??"
+            } else {
+                ARITO_GREETING
+            },
+        );
     }
     let source = get(npc)?;
-    let variant = match npc {
-        "oteryn:npc.a_sleeping_dragon" => {
-            (tracks?.get(CONDITIONAL_QUEST_TRACKS[0]).copied() == Some(27)).then_some("dream")
-        }
-        "oteryn:npc.jack_springer" => tracks?
-            .get(CONDITIONAL_QUEST_TRACKS[1])
-            .is_some_and(|value| *value >= 1)
-            .then_some("started"),
-        // Sea of Light is not a batch-2 track and grants no greeting authority here.
-        "oteryn:npc.spectulus" => return None,
-        _ => None,
+    // Sea of Light is not a batch-2 track and grants no greeting authority here.
+    if npc == GREETING_RULES.excluded {
+        return None;
+    }
+    let variant = if let Some(rule) = GREETING_RULES.variants.get(npc) {
+        tracks?
+            .get(&rule.track)
+            .is_some_and(|&value| match rule.stage {
+                Stage::Equal(stage) => value == stage,
+                Stage::AtLeast(stage) => value >= stage,
+            })
+            .then_some(rule.variant.as_str())
+    } else {
+        None
     };
     Some(match variant {
         Some(key) => source.variants.get(key)?.text.as_str(),
@@ -151,10 +199,10 @@ pub fn select(npc: &str, tracks: Option<&BTreeMap<String, i64>>) -> Option<&'sta
 
 /// The source distinguishes an explicit farewell from leaving the talk radius.
 pub fn walkaway(npc: &str) -> Option<&'static str> {
-    if npc == "oteryn:npc.arito" {
+    if npc == GREETING_RULES.arito {
         return Some(ARITO_FAREWELL);
     }
-    if npc == "oteryn:npc.spectulus" {
+    if npc == GREETING_RULES.excluded {
         return None;
     }
     Some(get(npc)?.walkaway.text.as_str())
