@@ -4,6 +4,68 @@
 //! `data-global/scripts/actions/other/mechanical_fishing.lua:348-372`, and
 //! `data/npclib/npc_system/modules.lua:243-245`;
 //! rust success is `data/scripts/actions/items/rust_remover.lua:104-107`.
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/achievements/action-counts.json"),
+    here_fishy_fishy: (Key,u32),
+    exquisite_taste: (Key,u32),
+    skin_deep: (Key,u32),
+    ashes_to_dust: (Key,u32),
+    ships_kobold: (Key,u32),
+    polisher: (Key,u32),
+    cold_as_ice: (Key,u32),
+    cookie_monster: (Key,u32),
+    happy_farmer: (Key,u32),
+    high_flyer: (Key,u32),
+    jinx: (Key,u32),
+    marble_madness: (Key,u32),
+    natural_sweetener: (Key,u32),
+    nothing_can_stop_me: (Key,u32),
+    gold_digger: (Key,u32),
+    the_undertaker: (Key,u32),
+    santas_lil_helper: (Key,u32),
+    slimer: (Key,u32),
+    steampunked: (Key,u32),
+    the_cakes_the_truth: (Key,u32),
+    interior_decorator: (Key,u32),
+    the_snowman: (Key,u32),
+    sweet_tooth: (Key,u32),
+);
+
+#[test]
+fn loads_action_counts() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../content/achievements/action-counts.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "here_fishy_fishy": PROFILE.here_fishy_fishy,
+            "exquisite_taste": PROFILE.exquisite_taste,
+            "skin_deep": PROFILE.skin_deep,
+            "ashes_to_dust": PROFILE.ashes_to_dust,
+            "ships_kobold": PROFILE.ships_kobold,
+            "polisher": PROFILE.polisher,
+            "cold_as_ice": PROFILE.cold_as_ice,
+            "cookie_monster": PROFILE.cookie_monster,
+            "happy_farmer": PROFILE.happy_farmer,
+            "high_flyer": PROFILE.high_flyer,
+            "jinx": PROFILE.jinx,
+            "marble_madness": PROFILE.marble_madness,
+            "natural_sweetener": PROFILE.natural_sweetener,
+            "nothing_can_stop_me": PROFILE.nothing_can_stop_me,
+            "gold_digger": PROFILE.gold_digger,
+            "the_undertaker": PROFILE.the_undertaker,
+            "santas_lil_helper": PROFILE.santas_lil_helper,
+            "slimer": PROFILE.slimer,
+            "steampunked": PROFILE.steampunked,
+            "the_cakes_the_truth": PROFILE.the_cakes_the_truth,
+            "interior_decorator": PROFILE.interior_decorator,
+            "the_snowman": PROFILE.the_snowman,
+            "sweet_tooth": PROFILE.sweet_tooth,
+        })
+    );
+    Ok(())
+}
+
 use crate::item_use_achievement::Counted;
 
 pub const CRAFT_SOURCE_KIND: &str = "oteryn:item-craft";
@@ -12,28 +74,28 @@ pub const TRAVEL_SOURCE_KIND: &str = "oteryn:npc-travel";
 pub const TRANSFORM_SOURCE_KIND: &str = "oteryn:consume-transform";
 
 pub const HERE_FISHY_FISHY: Counted = Counted {
-    key: "oteryn:achievement/here_fishy_fishy",
-    total: 250,
+    key: PROFILE.here_fishy_fishy.0,
+    total: PROFILE.here_fishy_fishy.1,
 };
 pub const EXQUISITE_TASTE: Counted = Counted {
-    key: "oteryn:achievement/exquisite_taste",
-    total: 250,
+    key: PROFILE.exquisite_taste.0,
+    total: PROFILE.exquisite_taste.1,
 };
 pub const SKIN_DEEP: Counted = Counted {
-    key: "oteryn:achievement/skin_deep",
-    total: 500,
+    key: PROFILE.skin_deep.0,
+    total: PROFILE.skin_deep.1,
 };
 pub const ASHES_TO_DUST: Counted = Counted {
-    key: "oteryn:achievement/ashes_to_dust",
-    total: 500,
+    key: PROFILE.ashes_to_dust.0,
+    total: PROFILE.ashes_to_dust.1,
 };
 pub const SHIPS_KOBOLD: Counted = Counted {
-    key: "oteryn:achievement/ship_s_kobold",
-    total: 1250,
+    key: PROFILE.ships_kobold.0,
+    total: PROFILE.ships_kobold.1,
 };
 pub const POLISHER: Counted = Counted {
-    key: "oteryn:achievement/polisher",
-    total: 1000,
+    key: PROFILE.polisher.0,
+    total: PROFILE.polisher.1,
 };
 
 /// Only a committed oven recipe counts. TibiaWiki achievement pages
@@ -45,79 +107,79 @@ pub fn baking(recipe: &str) -> Option<Counted> {
     match dough {
         "6276" => Some(THE_CAKES_THE_TRUTH),
         "8018" => Some(Counted {
-            key: "oteryn:achievement/sweet_tooth",
-            total: 10,
+            key: PROFILE.sweet_tooth.0,
+            total: PROFILE.sweet_tooth.1,
         }),
         _ => None,
     }
 }
 
 pub const COLD_AS_ICE: Counted = Counted {
-    key: "oteryn:achievement/cold_as_ice",
-    total: 10,
+    key: PROFILE.cold_as_ice.0,
+    total: PROFILE.cold_as_ice.1,
 };
 pub const COOKIE_MONSTER: Counted = Counted {
-    key: "oteryn:achievement/cookie_monster",
-    total: 20,
+    key: PROFILE.cookie_monster.0,
+    total: PROFILE.cookie_monster.1,
 };
 pub const HAPPY_FARMER: Counted = Counted {
-    key: "oteryn:achievement/happy_farmer",
-    total: 200,
+    key: PROFILE.happy_farmer.0,
+    total: PROFILE.happy_farmer.1,
 };
 pub const HIGH_FLYER: Counted = Counted {
-    key: "oteryn:achievement/high_flyer",
-    total: 1000,
+    key: PROFILE.high_flyer.0,
+    total: PROFILE.high_flyer.1,
 };
 pub const JINX: Counted = Counted {
-    key: "oteryn:achievement/jinx",
-    total: 500,
+    key: PROFILE.jinx.0,
+    total: PROFILE.jinx.1,
 };
 pub const MARBLE_MADNESS: Counted = Counted {
-    key: "oteryn:achievement/marble_madness",
-    total: 5,
+    key: PROFILE.marble_madness.0,
+    total: PROFILE.marble_madness.1,
 };
 pub const NATURAL_SWEETENER: Counted = Counted {
-    key: "oteryn:achievement/natural_sweetener",
-    total: 50,
+    key: PROFILE.natural_sweetener.0,
+    total: PROFILE.natural_sweetener.1,
 };
 pub const NOTHING_CAN_STOP_ME: Counted = Counted {
-    key: "oteryn:achievement/nothing_can_stop_me",
-    total: 100,
+    key: PROFILE.nothing_can_stop_me.0,
+    total: PROFILE.nothing_can_stop_me.1,
 };
 /// Crystal data-global/scripts/lib/register_actions.lua:432.
 pub const GOLD_DIGGER: Counted = Counted {
-    key: "oteryn:achievement/gold_digger",
-    total: 100,
+    key: PROFILE.gold_digger.0,
+    total: PROFILE.gold_digger.1,
 };
 /// Crystal data-global/scripts/lib/register_actions.lua:420.
 pub const THE_UNDERTAKER: Counted = Counted {
-    key: "oteryn:achievement/the_undertaker",
-    total: 500,
+    key: PROFILE.the_undertaker.0,
+    total: PROFILE.the_undertaker.1,
 };
 pub const SANTAS_LIL_HELPER: Counted = Counted {
-    key: "oteryn:achievement/santa_s_li_l_helper",
-    total: 25,
+    key: PROFILE.santas_lil_helper.0,
+    total: PROFILE.santas_lil_helper.1,
 };
 /// TibiaWiki BR, Their Master's Voice World Change, rev 404835.
 pub const SLIMER: Counted = Counted {
-    key: "oteryn:achievement/slimer",
-    total: 500,
+    key: PROFILE.slimer.0,
+    total: PROFILE.slimer.1,
 };
 pub const STEAMPUNKED: Counted = Counted {
-    key: "oteryn:achievement/steampunked",
-    total: 100,
+    key: PROFILE.steampunked.0,
+    total: PROFILE.steampunked.1,
 };
 pub const THE_CAKES_THE_TRUTH: Counted = Counted {
-    key: "oteryn:achievement/the_cake_s_the_truth",
-    total: 30,
+    key: PROFILE.the_cakes_the_truth.0,
+    total: PROFILE.the_cakes_the_truth.1,
 };
 pub const INTERIOR_DECORATOR: Counted = Counted {
-    key: "oteryn:achievement/interior_decorator",
-    total: 1000,
+    key: PROFILE.interior_decorator.0,
+    total: PROFILE.interior_decorator.1,
 };
 pub const THE_SNOWMAN: Counted = Counted {
-    key: "oteryn:achievement/the_snowman",
-    total: 100,
+    key: PROFILE.the_snowman.0,
+    total: PROFILE.the_snowman.1,
 };
 
 /// TibiaWiki page 62638, revision 753138: every colour of opened Christmas Bundle counts once.
