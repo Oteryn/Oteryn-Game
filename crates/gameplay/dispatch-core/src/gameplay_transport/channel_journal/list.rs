@@ -16,68 +16,107 @@
 //! and with no older entry that waits. So of two entries that share something the later one is
 //! sent when the earlier one is committed, or with it, and it does not matter which of the saves
 //! ends first.
-use super::held::{Held, HeldCorpses};
+
+use super::Change;
+use super::Corpses;
+use super::Ended;
+use super::Figures;
+use super::Kinds;
+use super::NotRecorded;
+use super::Play;
+use super::SavedCredits;
+use super::Timing;
+use super::held::Held;
+use super::held::HeldCorpses;
 use super::saver::SavedAll;
-use super::{Change, Corpses, Ended, Figures, Kinds, NotRecorded, Play, SavedCredits, Timing};
 use crate::domain::CharacterId;
-use crate::durability::channel_batch::{
-    ChannelBatch, ChannelBatchId, ChannelSave, CharacterSave, ExperienceGroup, ExperiencePoint,
-    ExperienceRules, KillFacts, LastSaves, MAX_BATCH_CHARACTERS, MAX_BATCH_KILLS, SAVE_STREAMS,
-    SaveOutcome, SaveRefusal, SaveRefusalReason, SaveSession, SavedTraining, ShorterSaves,
-};
+use crate::durability::channel_batch::ChannelBatch;
+use crate::durability::channel_batch::ChannelBatchId;
+use crate::durability::channel_batch::ChannelSave;
+use crate::durability::channel_batch::CharacterSave;
+use crate::durability::channel_batch::ExperienceGroup;
+use crate::durability::channel_batch::ExperiencePoint;
+use crate::durability::channel_batch::ExperienceRules;
+use crate::durability::channel_batch::KillFacts;
+use crate::durability::channel_batch::LastSaves;
+use crate::durability::channel_batch::MAX_BATCH_CHARACTERS;
+use crate::durability::channel_batch::MAX_BATCH_KILLS;
+use crate::durability::channel_batch::SAVE_STREAMS;
+use crate::durability::channel_batch::SaveOutcome;
+use crate::durability::channel_batch::SaveRefusal;
+use crate::durability::channel_batch::SaveRefusalReason;
+use crate::durability::channel_batch::SaveSession;
+use crate::durability::channel_batch::SavedTraining;
+use crate::durability::channel_batch::ShorterSaves;
 use crate::durability::character_progression::ExperienceRewardOccurrence;
 use crate::durability::experience_gate::Hold;
 use crate::durability::item_loop_move::LoopGroundItem;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_mint::queued::CorpseStage;
-use crate::durability::item_queue::{GroupKeys, NewCorpse, QueuedItem};
+use crate::durability::item_queue::GroupKeys;
+use crate::durability::item_queue::NewCorpse;
+use crate::durability::item_queue::QueuedItem;
 use crate::durability::item_transfer::CORPSE_EXCLUSIVE_WINDOW_MS;
 use crate::durability::item_transfer::queued::CorpseCopy;
 use crate::durability::item_use::ItemUseInventory;
-use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use crate::foundation::GameSessionId;
+use crate::foundation::RuntimeScopeRefV1;
+use crate::foundation::ScopeOwnershipGeneration;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
 
 /// The most entries of one save. A longer list is saved in several.
 pub(super) const MAX_RUN: usize = 512;
+
 /// So many waiting entries are looked at for one save.
 const MAX_LOOK: usize = 4 * MAX_RUN;
+
 /// The most entries that may wait. The clock stops play long before; this bounds the memory.
 pub(super) const MAX_WAITING: usize = 20_000;
+
 /// So many sends of one save without a result, and its item actions are sent in smaller groups.
 const SLOW_SENDS: u8 = 3;
+
 /// The most stored or unsaved corpses whose content is known: as many as the store may hold in one
 /// Channel. The oldest one goes first and is read again when somebody opens it.
 const MAX_CORPSES: usize = 8_192;
+
 /// The most corpses that lie in memory alone: 500 players kill about 150 monsters a second, and a
 /// body lies for up to some minutes. The runtime shows as many. A kill beyond that is stored at
 /// once, so no body on the screen goes for it.
 const MAX_HELD: usize = 32_768;
+
 /// So many corpses may be stored in the scope, unsaved ones included, when a touched one takes its
 /// place there. The other 1,024 up to the limit of the store are for the writers that commit by
 /// themselves.
-pub(super) const MOST_STORED_CORPSES: usize =
+pub const MOST_STORED_CORPSES: usize =
     crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE - 1_024;
+
 /// So many may be stored when a session that ends leaves its bodies: nobody could take from them
 /// otherwise, so they may use half of the places kept for the other writers.
 const MOST_CORPSES_WHEN_LEFT: usize =
     crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE - 512;
+
 /// So many unsaved corpses may wait when a session that ends adds the bodies that it leaves. A MINT
 /// takes a few milliseconds, so these are saved long before the clock of the list stops play. When a
 /// whole Channel leaves at once, the others end after them.
 const MOST_LEFT_CORPSES: usize = 512;
+
 /// So many bodies go into the last saves of a planned stop, the newest first: the time of a stop is
 /// short, and the oldest ones are nearly over.
 const MOST_CORPSES_AT_STOP: usize = 2_048;
+
 /// So long no loot is answered from memory after a writer of all corpses had to wait for some.
 /// Without it a Channel full of looters could keep that writer out for ever.
 const LOOT_PAUSE: Duration = Duration::from_secs(1);
 
 /// One thing that happened, with every Character it touches.
 #[derive(Debug, Clone)]
-pub(super) struct Entry {
+pub struct Entry {
     number: u64,
     /// When the oldest value in this entry was shown to a player.
     born: Instant,
@@ -87,7 +126,7 @@ pub(super) struct Entry {
 
 /// What an entry depends on, and what depends on it.
 #[derive(Default)]
-struct Touched {
+pub struct Touched {
     characters: BTreeSet<CharacterId>,
     /// Item instances. A container is one too.
     items: BTreeSet<[u8; 16]>,
@@ -176,7 +215,7 @@ impl Touched {
 
 /// What one save takes so far.
 #[derive(Default)]
-struct Picked {
+pub struct Picked {
     /// The first entry that is not free in this decides it, see [`Entry::under_lane`].
     under_lane: Option<bool>,
     characters: BTreeSet<CharacterId>,
@@ -217,7 +256,7 @@ impl Picked {
 
 /// How much of a Character stands still.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Freeze {
+pub enum Freeze {
     /// A commit-first action. HP, conditions and position go on; no action decides from them.
     Values,
     /// The session ends. Nothing of it may enter the list any more.
@@ -226,7 +265,7 @@ pub(super) enum Freeze {
 
 /// What the unsaved entries of a Character agree on.
 #[derive(Debug, Clone, Copy)]
-struct Tail {
+pub struct Tail {
     session: SaveSession,
     /// The newest entry that touches the Character.
     number: u64,
@@ -236,14 +275,14 @@ struct Tail {
 /// The last session of a Character. It outlives its entries, so that a late value of an older
 /// session never stands beside the play of the new one.
 #[derive(Debug, Clone, Copy)]
-struct Newest {
+pub struct Newest {
     session: SaveSession,
     /// It was released, or its play went back.
     ended: bool,
 }
 
 /// The carried items of a Character as its last recorded action left them.
-struct Carried {
+pub struct Carried {
     session: SaveSession,
     inventory: Arc<ItemUseInventory>,
     /// The most that all of `inventory` may weigh. Read only when something is looted.
@@ -251,7 +290,7 @@ struct Carried {
 }
 
 /// What a corpse on the Ground holds, unsaved loot included. One copy for all players.
-struct KnownCorpse {
+pub struct KnownCorpse {
     copy: Arc<CorpseCopy>,
     /// From then on everybody may loot it. For a corpse that is saved at once the store counts the
     /// time of the owner from the save, so nobody knows it before.
@@ -273,7 +312,7 @@ pub struct AgedCorpses {
 }
 
 /// One writer of the server at work, see [`List::begin_carried_write`].
-struct ServerWrite {
+pub struct ServerWrite {
     number: u64,
     game_session: GameSessionId,
     /// Nothing is planned from the carried items meanwhile. They wait in `kept`.
@@ -282,7 +321,7 @@ struct ServerWrite {
 }
 
 /// A save on its way. A resend passes the same save again. No two of them share an owner.
-struct Flight {
+pub struct Flight {
     entries: Arc<Vec<Entry>>,
     save: ChannelSave,
     /// The refusal of this save was answered with one repeat already.
@@ -296,7 +335,7 @@ struct Flight {
 
 /// Where the refused entry is, as far as that is known.
 #[derive(Debug, Clone, Copy)]
-enum Suspect {
+pub enum Suspect {
     /// This item action. Everything before it goes out first, then it stands alone.
     Item(u64),
     /// Any entry up to this one. Halves follow, and no item action shares a save.
@@ -305,7 +344,7 @@ enum Suspect {
 
 /// What the answer to a save changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Settled {
+pub enum Settled {
     Saved {
         entries: usize,
         characters: usize,
@@ -340,7 +379,7 @@ fn prefix(entries: &[Entry], items: usize) -> usize {
 }
 
 /// A run of entries with the plain ones folded: one value for each Character.
-struct Folded {
+pub struct Folded {
     characters: Vec<CharacterSave>,
     kills: Vec<KillFacts>,
     items: Vec<Arc<QueuedItem>>,
@@ -408,7 +447,7 @@ fn fold<'e>(
 /// The entries of one save, for the case that it has to end early. Only then they are folded
 /// again. Number and identities are those of the whole save, because only one of the two is ever
 /// committed.
-struct Prefixes {
+pub struct Prefixes {
     entries: Arc<Vec<Entry>>,
     whole: ChannelSave,
 }
@@ -449,7 +488,7 @@ impl ShorterSaves for Prefixes {
     }
 }
 
-pub(super) struct List {
+pub struct List {
     scope: RuntimeScopeRefV1,
     generation: ScopeOwnershipGeneration,
     rules: Option<Arc<dyn ExperienceRules>>,
@@ -523,7 +562,7 @@ pub(super) struct List {
 }
 
 impl List {
-    pub(super) fn new(
+    pub fn new(
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
         rules: Option<Arc<dyn ExperienceRules>>,
@@ -581,7 +620,7 @@ impl List {
         self.saved_batch = saved_batch;
     }
 
-    pub(super) fn take_figures(&mut self, now: Instant) -> Figures {
+    pub fn take_figures(&mut self, now: Instant) -> Figures {
         let mut figures = std::mem::replace(&mut self.figures, Figures::new(now));
         figures.oldest = self
             .oldest
@@ -589,12 +628,12 @@ impl List {
         figures
     }
 
-    pub(super) const fn scope(&self) -> (RuntimeScopeRefV1, ScopeOwnershipGeneration) {
+    pub const fn scope(&self) -> (RuntimeScopeRefV1, ScopeOwnershipGeneration) {
         (self.scope, self.generation)
     }
 
     /// Add one change of these sessions. Nothing is added unless all of them may go on.
-    pub(super) fn push(
+    pub fn push(
         &mut self,
         sessions: Vec<SaveSession>,
         change: Change,
@@ -748,7 +787,7 @@ impl List {
         Ok(())
     }
 
-    pub(super) fn rules_like(
+    pub fn rules_like(
         &mut self,
         offered: &Arc<dyn ExperienceRules>,
     ) -> Option<Arc<dyn ExperienceRules>> {
@@ -760,7 +799,7 @@ impl List {
         .then(|| Arc::clone(known))
     }
 
-    pub(super) fn award(
+    pub fn award(
         &self,
         from: ExperiencePoint,
         amount: i64,
@@ -779,7 +818,7 @@ impl List {
             .chain(&self.waiting)
     }
 
-    pub(super) fn unsaved(&self) -> usize {
+    pub fn unsaved(&self) -> usize {
         let sent = self.flights.iter().map(|flight| flight.entries.len());
         self.waiting.len() + sent.sum::<usize>()
     }
@@ -808,7 +847,7 @@ impl List {
         }
     }
 
-    pub(super) fn save_early(&mut self) {
+    pub fn save_early(&mut self) {
         self.early = true;
     }
 
@@ -837,7 +876,7 @@ impl List {
 
     /// The clock ticked: what waits now is saved in one go, however many saves it takes. Entries
     /// that come meanwhile wait for the next round.
-    pub(super) const fn begin_round(&mut self) {
+    pub const fn begin_round(&mut self) {
         self.early = false;
         self.round = self.next - 1;
     }
@@ -913,7 +952,7 @@ impl List {
     }
 
     /// Whether the present round has entries left.
-    pub(super) const fn in_round(&self) -> bool {
+    pub const fn in_round(&self) -> bool {
         !self.lost && self.settled < self.round
     }
 
@@ -931,7 +970,7 @@ impl List {
     }
 
     /// How play may go on. The clock is the age of the oldest thing that is not saved.
-    pub(super) fn play(&mut self, now: Instant) -> Play {
+    pub fn play(&mut self, now: Instant) -> Play {
         let age = self.oldest.map_or(std::time::Duration::ZERO, |born| {
             now.saturating_duration_since(born)
         });
@@ -959,7 +998,7 @@ impl List {
     }
 
     /// A new session may enter: no brake and fewer than three dropped entries in ten minutes.
-    pub(super) fn accepts_sessions(&mut self, now: Instant) -> bool {
+    pub fn accepts_sessions(&mut self, now: Instant) -> bool {
         while self
             .drops
             .front()
@@ -1019,7 +1058,7 @@ impl List {
     }
 
     /// The last unsaved entry that touches any of these, or 0.
-    pub(super) fn last_touching(&self, parties: &[SaveSession], items: &[[u8; 16]]) -> u64 {
+    pub fn last_touching(&self, parties: &[SaveSession], items: &[[u8; 16]]) -> u64 {
         let touched = Touched::by(parties, items);
         self.entries()
             .filter(|entry| entry.touches(&touched))
@@ -1051,7 +1090,7 @@ impl List {
         }
     }
 
-    pub(super) fn forget_carried(&mut self, character: CharacterId) {
+    pub fn forget_carried(&mut self, character: CharacterId) {
         self.carried.remove(&character);
         self.reading.remove(&character);
         for write in &mut self.writing {
@@ -1203,7 +1242,7 @@ impl List {
     }
 
     /// The session named `game_session`, unless its play is over.
-    pub(super) fn session_of(&self, game_session: GameSessionId) -> Option<SaveSession> {
+    pub fn session_of(&self, game_session: GameSessionId) -> Option<SaveSession> {
         let recorded = self.newest.values().map(|newest| newest.session);
         let carried = self.carried.values();
         let kept = self.writing.iter().filter_map(|write| write.kept.as_ref());
@@ -1214,7 +1253,7 @@ impl List {
     }
 
     /// What `session` carries, if memory knows it.
-    pub(super) fn carried(&self, session: SaveSession) -> Option<Arc<ItemUseInventory>> {
+    pub fn carried(&self, session: SaveSession) -> Option<Arc<ItemUseInventory>> {
         self.carried
             .get(&session.character)
             .filter(|carried| carried.session == session && !self.is_ended(session))
@@ -1223,7 +1262,7 @@ impl List {
 
     /// Before a read of the stored carried items. `None` while the store is behind memory, or
     /// while a commit-first action or a writer of the server may change them.
-    pub(super) fn begin_carried_read(&mut self, session: SaveSession) -> Option<u64> {
+    pub fn begin_carried_read(&mut self, session: SaveSession) -> Option<u64> {
         let character = session.character;
         if self.is_ended(session)
             || self.frozen.contains_key(&character)
@@ -1244,7 +1283,7 @@ impl List {
     }
 
     /// Keep what that read found, unless something forgot the carried items since it began.
-    pub(super) fn keep_carried(
+    pub fn keep_carried(
         &mut self,
         session: SaveSession,
         read: u64,
@@ -1268,10 +1307,7 @@ impl List {
     }
 
     /// What `session` carries and the most that it may weigh, if memory knows both.
-    pub(super) fn carried_with_limit(
-        &self,
-        session: SaveSession,
-    ) -> Option<(Arc<ItemUseInventory>, u64)> {
+    pub fn carried_with_limit(&self, session: SaveSession) -> Option<(Arc<ItemUseInventory>, u64)> {
         let inventory = self.carried(session)?;
         let limit = self.carried.get(&session.character)?.limit?;
         Some((inventory, limit))
@@ -1317,7 +1353,7 @@ impl List {
     }
 
     /// A command of `game_session` may write its stored items until [`Self::end_command`].
-    pub(super) fn begin_command(&mut self, game_session: GameSessionId) {
+    pub fn begin_command(&mut self, game_session: GameSessionId) {
         self.commanded.insert(game_session);
     }
 
@@ -1326,7 +1362,7 @@ impl List {
     }
 
     /// Whether a command had begun.
-    pub(super) fn end_command(&mut self, game_session: GameSessionId) -> bool {
+    pub fn end_command(&mut self, game_session: GameSessionId) -> bool {
         self.commanded.remove(&game_session)
     }
 
@@ -1404,7 +1440,7 @@ impl List {
     }
 
     /// What the corpse holds, if memory knows it.
-    pub(super) fn corpse(&self, corpse: [u8; 16]) -> Option<Arc<CorpseCopy>> {
+    pub fn corpse(&self, corpse: [u8; 16]) -> Option<Arc<CorpseCopy>> {
         self.corpses
             .get(&corpse)
             .map(|known| Arc::clone(&known.copy))
@@ -1421,13 +1457,13 @@ impl List {
     }
 
     /// Whether loot may be answered from memory now.
-    pub(super) fn may_loot(&self, now: Instant) -> bool {
+    pub fn may_loot(&self, now: Instant) -> bool {
         self.loot_paused.is_none_or(|until| until <= now)
     }
 
     /// Before a read of a stored corpse. `None` while unsaved loot is from it, or while a writer
     /// outside this list may change any corpse: that one need not know in which corpse its item is.
-    pub(super) fn begin_corpse_read(&mut self, corpse: [u8; 16]) -> Option<u64> {
+    pub fn begin_corpse_read(&mut self, corpse: [u8; 16]) -> Option<u64> {
         if self.corpse_writes > 0 || self.is_held(corpse) || self.last_touching(&[], &[corpse]) > 0
         {
             return None;
@@ -1438,7 +1474,7 @@ impl List {
     }
 
     /// Keep what that read found, unless a writer or loot came between.
-    pub(super) fn keep_corpse(&mut self, read: u64, copy: Arc<CorpseCopy>, free: Instant) -> bool {
+    pub fn keep_corpse(&mut self, read: u64, copy: Arc<CorpseCopy>, free: Instant) -> bool {
         let id = copy.corpse;
         if self.corpse_reads.get(&id) != Some(&read) || self.lost {
             return false;
@@ -1499,7 +1535,7 @@ impl List {
     /// Show the corpse of a kill that decays by its time alone. It lies in memory and costs the
     /// store nothing until somebody touches it. `stored`: the corpses of the scope in the store,
     /// as the caller has just read them. Everybody may loot it when the time of its owner is over.
-    pub(super) fn hold_kill_corpse(
+    pub fn hold_kill_corpse(
         &mut self,
         item: QueuedItem,
         stages: Arc<[CorpseStage]>,
@@ -1603,7 +1639,7 @@ impl List {
 
     /// Whether `corpse` lies in memory alone and the session that could save it is over. It is
     /// shown until its time is over, and nobody can take from it.
-    pub(super) fn is_left_behind(&self, corpse: [u8; 16]) -> bool {
+    pub fn is_left_behind(&self, corpse: [u8; 16]) -> bool {
         self.held
             .get(corpse)
             .is_some_and(|held| self.is_ended(held.item.session))
@@ -1626,13 +1662,13 @@ impl List {
     }
 
     /// How many corpses lie on `cell` in memory alone.
-    pub(super) fn held_on_cell(&self, cell: &[u8]) -> usize {
+    pub fn held_on_cell(&self, cell: &[u8]) -> usize {
         self.held.count_on_cell(cell)
     }
 
     /// The corpses that lie in memory alone.
     #[cfg(any(test, feature = "test-support"))]
-    pub(super) fn held_corpses(&self) -> Vec<Arc<NewCorpse>> {
+    pub fn held_corpses(&self) -> Vec<Arc<NewCorpse>> {
         let mut corpses: Vec<_> = self
             .held
             .newest_first()
@@ -1644,7 +1680,7 @@ impl List {
 
     /// Every corpse that players see and the store does not have. This walks all of them, so only
     /// the comparison with the whole stored Ground asks for it.
-    pub(super) fn corpses_in_memory(&self) -> Vec<[u8; 16]> {
+    pub fn corpses_in_memory(&self) -> Vec<[u8; 16]> {
         let unsaved = self.entries().filter_map(Entry::corpse);
         unsaved
             .map(|corpse| corpse.copy.corpse)
@@ -1658,13 +1694,13 @@ impl List {
     }
 
     /// How many bodies the functions of the list looked at since the last call.
-    #[cfg(test)]
-    pub(super) fn take_visited(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn take_visited(&self) -> usize {
         self.held.take_visited()
     }
 
     /// The store was asked how many corpses it has.
-    pub(super) const fn stored_corpses(&mut self, stored: usize) {
+    pub const fn stored_corpses(&mut self, stored: usize) {
         self.stored_corpses = stored;
     }
 
@@ -1674,7 +1710,7 @@ impl List {
     }
 
     /// The corpses that players see and that are not saved.
-    pub(super) fn unsaved_corpses(&self) -> Vec<Arc<NewCorpse>> {
+    pub fn unsaved_corpses(&self) -> Vec<Arc<NewCorpse>> {
         self.entries()
             .filter_map(|entry| entry.corpse().cloned())
             .collect()
@@ -1697,7 +1733,7 @@ impl List {
     }
 
     /// Every item that lies on the Ground and is not saved there, oldest first.
-    pub(super) fn unsaved_drops(&self) -> Vec<Arc<LoopGroundItem>> {
+    pub fn unsaved_drops(&self) -> Vec<Arc<LoopGroundItem>> {
         let mut drops: Vec<_> = self
             .entries()
             .filter_map(|entry| Some((entry.number, Arc::clone(entry.dropped()?))))
@@ -1716,7 +1752,7 @@ impl List {
     }
 
     /// The items that a player picked up and that the stored Ground may still have.
-    pub(super) fn lifted(&self) -> BTreeSet<[u8; 16]> {
+    pub fn lifted(&self) -> BTreeSet<[u8; 16]> {
         let mut last: BTreeMap<[u8; 16], (u64, bool)> = BTreeMap::new();
         for entry in self.entries() {
             for (item, lifted) in [(entry.dropped(), false), (entry.lifted(), true)] {
@@ -1749,7 +1785,7 @@ impl List {
             .unwrap_or(0)
     }
 
-    pub(super) const fn drops_lost(&self) -> u64 {
+    pub const fn drops_lost(&self) -> u64 {
         self.drops_lost
     }
 
@@ -1813,14 +1849,14 @@ impl List {
     }
 
     /// The session is released. A late value of it finds the door closed.
-    pub(super) fn released(&mut self, session: SaveSession) {
+    pub fn released(&mut self, session: SaveSession) {
         self.end_command(session.game_session);
         self.end(session);
     }
 
     /// `None` while any entry up to `number` waits, then whether the play of all `parties` still
     /// stands.
-    pub(super) fn reached(&self, number: u64, parties: &[SaveSession]) -> Option<bool> {
+    pub fn reached(&self, number: u64, parties: &[SaveSession]) -> Option<bool> {
         if self.lost {
             return Some(false);
         }
@@ -1829,7 +1865,7 @@ impl List {
 
     /// As [`Self::reached`], but only entries that touch `parties` or `items` count. The saves of
     /// others may still be on their way.
-    pub(super) fn reached_by(
+    pub fn reached_by(
         &self,
         number: u64,
         parties: &[SaveSession],
@@ -1868,7 +1904,7 @@ impl List {
     ///
     /// `round`: only what waited when the present round began. Several streams keep to it, or a
     /// free one would send each new entry alone.
-    pub(super) fn cut(
+    pub fn cut(
         &mut self,
         stream: u8,
         round: bool,
@@ -2019,7 +2055,7 @@ impl List {
     }
 
     /// Take the answer to the save on its way in `stream`.
-    pub(super) fn settle(&mut self, stream: u8, outcome: SaveOutcome, now: Instant) -> Settled {
+    pub fn settle(&mut self, stream: u8, outcome: SaveOutcome, now: Instant) -> Settled {
         let sent = |flight: &Flight| flight.save.stream == stream;
         let Some(at) = self.flights.iter().position(sent) else {
             // The answer to another save told that the scope is lost, and the list is empty.
@@ -2275,7 +2311,7 @@ impl List {
     }
 
     /// The reason to disconnect this session, if there is one.
-    pub(super) fn ending(&mut self, session: SaveSession, now: Instant) -> Option<Ended> {
+    pub fn ending(&mut self, session: SaveSession, now: Instant) -> Option<Ended> {
         if self.lost {
             Some(Ended::LostRight)
         } else if self.is_ended(session) {

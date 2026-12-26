@@ -5265,6 +5265,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "oteryn-error-codes",
+ "oteryn-foundation",
  "oteryn-gameplay-admission-evidence",
  "oteryn-gameplay-combat",
  "oteryn-gameplay-content",
