@@ -110,12 +110,16 @@ fn gate(map: &BundleMap, at: MovementLocalPosition) -> Option<Gate> {
             continue;
         }
         let matches = |unique, action| map.facts.quest_callback_matches(key, unique, action, None);
-        let selected = if let Some((x, y)) = fury_exit.filter(|_| matches(None, Some(9715))) {
-            Some(Gate::To(x, y, 7))
-        } else if fury.is_some() && matches(None, Some(9710)) {
+        let selected = if let Some((x, y)) =
+            fury_exit.filter(|_| matches(None, Some(PORTALS.fury_exit_action)))
+        {
+            Some(Gate::To(x, y, PORTALS.exit_floor))
+        } else if fury.is_some() && matches(None, Some(PORTALS.fury_entry_action)) {
             Some(Gate::FuryEntry)
-        } else if let Some((x, y)) = nightmare.filter(|_| matches(Some(35020), None)) {
-            Some(Gate::To(x, y, 7))
+        } else if let Some((x, y)) =
+            nightmare.filter(|_| matches(Some(PORTALS.nightmare_exit_uid), None))
+        {
+            Some(Gate::To(x, y, PORTALS.exit_floor))
         } else if nightmare.is_some()
             && [64001, 64002, 64003]
                 .iter()
@@ -176,7 +180,7 @@ fn rotating_gate(map: &BundleMap, at: MovementLocalPosition, epoch: u64) -> Opti
 }
 
 fn fury_admitted(premium: bool, promoted: bool, level: u32) -> bool {
-    premium && promoted && level >= 60
+    premium && promoted && level >= PORTALS.min_level
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -398,10 +402,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ),
         );
         if selected == Gate::FuryEntry && destination == origin.position() {
-            self.states.chat.push_quest_feedback(
-                session,
-                "Only Premium promoted players of level 60 or higher are able to enter this portal.",
-            );
+            self.states
+                .chat
+                .push_quest_feedback(session, PORTALS.refusal);
         }
         if needs_premium && !premium {
             self.states
@@ -415,3 +418,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "daily_world_gates/tests.rs"]
 mod tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PortalsContent {
+    fury_exit_action: u16,
+    fury_entry_action: u16,
+    nightmare_exit_uid: u16,
+    min_level: u32,
+    exit_floor: i16,
+    refusal: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PORTALS: std::sync::LazyLock<PortalsContent> = std::sync::LazyLock::new(|| {
+    let content: PortalsContent = serde_json::from_str(include_str!(
+        "../../../../../content/movement/portal-admission.json"
+    ))
+    .expect("invalid movement/portal-admission content");
+
+    content
+});
+
+#[test]
+fn load_portals_content() {
+    assert!(!PORTALS.refusal.is_empty());
+}

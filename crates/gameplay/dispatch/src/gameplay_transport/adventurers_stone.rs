@@ -37,8 +37,6 @@ pub(super) const TEMPLES: [(u32, i16, [i32; 4]); 17] = [
     (22, 5, [33916, 31474, 33926, 31480]),
 ];
 // Pinned donor doNotTeleport, lines 48-58, with only temple admission enabled.
-const REFUSAL: &str =
-    "Try to move more to the center of a temple to use the spiritual energy for a teleport.";
 
 fn tile(at: MovementLocalPosition) -> Option<TilePos> {
     Some(TilePos {
@@ -47,9 +45,6 @@ fn tile(at: MovementLocalPosition) -> Option<TilePos> {
         floor: i8::try_from(at.floor.checked_neg()?).ok()?,
     })
 }
-
-/// How long a Guild exit that could not move its player keeps running.
-const EXIT_RUNS_FOR: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Every end of a travel that leaves the player where they stand names its stage.
 pub(super) fn report_stone_move(stage: &'static str, cause: &str) {
@@ -119,7 +114,7 @@ impl GuildStoneMoves {
         let since = *exits
             .entry(session)
             .or_insert_with(tokio::time::Instant::now);
-        let again = since.elapsed() < EXIT_RUNS_FOR;
+        let again = since.elapsed() < std::time::Duration::from_secs(TRAVEL.exit_seconds);
         if !again {
             exits.remove(&session);
         }
@@ -168,7 +163,9 @@ pub(super) struct StoneMove {
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn refuse_stone(&self, session: GameSessionId) -> UseDisposition {
-        self.states.chat.push_quest_feedback(session, REFUSAL);
+        self.states
+            .chat
+            .push_quest_feedback(session, TRAVEL.refusal);
         UseDisposition::NotPossible
     }
 
@@ -511,4 +508,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         Some(arrival)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TravelContent {
+    refusal: &'static str,
+    exit_seconds: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TRAVEL: std::sync::LazyLock<TravelContent> = std::sync::LazyLock::new(|| {
+    let content: TravelContent = serde_json::from_str(include_str!(
+        "../../../../../content/movement/stone-travel.json"
+    ))
+    .expect("invalid movement/stone-travel content");
+
+    content
+});
+
+#[test]
+fn load_travel_content() {
+    assert!(!TRAVEL.refusal.is_empty() && TRAVEL.exit_seconds > 0);
 }
