@@ -12,7 +12,6 @@
 //!
 //! SP02 projects fungus and trader tiles before map boot and adds Grimvale activation sources.
 
-type Key = &'static str;
 crate::content_constants! {
     "../../../../content/encounters/world-changes/daily-selection.json",
     thawing_percent: u8,
@@ -25,12 +24,6 @@ crate::content_constants! {
     river_permille: u16,
     down_the_drain_permille: u16,
     nomads_permille: u16,
-    ankrahmun: (u16,u16,i8),
-    ankrahmun_layer: Key,
-    carlin: (u16,u16,i8),
-    carlin_layer: Key,
-    libertybay: (u16,u16,i8),
-    libertybay_layer: Key,
     flower_start: (u8,u8),
     flower_end: (u8,u8),
 }
@@ -96,18 +89,18 @@ pub enum OrientalTraderTown {
 impl OrientalTraderTown {
     pub fn layer(self) -> &'static str {
         match self {
-            Self::Ankrahmun => FACTS.ankrahmun_layer,
-            Self::Carlin => FACTS.carlin_layer,
-            Self::LibertyBay => FACTS.libertybay_layer,
+            Self::Ankrahmun => "oriental_trader/ankrahmun",
+            Self::Carlin => "oriental_trader/carlin",
+            Self::LibertyBay => "oriental_trader/libertybay",
         }
     }
 
     /// `oriental_trader.lua:13,17,21`: Yasir's deck position, in source coordinates.
     pub fn yasir_position(self) -> (u16, u16, i8) {
         match self {
-            Self::Ankrahmun => FACTS.ankrahmun,
-            Self::Carlin => FACTS.carlin,
-            Self::LibertyBay => FACTS.libertybay,
+            Self::Ankrahmun => (33102, 32884, 6),
+            Self::Carlin => (32400, 31815, 6),
+            Self::LibertyBay => (32314, 32895, 6),
         }
     }
 }
