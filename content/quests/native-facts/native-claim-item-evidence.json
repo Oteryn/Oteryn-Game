@@ -16,5 +16,18 @@
   "text_item": 2816,
   "fluid_item": 2874,
   "subtype": 2,
-  "book_count": 1
+  "book_count": 1,
+  "sword_keys": [
+    "oteryn:reward-claim.quest.u7_9.dreamers_challenge.bplong_sword",
+    "canary:reward-claim/quest/u7_9/dreamers_challenge/bplong_sword"
+  ],
+  "book_keys": [
+    "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chest_book",
+    "canary:reward-claim/quest/u7_9/dreamers_challenge/chest_book"
+  ],
+  "wine_keys": [
+    "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chests_wine",
+    "canary:reward-claim/quest/u7_9/dreamers_challenge/chests_wine"
+  ],
+  "book_heading": "Book of the Lost Heroes"
 }
