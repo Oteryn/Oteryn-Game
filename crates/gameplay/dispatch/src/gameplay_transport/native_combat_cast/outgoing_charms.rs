@@ -229,9 +229,10 @@ impl PreparedOutgoingCharms {
                             talisman,
                         )?;
                     }
-                    Some(CharmEffectOutcome::ParalyseCreature {
-                        duration_ms: 10_000,
-                    }) if health.health_after > 0 => {
+                    Some(CharmEffectOutcome::ParalyseCreature { duration_ms })
+                        if duration_ms == charm_combat::paralysis_duration_ms()
+                            && health.health_after > 0 =>
+                    {
                         if children.len() >= MAX_EFFECTS {
                             return Err(Error::TooManyEffects);
                         }
