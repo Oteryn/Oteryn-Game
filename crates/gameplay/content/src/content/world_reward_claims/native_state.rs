@@ -21,7 +21,7 @@ struct StateChoices {
 static STATE_CHOICES: std::sync::LazyLock<Result<StateChoices, serde_json::Error>> =
     std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!(
-            "../../../../../../content/interactions/reward_claims/native-state-choices.json"
+            "../../../../../../content/interactions/native-state-choices.json"
         ))
     });
 
