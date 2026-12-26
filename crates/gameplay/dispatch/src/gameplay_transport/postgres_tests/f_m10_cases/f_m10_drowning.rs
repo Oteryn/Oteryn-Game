@@ -215,7 +215,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         .current_session_at(session)
         .await?;
     {
-        let mut runtime = owner.runtime.lock().await;
+        let mut runtime = owner.owners.runtime.lock().await;
         runtime
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
@@ -225,7 +225,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     }
     let health = async || -> TestResult<u32> {
         let runtime = owner.owners.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
+        let states = owner.owners.states.spell_states.lock().await;
         Ok(states
             .get(&runtime, actor, session)
             .ok_or("player state")?
@@ -268,7 +268,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             .map_err(|()| "diving equipment read")?
             .ok_or("diving equipment effects")?;
         assert!(effects.0.suppressions.contains(&AbilitySuppression::Drown));
-        let runtime = owner.runtime.lock().await;
+        let runtime = owner.owners.runtime.lock().await;
         owner
             .install_admission_suppressions(&runtime, actor, session, Some(effects))
             .await

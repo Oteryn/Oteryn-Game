@@ -356,7 +356,7 @@ pub(super) async fn exercise(
         .map_err(debug)?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let runtime = owner.owners.runtime.lock().await;
-    let mut states = owner.states.spell_states.lock().await;
+    let mut states = owner.owners.states.spell_states.lock().await;
     let map = owner.bundle_map().ok_or("map")?;
     let wrong_session =
         crate::foundation::GameSessionId::decode(&super::fixture::id(99)).map_err(debug)?;
