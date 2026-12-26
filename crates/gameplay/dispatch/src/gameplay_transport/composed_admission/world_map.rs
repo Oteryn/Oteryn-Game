@@ -126,6 +126,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
             });
             self.states.staff_world.filter(actor, &mut view);
+            view.lights =
+                house_hireling_view::lights(&runtime, &states, actor, &view.entities, now.get())
+                    .ok()?;
             return Some(view);
         }
         let frame = self.wire_position_frame(&runtime)?;
