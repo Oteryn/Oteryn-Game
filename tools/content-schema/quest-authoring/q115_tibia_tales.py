@@ -1,7 +1,6 @@
 """Generate the Tibia Tales Spider Cult and Jack transitions from the pinned source bindings."""
 
 import json
-import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -40,11 +39,8 @@ def write_rows(path, field, rows, identity):
 
 
 def spider_cult():
-    engine = (ROOT / "crates/gameplay/dispatch-house/src/gameplay_transport/house_furnishing.rs").read_text()
-    weapons = re.search(r"const DESTROY_WEAPONS: &\[u32\] = &\[(.*?)\];", engine, re.S)
-    if weapons is None:
-        raise ValueError("Missing the existing weapon destruction catalogue")
-    weapon, *alternatives = [item(value) for value in re.findall(r"\d+", weapons[1])]
+    catalogue = json.loads((ROOT / "content/houses/destroy-weapons.json").read_text())
+    weapon, *alternatives = [item(value) for value in catalogue["destroy_weapons"]]
     callbacks = []
     for x, y in [(33178, 31862), (33173, 31869), (33188, 31868), (33178, 31873)]:
         at = position(x, y, -12)

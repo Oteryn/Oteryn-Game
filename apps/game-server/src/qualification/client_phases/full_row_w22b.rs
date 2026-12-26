@@ -16,26 +16,39 @@
 //!    stamina above the threshold is an observed prerequisite failure, never an executed block.
 //! 7. Logout, make a fresh admission, and re-query Prey, charms, stamina, and modifier status;
 //!    require the committed selections/timers and prior loot custody to survive the new session.
+//!
+//! The row seeds, and declares, only what it cannot reach by playing: the random Prey offer and
+//! bonus kind, the Bestiary entries that fund the Charms, one Wealth Duplex, the stamina value
+//! and a start near the boosted creature. Every action under test stays a player command.
+//! Step 3 runs last: it needs the stamina back, and the World draws a creature of any strength.
 
 use super::full_row_w22a::HUNTER;
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use oteryn_protocol_oteryn::{charm_progression as charm, daily_boost, prey};
+use sqlx::Connection;
 use std::collections::BTreeSet;
 
 const STEPS: &[u8] = &[1, 2, 3, 4, 5, 6, 7];
+const RAT: &str = "oteryn:creature.rat";
+/// At or below this stamina a creature drops no loot.
+const EMPTY_LOOT_STAMINA: i32 = 840;
+/// Two first Major stages. Each one yields 50 Minor Charm Echoes, and Gut's first stage costs 100.
+const MAJOR_CHARM_POINTS: u32 = 480;
 
 struct Row {
     ran: BTreeSet<u8>,
     passed: BTreeSet<u8>,
     failures: Vec<String>,
     started: std::time::Instant,
+    /// The stamina to give back while the seeded low value is stored.
+    rested_stamina: Option<i32>,
 }
 
 impl Row {
     fn new() -> Self {
-        Self { ran: BTreeSet::new(), passed: BTreeSet::new(), failures: Vec::new(), started: std::time::Instant::now() }
+        Self { ran: BTreeSet::new(), passed: BTreeSet::new(), failures: Vec::new(), started: std::time::Instant::now(), rested_stamina: None }
     }
     fn observed(&mut self, step: u8, result: TestResult) {
         self.ran.insert(step);
@@ -69,7 +82,191 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         Ok(Err(error)) => row.failures.push(format!("admission:{error}")),
         Ok(Ok(())) => {}
     }
+    // Later rows play the same character and need its loot.
+    if let Some(minutes) = row.rested_stamina.take()
+        && let Err(error) = restore_stamina(clients, minutes).await
+    {
+        row.failures.push(format!("stamina-restore:{error}"));
+    }
     row.finish();
+}
+
+async fn restore_stamina(clients: &SeamClients<'_>, minutes: i32) -> TestResult {
+    wait_character_released(clients, HUNTER).await?;
+    write_released_stamina(clients, minutes).await
+}
+
+async fn released_stamina(clients: &SeamClients<'_>) -> TestResult<i32> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_scalar(
+        "SELECT stamina_minutes FROM game_character_build_state
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[HUNTER].as_slice())
+    .fetch_one(&mut database)
+    .await?)
+}
+
+/// Stores a stamina value of the released character. The server verifies stamina against the
+/// build receipt chain, so the write appends the receipt that carries the change.
+async fn write_released_stamina(clients: &SeamClients<'_>, minutes: i32) -> TestResult {
+    let before = released_stamina(clients).await?;
+    if before == minutes {
+        return Ok(());
+    }
+    // The receipt contract: `training` only lowers stamina, `resting_stamina` only raises it.
+    let cause = if minutes < before { "training" } else { "resting_stamina" };
+    let character = clients.characters[HUNTER].as_slice();
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let occurrence: String = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
+        .fetch_one(&mut *tx)
+        .await?;
+    // Every build value stays as stored; only stamina moves. A version 3 binding carries the
+    // mana policy before (bit 1) and after (bit 2), and the new receipt keeps the latest one.
+    let receipt = sqlx::query(
+        "INSERT INTO game_character_build_receipts
+         SELECT (jsonb_populate_record(b, f.fields)).*
+         FROM game_character_build_receipts b
+         JOIN game_character_build_state s ON s.character_id=b.character_id
+         JOIN game_character_progression_state p ON p.character_id=b.character_id
+         CROSS JOIN LATERAL (
+             SELECT (SELECT jsonb_object_agg(state.key || side.suffix, state.value)
+                     FROM jsonb_each(to_jsonb(s)) state
+                     CROSS JOIN (VALUES ('_before'), ('_after')) side(suffix))
+                 || jsonb_build_object(
+                     'build_occurrence_id', $2::text,
+                     'command_binding', (CASE
+                         WHEN get_byte(b.command_binding, 0) = 3
+                              AND octet_length(b.command_binding) > 2
+                         THEN set_byte(b.command_binding, 1,
+                             CASE WHEN get_byte(b.command_binding, 1) & 2 <> 0 THEN 3 ELSE 0 END)
+                         ELSE b.command_binding END)::text,
+                     'cause', $3::text,
+                     'original_character_revision', p.character_revision,
+                     'committed_character_revision', p.character_revision + 1,
+                     'level_before', p.level, 'level_after', p.level,
+                     'experience_before', p.total_experience,
+                     'experience_after', p.total_experience,
+                     'stamina_minutes_after', $4::integer,
+                     'stance_before', NULL, 'stance_after', NULL,
+                     'created_xact_id', pg_current_xact_id()::text,
+                     'committed_at', greatest(b.committed_at,
+                         floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint)) AS fields
+         ) f
+         WHERE b.character_id=encode($1,'hex')::uuid
+         ORDER BY b.committed_character_revision DESC LIMIT 1",
+    )
+    .bind(character)
+    .bind(&occurrence)
+    .bind(cause)
+    .bind(minutes)
+    .execute(&mut *tx)
+    .await?;
+    let state = sqlx::query(
+        "UPDATE game_character_build_state s
+         SET stamina_minutes=b.stamina_minutes_after,
+             committed_character_revision=b.committed_character_revision,
+             last_build_occurrence_id=b.build_occurrence_id
+         FROM game_character_build_receipts b
+         WHERE b.build_occurrence_id=$1::text::uuid AND s.character_id=b.character_id",
+    )
+    .bind(&occurrence)
+    .execute(&mut *tx)
+    .await?;
+    let mut written = vec![receipt.rows_affected(), state.rows_affected()];
+    for table in ["game_character_roots", "game_character_progression_state"] {
+        let advanced = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE {table} r SET character_revision=b.committed_character_revision
+             FROM game_character_build_receipts b
+             WHERE b.build_occurrence_id=$1::text::uuid AND r.character_id=b.character_id
+               AND r.character_revision=b.original_character_revision"
+        )))
+        .bind(&occurrence)
+        .execute(&mut *tx)
+        .await?;
+        written.push(advanced.rows_affected());
+    }
+    if written != [1, 1, 1, 1] {
+        return Err(format!("stamina seed wrote receipt,state,root,progression={written:?}").into());
+    }
+    // The server's own check, so a wrong seed fails here and not at the next admission.
+    sqlx::query("SELECT game_verify_training_integrity(encode($1,'hex')::uuid)")
+        .bind(character)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    evidence(&format!("W22B_FIXTURE stamina={before}->{minutes} cause={cause}"));
+    Ok(())
+}
+
+/// Completes the Rat entry, which Gut's assignment needs, and the cheapest entries that together
+/// award the Charm Points for two first Major stages.
+async fn seed_charm_funds(clients: &SeamClients<'_>) -> TestResult {
+    character_prep::declare_seeded(
+        "W22b",
+        "bestiary-entries",
+        "Gut needs a known Rat and echoes, which only spent Charm Points of completed entries give",
+    );
+    wait_character_released(clients, HUNTER).await?;
+    let mut races: Vec<_> = super::full_row_p05::canonical_races()?
+        .iter()
+        .filter(|(race, points)| race.key() != RAT && *points > 0)
+        .collect();
+    races.sort_by_key(|(race, points)| {
+        u64::from(race.final_kill_threshold()) * 1_000 / u64::from(*points)
+    });
+    let mut earned = 0;
+    let mut keys = vec![RAT];
+    for (race, points) in races {
+        if earned >= MAJOR_CHARM_POINTS {
+            break;
+        }
+        earned += points;
+        keys.push(race.key());
+    }
+    for key in keys {
+        super::full_row_p01::charm_fixture::complete(clients, HUNTER, key).await?;
+    }
+    Ok(())
+}
+
+/// Puts the Rat into the released character's rerolled list and stores the Loot bonus, which a
+/// selection keeps. The server draws both at random.
+async fn seed_prey_offer(clients: &SeamClients<'_>, slot: u8) -> TestResult {
+    character_prep::declare_seeded(
+        "W22b",
+        "prey-rat-offer,prey-loot-bonus",
+        "the server draws the offered creatures and one of four bonus kinds at random",
+    );
+    wait_character_released(clients, HUNTER).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    // A Loot bonus is worth 3 * grade + 10 percent.
+    let seeded = sqlx::query(
+        "UPDATE game_character_prey_slots
+         SET creature_list=CASE WHEN $3=ANY(creature_list) THEN creature_list
+                 ELSE array_replace(creature_list, creature_list[1], $3) END,
+             bonus_type='LOOT', grade=10, bonus_percent=40
+         WHERE character_id=encode($1,'hex')::uuid AND slot=$2 AND state='SELECTION'
+           AND cardinality(creature_list) > 0",
+    )
+    .bind(clients.characters[HUNTER].as_slice())
+    .bind(i16::from(slot))
+    .bind(RAT)
+    .execute(&mut *tx)
+    .await?;
+    if seeded.rows_affected() != 1 {
+        return Err(format!("prey slot {slot} holds no rerolled list to seed").into());
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 async fn command(client: &mut DevClientSession, capability: u32, kind: u32, payload: &[u8]) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
@@ -127,7 +324,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let spawns = &metadata.spawns;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
+    if let Err(error) = seed_charm_funds(clients).await {
+        evidence(&format!("W22B_FIXTURE bestiary-entries error={error}"));
+    }
     let mut client = connect_character(clients, 0xd2, HUNTER).await?;
+    character_prep::declare_seeded(
+        "W22b",
+        "wealth-duplex-1",
+        "no starting kit carries a Wealth Duplex",
+    );
+    // The admission of step 1 serves the granted item.
+    if let Err(error) = character_prep::grant_item(&client, 36727, 1).await {
+        evidence(&format!("W22B_FIXTURE wealth-duplex error={error}"));
+    }
 
     let mut selected = None;
     let step1 = async {
@@ -135,7 +344,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         let slot = before.slots.iter().find(|slot| slot.state != 0).map(|slot| slot.slot).ok_or("prey query returned no unlocked slot")?;
         let listed = prey_request(&mut client, &prey::Request::ListReroll { slot }).await?;
         if listed.status != 0 { return Err(format!("prey ListReroll status={}", listed.status).into()); }
-        let index = listed.slots.iter().find(|s| s.slot == slot).and_then(|s| s.creatures.iter().position(|key| key == "oteryn:creature.rat")).map(|i| i + 1).ok_or("prey reroll did not offer oteryn:creature.rat")?;
+        if !listed.slots.iter().any(|s| s.slot == slot && !s.creatures.is_empty()) {
+            return Err(format!("prey ListReroll offered no creature: {listed:?}").into());
+        }
+        release(&mut client).await?;
+        seed_prey_offer(clients, slot).await?;
+        client = connect_character(clients, 0xd3, HUNTER).await?;
+        let listed = prey_request(&mut client, &prey::Request::Query).await?;
+        let index = listed.slots.iter().find(|s| s.slot == slot).and_then(|s| s.creatures.iter().position(|key| key == "oteryn:creature.rat")).map(|i| i + 1).ok_or("prey query did not offer the seeded oteryn:creature.rat")?;
         let reply = prey_request(&mut client, &prey::Request::Select { slot, index: u8::try_from(index)? }).await?;
         let active = reply.slots.iter().find(|s| {
             s.slot == slot
@@ -166,34 +382,30 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }.await;
     row.observed(2, step2);
 
-    let step3 = async {
-        let reply = command(&mut client, daily_boost::CAPABILITY_DAILY_BOOST_V1, daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY, &[]).await?;
-        if reply.status != CommandStatus::Accepted { return Err(format!("daily boost query status={:?} payload={:?}", reply.status, reply.payload).into()); }
-        let key = decode_boosted_creature(&reply.payload)?;
-        let profiles: serde_json::Value = serde_json::from_slice(&native_input()?.creature_profiles.bytes)?;
-        let name = profiles["records"].as_array().and_then(|records| {
-            records.iter().find_map(|record| {
-                let profile = &record["profile"];
-                if profile["target"]["key"].as_str() != Some(key.as_str()) {
-                    return None;
-                }
-                profile["data"]["profile"]["details"]["display_name"].as_str()
-            })
-        }).ok_or_else(|| format!("daily boost selects {key}; pinned creature display name absent"))?;
-        super::full_row_w22a::travel_to_named_spawn(&mut client, world, spawns, &key, name).await
-            .map_err(|error| format!("daily boost selects {key}; authored spawn route failed: {error}"))?;
-        let entries = super::full_row_w22a::kill_and_open(&mut client, clients, &key, name).await?;
-        super::full_row_w22a::move_loot(&mut client, &entries).await?;
-        let count = entries.len();
-        looted |= count > 0;
-        evidence(&format!("W22B_LOOT daily-boost creature={key} corpse_entries={count}"));
-        Err(modifier_gap("daily boost", count).into())
-    }.await;
-    row.observed(3, step3);
-
     let step4 = async {
-        let before = charm_request(&mut client, charm::CharmProgressionAction::Query).await?;
+        use oteryn_protocol_oteryn::charm::{CharmKind, CharmUnlockDisposition};
+        let mut before = charm_request(&mut client, charm::CharmProgressionAction::Query).await?;
         let (gut, rat) = gut_and_rat_indexes()?;
+        let price = before.charms.charms.iter().find(|state| state.charm == gut && state.unlocked_stage == 0)
+            .map_or(0, |state| state.next_stage_cost);
+        // Minor Charm Echoes come from Major unlocks, which the player buys with Charm Points.
+        while before.charms.minor_charm_echoes_available < price {
+            let major = before.charms.charms.iter()
+                .filter(|state| state.kind == CharmKind::Major && state.unlocked_stage == 0)
+                .min_by_key(|state| state.next_stage_cost)
+                .map(|state| state.charm)
+                .ok_or("no locked Major Charm is left to earn the Echoes for Gut")?;
+            before = charm_request(&mut client, charm::CharmProgressionAction::Unlock {
+                charm: major,
+                expected_stage: 0,
+            }).await?;
+            if before.outcome != charm::CharmProgressionOutcome::Unlock(CharmUnlockDisposition::Unlocked) {
+                return Err(format!(
+                    "Major Charm {major} that earns the Echoes for Gut was refused: outcome={:?} charm_points={}",
+                    before.outcome, before.charms.charm_points_available
+                ).into());
+            }
+        }
         let state = before.charms.charms.iter().find(|state| state.charm == gut)
             .ok_or("Gut missing from the served Charm progression view")?;
         let unlock = charm_request(&mut client, charm::CharmProgressionAction::Unlock {
@@ -248,10 +460,23 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }.await;
         row.observed(5, step5);
     } else {
-        row.blocked(5, "starter carries no Wealth Duplex (oteryn:item.tibia.i36727); need a player acquisition route");
+        row.blocked(5, "the served inventory carries no Wealth Duplex (oteryn:item.tibia.i36727) after its declared grant");
     }
 
-    let step6 = async { let stamina = stamina(&mut client).await?; let count = hunt_rat(&mut client, clients, world, spawns).await?; if stamina > 840 { return Err(format!("low-stamina kill executed at served stamina={stamina}, corpse_entries={count}; need <=840 obtained through ordinary hunting").into()); } else if count != 0 { return Err(format!("low-stamina corpse was not empty: stamina={stamina} entries={count}").into()); } Ok(()) }.await;
+    let lowered = async {
+        character_prep::declare_seeded(
+            "W22b",
+            "stamina-840",
+            "ordinary hunting needs 28 hours to lower full stamina to the empty-loot threshold",
+        );
+        release(&mut client).await?;
+        wait_character_released(clients, HUNTER).await?;
+        row.rested_stamina = Some(released_stamina(clients).await?);
+        write_released_stamina(clients, EMPTY_LOOT_STAMINA).await
+    }.await;
+    // A failed seed still leaves the released character to the next steps.
+    let admitted = connect_character(clients, 0xd4, HUNTER).await;
+    let step6 = async { client = admitted?; lowered?; let stamina = stamina(&mut client).await?; let count = hunt_rat(&mut client, clients, world, spawns).await?; if stamina > 840 { return Err(format!("low-stamina kill executed at served stamina={stamina}, corpse_entries={count}; need <=840 obtained through ordinary hunting").into()); } else if count != 0 { return Err(format!("low-stamina corpse was not empty: stamina={stamina} entries={count}").into()); } Ok(()) }.await;
     row.observed(6, step6);
 
     let step7 = async {
@@ -278,6 +503,58 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         Ok(())
     }.await;
     row.observed(7, step7);
+
+    let step3 = async {
+        let reply = command(&mut client, daily_boost::CAPABILITY_DAILY_BOOST_V1, daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY, &[]).await?;
+        if reply.status != CommandStatus::Accepted { return Err(format!("daily boost query status={:?} payload={:?}", reply.status, reply.payload).into()); }
+        let key = decode_boosted_creature(&reply.payload)?;
+        let profiles: serde_json::Value = serde_json::from_slice(&native_input()?.creature_profiles.bytes)?;
+        let name = profiles["records"].as_array().and_then(|records| {
+            records.iter().find_map(|record| {
+                let profile = &record["profile"];
+                if profile["target"]["key"].as_str() != Some(key.as_str()) {
+                    return None;
+                }
+                profile["data"]["profile"]["details"]["display_name"].as_str()
+            })
+        }).ok_or_else(|| format!("daily boost selects {key}; pinned creature display name absent"))?;
+        let here = tile(client.world_spatial().actor_position)?;
+        release(&mut client).await?;
+        // Low stamina would empty this corpse too.
+        if let Some(minutes) = row.rested_stamina {
+            restore_stamina(clients, minutes).await?;
+            row.rested_stamina = None;
+        }
+        // The World draws one boosted creature for all its players when it starts, so the row
+        // can choose only where its character stands.
+        if authored_spawn_path(world, here, spawns, &key).is_none() {
+            character_prep::declare_seeded(
+                "W22b",
+                "boosted-spawn-start",
+                "the World draws the boosted creature, and its spawns can be beyond a town walk",
+            );
+            let start = character_prep::spawn_start(world, spawns, &key, |_| true)
+                .ok_or_else(|| format!("daily boost selects {key}; no walkable tile near a spawn"))?;
+            character_prep::place_released_character(clients, HUNTER, "W22b", start, &key).await?;
+            let admitted = connect_character(clients, 0xd5, HUNTER).await;
+            character_prep::owe_town_start(clients, HUNTER);
+            client = admitted?;
+        } else {
+            client = connect_character(clients, 0xd5, HUNTER).await?;
+        }
+        super::full_row_w22a::travel_to_named_spawn(&mut client, world, spawns, &key, name).await
+            .map_err(|error| format!("daily boost selects {key}; authored spawn route failed: {error}"))?;
+        let entries = super::full_row_w22a::kill_and_open(&mut client, clients, &key, name).await?;
+        super::full_row_w22a::move_loot(&mut client, &entries).await?;
+        let count = entries.len();
+        evidence(&format!("W22B_LOOT daily-boost creature={key} corpse_entries={count}"));
+        Err(modifier_gap("daily boost", count).into())
+    }.await;
+    row.observed(3, step3);
+    // A dropped fight would hold the shared character against the next rows.
+    if let Err(error) = release(&mut client).await {
+        evidence(&format!("W22B_FIXTURE final-release error={error}"));
+    }
     Ok(())
 }
 

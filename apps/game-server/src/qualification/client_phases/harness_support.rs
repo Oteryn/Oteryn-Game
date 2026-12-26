@@ -348,8 +348,7 @@ async fn retry_busy_observed(
             ));
         }
         let retry = command_type != oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
-            && result.status == CommandStatus::Rejected
-            && result.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            && super::character_prep::is_busy_refusal(result.status, result.payload)
             && attempt.state_unchanged;
         attempts.push(attempt);
         if !retry || attempts.len() == MAX_ATTEMPTS {

@@ -133,6 +133,20 @@ pub(super) async fn await_state<T>(
     }
 }
 
+/// Whether a refused command met a busy owner, so that nothing happened and it may be sent again:
+/// the bare busy payload, or `RefusalDetail::Busy` in detail field 15 (capabilities 66 and 744).
+/// The bytes `[8, 10]` are no such answer. They are field 1, the outcome of the command itself:
+/// `SpellCastDisposition::Rejected`, `UseDisposition::NoTarget` or `ItemMoveOutcome::SlotMismatch`.
+pub(super) fn is_busy_refusal(status: CommandStatus, payload: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
+    status == CommandStatus::Rejected
+        && (payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            || matches!(
+                split_command_refusal_detail(payload),
+                Ok((_, Some(RefusalDetail::Busy)))
+            ))
+}
+
 /// A typed Busy refusal changed nothing, so the same command is sent again, within the bound
 /// that fixture logout gives a Busy reply. Any other reply is returned as it came.
 pub(super) async fn command_unless_busy(
@@ -147,12 +161,105 @@ pub(super) async fn command_unless_busy(
             .session_mut()
             .gated_command(capability, command_type, payload)
             .await?;
-        let busy = reply.status == CommandStatus::Rejected
-            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        let busy = is_busy_refusal(reply.status, &reply.payload);
         if !busy || tokio::time::Instant::now() >= deadline {
             return Ok(reply);
         }
         client.service_liveness(Duration::from_millis(250)).await?;
+    }
+}
+
+/// One item move with its raw reply payload and the time the answer took. The typed outcome
+/// folds a busy refusal into Rejected (session_commands.rs, `exchange_move`), so the raw reply
+/// tells them apart. Busy moved nothing: the same move is sent again.
+pub(in crate::qualification) async fn move_item_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    intent: &oteryn_protocol_oteryn::item_view::ItemMoveIntent,
+) -> TestResult<(oteryn_dev_client::ItemMoveOutcomeResult, Vec<u8>, u128)> {
+    let until = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let sent = tokio::time::Instant::now();
+        client.session_mut().capture_command_result();
+        let moved = client.move_item(intent).await?;
+        let frame = client
+            .session_mut()
+            .take_command_result_capture()
+            .ok_or("item move result frame was not retained")?;
+        let (_, reply) =
+            oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
+        if is_busy_refusal(reply.status, &reply.payload) && tokio::time::Instant::now() < until {
+            evidence(&format!(
+                "ITEM_MOVE busy source={:?}, sent again",
+                intent.source
+            ));
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        }
+        return Ok((moved, reply.payload, sent.elapsed().as_millis()));
+    }
+}
+
+/// The equipment toggle, repeated on a busy reply in the same way.
+pub(super) async fn equip_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    definition: std::num::NonZeroU32,
+) -> TestResult<(oteryn_dev_client::ItemMoveOutcomeResult, Vec<u8>, u128)> {
+    let until = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let sent = tokio::time::Instant::now();
+        client.session_mut().capture_command_result();
+        let moved = client
+            .session_mut()
+            .equip_item_definition(definition)
+            .await?;
+        let frame = client
+            .session_mut()
+            .take_command_result_capture()
+            .ok_or("equip result frame was not retained")?;
+        let (_, reply) =
+            oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
+        if is_busy_refusal(reply.status, &reply.payload) && tokio::time::Instant::now() < until {
+            evidence(&format!("EQUIP busy definition={definition}, sent again"));
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        }
+        return Ok((moved, reply.payload, sent.elapsed().as_millis()));
+    }
+}
+
+/// USE one carried item. A busy refusal changed nothing, so the same USE is sent again within
+/// `limit`. Any other answer, a typed `Rejected` included, is returned as it came, with the
+/// moment its own USE was sent.
+pub(super) async fn use_item_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    handle: oteryn_protocol_oteryn::item_view::ItemHandle,
+    limit: Duration,
+) -> TestResult<(
+    oteryn_dev_client::native_session::GatedCommandResult,
+    oteryn_protocol_oteryn::world_object::UseDisposition,
+    tokio::time::Instant,
+)> {
+    use oteryn_protocol_oteryn::world_object;
+    let payload = world_object::encode_use_item_intent(handle);
+    let deadline = tokio::time::Instant::now() + limit;
+    loop {
+        let sent = tokio::time::Instant::now();
+        let reply = client.session_mut().world_context_use(&payload).await?;
+        let busy = is_busy_refusal(reply.status, &reply.payload);
+        if busy && tokio::time::Instant::now() < deadline {
+            evidence(&format!("ITEM_USE busy handle={handle}, sent again"));
+            client.service_liveness(Duration::from_millis(50)).await?;
+            continue;
+        }
+        if busy || (reply.status == CommandStatus::Rejected && reply.payload.is_empty()) {
+            return Ok((reply, world_object::UseDisposition::Rejected, sent));
+        }
+        let disposition = client
+            .session_mut()
+            .decode_use_receipt(&reply.payload)
+            .map_err(|error| format!("item use result: {error:?} reply={reply:?}"))?
+            .disposition;
+        return Ok((reply, disposition, sent));
     }
 }
 
@@ -451,16 +558,20 @@ pub(super) fn npc_fixture_tile(
     world: &BundleWorld,
     npc: &oteryn_world_bundle::npc::Npc,
 ) -> Option<TilePos> {
-    npc.placements.iter().find_map(|p| {
-        interaction_start(
-            world,
-            TilePos {
-                x: p.x,
-                y: p.y,
-                floor: p.floor,
-            },
-            3,
-        )
+    // An NPC in a room no wider than the talking range has no walkable tile outside that range:
+    // the start then lies inside it, still with a way that leads closer to the NPC.
+    [3, 2, 1].into_iter().find_map(|range| {
+        npc.placements.iter().find_map(|p| {
+            interaction_start(
+                world,
+                TilePos {
+                    x: p.x,
+                    y: p.y,
+                    floor: p.floor,
+                },
+                range,
+            )
+        })
     })
 }
 
@@ -705,6 +816,18 @@ pub(super) fn item_id(key: &str) -> TestResult<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_two_busy_forms_are_a_busy_refusal() {
+        let refused = |payload: &[u8]| is_busy_refusal(CommandStatus::Rejected, payload);
+        assert!(refused(oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL));
+        assert!(refused(&[0x78, 10]));
+        assert!(refused(&[8, 6, 0x78, 10]));
+        assert!(!refused(&[8, 10]));
+        assert!(!refused(&[8, 6, 0x78, 9]));
+        assert!(!refused(&[]));
+        assert!(!is_busy_refusal(CommandStatus::Accepted, &[0x78, 10]));
+    }
 
     #[test]
     fn a_failed_restore_fails_the_row_without_hiding_the_journey_error() {

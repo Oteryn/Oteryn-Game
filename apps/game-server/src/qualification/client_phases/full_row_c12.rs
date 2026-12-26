@@ -27,6 +27,8 @@ const PREPARATION: character_prep::Seeded = character_prep::Seeded {
     reason: "C12 requires a roll large enough that the authored eight percent changes integer damage.",
 };
 const ITEM_ID: u32 = 50_271;
+/// The Monk starter weapon; content gives it the same energy bond as [`ITEM_ID`].
+const STARTER_WEAPON_ID: u32 = 50_166;
 const ADVENTURERS_STONE: u32 = 16_277;
 pub(super) const GREATER_PROFICIENCY_CATALYST: u32 = 51_589;
 const THAIS: u32 = 8;
@@ -61,6 +63,22 @@ const GUILD_WEST_EXIT: TilePos = TilePos {
 // Global reference for both item expectations:
 // https://tibia.fandom.com/wiki/Fists_of_Enlightenment
 pub(super) const AUGMENT_BPS: u64 = 800;
+/// Fists proficiency levels 1 and 3 each add four percent to the same spell, on top of the item.
+pub(super) const PERK_BPS: u64 = 400;
+pub(super) const SELECTED_BPS: u64 = AUGMENT_BPS + 2 * PERK_BPS;
+
+/// The server applies the item augment and then each perk, and truncates every step.
+fn with_augments(before: u64, bps: u64) -> Option<u64> {
+    let item = bps.min(AUGMENT_BPS);
+    let mut value = before.checked_add(before.checked_mul(item)? / 10_000)?;
+    let mut perks = bps - item;
+    while perks > 0 {
+        let perk = perks.min(PERK_BPS);
+        value = value.checked_add(value.checked_mul(perk)? / 10_000)?;
+        perks -= perk;
+    }
+    Some(value)
+}
 const PEMA_PRICE: u64 = 20_000;
 const PREREQUISITES: &str = "level-80-monk,premium,purchase-gold,mana-potions,magma-crystal,adventurers-stone,greater-proficiency-catalyst";
 const FIXTURE_TARGET: &str = "oteryn:creature.magma_crystal";
@@ -245,7 +263,7 @@ fn content_augment() -> TestResult<u64> {
 struct CreatureProfile {
     health: u64,
     display_name: String,
-    neutral_physical_target: bool,
+    neutral_target: bool,
 }
 
 fn creature_profiles() -> TestResult<std::collections::BTreeMap<String, CreatureProfile>> {
@@ -272,13 +290,15 @@ fn creature_profiles() -> TestResult<std::collections::BTreeMap<String, Creature
                     CreatureProfile {
                         health,
                         display_name: name.to_owned(),
-                        neutral_physical_target: profile["armor"].as_u64() == Some(0)
+                        neutral_target: profile["armor"].as_u64() == Some(0)
                             && profile["mitigation"]["numerator"].as_i64() == Some(0)
                             && profile["speed"].as_u64() == Some(0)
                             && profile["resistances"].as_array().is_none_or(|resistances| {
                                 !resistances.iter().any(|resistance| {
-                                    resistance["damage_type"].as_str() == Some("physical")
-                                        && resistance["percent"]["numerator"].as_i64() != Some(0)
+                                    matches!(
+                                        resistance["damage_type"].as_str(),
+                                        Some("physical" | "energy")
+                                    ) && resistance["percent"]["numerator"].as_i64() != Some(0)
                                 })
                             }),
                     },
@@ -291,6 +311,29 @@ fn creature_profiles() -> TestResult<std::collections::BTreeMap<String, Creature
 
 fn item_ref() -> TestResult<NonZeroU32> {
     provisioning::item_reference(&provisioning::item_index()?, ITEM_ID)
+}
+
+/// The element of a Monk builder or spender. The server reads the elemental bond of the held fist
+/// weapon (dispatch `monk_weapon_element`), whether or not an augment applies: energy with the
+/// starter weapon and with item 50271, physical only without a weapon.
+pub(super) fn held_element(
+    inventory: Option<&items::CharacterInventory>,
+) -> TestResult<&'static str> {
+    let held = inventory
+        .ok_or("C12 inventory absent for the weapon element")?
+        .equipment
+        .iter()
+        .find(|entry| entry.slot == items::EquipmentSlot::RightHand);
+    let Some(held) = held else {
+        return Ok("physical");
+    };
+    let index = provisioning::item_index()?;
+    for id in [ITEM_ID, STARTER_WEAPON_ID] {
+        if provisioning::item_reference(&index, id)? == held.item.item_definition_ref {
+            return Ok("energy");
+        }
+    }
+    Err("C12 held weapon has no known elemental bond".into())
 }
 
 fn equipped_right(client: &DevClientSession, definition: NonZeroU32) -> bool {
@@ -494,7 +537,13 @@ impl Hunt {
         }
         let session = client.join_snapshot().game_session_id;
         let marker = base_damage_marker(session.as_bytes(), outcome.command_id, victim);
-        let paired = committed_base_damage(&self.cast_evidence_log, evidence_start, &marker, bps)?;
+        let paired = committed_base_damage(
+            &self.cast_evidence_log,
+            evidence_start,
+            &marker,
+            bps,
+            held_element(client.inventory())?,
+        )?;
         verify_harmony_evidence(
             &self.cast_evidence_log,
             evidence_start,
@@ -624,6 +673,7 @@ pub(super) fn committed_base_damage(
     start: u64,
     marker: &str,
     bps: u64,
+    element: &str,
 ) -> TestResult<CommittedDamage> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
@@ -633,6 +683,7 @@ pub(super) fn committed_base_damage(
         marker,
         bps,
         true,
+        element,
     )
 }
 
@@ -641,6 +692,7 @@ pub(super) fn committed_authored_damage(
     offset: u64,
     marker: &str,
     bps: u64,
+    element: &str,
 ) -> TestResult<CommittedDamage> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
@@ -651,6 +703,7 @@ pub(super) fn committed_authored_damage(
         marker,
         bps,
         false,
+        element,
     )
 }
 
@@ -660,7 +713,7 @@ fn read_base_damage(
     marker: &str,
     bps: u64,
 ) -> TestResult<CommittedDamage> {
-    read_damage_evidence(reader, marker, bps, true)
+    read_damage_evidence(reader, marker, bps, true, "physical")
 }
 
 fn read_damage_evidence(
@@ -668,9 +721,11 @@ fn read_damage_evidence(
     marker: &str,
     bps: u64,
     neutral: bool,
+    element: &str,
 ) -> TestResult<CommittedDamage> {
     let mut observed = None;
     let mut armor_blocked = None;
+    let expected_loss = format!(" element={element} committed=");
     for line in reader.lines() {
         let line = line?;
         let fields = line.strip_prefix(marker).or_else(|| {
@@ -693,8 +748,8 @@ fn read_damage_evidence(
             .split_once(" critical=")
             .ok_or("C12 critical observation missing")?;
         let (critical, committed) = modifiers
-            .split_once(" element=physical committed=")
-            .ok_or("C12 physical committed HP loss missing")?;
+            .split_once(&expected_loss)
+            .ok_or_else(|| format!("C12 {element} committed HP loss missing: {line}"))?;
         let (committed, hits) = committed
             .split_once(" committed_hits=")
             .ok_or("C12 committed hit count missing")?;
@@ -738,14 +793,11 @@ fn read_damage_evidence(
         critical,
         committed,
     } = damage;
-    let increase = before
-        .checked_mul(bps)
-        .ok_or("C12 augment arithmetic overflow")?
-        / 10_000;
+    let expected_after = with_augments(before, bps).ok_or("C12 augment arithmetic overflow")?;
     if before == 0
         || committed == 0
-        || (bps != 0 && increase == 0)
-        || before.checked_add(increase) != Some(after)
+        || (bps != 0 && expected_after == before)
+        || expected_after != after
     {
         return Err(format!(
             "C12 exact base damage comparison failed: before={before} after={after} bps={bps}"
@@ -767,15 +819,22 @@ fn read_damage_evidence(
         expected
     } else {
         let blocked = armor_blocked.ok_or("C12 authored armor draw absent")?;
-        if !(10..=19).contains(&blocked) {
-            return Err(format!("C12 Tarantula armor 20 cannot block {blocked}").into());
+        // A Monk spender with an elemental bond skips the armor of its target (dispatch
+        // `ordinary_combat`, `block_armor`), so the Tarantula's armor 20 takes nothing away.
+        if blocked != 0 {
+            return Err(format!("C12 bond spell lost {blocked} damage to Tarantula armor").into());
         }
-        // The authored Tarantula has 4/5 percent mitigation and zero physical resistance.
-        expected
-            .saturating_sub(blocked)
+        // The authored Tarantula has 4/5 percent mitigation, zero physical resistance and 10
+        // percent energy resistance, which the server applies last and rounds.
+        let mitigated = expected
             .checked_mul(124)
             .ok_or("C12 mitigation overflow")?
-            / 125
+            / 125;
+        if element == "energy" {
+            (mitigated * 9 + 5) / 10
+        } else {
+            mitigated
+        }
     };
     if committed != expected {
         return Err(format!("C12 committed HP loss {committed} differs from downstream damage {expected} for {damage:?}").into());
@@ -788,12 +847,12 @@ fn c12_authored_damage_rejects_missing_augment_before_mitigation() -> TestResult
     let marker = "SEAM_EVIDENCE c12_base_damage ";
     let sample = |after| {
         format!(
-            "{marker}before=50 after={after} critical=false element=physical committed=40 committed_hits=1 augment_bps=800 armor_blocked=13"
+            "{marker}before=50 after={after} critical=false element=physical committed=53 committed_hits=1 augment_bps=800 armor_blocked=0"
         )
     };
     assert_eq!(
-        read_damage_evidence(sample(54).as_bytes(), marker, 800, false)?.committed,
-        40
+        read_damage_evidence(sample(54).as_bytes(), marker, 800, false, "physical")?.committed,
+        53
     );
     let structured = sample(54).replacen(
         marker,
@@ -801,12 +860,21 @@ fn c12_authored_damage_rejects_missing_augment_before_mitigation() -> TestResult
         1,
     );
     assert_eq!(
-        read_damage_evidence(structured.as_bytes(), marker, 800, false)?.committed,
-        40
+        read_damage_evidence(structured.as_bytes(), marker, 800, false, "physical")?.committed,
+        53
     );
-    assert!(read_damage_evidence(sample(50).as_bytes(), marker, 800, false).is_err());
-    let wrong_hp = sample(54).replace("committed=40 ", "committed=39 ");
-    assert!(read_damage_evidence(wrong_hp.as_bytes(), marker, 800, false).is_err());
+    assert!(read_damage_evidence(sample(50).as_bytes(), marker, 800, false, "physical").is_err());
+    // 53 after mitigation, 47.7 after the energy resistance.
+    let energy = sample(54).replace("physical committed=53", "energy committed=48");
+    assert_eq!(
+        read_damage_evidence(energy.as_bytes(), marker, 800, false, "energy")?.committed,
+        48
+    );
+    // The element of the held weapon is the only one accepted.
+    assert!(read_damage_evidence(energy.as_bytes(), marker, 800, false, "physical").is_err());
+    assert!(read_damage_evidence(sample(54).as_bytes(), marker, 800, false, "energy").is_err());
+    let wrong_hp = sample(54).replace("committed=53 ", "committed=52 ");
+    assert!(read_damage_evidence(wrong_hp.as_bytes(), marker, 800, false, "physical").is_err());
     Ok(())
 }
 
@@ -1199,7 +1267,25 @@ pub(super) async fn walk_exact_route(
         evidence(&format!(
             "C12_FULL_COMMAND session={session} command={command} operation=STEP direction={direction:?} from={from:?} expected={expected:?}"
         ));
-        let step = client.step(direction).await?;
+        let mut step = client.step(direction).await?;
+        // A walking NPC or creature can stand on the next tile. Wait until it moves on and take
+        // the same step again, as a player does. A tile blocked without a visible occupant, or
+        // one that stays occupied, still fails below.
+        let occupied_until = tokio::time::Instant::now() + Duration::from_secs(20);
+        while step.disposition == oteryn_protocol_oteryn::world_spatial::StepDisposition::Blocked
+            && tile(client.world_spatial().actor_position)? == from
+            && !return_occupants(client, expected)?.is_empty()
+            && tokio::time::Instant::now() < occupied_until
+        {
+            evidence(&format!(
+                "C12_STEP_OCCUPIED from={from:?} expected={expected:?}"
+            ));
+            client
+                .session_mut()
+                .service_liveness_discarding_events(Duration::from_millis(500))
+                .await?;
+            step = client.step(direction).await?;
+        }
         let actual = tile(client.world_spatial().actor_position)?;
         harness_support::route_step_reply(&step, from, expected, actual, || {
             return_occupants(client, expected)
@@ -1425,19 +1511,43 @@ async fn enter_guild(
     }
     // The guard covers this USE alone: another writer may wait during the walk to the temple.
     let window = UseWindow::open()?;
-    let used = client.use_item(handle).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    // The first USE proves that nothing holds the durable owner. A later one may meet another
+    // writer, and then only the recognisable busy refusal is sent again.
+    let limit = if remembered.is_none() {
+        Duration::ZERO
+    } else {
+        Duration::from_secs(10)
+    };
+    let (used, disposition, _) =
+        character_prep::use_item_unless_busy(client, handle, limit).await?;
     if remembered.is_none() {
         window.require_no_holder_wait("stone_")?;
     }
-    require_mechanic_acceptance(used.status, "C12 Adventurer's Stone USE")?;
+    if used.status != CommandStatus::Accepted {
+        // Names the writers that the USE waited for, if any.
+        let origin = stone_origin(clients).await?;
+        let in_fight = client
+            .session_mut()
+            .combat_state()
+            .map(|state| state.in_fight);
+        let waits = window
+            .require_no_holder_wait("stone_")
+            .err()
+            .map(|error| error.to_string());
+        return Err(format!(
+            "C12 Adventurer's Stone USE refused: reply={used:?} from={from:?} remembered={remembered:?} origin={origin:?} in_fight={in_fight:?} holder_wait={waits:?}"
+        )
+        .into());
+    }
     let landed = tile(client.world_spatial().actor_position)?;
     let origin = stone_origin(clients).await?;
-    if used.disposition != UseDisposition::Committed
+    if disposition != UseDisposition::Committed
         || landed != STONE_ARRIVAL
         || origin != Some(i64::from(THAIS))
         || carried_count(client, definition) != 1
     {
-        return Err(format!("C12 Stone USE expected {STONE_ARRIVAL:?} and recorded Thais, got {used:?} at {landed:?} origin={origin:?}").into());
+        return Err(format!("C12 Stone USE expected {STONE_ARRIVAL:?} and recorded Thais, got {disposition:?} {used:?} at {landed:?} origin={origin:?}").into());
     }
     evidence(&format!(
         "C12_STONE temple={temple:?} landing={landed:?} origin={THAIS}"
@@ -1876,7 +1986,7 @@ fn fixture_target_profile() -> TestResult<CreatureProfile> {
         .ok_or("C12 fixture Magma Crystal absent from authored profiles")?;
     if profile.health != 22_000
         || profile.display_name != "Magma Crystal"
-        || !profile.neutral_physical_target
+        || !profile.neutral_target
     {
         return Err("C12 fixture Magma Crystal authored profile differs".into());
     }
@@ -1884,9 +1994,9 @@ fn fixture_target_profile() -> TestResult<CreatureProfile> {
 }
 
 #[test]
-fn c12_fixture_target_has_no_physical_reduction_or_movement() -> TestResult {
+fn c12_fixture_target_has_no_physical_or_energy_reduction_or_movement() -> TestResult {
     let profile = fixture_target_profile()?;
-    assert!(profile.neutral_physical_target);
+    assert!(profile.neutral_target);
     assert_eq!(profile.health, 22_000);
     Ok(())
 }
@@ -2514,7 +2624,7 @@ pub(super) async fn prepare_client_capture(
     select_fists_damage_perks(&mut client, dedicated_clients, definition).await?;
     equip_right(&mut client, definition).await?;
 
-    prove_authored_hunt(&mut client, world, &metadata.spawns, AUGMENT_BPS, false).await?;
+    prove_authored_hunt(&mut client, world, &metadata.spawns, SELECTED_BPS, false).await?;
     eat_logout_food(&mut client).await?;
     let purchased_instance = durable_purchase(dedicated_clients, purchase_balance).await?;
     let previous = client.join_snapshot().game_session_id;
@@ -2815,7 +2925,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("need=augment-off-baseline;item-50271-already-equipped".into());
     }
     equip_right(&mut client, definition).await?;
-    prove_authored_hunt(&mut client, world, &metadata.spawns, AUGMENT_BPS, true).await?;
+    prove_authored_hunt(&mut client, world, &metadata.spawns, SELECTED_BPS, true).await?;
     unequip_fists(&mut client, definition).await?;
     if let Some(baseline_weapon) = baseline_weapon {
         equip_right(&mut client, baseline_weapon).await?;
@@ -2824,7 +2934,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     require_current_premium(client.session_mut()).await?;
     let spell_index = spell(&mut client)?;
-    let augment = content_augment()?;
+    let augment = content_augment()? + 2 * PERK_BPS;
     let hunt = prepare_fixture_hunt(&mut client, world).await?;
 
     let baseline =
@@ -2967,7 +3077,7 @@ mod tests {
 
         let marker = base_damage_marker(&session, 12, victim);
         assert_eq!(
-            committed_base_damage(log.path(), 0, &marker, 800)?,
+            committed_base_damage(log.path(), 0, &marker, 800, "physical")?,
             CommittedDamage {
                 before: 50,
                 augmented: 54,
@@ -3048,14 +3158,14 @@ mod tests {
         };
         assert_eq!(
             read(
-                "before=37 after=40 critical=true element=physical committed=44 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=true element=physical committed=45 committed_hits=1",
+                SELECTED_BPS
             )?,
             CommittedDamage {
                 before: 37,
-                augmented: 40,
+                augmented: 41,
                 critical: true,
-                committed: 44
+                committed: 45
             },
         );
         assert_eq!(
@@ -3070,61 +3180,61 @@ mod tests {
                 committed: 37
             },
         );
-        assert!(read("before=37 after=40", 1_000).is_err());
+        assert!(read("before=37 after=41", SELECTED_BPS).is_err());
         assert!(
             read(
-                "before=37 after=40 critical=false element=physical committed=0 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=false element=physical committed=0 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=41 critical=false element=physical committed=41 committed_hits=1",
-                1_000
+                "before=37 after=42 critical=false element=physical committed=42 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
                 "before=37 after=37 critical=false element=physical committed=37 committed_hits=1",
-                1_000
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=40 critical=false element=physical committed=40 committed_hits=1",
+                "before=37 after=41 critical=false element=physical committed=41 committed_hits=1",
                 0
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=40 critical=false element=physical committed=37 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=false element=physical committed=37 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=40 critical=true element=physical committed=40 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=true element=physical committed=41 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=40 critical=false element=fire committed=40 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=false element=fire committed=41 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         let duplicate = format!(
-            "{MARKER}before=37 after=40 critical=false element=physical committed=40 committed_hits=1 augment_bps=1000
-{MARKER}before=37 after=40 critical=false element=physical committed=40 committed_hits=1 augment_bps=1000"
+            "{MARKER}before=37 after=41 critical=false element=physical committed=41 committed_hits=1 augment_bps={SELECTED_BPS}
+{MARKER}before=37 after=41 critical=false element=physical committed=41 committed_hits=1 augment_bps={SELECTED_BPS}"
         );
-        assert!(read_base_damage(duplicate.as_bytes(), MARKER, 1_000).is_err());
+        assert!(read_base_damage(duplicate.as_bytes(), MARKER, SELECTED_BPS).is_err());
         Ok(())
     }
 
@@ -3258,6 +3368,14 @@ mod tests {
             row.pass(step, "ok");
         }
         assert_eq!(row.passed.len(), STEPS.len());
+    }
+
+    #[test]
+    fn c12_item_and_perks_apply_one_after_another() {
+        assert_eq!(with_augments(42, 0), Some(42));
+        assert_eq!(with_augments(42, AUGMENT_BPS), Some(45));
+        assert_eq!(with_augments(42, SELECTED_BPS), Some(47));
+        assert_eq!(with_augments(100, SELECTED_BPS), Some(116));
     }
 
     #[test]

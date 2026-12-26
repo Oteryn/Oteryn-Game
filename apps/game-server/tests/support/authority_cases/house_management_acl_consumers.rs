@@ -52,6 +52,8 @@ async fn create_member(
     let mut wire = crate::Wire::new(operation, GUEST_ACCOUNT, revision)?;
     wire.world = crate::bestiary_postgres_harness::WORLD;
     wire.name = name;
+    // Account evidence is fresh for 5 s only, less than the capacity sweep can take.
+    crate::allow(&h.root, &h.node, GUEST_ACCOUNT).await?;
     h.root.await_ready().await?;
     let created = h
         .root
@@ -71,7 +73,6 @@ async fn managed_house(admin: String, tag: &str, key: &str) -> TestResult<(Harne
             .await
             .map_err(debug)?;
         crate::initialize_s2(&h.root, &h.node).await?;
-        crate::allow(&h.root, &h.node, GUEST_ACCOUNT).await?;
         // The harness consumed revision one. Keep operation IDs 54..=254
         // available for the capacity sweep.
         create_member(&h, &recovery, 53, 2, GUEST_NAME.into()).await?

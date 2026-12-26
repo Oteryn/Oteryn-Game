@@ -313,7 +313,7 @@ struct SpawnRequest<'a> {
     session: [u8; 16],
     key: &'a str,
     #[cfg(feature = "qualification-spawn")]
-    forge: Option<(MovementLocalPosition, ForgeCreature)>,
+    forge: Option<(MovementLocalPosition, Option<ForgeCreature>)>,
 }
 
 fn parse_spawn(enabled: bool, bytes: &[u8]) -> Result<SpawnRequest<'_>, &'static str> {
@@ -350,8 +350,10 @@ fn forge_spawn_request(bytes: &[u8]) -> Option<SpawnRequest<'_>> {
         floor: fields.next()?.parse().ok()?,
     };
     let classification = match fields.next()? {
-        "influenced" => ForgeCreature::new_influenced(fields.next()?.parse().ok()?)?,
-        "fiendish" => ForgeCreature::Fiendish,
+        "influenced" => Some(ForgeCreature::new_influenced(fields.next()?.parse().ok()?)?),
+        "fiendish" => Some(ForgeCreature::Fiendish),
+        // The exact tile alone, also for a creature without a Forge difficulty.
+        "ordinary" => None,
         _ => return None,
     };
     fields.next().is_none().then_some(SpawnRequest {
@@ -2880,7 +2882,31 @@ mod tests {
             parse_spawn(false, line.as_bytes()).err(),
             Some("not_qualification")
         );
-        for classification in ["influenced 0", "influenced 6", "influenced", "fiendish 3"] {
+        for (classification, expected) in [
+            ("influenced 5", ForgeCreature::new_influenced(5)),
+            ("fiendish", Some(ForgeCreature::Fiendish)),
+            ("ordinary", None),
+        ] {
+            let valid = format!("spawn-forge {id} canary:creature/rat 1 2 -7 {classification}\n");
+            let position = MovementLocalPosition {
+                x: 1,
+                y: 2,
+                floor: -7,
+            };
+            assert_eq!(
+                parse_spawn(true, valid.as_bytes()).map(|request| request.forge),
+                Ok(Some((position, expected)))
+            );
+        }
+        for classification in [
+            "influenced 0",
+            "influenced 6",
+            "influenced",
+            "fiendish 3",
+            "ordinary 1",
+            "ordinary ",
+            "",
+        ] {
             let invalid = format!("spawn-forge {id} canary:creature/rat 0 0 -7 {classification}\n");
             assert_eq!(
                 parse_spawn(true, invalid.as_bytes()).err(),
