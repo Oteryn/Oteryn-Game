@@ -178,7 +178,11 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/native_combat_cast.rs", 2),
             // The casts from the memory of the Channel, with and without a rune, read the room
             // of the stored cast.
-            ("gameplay_transport/native_combat_cast/from_memory.rs", 2),
+            ("gameplay_transport/native_combat_cast/from_memory.rs", 1),
+            (
+                "gameplay_transport/actor_spell/native_combat_cast/from_memory.rs",
+                1,
+            ),
             ("gameplay_transport/rune_use_bridge/revision.rs", 1),
             // SRX-3: install the same source-qualified combat room and read Soulpit terrain.
             ("gameplay_transport/serving.rs", 1),
@@ -335,8 +339,8 @@ const INVENTORY: &[Entry] = &[
             // Initial field damage now captures the qualified damage room
             // before it returns the Channel guards for SQL staging.
             ("gameplay_transport/field_step_ingress.rs", 1),
-            ("gameplay_transport/player_field.rs", 2),
-            ("gameplay_transport/spell_periodic.rs", 1),
+            ("gameplay_transport/actor_spell/player_field.rs", 2),
+            ("gameplay_transport/actor_spell/spell_periodic.rs", 1),
         ],
     },
     Entry {
@@ -392,7 +396,10 @@ const INVENTORY: &[Entry] = &[
         calls: &[
             ("gameplay_transport/world_item_cast.rs", 2),
             // The cast from memory holds its guards from the room to the installation.
-            ("gameplay_transport/world_item_cast/from_memory.rs", 1),
+            (
+                "gameplay_transport/actor_spell/world_item_cast/from_memory.rs",
+                1,
+            ),
         ],
     },
     // Field ingress is the WORLDINT-ADMIT-1 child of LOOP-WORLD-1 (plan row MAGIC-SUMMON-1).
@@ -1173,6 +1180,9 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/support/kill_reward_e2e_fixtures.rs",
         1,
     ),
+    // The combat package reads the rooms through its host: import and return types only.
+    ("gameplay_transport/combat_host.rs", 3),
+    ("gameplay_transport/host.rs", 3),
     ("gameplay_transport/mod.rs", 4),
     ("gameplay_transport/monk_save_postgres_tests.rs", 1),
     ("gameplay_transport/parameter_cast.rs", 3),
