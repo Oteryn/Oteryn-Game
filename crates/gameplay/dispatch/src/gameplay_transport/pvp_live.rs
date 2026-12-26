@@ -20,6 +20,7 @@ use crate::world_runtime::LocalObjectRuntime;
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::PendingPvpHit;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::park;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::selected_player;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::selection_refusal;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::{
     HitCopies, PvpPairReads, PvpSwingProtection, PvpSwingTarget, PvpSwingWrite, SpellChargeWrite,
     SpellHarm, SpellPvp, StagedPvpEquipment, black_skull_is_clear, harm_locks, is_player_hit,

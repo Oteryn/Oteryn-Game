@@ -16,6 +16,7 @@ use oteryn_gameplay_spell_rules::native_items::{
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::native_world_item_cast::CarriedTargetBinding;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::native_world_item_cast::{cue_tile, is_barrier, item_fact};
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::native_world_item_cast::applicable;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::native_world_item_cast::carried_target_is_current;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn prepare(

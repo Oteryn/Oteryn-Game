@@ -14,6 +14,7 @@ use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_com
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::native_companion_item_cast::qualify_current_black_skull;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::native_companion_item_cast::{applicable, current_restrictions, direct_applicable, read_current_direct_restrictions};
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::native_companion_item_cast::note_refused;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn prepare_direct(

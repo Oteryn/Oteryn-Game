@@ -15,6 +15,9 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::{CRITICAL_EFFECT, FATAL_EFFECT};
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::leech_hit;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::hit_effect;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::equipped_offence::{
+    apply_avatar_critical, cleave_targets,
+};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) fn publish_hit_modifiers(

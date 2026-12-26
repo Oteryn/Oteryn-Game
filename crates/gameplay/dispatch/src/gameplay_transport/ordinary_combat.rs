@@ -22,6 +22,7 @@ use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_com
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::{append_harmony_gain_healing, geometry, impact_asset_binding, modify_conditions, spell_damage_element};
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::{permits_self_origin, resolve_attack_target};
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::monk_weapon_element;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn prepare(

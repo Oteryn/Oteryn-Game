@@ -9,6 +9,7 @@ mod replay;
 #[path = "rune_use_bridge/revision.rs"]
 mod revision;
 pub use from_memory::CarriedRuneSource;
+pub(super) use from_memory::dispatch as dispatch_from_memory;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "rune_use_bridge/source_positions_tests.rs"]
 mod source_positions_tests;
