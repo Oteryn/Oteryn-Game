@@ -1,11 +1,13 @@
 //! Character admission owners run while the authenticated source is still a
 //! real active Channel session. No temporary Channel position is published.
+use super::super::super::house_query::host::{AdmissionRefusal, AdmittedSession};
+use super::super::super::house_query::host::{
+    AdmissionRetryBudget, ComposedFreshAdmission, item_fence_of,
+};
 use crate::durability::character_last_position::ScopedLastPosition;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1;
 use crate::foundation::{GameSessionState, RuntimeScopeRefV1};
-use crate::gameplay_transport::connection::{AdmissionRefusal, AdmittedSession};
-use crate::gameplay_transport::{AdmissionRetryBudget, ComposedFreshAdmission, item_fence_of};
 
 pub(super) struct HouseSourceViews {
     pub(super) source: AdmittedSession,
@@ -43,9 +45,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             self.character,
                             self.holder,
                             &item,
-                            &crate::gameplay_transport::item_ref_admission::NativeItemWeights(
-                                native,
-                            ),
+                            &super::super::super::house_query::host::NativeItemWeights(native),
                             &crate::durability::starter_grant::StarterTemplate::main(),
                         )
                         .await
@@ -97,7 +97,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .read_tutorial_admission_position(fence)
                     .await
                     .map_err(|_| Unavailable)?;
-                let crate::gameplay_transport::last_position::AdmissionPosition::Stored(selected) =
+                let super::super::super::house_query::host::AdmissionPosition::Stored(selected) =
                     chosen
                 else {
                     return Ok(None);

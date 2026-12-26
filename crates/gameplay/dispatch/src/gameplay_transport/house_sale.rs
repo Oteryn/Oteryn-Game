@@ -1,5 +1,5 @@
 //! T135 admitted selection -> current actor -> fenced ownership/bank authority.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::house_query::host::{AdmittedSession, ComposedFreshAdmission};
 use crate::durability::{DurabilityError, house_sale::HouseSaleError};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::house_sale as wire;
@@ -55,11 +55,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .bind_use_receipt(
                     reference,
                     payload,
-                    super::session_ingress::UseReceipt::HouseCommand(
+                    super::house_query::host::UseReceipt::HouseCommand(
                         fence,
-                        std::sync::Arc::new(
-                            super::use_receipt_recovery::HouseCommandReceipt::Sale(request.clone()),
-                        ),
+                        std::sync::Arc::new(super::house_query::host::HouseCommandReceipt::Sale(
+                            request.clone(),
+                        )),
                     ),
                 )
                 .is_none()
@@ -87,18 +87,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ),
             ) => return HouseSaleReply::Rejected,
             Err(HouseSaleError::ReadFailed(error)) => {
-                if let Some(busy) = super::checkout_outcome(&error) {
-                    super::park_command(busy);
+                if let Some(busy) = super::house_query::host::checkout_outcome(&error) {
+                    super::house_query::host::park_command(busy);
                 } else {
-                    super::command_write::record_read_failed();
+                    super::house_query::host::record_read_failed();
                 }
                 return HouseSaleReply::Unavailable;
             }
             Err(HouseSaleError::Unavailable(error)) => {
-                if let Some(busy) = super::checkout_outcome(&error) {
-                    super::park_command(busy);
+                if let Some(busy) = super::house_query::host::checkout_outcome(&error) {
+                    super::house_query::host::park_command(busy);
                 } else {
-                    super::command_write::record_use_error(&error);
+                    super::house_query::host::record_use_error(&error);
                 }
                 return HouseSaleReply::Unavailable;
             }

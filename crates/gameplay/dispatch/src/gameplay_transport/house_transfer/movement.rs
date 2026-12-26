@@ -1,6 +1,11 @@
 //! Native STEP while the existing actor is in named House custody.
 //! Current session, equipment and floor items are read under their original
 //! owners; movement never constructs a Channel actor or substitutes its fence.
+use super::super::house_query::host::AdmissionRetryBudget;
+use super::super::house_query::host::ChannelSpellStates;
+use super::super::house_query::host::{AdmissionRefusal, StepOutcome};
+use super::super::house_query::host::{StepDirection, StepDisposition};
+use super::super::house_query::host::{movement_failure, unmoved_step_at_deadline};
 use super::*;
 use crate::content::{CollisionClass, LogicalCell, NativeEntryMovementCells};
 use crate::durability::house_interior::{HouseDoorAccess, HouseStepReadRequest, HouseStepSnapshot};
@@ -8,11 +13,6 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, GameSessionState, MovementFacing,
     MovementLocalPosition,
 };
-use crate::gameplay_transport::AdmissionRetryBudget;
-use crate::gameplay_transport::actor_spell::ChannelSpellStates;
-use crate::gameplay_transport::connection::{AdmissionRefusal, StepOutcome};
-use crate::gameplay_transport::paced_movement::{movement_failure, unmoved_step_at_deadline};
-use crate::gameplay_transport::world_spatial::{StepDirection, StepDisposition};
 use crate::map::floor::CellBlocker;
 use crate::movement::speed::{EngineeringGroundSpeed, QualifiedCellGroundSpeed};
 use crate::movement::{CardinalStep, MovementError};
@@ -204,7 +204,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Err(error) = &result
                     && let Some(busy) = error.holder_busy()
                 {
-                    crate::gameplay_transport::park_command(busy);
+                    super::super::house_query::host::park_command(busy);
                 }
                 return None;
             }
@@ -220,10 +220,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let prepare = Box::pin(async {
             // An uncertain native food commit must settle before movement reads its
             // SPEED predecessor. The resolver takes and releases this same lane.
-            if !crate::gameplay_transport::hireling::resolve_pending_lamp(self, actor, session)
-                .await
-                || !crate::gameplay_transport::item_use::gourmet::resolve(self, actor, session)
-                    .await
+            if !super::super::house_query::host::resolve_pending_lamp(self, actor, session).await
+                || !super::super::house_query::host::resolve_gourmet(self, actor, session).await
             {
                 return Err("pending_use");
             }
@@ -233,15 +231,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let current = FreshAdmissionStore::from_root(self.root.clone())
                 .current_session_at(session)
                 .await;
-            let (current, _) = crate::gameplay_transport::flag_lane_checkout(
-                crate::gameplay_transport::CheckoutResult::classify(current).checkout_outcome(),
+            let (current, _) = super::super::house_query::host::flag_lane_checkout(
+                super::super::house_query::host::CheckoutResult::classify(current)
+                    .checkout_outcome(),
             )
             .ok_or("session")?;
             if current.session_state() != GameSessionState::Active {
                 return Err("session");
             }
-            let fence = crate::gameplay_transport::item_fence_of(current).ok_or("session")?;
-            let _lane = crate::gameplay_transport::flag_lane_checkout(
+            let fence = super::super::house_query::host::item_fence_of(current).ok_or("session")?;
+            let _lane = super::super::house_query::host::flag_lane_checkout(
                 self.try_spell_lane_permit().await.checkout_outcome(),
             )
             .ok_or("lane")?;
@@ -269,11 +268,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || self.movement_cells().scope().world_id != self.world_id
                 || self.movement_cells().scope().generation_digest
                     != runtime.content_pin().server_artifact_digest()
-                || crate::gameplay_transport::item_ref_admission::pinned_index(
-                    &runtime,
-                    self.active_generation,
-                )
-                .is_none()
+                || super::super::house_query::host::pinned_index(&runtime, self.active_generation)
+                    .is_none()
             {
                 return Err("state");
             }
@@ -299,8 +295,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(prepared) => prepared,
             Err(stage) => {
                 // A busy holder has already parked this step; it is repeated, not refused.
-                if !crate::gameplay_transport::pending_holder_busy() {
-                    crate::gameplay_transport::operator_event(&format!(
+                if !super::super::house_query::host::pending_holder_busy() {
+                    super::super::house_query::host::operator_event(&format!(
                         "event=step_rejected_house_prepare stage={stage}"
                     ));
                 }
@@ -375,7 +371,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if context.3 || matches!(result, Ok(false)) {
                 // This pass returned its holder. Back off without joining the
                 // holder queue so a Channel command can use the next turn.
-                let delay = crate::gameplay_transport::HOLDER_RETRY_FLOOR;
+                let delay = super::super::house_query::host::HOLDER_RETRY_FLOOR;
                 if tokio::time::Instant::now() + delay >= retry.deadline {
                     return unmoved_step_at_deadline();
                 }
@@ -389,9 +385,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 if let Err(error) = &result {
                     if let Some(busy) = error.holder_busy() {
-                        crate::gameplay_transport::park_command(busy);
+                        super::super::house_query::host::park_command(busy);
                     } else if context.2.0.disposition == StepDisposition::Rejected {
-                        crate::gameplay_transport::operator_event("event=step_rejected_house_read");
+                        super::super::house_query::host::operator_event(
+                            "event=step_rejected_house_read",
+                        );
                     }
                 }
                 return context.2;
@@ -506,10 +504,10 @@ impl Turn<'_, '_, '_, '_> {
             doors: self.doors,
             released_solids: &read.released_solids,
         };
-        let pvp = crate::gameplay_transport::pvp_live::PvpBlocker {
+        let pvp = super::super::house_query::host::PvpBlocker {
             inner: &blocker,
             cells,
-            blocked: crate::gameplay_transport::pvp_live::pz_blocked(
+            blocked: super::super::house_query::host::pz_blocked(
                 self.states,
                 self.actor,
                 self.session,
@@ -537,14 +535,13 @@ impl Turn<'_, '_, '_, '_> {
         {
             return Err(MovementError::Blocked);
         }
-        let equipment =
-            crate::gameplay_transport::equipment_move::equipment_effects_owner::speed_term_with_imbuements(
-                &read.equipment,
-                content,
-                &read.imbuements,
-                self.owner.imbuement_availability(Some(self.session)),
-            )
-            .ok_or(MovementError::NotQualified)?;
+        let equipment = super::super::house_query::host::speed_term_with_imbuements(
+            &read.equipment,
+            content,
+            &read.imbuements,
+            self.owner.imbuement_availability(Some(self.session)),
+        )
+        .ok_or(MovementError::NotQualified)?;
         let delta = self
             .runtime
             .house_actor_conditions_at(self.actor, self.session, now.get())
@@ -913,7 +910,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return Ok(false);
         }
-        let Some(fence) = crate::gameplay_transport::item_fence_of(current) else {
+        let Some(fence) = super::super::house_query::host::item_fence_of(current) else {
             return Ok(false);
         };
         let lane = self
@@ -1163,7 +1160,7 @@ fn house_step_duration(
 
     if let NativeMovementCollisionIndex::Bundle(index) = cells.index() {
         let pos = tile_pos(cell(destination))?;
-        return crate::gameplay_transport::actor_spell::actor_movement::bundle_duration_onto(
+        return super::super::house_query::host::bundle_duration_onto(
             index.map().house_ground_speed(pos),
             Some(speed),
             direction,
@@ -1212,12 +1209,11 @@ fn review1_house_diagonal_pacing_applies_multiplier_once() -> Result<(), String>
 #[cfg(test)]
 #[test]
 fn q_m01d_house_step_uses_the_published_ground_speed() -> Result<(), Box<dyn std::error::Error>> {
-    use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
-    use crate::gameplay_transport::{
-        item_view::SessionItemView,
-        world_map::{MapUpdate, MapViewSource, SessionMapView},
-        world_spatial::{ActorPosition, moved_step_wait_ms},
+    use super::super::house_query::host::{
+        ActorPosition, MapUpdate, MapViewSource, SessionItemView, SessionMapView,
+        moved_step_wait_ms,
     };
+    use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
     use crate::map::{
         boot::{self, BundleCollisionIndexExt},
         overlay::TilePos,

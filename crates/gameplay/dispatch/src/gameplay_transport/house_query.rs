@@ -1,12 +1,11 @@
 //! Town filtering uses the shipped server catalogue, never a client-supplied property set.
-use super::{
-    ComposedFreshAdmission,
-    connection::{FreshAdmissionAuthority, UseCommand},
-};
 use crate::foundation::ExactActorRef;
+use host::{ComposedFreshAdmission, FreshAdmissionAuthority, UseCommand};
 use oteryn_protocol_oteryn::house::{self as wire, HouseDisposition as D};
 #[path = "house_query/acl.rs"]
 mod acl;
+#[path = "house_query/host.rs"]
+pub(super) mod host;
 use serde::Deserialize;
 use std::sync::OnceLock;
 #[derive(Deserialize)]

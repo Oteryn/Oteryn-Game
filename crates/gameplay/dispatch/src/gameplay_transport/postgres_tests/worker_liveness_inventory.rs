@@ -359,7 +359,7 @@ const INVENTORY: &[Worker] = &[
         name: "drain source house dispositions",
         owner: "drain_source_house_dispositions",
         source: "crates/gameplay/dispatch/src/gameplay_transport/house_move_out.rs",
-        line: 112,
+        line: 116,
         case: None,
         finding: "",
     },

@@ -1,8 +1,8 @@
 //! The command-31 transport boundary. The House owner must independently
 //! resolve the active pair, reservation, ACL and fenced logout at its turn.
 
-use super::connection::{FreshAdmissionAuthority, UseCommand, UseOutcome};
-use super::item_view::{ItemKey, SessionItemView};
+use super::house_query::host::{FreshAdmissionAuthority, UseCommand, UseOutcome};
+use super::house_query::host::{ItemKey, SessionItemView};
 use crate::foundation::ExactActorRef;
 use oteryn_protocol_oteryn::bed::BedSleepIntent;
 use oteryn_protocol_oteryn::world_interaction::WorldInteractionWireError;

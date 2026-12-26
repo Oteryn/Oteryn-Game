@@ -1,11 +1,9 @@
 //! Resolve an unpublished join using independently read receipts and live fences.
+use super::super::super::house_query::host::{JoinAction, PendingHouseJoin, UnpublishedJoin};
 use super::*;
 use crate::durability::DurabilityError;
 use crate::durability::fresh_admission::FreshReconciliation;
 use crate::foundation::GameSessionId;
-use crate::gameplay_transport::connection::join_recovery::{
-    JoinAction, PendingHouseJoin, UnpublishedJoin,
-};
 
 pub(super) struct SavedHousePlacement {
     pub source: GameSessionId,
@@ -46,14 +44,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let controller = source.controller.ok_or(())?;
         let current = original.current_session;
         if current.session_state() == GameSessionState::Active {
-            if !crate::gameplay_transport::owns_fresh_session(
+            if !super::super::super::house_query::host::owns_fresh_session(
                 current,
                 source.game_session_id,
                 controller.transport,
             ) {
                 return Ok(ended);
             }
-            let fence = crate::gameplay_transport::item_fence_of(current).ok_or(())?;
+            let fence = super::super::super::house_query::host::item_fence_of(current).ok_or(())?;
             if source.item_fence.is_some_and(|expected| expected != fence) {
                 return Err(());
             }
@@ -117,8 +115,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         pending: &UnpublishedJoin,
     ) -> Result<AdmittedSession, ()> {
+        use super::super::super::house_query::host::GraceExpiryResult;
         use crate::foundation::CompleteReconnectOutcomeV1;
-        use crate::gameplay_transport::connection::GraceExpiryResult;
         let mut source = pending.source;
         let inactive = AdmittedSession {
             runtime_actor: None,
@@ -139,7 +137,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         owner
                             .release_terminal_with_store(
                                 source,
-                                crate::gameplay_transport::TerminalRelease::CapabilityMismatch(
+                                super::super::super::house_query::host::TerminalRelease::CapabilityMismatch(
                                     *epoch,
                                 ),
                                 (**store).clone(),
@@ -193,7 +191,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if current.session_state() != GameSessionState::Active
                     || current.current_transport()
                         != source.controller.map(|controller| controller.transport)
-                    || crate::gameplay_transport::item_fence_of(current) != source.item_fence
+                    || super::super::super::house_query::host::item_fence_of(current)
+                        != source.item_fence
                 {
                     return Ok(inactive);
                 }
@@ -250,7 +249,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return Ok(inactive);
                 }
-                let fence = crate::gameplay_transport::item_fence_of(current).ok_or(())?;
+                let fence =
+                    super::super::super::house_query::host::item_fence_of(current).ok_or(())?;
                 let Some(mut recovered) = self
                     .root
                     .house_transfer_recovery(source.game_session_id)
@@ -320,7 +320,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut expected = request.ack.clone();
         // The House transaction resolves its actual scope generation under lock.
         expected.scope_generation = receipt.ack.scope_generation;
-        let fence = crate::gameplay_transport::item_fence_of(current).ok_or(())?;
+        let fence = super::super::super::house_query::host::item_fence_of(current).ok_or(())?;
         if receipt.ack != expected
             || receipt.source != source.game_session_id
             || receipt.command != request.command
@@ -398,7 +398,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.holder,
                 fence,
                 controller.transport,
-                &crate::gameplay_transport::canonical_uuid(&controller.account_id),
+                &super::super::super::house_query::host::canonical_uuid(&controller.account_id),
             )
             .await
             .map_err(|_| ())?;
@@ -435,7 +435,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if absent {
             self.states.forget_session(session);
         } else if self.retire_reconciled(account, session, actor).await
-            == crate::gameplay_transport::connection::GraceExpiryResult::Unknown
+            == super::super::super::house_query::host::GraceExpiryResult::Unknown
         {
             return Err(());
         }

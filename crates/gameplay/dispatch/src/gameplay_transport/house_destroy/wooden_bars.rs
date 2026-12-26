@@ -1,13 +1,15 @@
 //! A sword cuts an untagged base bar or web through the current Channel owner.
+use super::super::house_query::host::ItemKey;
+use super::super::house_query::host::{
+    ComposedFreshAdmission, bundle_map_position, item_ref_admission,
+};
+use super::super::house_query::host::{
+    MapHandleTarget, MapViewSource, resolve_map_handle, resolve_map_target,
+};
+use super::super::house_query::host::{UseCommand, UseOutcome};
 use super::{destroy_roll, destroy_roll_succeeds, is_destroy_weapon, item_id};
 use crate::content::ReferenceItemField;
 use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
-use crate::gameplay_transport::connection::{UseCommand, UseOutcome};
-use crate::gameplay_transport::item_view::ItemKey;
-use crate::gameplay_transport::world_map::{
-    MapHandleTarget, MapViewSource, resolve_map_handle, resolve_map_target,
-};
-use crate::gameplay_transport::{ComposedFreshAdmission, bundle_map_position, item_ref_admission};
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use crate::map::view::{EntryFacts, MapFacts};
@@ -215,8 +217,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(UseOutcome::rejected());
         }
         let position = bundle_map_position(&mut runtime, self.movement_cells(), actor)?;
-        if !crate::gameplay_transport::map_door::reachable(
-            crate::gameplay_transport::world_map::tile_pos(position.at)?,
+        if !super::super::house_query::host::reachable(
+            super::super::house_query::host::tile_pos(position.at)?,
             bar.pos,
         ) {
             return Some(outcome(UseDisposition::TooFar));

@@ -1,5 +1,5 @@
 //! Publish a fresh durable House result without awaiting under the runtime lock.
-use super::super::{actor_spell::ChannelSpellStates, chat_intent::ChatRuntime};
+use super::super::house_query::host::{ChannelSpellStates, ChatRuntime};
 use crate::durability::consume_transform::HouseActionContext;
 use crate::durability::house_scope_handoff::HouseId;
 use crate::durability::item_transfer::CurrentCharacterItemFence;

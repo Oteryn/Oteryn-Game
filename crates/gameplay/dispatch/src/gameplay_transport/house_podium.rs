@@ -1,5 +1,5 @@
 //! W18: house podium display query, set and viewer projection (capability 150).
-use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
+use super::house_query::host::{AdmittedSession, ComposedFreshAdmission, OfferedCapability};
 use crate::content::creature_reward::CreatureRewardTable;
 use crate::content::native_gameplay::NativeCosmeticsView;
 use crate::domain::appearance::{AppearanceContent, EarnedCosmetic, Sex, UnlockFact};
@@ -182,7 +182,7 @@ impl PodiumContent for PodiumContentView {
             let [_, expertise, _] = crate::domain::bosstiary::kill_thresholds(&boss.category)?;
             Some(expertise)
         } else {
-            super::charm_progression::bestiary_race_completion_threshold(key).map(u64::from)
+            super::house_query::host::bestiary_race_completion_threshold(key).map(u64::from)
         }
     }
 }
@@ -226,7 +226,7 @@ pub(super) async fn execute(
         ingress.remember_use_wire(receipt.command, receipt.payload)?;
         ingress.set_use_receipt(
             receipt.command,
-            Some(super::session_ingress::UseReceipt::HousePodiumSet(fence)),
+            Some(super::house_query::host::UseReceipt::HousePodiumSet(fence)),
         );
         // Historical SET results take precedence over the live item/content
         // checks. The receipted writer still serializes its final check and insert.
@@ -236,12 +236,12 @@ pub(super) async fn execute(
             .await
         {
             Ok(Some(revision)) => {
-                super::record_committed();
+                super::house_query::host::record_committed();
                 return Some(wire::SetResult::Accepted { revision }.encode());
             }
             Ok(None) => {}
             Err(error) => {
-                super::flag_checkout(error);
+                super::house_query::host::flag_checkout(error);
                 return None;
             }
         }
@@ -251,7 +251,7 @@ pub(super) async fn execute(
         let runtime = owner.runtime.lock().await;
         if fence.connection_generation.get() != admitted.continuity.connection_generation
             || fence.runtime_scope.world_id() != admitted.world_id
-            || !(super::battle_instinct_status::actor_is_current(&runtime, admitted)
+            || !(super::house_query::host::actor_is_current(&runtime, admitted)
                 || super::house_transfer::current_house_actor(
                     &runtime, actor, admitted.game_session_id, fence,
                 ))
@@ -353,16 +353,16 @@ pub(super) async fn execute(
         Ok(result) => result,
         Err(error) => {
             if matches!(error, crate::durability::DurabilityError::CommitOutcomeUnknown) {
-                super::record_unresolved();
+                super::house_query::host::record_unresolved();
             }
-            super::flag_checkout(error);
+            super::house_query::host::flag_checkout(error);
             return None;
         }
     };
     Some(
         match result {
             Ok(revision) => {
-                super::record_committed();
+                super::house_query::host::record_committed();
                 wire::SetResult::Accepted { revision }
             }
             Err(error) => wire::SetResult::Refused(refusal(error)),

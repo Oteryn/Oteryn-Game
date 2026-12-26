@@ -1,4 +1,6 @@
 //! Production House-runtime qualification for bed sleep.
+use super::house_query::host::ItemKey;
+use super::house_query::host::{UseCommand, UseOutcome};
 use super::*;
 use crate::content::LogicalCell;
 use crate::durability::bed_sleep::{
@@ -8,8 +10,6 @@ use crate::durability::bed_sleep::{
 use crate::durability::character_last_position::{HouseLastPosition, LastPositionCell};
 use crate::durability::consume_transform::HouseActionContext;
 use crate::durability::house_scope_handoff::HouseId;
-use crate::gameplay_transport::connection::{UseCommand, UseOutcome};
-use crate::gameplay_transport::item_view::ItemKey;
 use oteryn_protocol_oteryn::{bed::BedSleepIntent, world_object::UseDisposition};
 
 #[cfg(test)]
@@ -208,7 +208,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command,
             skill,
             owner,
-            Some((saved_house, super::canonical_uuid(&account))),
+            Some((
+                saved_house,
+                super::house_query::host::canonical_uuid(&account),
+            )),
             reservation,
         )
         .await
@@ -262,9 +265,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         outcome,
                         BedUseOutcome::Vacant(_) | BedUseOutcome::Occupied | BedUseOutcome::Woken
                     ) {
-                        super::command_write::record_committed();
+                        super::house_query::host::record_committed();
                     } else if matches!(outcome, BedUseOutcome::RolledBack) {
-                        super::command_write::record_definitive_refusal();
+                        super::house_query::host::record_definitive_refusal();
                     }
                     return Ok(outcome);
                 }
@@ -275,7 +278,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .await
                     {
                         if error.is_holder_unavailable() {
-                            super::command_write::record_prewrite_read_error(&error);
+                            super::house_query::host::record_prewrite_read_error(&error);
                         }
                         return Err(error);
                     }
@@ -330,7 +333,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         runtime: &crate::foundation::ChannelRuntimeV1,
         admitted: connection::AdmittedSession,
         target: ItemKey,
-        changes: &[super::world_map::HouseBaseMapEntry],
+        changes: &[super::house_query::host::HouseBaseMapEntry],
     ) -> Result<Option<BedUsePlacement>, UseDisposition> {
         let scope = self.movement_cells().scope();
         if scope.world_id != self.world_id
@@ -352,7 +355,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::map::view::placement_of(placement_key),
             self.active_generation
                 .and_then(|generation| generation.native_gameplay()),
-            super::item_ref_admission::pinned_index(runtime, self.active_generation),
+            super::house_query::host::pinned_index(runtime, self.active_generation),
         ) else {
             return Ok(None);
         };
@@ -360,7 +363,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         let base = map.facts.base_only();
-        let facts = super::world_map::DecoratedFacts {
+        let facts = super::house_query::host::DecoratedFacts {
             base: &base,
             changes,
         };
@@ -384,7 +387,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         house: &str,
         position: crate::foundation::LocalPosition,
         target: ItemKey,
-        changes: Option<&[super::world_map::HouseBaseMapEntry]>,
+        changes: Option<&[super::house_query::host::HouseBaseMapEntry]>,
     ) -> Option<LogicalCell> {
         let ItemKey::MapBase {
             placement_key,
@@ -405,7 +408,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !bed_part_reachable(position, pos) {
             return None;
         }
-        let index = super::item_ref_admission::pinned_index(runtime, self.active_generation)?;
+        let index = super::house_query::host::pinned_index(runtime, self.active_generation)?;
         if let Some(map) = self.bundle_map() {
             // A map handle carries the bundle digest, not the gameplay artifact digest.
             if bundle_digest != map.overlay.base().digest() {
@@ -414,7 +417,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let native = self.active_generation?.native_gameplay()?;
             if let Some(changes) = changes {
                 let base = map.facts.base_only();
-                let facts = super::world_map::DecoratedFacts {
+                let facts = super::house_query::host::DecoratedFacts {
                     base: &base,
                     changes,
                 };
@@ -515,7 +518,7 @@ fn bundle_bed_part<'a>(
 }
 
 fn bed_placement_part(
-    changes: &[super::world_map::HouseBaseMapEntry],
+    changes: &[super::house_query::host::HouseBaseMapEntry],
     placement_key: u64,
 ) -> BedUsePart {
     BedUsePart {
