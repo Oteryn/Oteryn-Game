@@ -866,7 +866,7 @@
             },
             {
               "credit": {
-                "callback": "oteryn:quest-callback/authored-ferumbras-desperate-soul",
+                "callback": "oteryn:quest-callback/authored-ferumbras-tarbaz-soul",
                 "behind": true
               }
             }
@@ -939,7 +939,7 @@
             },
             {
               "credit": {
-                "callback": "oteryn:quest-callback/authored-ferumbras-desperate-soul",
+                "callback": "oteryn:quest-callback/authored-ferumbras-tarbaz-soul",
                 "behind": true
               }
             }

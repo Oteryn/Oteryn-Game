@@ -3157,7 +3157,7 @@
           "check": {
             "timer": {
               "track": "oteryn:quest-progress/fa/flower/since",
-              "after_s": 30
+              "after_s": 600
             }
           },
           "not": false,
@@ -3291,7 +3291,7 @@
           ]
         },
         {
-          "after_ms": 30000,
+          "after_ms": 600000,
           "only_if": [],
           "otherwise": "skip",
           "do": [
@@ -35820,7 +35820,7 @@
           "check": {
             "timer": {
               "track": "oteryn:quest-progress/fa/flower/since",
-              "after_s": 30
+              "after_s": 600
             }
           },
           "not": true,

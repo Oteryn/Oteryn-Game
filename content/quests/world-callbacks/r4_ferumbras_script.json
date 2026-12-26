@@ -3,7 +3,7 @@
   "provenance": "authored",
   "callbacks": [
     {
-      "key": "oteryn:quest-callback/authored-ferumbras-desperate-soul",
+      "key": "oteryn:quest-callback/authored-ferumbras-tarbaz-soul",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "step_in",
       "selector": {
@@ -16,13 +16,30 @@
       },
       "reversible": false,
       "passages": [],
-      "storage": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/notes",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/tarbaz_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
       "offerings": [],
       "return_on_failure": false,
       "sources": [
         "oteryn-authored:ferumbras-ascension/desperate-soul",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_desperate_soul.lua:3-24",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2065-2068"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2065-2068",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_tarbaz_notes.lua:3-15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:97-108",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_quest.lua:243-250"
       ],
       "state_ops": [
         {
@@ -34,7 +51,10 @@
             "kind": "set_now"
           }
         }
-      ]
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/tarbaz_door": -1
+      }
     },
     {
       "key": "oteryn:quest-callback/authored-ferumbras-flower/activate",
