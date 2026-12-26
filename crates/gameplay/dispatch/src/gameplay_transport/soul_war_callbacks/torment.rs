@@ -2,6 +2,7 @@
 //! Player-only cohort. Retrying an owner turn never repeats completed recipients.
 use super::*;
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+use crate::gameplay_transport::npc_command::dialogue::encounters::TEXT as LINES;
 use crate::gameplay_transport::raid_notices::ServerMessageHub;
 use oteryn_gameplay_encounters::bosses::soul_war_torment::{Cadence, Warning};
 
@@ -202,13 +203,11 @@ impl TormentCallbacks {
                 }
                 if let Some(warning) = pulse.warning {
                     let message = match warning {
-                        Warning::Begins => {
-                            "The dread starts to torment you! Don't let dread level reach critical value!"
-                        }
-                        Warning::Unbearable => "The dread's torment becomes unbearable!",
-                        Warning::Tearing => "The Dread's torment begins to tear you apart!",
-                        Warning::Killing => "The dread's torment is killing you!",
-                        Warning::Lethal => "The dread's torment is now lethal!",
+                        Warning::Begins => LINES.torment_start,
+                        Warning::Unbearable => LINES.torment_unbearable,
+                        Warning::Tearing => LINES.torment_tearing,
+                        Warning::Killing => LINES.torment_killing,
+                        Warning::Lethal => LINES.torment_lethal,
                     };
                     messages.send_current(
                         session,

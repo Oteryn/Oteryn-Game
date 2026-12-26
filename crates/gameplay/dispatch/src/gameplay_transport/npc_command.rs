@@ -3340,4 +3340,42 @@ pub(super) mod dialogue {
         world_contributions_full: 1 => ["{}"],
         monk_progress: 2 => ["{completed}", "{next}"],
     });
+
+    catalogue!(
+        encounters,
+        "../../../../../content/encounters/feedback.json",
+        [
+            timed_spectre,
+            timed_phantasm,
+            timed_curse,
+            timed_dream_catcher,
+            timed_dread,
+            timed_dreamcurse,
+            grave_danger_fire,
+            grave_danger_water,
+            grave_danger_sphere_heals,
+            grave_danger_splinter,
+            grave_danger_soul_whole,
+            grave_danger_galthen,
+            grave_danger_scream,
+            grave_danger_chestplate,
+            torment_start,
+            torment_unbearable,
+            torment_tearing,
+            torment_killing,
+            torment_lethal,
+            death_followups_fight,
+            death_followups_escape,
+            death_followups_avenge,
+            death_followups_horse,
+            grizzly_boss_unavailable,
+            grizzly_boss_refused,
+            grizzly_boss_timer,
+            grizzly_boss_failed,
+            skinning_failed,
+            skinning_one,
+            skinning_two,
+        ],
+        {}
+    );
 }
