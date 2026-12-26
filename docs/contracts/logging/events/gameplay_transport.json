@@ -1543,6 +1543,18 @@
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
     },
     {
+      "event": "rune_cast_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "spell",
+        "stage"
+      ],
+      "codes": [],
+      "note": "A rune cast was answered with a plain rejection. Stage is the disposition of the preparation that refused it. Summon and Convince log companion_cast_refused."
+    },
+    {
       "event": "rune_use_condition_gated",
       "level": "info",
       "span": false,
