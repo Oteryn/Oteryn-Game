@@ -31,5 +31,9 @@ sha2.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 
+[dev-dependencies]
+oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core", features = ["test-support"] }
+oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability", features = ["test-support"] }
+
 [lints]
 workspace = true
