@@ -1,0 +1,12 @@
+{
+  "source": "offers.rs:154-179, Explorer Society shared speakers",
+  "phrases": [
+    ["oteryn:npc.skjaar", []],
+    ["oteryn:npc.gnomargery", ["deliver", "delivery", "temperature", "report"]],
+    ["oteryn:npc.gnomilly", ["track", "tracking", "report"]],
+    ["oteryn:npc.jorge", ["souvenir"]]
+  ],
+  "weekday": "oteryn:npc.rashid",
+  "leader": "oteryn:npc.angus",
+  "shared_leader": "oteryn:npc.mortimer"
+}

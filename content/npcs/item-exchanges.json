@@ -1,0 +1,6 @@
+{
+  "source": "Al Dee npc-br revid420190, Uzgod and Seymour saved quest Wiki transcripts (npc_item_exchanges.rs:26-52)",
+  "pick": {"npc": "oteryn:npc.al_dee", "keyword": "pick", "output": "oteryn:item.tibia.i3456", "prompt": "Picks are hard to come by. I trade them only in exchange for high quality small axes. Would you like to make that deal?", "success": "Splendid! Here, take your pick.", "cancel": "Well, then don't."},
+  "knife": {"npc": "oteryn:npc.uzgod", "keyword": "draconian steel", "output": "oteryn:item.tibia.i5908", "prompt": "You bringing me draconian steel and obsidian lance in exchange for obsidian knife?", "success": "Here you have it.", "cancel": null},
+  "present": {"npc": "oteryn:npc.seymour", "keyword": "box", "output": "oteryn:item.tibia.i3374", "prompt": "Do you have a suitable present box for me?", "success": "THANK YOU! Here is a helmet that will serve you well.", "cancel": null}
+}

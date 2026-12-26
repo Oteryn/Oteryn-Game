@@ -5,27 +5,45 @@ use std::collections::BTreeMap;
 
 // Every speaker has the same offer and cancellation. Their paid confirmation
 // remains the separate source-authored reward callback.
-const TRAVORA_SELLERS: &[&str] = &[
-    "oteryn:npc.captain_bluebear",
-    "oteryn:npc.captain_breezelda",
-    "oteryn:npc.captain_fearless",
-    "oteryn:npc.captain_greyhound",
-    "oteryn:npc.captain_pelagia",
-    "oteryn:npc.captain_seagull",
-    "oteryn:npc.captain_seahorse",
-    "oteryn:npc.captain_sinbeard",
-    "oteryn:npc.captain_waverider",
-    "oteryn:npc.charles",
-    "oteryn:npc.jack_fate",
-    "oteryn:npc.karith",
-    "oteryn:npc.petros",
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TravoraTickets {
+    #[serde(rename = "schema")]
+    _schema: u16,
+    #[serde(rename = "tracks")]
+    _tracks: serde::de::IgnoredAny,
+    callbacks: Vec<oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback>,
+}
+// Invalid embedded callbacks are a build defect. Tiberius has separate dialogue.
+#[allow(clippy::expect_used)]
+static TRAVORA_SELLERS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+    let tickets: TravoraTickets = serde_json::from_str(include_str!(
+        "../../../../../../../content/quests/npc-callbacks/travora-tickets.json"
+    ))
+    .expect("invalid Travora tickets");
+    let mut sellers: Vec<_> = tickets
+        .callbacks
+        .into_iter()
+        .map(|row| row.npc)
+        .filter(|npc| npc != "oteryn:npc.captain_tiberius")
+        .collect();
+    sellers.sort_unstable();
+    sellers
+});
+#[test]
+fn shared_ticket_sellers_are_complete_and_sorted() {
+    assert_eq!(TRAVORA_SELLERS.len(), 13);
+    assert!(TRAVORA_SELLERS.windows(2).all(|w| w[0] < w[1]));
+}
 
 impl Offer {
     pub(super) fn matches_npc(&self, npc: &str) -> bool {
         self.npc == npc
             || self.shared_with.as_deref() == Some(npc)
-            || (self.shared_travora_ticket_dialogue && TRAVORA_SELLERS.contains(&npc))
+            || (self.shared_travora_ticket_dialogue
+                && TRAVORA_SELLERS
+                    .binary_search_by(|key| key.as_str().cmp(npc))
+                    .is_ok())
     }
 
     pub(super) fn valid_travora_sharing(&self) -> bool {

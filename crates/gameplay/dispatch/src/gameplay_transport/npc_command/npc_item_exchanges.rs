@@ -15,6 +15,8 @@ use oteryn_protocol_oteryn::npc_service::NpcTalkIntent;
 #[path = "oriental_trader.rs"]
 mod oriental_trader;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Recipe {
     npc: &'static str,
     keyword: &'static str,
@@ -23,41 +25,46 @@ struct Recipe {
     success: &'static str,
     cancel: Option<&'static str>,
 }
-const PICK_RECIPE: Recipe = Recipe {
-    npc: "oteryn:npc.al_dee",
-    keyword: "pick",
-    output: "oteryn:item.tibia.i3456",
-    prompt: Some(
-        "Picks are hard to come by. I trade them only in exchange for high quality small axes. Would you like to make that deal?",
-    ),
-    success: "Splendid! Here, take your pick.",
-    cancel: Some("Well, then don't."),
-};
-const KNIFE_RECIPE: Recipe = Recipe {
-    npc: "oteryn:npc.uzgod",
-    keyword: "draconian steel",
-    output: "oteryn:item.tibia.i5908",
-    prompt: Some(
-        "You bringing me draconian steel and obsidian lance in exchange for obsidian knife?",
-    ),
-    success: "Here you have it.",
-    cancel: None,
-};
-const PRESENT_RECIPE: Recipe = Recipe {
-    npc: "oteryn:npc.seymour",
-    keyword: "box",
-    output: "oteryn:item.tibia.i3374",
-    prompt: Some("Do you have a suitable present box for me?"),
-    success: "THANK YOU! Here is a helmet that will serve you well.",
-    cancel: None,
-};
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NpcItemExchangesContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    pick: Recipe,
+    knife: Recipe,
+    present: Recipe,
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static EXCHANGES: std::sync::LazyLock<NpcItemExchangesContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/item-exchanges.json"
+    ))
+    .expect("invalid npc item exchanges content")
+});
+
+#[test]
+fn npc_item_exchanges_content_invariants() {
+    let recipes = [&EXCHANGES.pick, &EXCHANGES.knife, &EXCHANGES.present];
+    assert_eq!(
+        recipes
+            .map(|r| r.npc)
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        3
+    );
+    assert!(
+        recipes
+            .iter()
+            .all(|r| recipe(r.npc).is_some_and(|found| found.output == r.output))
+    );
+}
+
 fn recipe(npc: &str) -> Option<&'static Recipe> {
-    match npc {
-        "oteryn:npc.al_dee" => Some(&PICK_RECIPE),
-        "oteryn:npc.seymour" => Some(&PRESENT_RECIPE),
-        "oteryn:npc.uzgod" => Some(&KNIFE_RECIPE),
-        _ => None,
-    }
+    [&EXCHANGES.pick, &EXCHANGES.present, &EXCHANGES.knife]
+        .into_iter()
+        .find(|recipe| recipe.npc == npc)
 }
 
 pub(super) fn sinatuki_default_keyword(chat: &ChatRuntime, text: &str) -> bool {
@@ -180,8 +187,8 @@ pub(super) async fn talk(
                     && yes
                 {
                     confirmed = true;
-                    pick_quest_exchange =
-                        recipe.npc == PICK_RECIPE.npc && tracks.get(pick_quest::TRACK) == Some(&2);
+                    pick_quest_exchange = recipe.npc == EXCHANGES.pick.npc
+                        && tracks.get(pick_quest::TRACK) == Some(&2);
                     (Some(recipe.success), 0)
                 } else if !fresh
                     && topic.number == 1
@@ -357,7 +364,7 @@ pub(super) async fn talk(
         },
         backpack,
     };
-    let result = if recipe.npc == "oteryn:npc.uzgod" {
+    let result = if recipe.npc == EXCHANGES.knife.npc {
         admission
             .root
             .exchange_obsidian_knife(
@@ -368,7 +375,7 @@ pub(super) async fn talk(
                 &NativeItemWeights(native).with_suspended_imbuements(admission, None),
             )
             .await
-    } else if recipe.npc == "oteryn:npc.seymour" {
+    } else if recipe.npc == EXCHANGES.present.npc {
         admission
             .root
             .exchange_present_for_helmet(

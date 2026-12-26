@@ -151,20 +151,44 @@ fn same_offer_event(left: &Offer, right: &Offer) -> bool {
                 .any(|word| left.matches_keyword(word) && right.matches_keyword(word)))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OffersContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    phrases: [(&'static str, Vec<&'static str>); 4],
+    weekday: &'static str,
+    leader: &'static str,
+    shared_leader: &'static str,
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static MATCHING: std::sync::LazyLock<OffersContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/npcs/offer-matching.json"
+    ))
+    .expect("invalid offers content")
+});
+
+#[test]
+fn offers_content_invariants() {
+    assert_eq!(MATCHING.phrases.len(), 4);
+    assert!(
+        MATCHING
+            .phrases
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !MATCHING.phrases[..i].iter().any(|prior| prior.0 == row.0))
+    );
+}
+
 fn matches_phrase(offer: &Offer) -> bool {
     offer.keywords.iter().any(|word| {
         offer.msg_contains
             || offer.crystal_keyword
-            || matches!(
-                (offer.npc.as_str(), word.as_str()),
-                ("oteryn:npc.skjaar", _)
-                    | (
-                        "oteryn:npc.gnomargery",
-                        "deliver" | "delivery" | "temperature" | "report"
-                    )
-                    | ("oteryn:npc.gnomilly", "track" | "tracking" | "report")
-                    | ("oteryn:npc.jorge", "souvenir")
-            )
+            || MATCHING.phrases.iter().any(|(npc, words)| {
+                *npc == offer.npc && (words.is_empty() || words.contains(&word.as_str()))
+            })
     })
 }
 
@@ -173,9 +197,9 @@ fn valid(offers: &[Offer], capacity: usize) -> bool {
         && !offers.iter().any(|offer| {
             // Only Rashid's offers follow a weekday. Only the two Explorer
             // Society leaders share these source offers.
-            (offer.weekday.is_some() && offer.npc != "oteryn:npc.rashid")
+            (offer.weekday.is_some() && offer.npc != MATCHING.weekday)
                 || offer.shared_with.as_deref().is_some_and(|other| {
-                    offer.npc != "oteryn:npc.angus" || other != "oteryn:npc.mortimer"
+                    offer.npc != MATCHING.leader || other != MATCHING.shared_leader
                 })
                 || !offer.valid_travora_sharing()
                 || offer.requires.len() > 8
