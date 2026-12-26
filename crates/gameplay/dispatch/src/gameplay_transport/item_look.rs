@@ -589,6 +589,42 @@ pub(super) async fn observe_item(
     }
     Ok((definition, count, distance))
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArenaAward {
+    difficulty: String,
+    period: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LookInscriptions {
+    arena: std::collections::HashMap<String, ArenaAward>,
+    plain: std::collections::HashSet<String>,
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static LOOK_INSCRIPTIONS: std::sync::LazyLock<LookInscriptions> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/look-inscriptions.json"
+    ))
+    .expect("invalid embedded look-inscriptions")
+});
+
+#[test]
+fn look_inscriptions_loads() {
+    assert!(
+        !LOOK_INSCRIPTIONS.arena.is_empty()
+            && !LOOK_INSCRIPTIONS.plain.is_empty()
+            && LOOK_INSCRIPTIONS
+                .arena
+                .keys()
+                .all(|key| !LOOK_INSCRIPTIONS.plain.contains(key))
+    );
+}
+
 async fn observe_look_item(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -678,20 +714,14 @@ async fn observe_look_item(
         ))));
     }
     // Crystal svargrond_arena.lua:175-190 and item.cpp:3265-3269.
-    let arena_difficulty = match definition.production_key.as_str() {
-        "oteryn:item.tibia.i5805" => Some("warlord"),
-        "oteryn:item.tibia.i5806" => Some("scrapper"),
-        "oteryn:item.tibia.i5807" => Some("greenhorn"),
-        _ => None,
-    };
+    let arena_award = LOOK_INSCRIPTIONS
+        .arena
+        .get(definition.production_key.as_str());
     if let ItemKey::Instance(instance) = key
-        && (arena_difficulty.is_some()
-            || matches!(
-                definition.production_key.as_str(),
-                "oteryn:item.tibia.i10427"
-                    | "oteryn:item.tibia.i10428"
-                    | "oteryn:item.tibia.i10429"
-            ))
+        && (arena_award.is_some()
+            || LOOK_INSCRIPTIONS
+                .plain
+                .contains(definition.production_key.as_str()))
     {
         let item_fence = fence
             .filter(|fence| owner_is_current(&runtime, *fence))
@@ -724,12 +754,11 @@ async fn observe_look_item(
             return Err(unavailable.into());
         }
         if let Some(inscription) = inscription {
-            let description = if let Some(difficulty) = arena_difficulty
+            let description = if let Some(ArenaAward { difficulty, period }) = arena_award
                 && let Some(name) = inscription
                     .strip_prefix("Awarded to ")
                     .and_then(|name| name.strip_suffix('.'))
             {
-                let period = if difficulty == "greenhorn" { "" } else { "." };
                 format!(
                     "It is given to the courageous victor of the barbarian arena in {difficulty} difficulty. Awarded to {name}{period}"
                 )
