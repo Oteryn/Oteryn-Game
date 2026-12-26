@@ -1,126 +1,40 @@
-//! Town filtering uses the shipped server catalogue, never a client-supplied property set.
-use crate::foundation::ExactActorRef;
-use host::{ComposedFreshAdmission, FreshAdmissionAuthority, UseCommand};
+//! The house queries of `oteryn-gameplay-dispatch-house`, and the owners that its features need.
+use super::AdmissionRetryBudget;
+use super::ComposedFreshAdmission;
+use super::actor_spell::ChannelSpellStates;
+use super::chat_intent::ChatRuntime;
+use super::connection::AdmittedSession;
+use super::connection::{FreshAdmissionAuthority, UseCommand, UseOutcome};
+use super::item_view::ItemKey;
+use super::session_ingress::{ItemMutationReceipt, SessionCommands, UseReceipt};
+use super::use_receipt_recovery::HouseGuildCommandReceipt;
+use crate::content::NativeEntryMovementCells;
+use crate::domain::premium::PremiumGate;
+use crate::durability::DurabilityError;
+use crate::durability::character_last_position::FinalLastPosition;
+use crate::durability::command_replay::CommandReceipt;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::foundation::{
+    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, RuntimeScopeRefV1,
+};
+use crate::map::boot::BundleMap;
+use crate::map::overlay::TilePos;
+use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_house::gameplay_transport::house_query::host::{
+    HouseCommands, HouseHost, HouseOwner,
+};
 use oteryn_protocol_oteryn::house::{self as wire, HouseDisposition as D};
-#[path = "house_query/acl.rs"]
-mod acl;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_simulation_determinism::SemanticTimeMicros;
+use std::future::Future;
+use std::ops::DerefMut;
+
 #[path = "house_query/host.rs"]
 pub(super) mod host;
-use serde::Deserialize;
-use std::sync::OnceLock;
-#[derive(Deserialize)]
-struct Catalogue {
-    houses: Vec<Record>,
-}
-#[derive(Deserialize)]
-struct Record {
-    name: String,
-    size_sqm: u32,
-    beds: u16,
-    identity: Identity,
-    kind: CatalogueKind,
-    rent_gold: u64,
-    town: Town,
-    provenance: Provenance,
-    entrance: Entrance,
-}
-#[derive(Deserialize)]
-struct Entrance {
-    x: i32,
-    y: i32,
-    z: i16,
-}
-#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum CatalogueKind {
-    PrivateHouse,
-    Shop,
-    Guildhall,
-}
-impl CatalogueKind {
-    pub(super) fn database(self) -> &'static str {
-        match self {
-            Self::PrivateHouse => "private_house",
-            Self::Shop => "shop",
-            Self::Guildhall => "guildhall",
-        }
-    }
-}
-#[derive(Deserialize)]
-struct Identity {
-    key: String,
-}
-#[derive(Deserialize)]
-struct Town {
-    key: String,
-}
-#[derive(Deserialize)]
-struct Provenance {
-    engine_house: EngineHouse,
-}
-#[derive(Deserialize)]
-struct EngineHouse {
-    house_id: u32,
-}
-pub(super) fn source_house_id(key: &str) -> Option<u32> {
-    catalogue()?
-        .iter()
-        .find(|house| house.identity.key == key)
-        .map(|house| house.provenance.engine_house.house_id)
-        .filter(|id| *id != 0)
-}
-pub(super) fn entrance(key: &str) -> Option<crate::foundation::LocalPosition> {
-    let record = catalogue()?.iter().find(|r| r.identity.key == key)?;
-    Some(crate::foundation::LocalPosition {
-        x: record.entrance.x,
-        y: record.entrance.y,
-        floor: record.entrance.z,
-    })
-}
-pub(super) fn details(key: &str) -> Option<wire::HouseDetails> {
-    let metadata = catalogue()?.iter().find(|h| h.identity.key == key)?;
-    Some(wire::HouseDetails {
-        name: metadata.name.clone(),
-        size: metadata.size_sqm,
-        beds: metadata.beds,
-        entrance: (
-            metadata.entrance.x.try_into().ok()?,
-            metadata.entrance.y.try_into().ok()?,
-            metadata.entrance.z.try_into().ok()?,
-        ),
-    })
-}
-pub(super) fn source_house_kind(key: &str) -> Option<CatalogueKind> {
-    catalogue()?
-        .iter()
-        .find(|house| house.identity.key == key)
-        .map(|house| house.kind)
-}
-pub(super) fn source_house_rent(key: &str) -> Option<u64> {
-    catalogue()?
-        .iter()
-        .find(|house| house.identity.key == key)
-        .map(|house| house.rent_gold)
-}
-fn catalogue() -> Option<&'static Vec<Record>> {
-    static CATALOGUE: OnceLock<Option<Vec<Record>>> = OnceLock::new();
-    CATALOGUE
-        .get_or_init(|| {
-            let mut all = Vec::new();
-            for body in [
-                include_str!("../../../../../content/houses/houses-00000-00499.json"),
-                include_str!("../../../../../content/houses/houses-00500-00994.json"),
-            ] {
-                let parsed: Catalogue = serde_json::from_str(body).ok()?;
-                if parsed.houses.len() > 500 {
-                    return None;
-                }
-                all.extend(parsed.houses);
-            }
-            (all.len() <= 1024).then_some(all)
-        })
-        .as_ref()
-}
+
+pub(super) use oteryn_gameplay_dispatch_house::gameplay_transport::house_query::*;
+
 pub(super) async fn dispatch(
     authority: &impl FreshAdmissionAuthority,
     actor: ExactActorRef,
@@ -147,6 +61,229 @@ pub(super) async fn dispatch(
         )
         .await
 }
+
+impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
+    pub(super) fn house(&self) -> HouseOwner<'_, 'a, 'f, 's, Self> {
+        HouseOwner(Hosted {
+            owners: self,
+            host: self,
+        })
+    }
+}
+
+// A method that calls one of the same name calls the inherent one.
+impl HouseCommands for SessionCommands {
+    fn pending(&self, command: CommandRef) -> bool {
+        SessionCommands::pending(self, command)
+    }
+
+    fn mark_bed_use(&self, command: CommandRef) {
+        SessionCommands::mark_bed_use(self, command);
+    }
+
+    fn pending_bed_use(&self, lost: &AdmittedSession) -> Option<CommandRef> {
+        SessionCommands::pending_bed_use(self, lost)
+    }
+
+    fn complete_item_use(&self, command: CommandRef, disposition: UseDisposition) -> Option<()> {
+        SessionCommands::complete_item_use(self, command, disposition)
+    }
+
+    fn remember_use_wire(&self, command: CommandRef, wire: &[u8]) -> Option<()> {
+        SessionCommands::remember_use_wire(self, command, wire)
+    }
+
+    fn bind_use_receipt(
+        &self,
+        command: CommandRef,
+        wire: &[u8],
+        receipt: UseReceipt,
+    ) -> Option<()> {
+        SessionCommands::bind_use_receipt(self, command, wire, receipt)
+    }
+
+    fn set_use_receipt(&self, command: CommandRef, receipt: Option<UseReceipt>) {
+        SessionCommands::set_use_receipt(self, command, receipt);
+    }
+
+    fn wait_for_use_receipt(&self, command: CommandRef) {
+        SessionCommands::wait_for_use_receipt(self, command);
+    }
+}
+
+impl HouseHost for ComposedFreshAdmission<'_, '_, '_> {
+    type Commands = SessionCommands;
+
+    fn commands(&self) -> &Self::Commands {
+        &self.states.command_ingress
+    }
+
+    fn chat(&self) -> &ChatRuntime {
+        &self.states.chat
+    }
+
+    fn spell_states(&self) -> &tokio::sync::Mutex<ChannelSpellStates> {
+        &self.states.spell_states
+    }
+
+    fn admit_world_action(&self, actor: ExactActorRef) -> bool {
+        self.states
+            .world_gate
+            .lock()
+            .is_ok_and(|mut gate| gate.admit(actor, self.clock_origin.elapsed()))
+    }
+
+    fn admit_world_use_with(&self, actor: ExactActorRef) -> bool {
+        self.states
+            .world_gate
+            .lock()
+            .is_ok_and(|mut gate| gate.admit_use_with(actor, self.clock_origin.elapsed()))
+    }
+
+    fn bed_reserved(&self, scope: RuntimeScopeRefV1, head: TilePos) -> bool {
+        self.states.server_modals.bed_reserved(scope, head)
+    }
+
+    fn permits_nonconsuming_use(
+        &self,
+        session: GameSessionId,
+        fence: CurrentCharacterItemFence,
+        item: [u8; 16],
+    ) -> bool {
+        self.states
+            .player_trades
+            .permits_nonconsuming_use(session, fence, item)
+    }
+
+    fn background_start(&self, lane: &'static str, len: usize) -> usize {
+        ComposedFreshAdmission::background_start(self, lane, len)
+    }
+
+    fn background_unit<F: Future>(
+        &self,
+        lane: &'static str,
+        next: usize,
+        future: F,
+    ) -> impl Future<Output = F::Output> {
+        ComposedFreshAdmission::background_unit(self, lane, next, future)
+    }
+
+    async fn recall_lost_houses(&self, budget: &AdmissionRetryBudget<'_>) -> Option<()> {
+        super::hireling::recall_lost_houses(self, budget).await
+    }
+
+    fn session_account(&self, session: GameSessionId) -> Option<[u8; 16]> {
+        ComposedFreshAdmission::session_account(self, session)
+    }
+
+    async fn session_premium_gate(&self, session: GameSessionId) -> PremiumGate {
+        ComposedFreshAdmission::session_premium_gate(self, session).await
+    }
+
+    async fn final_last_position(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+    ) -> Option<FinalLastPosition> {
+        ComposedFreshAdmission::final_last_position(self, session, actor).await
+    }
+
+    fn guild_fence_current(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        admitted: AdmittedSession,
+        fence: CurrentCharacterItemFence,
+    ) -> bool {
+        super::guild_intent::guild_fence_current(runtime, admitted, fence)
+    }
+
+    async fn spell_lane_permit(&self) -> Result<SpellLanePermit, DurabilityError> {
+        ComposedFreshAdmission::spell_lane_permit(self).await
+    }
+
+    async fn queued_spell_lane(&self) -> Result<SpellLanePermit, DurabilityError> {
+        ComposedFreshAdmission::queued_spell_lane(self).await
+    }
+
+    async fn optional_spell_lane_permit(&self) -> Option<SpellLanePermit> {
+        ComposedFreshAdmission::optional_spell_lane_permit(self).await
+    }
+
+    async fn runtime_with_spell_states(
+        &self,
+    ) -> (
+        impl DerefMut<Target = ChannelRuntimeV1>,
+        tokio::sync::MutexGuard<'_, ChannelSpellStates>,
+    ) {
+        ComposedFreshAdmission::runtime_with_spell_states(self).await
+    }
+
+    fn owner_now(&self) -> SemanticTimeMicros {
+        ComposedFreshAdmission::owner_now(self)
+    }
+
+    fn bundle_map(&self) -> Option<&BundleMap> {
+        ComposedFreshAdmission::bundle_map(self)
+    }
+
+    fn movement_cells(&self) -> &NativeEntryMovementCells {
+        ComposedFreshAdmission::movement_cells(self)
+    }
+
+    fn original_wire(&self, reference: CommandRef, command_type: u32) -> Option<Vec<u8>> {
+        super::connection::original_wire(reference, command_type)
+    }
+
+    async fn probe_owner_receipt(
+        &self,
+        reference: CommandRef,
+        command_type: u32,
+        payload: &[u8],
+        fence: CurrentCharacterItemFence,
+    ) -> Result<Option<CommandReceipt>, DurabilityError> {
+        ComposedFreshAdmission::probe_owner_receipt(self, reference, command_type, payload, fence)
+            .await
+    }
+
+    fn bind_use_receipt_owner(&self, command: UseCommand, receipt: Option<UseReceipt>) -> bool {
+        ComposedFreshAdmission::bind_use_receipt_owner(self, command, receipt)
+    }
+
+    fn mark_use_receipt(&self, command: UseCommand, receipt: Option<UseReceipt>) {
+        ComposedFreshAdmission::mark_use_receipt(self, command, receipt);
+    }
+
+    fn mark_item_mutation(&self, command: CommandRef, receipt: ItemMutationReceipt) {
+        ComposedFreshAdmission::mark_item_mutation(self, command, receipt);
+    }
+
+    fn retain_house_guild_command(
+        &self,
+        command: CommandRef,
+        fence: CurrentCharacterItemFence,
+        request: HouseGuildCommandReceipt,
+    ) {
+        ComposedFreshAdmission::retain_house_guild_command(self, command, fence, request);
+    }
+
+    fn complete_consumable(&self, command: UseCommand, disposition: UseDisposition) {
+        ComposedFreshAdmission::complete_consumable(self, command, disposition);
+    }
+
+    fn publish_watch_time(&self, command: UseCommand) -> Result<(), ()> {
+        ComposedFreshAdmission::publish_watch_time(self, command)
+    }
+
+    async fn use_rotten_essence_item(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+    ) -> Option<UseOutcome> {
+        ComposedFreshAdmission::use_rotten_essence_item(self, actor, command, item).await
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn query_houses(
         &self,
@@ -157,148 +294,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         auction_order: bool,
         include_guild_selectors: bool,
     ) -> Option<Vec<u8>> {
-        let refuse = || Some(wire::encode_house_result(D::Rejected, 0));
-        let Some(fence) = command.item_fence else {
-            return refuse();
-        };
-        if *self.world_id.as_bytes() != query.world
-            || command.game_session_id != fence.game_session_id
-            || fence.runtime_scope.world_id() != self.world_id
-        {
-            return refuse();
-        }
-        let content_digest = {
-            let runtime = self.runtime.lock().await;
-            let house_actor = (auction_order || query.acl.is_some())
-                && super::house_transfer::current_house_actor(
-                    &runtime,
-                    actor,
-                    command.game_session_id,
-                    fence,
-                );
-            if !house_actor {
-                let Ok(lease) = runtime.bound_attacker_lease(actor, command.game_session_id) else {
-                    return refuse();
-                };
-                if runtime.owner_fence().is_err()
-                    || lease.character_id().as_bytes() != fence.character_id.as_bytes()
-                    || lease.generation() != fence.character_lease_generation
-                    || !runtime
-                        .player_control_facts(actor, command.game_session_id)
-                        .is_ok_and(|facts| facts.control_loss.is_none())
-                {
-                    return refuse();
-                }
-            }
-            runtime.content_pin().server_artifact_digest()
-        };
-        if let Some(read) = query.acl {
-            return self
-                .query_house_acl(
-                    fence,
-                    &query.town,
-                    read,
-                    content_digest,
-                    include_kind,
-                    include_guild_selectors,
-                    query.acl_rules,
-                )
-                .await;
-        }
-        let houses = catalogue()?
-            .iter()
-            .filter(|h| h.town.key == query.town)
-            .map(|h| crate::durability::house_management::QualifiedHouse {
-                key: h.identity.key.clone(),
-                kind: h.kind.database(),
-            })
-            .collect();
-        let page = crate::durability::house_management::HouseManagementPage {
-            houses,
-            cursor: query.cursor,
-            auction_order,
-        };
-        match super::house_intent::retry_management(self.root, async || {
-            self.root
-                .read_house_management(
-                    self.character,
-                    self.holder,
-                    fence,
-                    page.clone(),
-                    content_digest,
-                )
-                .await
-        })
-        .await
-        {
-            Ok(mut rows) => {
-                let more = rows.len() > wire::PAGE_SIZE;
-                rows.truncate(wire::PAGE_SIZE);
-                let next = more
-                    .then(|| {
-                        rows.last().map(|row| {
-                            if auction_order {
-                                format!("{}/{}", row.auction_sort_end, row.house)
-                            } else {
-                                row.house.clone()
-                            }
-                        })
-                    })
-                    .flatten();
-                let rows: Vec<_> = rows
-                    .into_iter()
-                    .map(|r| {
-                        Some(wire::HouseSummary {
-                            details: if query.details {
-                                Some(details(&r.house)?)
-                            } else {
-                                None
-                            },
-                            house: r.house,
-                            kind: match r.kind.as_str() {
-                                "private_house" => wire::HouseKind::PrivateHouse,
-                                "shop" => wire::HouseKind::Shop,
-                                "guildhall" => wire::HouseKind::Guildhall,
-                                _ => return None,
-                            },
-                            state: r.state,
-                            rent: r.rent,
-                            revision: r.revision,
-                            acl_revision: r.acl_revision,
-                            owned: r.owned,
-                            move_out_ms: r.move_out_ms,
-                            price: r.price,
-                            ends_ms: r.ends_ms,
-                            own_maximum: r.own_maximum,
-                        })
-                    })
-                    .collect::<Option<Vec<_>>>()?;
-                wire::encode_house_page(&rows, next.as_deref(), include_kind).ok()
-            }
-            Err(error) => super::house_intent::reply(Err(error)),
-        }
+        self.house()
+            .query_houses(
+                actor,
+                command,
+                query,
+                include_kind,
+                auction_order,
+                include_guild_selectors,
+            )
+            .await
     }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
-
-    #[test]
-    fn house_details_use_shipped_catalogue_and_global_floor()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let record = catalogue()
-            .and_then(|rows| rows.first())
-            .ok_or("missing catalogue")?;
-        let metadata = details(&record.identity.key).ok_or("missing details")?;
-        assert_eq!(metadata.name, record.name);
-        assert_eq!(metadata.size, record.size_sqm);
-        assert_eq!(metadata.beds, record.beds);
-        assert_eq!(i16::from(metadata.entrance.2), record.entrance.z);
-        assert!((0..=15).contains(&metadata.entrance.2));
-        assert!(details("oteryn:house.missing").is_none());
-        Ok(())
-    }
 
     #[test]
     fn house_query_dispatch_preserves_metadata_opt_in()
@@ -391,30 +402,5 @@ mod tests {
             })?
             .join()
             .map_err(|_| "house query test thread panicked")?
-    }
-
-    #[test]
-    fn shipped_catalogue_retains_all_three_global_building_classes() {
-        assert!(catalogue().is_some(), "shipped catalogue parses");
-        let empty = Vec::new();
-        let catalogue = catalogue().unwrap_or(&empty);
-        assert_eq!(
-            catalogue
-                .iter()
-                .filter(|h| h.kind == CatalogueKind::Guildhall)
-                .count(),
-            66
-        );
-        assert_eq!(
-            catalogue
-                .iter()
-                .filter(|h| h.kind == CatalogueKind::Shop)
-                .count(),
-            51
-        );
-        assert_eq!(
-            source_house_kind("oteryn:content.house.zz_kept_key"),
-            Some(CatalogueKind::Guildhall)
-        );
     }
 }

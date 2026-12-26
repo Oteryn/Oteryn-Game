@@ -4,7 +4,7 @@ use crate::durability::house_scope_handoff::HouseId;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use oteryn_gameplay_housing::house_management::HouseManagementList;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
+impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
     // Each flag is a separate negotiated client capability read by the one caller.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn query_house_acl(
@@ -40,7 +40,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     y: i32::from(y),
                     z: i32::from(floor),
                 };
-                if let Some(map) = self.bundle_map() {
+                if let Some(map) = self.host.bundle_map() {
                     if map
                         .facts
                         .house_door(
@@ -53,9 +53,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 } else {
                     let Some(placement) = self
+                        .host
                         .movement_cells()
                         .house_tiles()
-                        .house_at(self.movement_cells().scope(), cell)
+                        .house_at(self.host.movement_cells().scope(), cell)
                         .ok()
                         .flatten()
                     else {

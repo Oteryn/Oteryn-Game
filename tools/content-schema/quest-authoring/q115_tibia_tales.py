@@ -40,7 +40,7 @@ def write_rows(path, field, rows, identity):
 
 
 def spider_cult():
-    engine = (ROOT / "crates/gameplay/dispatch/src/gameplay_transport/house_furnishing.rs").read_text()
+    engine = (ROOT / "crates/gameplay/dispatch-house/src/gameplay_transport/house_furnishing.rs").read_text()
     weapons = re.search(r"const DESTROY_WEAPONS: &\[u32\] = &\[(.*?)\];", engine, re.S)
     if weapons is None:
         raise ValueError("Missing the existing weapon destruction catalogue")
