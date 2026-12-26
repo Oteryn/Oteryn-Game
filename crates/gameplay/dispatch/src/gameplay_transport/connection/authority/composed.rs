@@ -2327,10 +2327,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => None,
         };
-        // The tool proves its corpse by the stored rows.
+        // The tool proves its corpse by the stored rows. While their save is slow the use is tried
+        // again inside its command time.
         if let Some(corpse) = corpse
             && !self.states.corpse_is_stored(corpse).await
         {
+            crate::gameplay_transport::command_write::park_unsaved_corpse();
             return Ok(Some(UseOutcome::rejected()));
         }
         if corpse.is_some() || matches!(source, Some(item_view::ItemKey::Instance(_))) {

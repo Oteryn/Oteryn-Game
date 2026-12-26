@@ -252,6 +252,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 tokio::time::sleep(next_backoff()).await;
                 continue;
             }
+            // An entry to a boss room that led nowhere gives its cooldown back.
+            if !self.end_door_calls(session).await {
+                pending("boss_door_calls");
+                deferred(DeferReason::CommandFollowUp, expired, attempts);
+                tokio::time::sleep(next_backoff()).await;
+                continue;
+            }
             let Some(leaving) = self
                 .leave_list(admitted.item_fence, super::super::list_end::LEFT_WITHIN)
                 .await
@@ -370,6 +377,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return GraceExpiryResult::Unknown;
                 }
             };
+            // The cooldown of a boss that died during the grace is due before the session ends.
+            if !self.settle_kill_charges(session).await {
+                pending("boss_cooldowns");
+                deferred(DeferReason::KillsDeferred, expired, attempts);
+                self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
+                tokio::time::sleep(next_backoff()).await;
+                continue;
+            }
             // CHAR-POSITION-0 §3.2 "At logout": the release writes the fenced actor's cell.
             let missing_position = std::sync::Mutex::new(None);
             let pause = match AdmissionRetryBudget::for_command(self.root)

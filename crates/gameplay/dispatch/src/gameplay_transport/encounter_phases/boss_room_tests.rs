@@ -362,12 +362,18 @@ fn a_kill_charge_names_the_damagers_of_the_last_boss_only() -> Result<(), Carrie
         );
         registry.keep_kill_charge(charge);
     }
-    assert!(registry.take_kill_charges(fight.party[0].1).is_empty());
-    assert_eq!(registry.take_kill_charges(session).len(), 1);
-    assert!(
-        registry.take_kill_charges(session).is_empty(),
-        "exactly once"
+    assert!(registry.kill_charges_of(fight.party[0].1).is_empty());
+    let owed = registry.kill_charges_of(session);
+    assert_eq!(owed.len(), 1);
+    assert_eq!(
+        registry.kill_charges_of(session),
+        owed,
+        "a settlement that is cancelled leaves the charge"
     );
+    assert_eq!(registry.kill_debtors(16), [session]);
+    registry.settle_kill_charge(&owed[0]);
+    assert!(registry.kill_charges_of(session).is_empty(), "exactly once");
+    assert!(registry.kill_debtors(16).is_empty());
     Ok(())
 }
 

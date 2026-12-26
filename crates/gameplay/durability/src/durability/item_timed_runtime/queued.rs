@@ -8,9 +8,12 @@
 //!
 //! The charges of a weapon follow the same rules, but a weapon that is carried now still pays for
 //! the hits that it made in the hand. The last charge is never taken here.
+use super::super::DurabilityRoot;
+use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::super::character_progression::{
     CharacterProgressionError, assert_item_only_fence, uuid_text,
 };
+use super::super::db::{begin_type2_transaction, lock_admission_relations};
 use super::super::item_mint_audit::Type2Transaction;
 use super::super::item_queue::{
     QueuedFuture, QueuedItem, QueuedItemError, QueuedItemWrite, QueuedWriteContext,
@@ -19,6 +22,7 @@ use super::super::item_timed_state::{
     self as timed, StoredTimedState, TimedCheckpointRequest, TimedDefinitionFacts, TimedWriteError,
 };
 use super::super::item_transfer::CurrentCharacterItemFence;
+use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use crate::domain::CharacterId;
 use crate::domain::timed_item::TimedValues;
 use sqlx::PgConnection;
@@ -138,6 +142,55 @@ impl SpentCharges {
     }
 }
 
+impl DurabilityRoot {
+    /// Without a list: `spent` in one transaction of its own, under the fence of the session. All
+    /// or nothing. After an unknown outcome the same entries are written again and pay once.
+    pub async fn write_spent_charges(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        spent: Vec<SpentCharges>,
+    ) -> Result<(), QueuedItemError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| QueuedItemError::Refused)?;
+        let node = node.clone();
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_type2_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    let written = write_all(&mut tx, &fence, &node, &spent).await;
+                    match written {
+                        Ok(()) => {
+                            tx.commit(deadline).await?;
+                            Ok(Ok(()))
+                        }
+                        Err(QueuedItemError::Unavailable(error)) => Err(error),
+                        Err(refused) => Ok(Err(refused)),
+                    }
+                })
+            })
+            .await?
+    }
+}
+
+async fn write_all(
+    tx: &mut Type2Transaction<'_>,
+    fence: &CurrentCharacterItemFence,
+    node: &NodeIncarnationProof,
+    spent: &[SpentCharges],
+) -> Result<(), QueuedItemError> {
+    assert_session(tx, fence, node).await?;
+    for entry in spent {
+        entry.write(tx, fence.character_id).await?;
+    }
+    Ok(())
+}
+
 /// One entry that lowers what the row of a held item says.
 struct Lost<'a> {
     transaction: [u8; 16],
@@ -222,9 +275,10 @@ struct QueuedCharges(SpentCharges);
 
 async fn assert_session(
     tx: &mut Type2Transaction<'_>,
-    context: &QueuedWriteContext,
+    fence: &CurrentCharacterItemFence,
+    node: &NodeIncarnationProof,
 ) -> Result<(), QueuedItemError> {
-    match assert_item_only_fence(tx, &context.fence, &context.node).await? {
+    match assert_item_only_fence(tx, fence, node).await? {
         Ok(_) => Ok(()),
         Err(CharacterProgressionError::Unavailable(error)) => Err(error.into()),
         Err(_) => Err(QueuedItemError::Refused),
@@ -238,7 +292,7 @@ impl QueuedItemWrite for QueuedWornTime {
         context: &'t QueuedWriteContext,
     ) -> QueuedFuture<'t> {
         Box::pin(async move {
-            assert_session(tx, context).await?;
+            assert_session(tx, &context.fence, &context.node).await?;
             self.0.write(tx, context.fence.character_id).await
         })
     }
@@ -251,7 +305,7 @@ impl QueuedItemWrite for QueuedCharges {
         context: &'t QueuedWriteContext,
     ) -> QueuedFuture<'t> {
         Box::pin(async move {
-            assert_session(tx, context).await?;
+            assert_session(tx, &context.fence, &context.node).await?;
             self.0.write(tx, context.fence.character_id).await
         })
     }

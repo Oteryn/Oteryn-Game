@@ -1,7 +1,7 @@
 //! A carried item used on a creature or an object of a boss fight. The fight checks its row's
 //! rules and keeps the place of the use; the item is then taken by the durable owner with no
 //! runtime lock held, and only a taken item runs the rules. An item that the player keeps
-//! runs them at once.
+//! runs them at once. A use whose durable answer got lost is settled from its receipt.
 use super::*;
 use crate::durability::{
     DurabilityError,
@@ -9,7 +9,7 @@ use crate::durability::{
 };
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::encounter_phases::{
-    Aim, ItemAnswer, ItemOffer, OpenStart, Registry, base_vocation, open_room,
+    Aim, ItemAnswer, ItemOffer, OpenStart, PaidEffect, PaidUse, Registry, base_vocation, open_room,
 };
 use crate::gameplay_transport::world_map::{
     MapHandleTarget, MapViewSource, resolve_map_handle, resolve_map_target,
@@ -23,6 +23,9 @@ use oteryn_gameplay_quests::quest::world_callbacks::{
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
 };
+
+/// So many lost uses are read in one pass; the next pass goes on with the rest.
+const LOST_USES_PER_PASS: usize = 16;
 
 /// What the player points at, and the items that a fight takes there.
 struct Pointed<'a> {
@@ -145,7 +148,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return answer(UseDisposition::Rejected);
         }
-        let offered = {
+        let (offered, writer) = {
             let mut runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
             let to = match aim {
@@ -181,7 +184,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command: cause,
                 now_us,
             };
-            match (Registry::offer_item(&states, &runtime, &offer), start) {
+            let offered = match (Registry::offer_item(&states, &runtime, &offer), start) {
                 (None, Some(callback)) => {
                     let start = OpenStart {
                         callback,
@@ -199,7 +202,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Registry::offer_item(&states, &runtime, &offer)
                 }
                 (offered, _) => offered,
-            }
+            };
+            let writer = (offered == Some(ItemAnswer::Claimed)).then(|| {
+                let uses = &states.encounter_phases.paid_uses;
+                let writer = uses.open(cause, &wire, item_fence, PaidEffect::Fight);
+                if writer.is_none() && !uses.holds(cause) {
+                    states.encounter_phases.settle_item(cause, false);
+                }
+                writer
+            });
+            (offered, writer.flatten())
         };
         match offered {
             None => return Ok(None),
@@ -214,40 +226,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(ItemAnswer::Kept) => return answer(UseDisposition::Committed),
             Some(ItemAnswer::Claimed) => {}
         }
-        let taken = self
-            .root
-            .use_encounter_item(
-                ConsumeTransformFences {
-                    permit: &permit,
-                    recovery: self.character,
-                    node: self.holder,
-                    item: item_fence,
-                },
-                ConsumeTransformRequest {
-                    command: cause,
-                    source,
-                    target: None,
-                    intent: wire,
-                },
-                item,
-                native,
-                &NativeItemWeights(native).for_admission(self),
-            )
-            .await;
-        match taken {
-            Ok(Some(result)) => {
-                let committed = result.disposition == UseDisposition::Committed;
-                self.settle_fight_item(cause, committed).await;
+        let Some(writer) = writer else {
+            return answer(UseDisposition::Rejected);
+        };
+        let weights = NativeItemWeights(native).for_admission(self);
+        let write = self.root.use_encounter_item(
+            ConsumeTransformFences {
+                permit: &permit,
+                recovery: self.character,
+                node: self.holder,
+                item: item_fence,
+            },
+            ConsumeTransformRequest {
+                command: cause,
+                source,
+                target: None,
+                intent: wire,
+            },
+            item,
+            native,
+            &weights,
+        );
+        #[cfg(test)]
+        let write = crate::gameplay_transport::command_write::test_use_writer(write);
+        match write.await {
+            Ok(Some(result)) if result.disposition == UseDisposition::Committed => {
+                // An old receipt without an open use belongs to an effect that already ran.
+                let taken = result.fresh || writer.repeated;
+                self.settle_fight_item(cause, taken).await;
                 answer(result.disposition)
             }
-            // The claim stays: the repeated command finds out whether the item is gone.
-            Err(DurabilityError::CommitOutcomeUnknown) => Err(()),
-            Ok(None) => {
-                self.settle_fight_item(cause, false).await;
-                answer(UseDisposition::Rejected)
+            // An earlier attempt of this command may still have taken the item.
+            Ok(result) if writer.repeated => {
+                answer(result.map_or(UseDisposition::Rejected, |result| result.disposition))
             }
-            Err(_) => {
+            Ok(result) => {
                 self.settle_fight_item(cause, false).await;
+                answer(result.map_or(UseDisposition::Rejected, |result| result.disposition))
+            }
+            // Only a pass that never started proves that the item is still there. After any
+            // other error the use stays open until its receipt is read.
+            Err(error) => {
+                if error.is_holder_unavailable() && !writer.repeated {
+                    self.settle_fight_item(cause, false).await;
+                }
                 Err(())
             }
         }
@@ -336,12 +358,56 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         (!pointed.wanted.is_empty()).then_some(pointed)
     }
 
+    /// Finish the uses whose durable answer got lost and that nobody repeats. The receipt of
+    /// the item owner says whether the item is gone, also after the player left: then the
+    /// effect still runs, once. A busy database keeps the uses open for the next pass.
+    pub(in crate::gameplay_transport) async fn settle_lost_uses(&self) {
+        let lost = {
+            let states = self.states.spell_states.lock().await;
+            states.encounter_phases.paid_uses.lost(LOST_USES_PER_PASS)
+        };
+        for lost in lost {
+            let receipt = self
+                .root
+                .read_consume_transform_receipt(
+                    self.character,
+                    lost.fence,
+                    lost.command,
+                    lost.wire.clone(),
+                )
+                .await;
+            let taken = match receipt {
+                Ok(receipt) => receipt.is_some_and(|receipt| match lost.effect {
+                    PaidEffect::Fight => receipt.recipe.as_deref() == Some(ENCOUNTER_ITEM_RECIPE),
+                    PaidEffect::Cannon(_) => receipt.effects.get("cannon").is_some(),
+                }),
+                // The command took something else, so this use took nothing.
+                Err(DurabilityError::InvalidStoredState) => false,
+                Err(_) => {
+                    let states = self.states.spell_states.lock().await;
+                    states.encounter_phases.paid_uses.defer(lost.command);
+                    return;
+                }
+            };
+            match lost.effect {
+                PaidEffect::Fight => self.settle_lost_fight_use(&lost, taken).await,
+                PaidEffect::Cannon(cannon) => self.settle_lost_load(&lost, cannon, taken).await,
+            }
+        }
+    }
+
+    async fn settle_lost_fight_use(&self, lost: &PaidUse, taken: bool) {
+        let states = self.states.spell_states.lock().await;
+        // A repeated command that took the use over settles it, unless the item is gone.
+        if taken || states.encounter_phases.paid_uses.is_lost(lost) {
+            states.encounter_phases.settle_item(lost.command, taken);
+            states.encounter_phases.paid_uses.close(lost.command);
+        }
+    }
+
     async fn settle_fight_item(&self, command: CommandRef, taken: bool) {
-        self.states
-            .spell_states
-            .lock()
-            .await
-            .encounter_phases
-            .settle_item(command, taken);
+        let states = self.states.spell_states.lock().await;
+        states.encounter_phases.settle_item(command, taken);
+        states.encounter_phases.paid_uses.close(command);
     }
 }

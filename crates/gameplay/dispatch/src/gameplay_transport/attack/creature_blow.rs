@@ -34,6 +34,27 @@ impl CreatureBlow {
     }
 }
 
+/// The worn element protection that a player's equipment sets against a hit of `kind`, as Crystal
+/// `Player::blockHit` reads it. The physical one is part of the melee formula, and an undefined
+/// hit meets none; neither makes the hit disappear.
+pub(super) const fn worn_resistance(
+    kind: PlayerHitKind,
+) -> Option<crate::content::ReferenceResistanceKind> {
+    use crate::content::ReferenceResistanceKind as Kind;
+    match kind {
+        PlayerHitKind::Death => Some(Kind::Death),
+        PlayerHitKind::Earth => Some(Kind::Earth),
+        PlayerHitKind::Energy => Some(Kind::Energy),
+        PlayerHitKind::Fire => Some(Kind::Fire),
+        PlayerHitKind::Ice => Some(Kind::Ice),
+        PlayerHitKind::Holy => Some(Kind::Holy),
+        PlayerHitKind::LifeDrain => Some(Kind::LifeDrain),
+        PlayerHitKind::ManaDrain => Some(Kind::ManaDrain),
+        PlayerHitKind::Drowning => Some(Kind::Drown),
+        PlayerHitKind::Physical | PlayerHitKind::Undefined | PlayerHitKind::Mitigated => None,
+    }
+}
+
 /// Crystal `Creature::blockHit` for a hit that no shield stops: a physical one meets the armour
 /// where the spell says so, any other only the creature's mitigation and resistance.
 pub(super) fn unblocked_damage(
