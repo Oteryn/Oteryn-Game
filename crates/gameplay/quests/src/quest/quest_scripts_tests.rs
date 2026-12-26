@@ -335,7 +335,6 @@ fn a_script_without_a_player_asks_and_reaches_no_player_of_its_own() {
         // Only a creature that walks leaves a tile behind.
         ("/on", death),
         ("/on", every.clone()),
-        ("/on/creature_step/creatures", json!([])),
     ] {
         let mut row = swamp();
         if let Some(field) = row.pointer_mut(pointer) {
@@ -343,6 +342,10 @@ fn a_script_without_a_player_asks_and_reaches_no_player_of_its_own() {
         }
         assert!(read(row.clone()).is_err(), "{pointer} {row}");
     }
+    // Without names the script answers every creature.
+    let mut anyone = swamp();
+    anyone["on"]["creature_step"]["creatures"] = json!([]);
+    assert!(read(anyone).is_ok());
     let mut row = swamp();
     row["on"] = every;
     row["then"][0]["do"] = json!([{"effect": {"effect": 3, "positions": [at(1000)]}}]);
