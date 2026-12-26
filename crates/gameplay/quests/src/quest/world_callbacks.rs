@@ -1809,6 +1809,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
     let mut keys = BTreeSet::new();
     validate_definition_targets(callbacks)?;
     super::callback_gates::check_registry(callbacks)?;
+    super::entry_cooldowns::check_registry(callbacks)?;
     super::live_targets::check_registry(callbacks)?;
     endurance::check_registry(callbacks)?;
     target_range::check_registry(callbacks)?;

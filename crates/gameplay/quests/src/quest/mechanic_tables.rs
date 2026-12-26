@@ -2,10 +2,10 @@
 //! `content/quests/mechanic-tables/r4_<name>.json`. Each mechanic keeps its rules in its own module.
 use super::{
     KEY_PREFIX, callback_gates, callback_permits, carried_step, creature_steps, elemental_arrival,
-    elemental_spheres, fire_feathered_native, harm_wards, koshei_amulet, lions_rock, live_targets,
-    quest_scripts, rotten_blood, rottin_walls, shared_switches, side_passages,
-    source_world_objects, staggers, step_hazards, threatened_dreams, use_starts, valid_quest_key,
-    world_callbacks::ground_add,
+    elemental_spheres, entry_cooldowns, fire_feathered_native, harm_wards, koshei_amulet,
+    lions_rock, live_targets, quest_scripts, rotten_blood, rottin_walls, shared_switches,
+    side_passages, source_world_objects, staggers, step_hazards, threatened_dreams, use_starts,
+    valid_quest_key, world_callbacks::ground_add,
 };
 use crate::r4_entries::{R4_MECHANIC_TABLES, parse_rows};
 use serde::{Deserialize, Deserializer};
@@ -88,6 +88,7 @@ enum Row {
     CallbackPermit(callback_permits::CallbackPermit),
     CarriedStep(carried_step::Recipe),
     CreatureStep(creature_steps::CreatureStep),
+    EntryCooldown(entry_cooldowns::EntryCooldown),
     FireFeatheredOrb(fire_feathered_native::Orb),
     GroundAdd(Box<ground_add::GroundAdd>),
     HarmWard(harm_wards::HarmWard),
@@ -120,6 +121,7 @@ pub(super) struct Table {
     pub(super) callback_permits: Vec<callback_permits::CallbackPermit>,
     pub(super) carried_steps: Vec<carried_step::Recipe>,
     pub(super) creature_steps: Vec<creature_steps::CreatureStep>,
+    pub(super) entry_cooldowns: Vec<entry_cooldowns::EntryCooldown>,
     pub(super) fire_feathered_orbs: Vec<fire_feathered_native::Orb>,
     pub(super) ground_adds: Vec<ground_add::GroundAdd>,
     pub(super) harm_wards: Vec<harm_wards::HarmWard>,
@@ -152,6 +154,7 @@ impl Table {
             callback_permits: Vec::new(),
             carried_steps: Vec::new(),
             creature_steps: Vec::new(),
+            entry_cooldowns: Vec::new(),
             fire_feathered_orbs: Vec::new(),
             ground_adds: Vec::new(),
             harm_wards: Vec::new(),
@@ -216,6 +219,17 @@ impl Table {
                     return Err(format!("duplicate key {}", row.key));
                 }
                 self.creature_steps.push(row);
+            }
+            Row::EntryCooldown(row) => {
+                row.check()?;
+                if self
+                    .entry_cooldowns
+                    .iter()
+                    .any(|known| known.callback == row.callback || known.boss_key == row.boss_key)
+                {
+                    return Err(format!("duplicate callback or boss {}", row.callback));
+                }
+                self.entry_cooldowns.push(row);
             }
             Row::FireFeatheredOrb(row) => self.fire_feathered_orbs.push(row),
             Row::GroundAdd(row) => {
@@ -352,9 +366,9 @@ impl Table {
     }
 
     /// A mechanic that addresses its rows by number needs exactly that many, and every kind but
-    /// `callback_gate`, `callback_permit`, `creature_step`, `ground_add`, `harm_ward`,
-    /// `live_target`, `quest_script`, `side_passage`, `stagger`, `step_hazard`, `timed_toggle` and
-    /// `use_start` and every list needs a row.
+    /// `callback_gate`, `callback_permit`, `creature_step`, `entry_cooldown`, `ground_add`,
+    /// `harm_ward`, `live_target`, `quest_script`, `side_passage`, `stagger`, `step_hazard`,
+    /// `timed_toggle` and `use_start` and every list needs a row.
     fn check_complete(&self) -> Result<(), String> {
         for (kind, rows, wanted) in [
             (
@@ -409,6 +423,11 @@ impl Row {
             Self::CreatureStep(row) => check_all([
                 (row.key.as_str(), "creature-step/"),
                 (row.creature.as_str(), "creature."),
+            ]),
+            Self::EntryCooldown(row) => check_all([
+                (row.callback, CALLBACK),
+                (row.boss, "creature."),
+                (row.boss_key, "boss."),
             ]),
             Self::FireFeatheredOrb(row) => check_all([
                 (row.key, CALLBACK),

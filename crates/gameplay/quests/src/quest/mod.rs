@@ -60,6 +60,7 @@ pub mod elemental_arrival;
 pub mod elemental_spheres;
 pub mod elvenbane;
 mod embedded_catalogues;
+pub mod entry_cooldowns;
 pub mod falcon;
 pub mod fire_feathered_native;
 pub mod first_pull;

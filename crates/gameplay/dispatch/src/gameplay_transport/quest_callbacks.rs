@@ -31,6 +31,7 @@ mod dreamer_puzzles;
 mod effects;
 mod encounter;
 mod endurance;
+mod entry_cooldowns;
 pub(super) use encounter::room_contains;
 pub(super) mod erayo;
 mod execute;
