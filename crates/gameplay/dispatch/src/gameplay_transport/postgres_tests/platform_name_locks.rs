@@ -1,6 +1,6 @@
 //! Name locks from Platform's stream (migration 5305): its rules, the refused login (1128), the
 //! ended live session, the rename and the read from the beginning.
-use super::character_namelock::{assert_refused, login, paid_rename, require_entry};
+use super::character_namelock_fixtures::{assert_refused, login, paid_rename, require_entry};
 use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::RecoverySource;
 use super::preadmission_fixtures::{FrozenAdmissionClock, race_grant};

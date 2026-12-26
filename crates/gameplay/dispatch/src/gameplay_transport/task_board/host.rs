@@ -41,7 +41,7 @@ pub(in crate::gameplay_transport) use super::super::logout::RetryBarrier;
 pub(in crate::gameplay_transport) use super::super::logout::in_fight_logout_retry;
 pub(in crate::gameplay_transport) use super::super::monk_save::owner_time;
 #[cfg(test)]
-pub(in crate::gameplay_transport) use super::super::monk_save::postgres_tests::maintain_authority_ready;
+pub(in crate::gameplay_transport) use super::super::monk_save::test_hooks::maintain_authority_ready;
 pub(in crate::gameplay_transport) use super::super::npc_command::bank_coin_definitions;
 pub(in crate::gameplay_transport) use super::super::npc_trade_command::{derived, unix_ms_now};
 pub(in crate::gameplay_transport) use super::super::owner_copy::{Part, Whose};

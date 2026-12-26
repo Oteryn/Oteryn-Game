@@ -425,7 +425,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(Some(ExpiredLossReleaseV1::NotExpired { deadline, now })) => {
                     pending("release_not_expired");
                     #[cfg(test)]
-                    monk_save::postgres_tests::record_not_expired();
+                    monk_save::test_hooks::record_not_expired();
                     match self.settle_unended(&store, actor, hold).await {
                         UnendedSettle::Lifted => {
                             self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
