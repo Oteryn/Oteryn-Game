@@ -1138,7 +1138,13 @@ where
             *step = "cyclopedia_tracker_write";
             cyclopedia_tracker::emit(stream, session).await?;
         }
-        Err(ObservationError::HolderBusy | ObservationError::SlowReads) => {
+        // The discarded candidate consumed no appearance, visibility or item cursor. A busy
+        // runtime lock ends a periodic read as `Changed`, which can repeat on a busy Channel.
+        Err(
+            ObservationError::HolderBusy
+            | ObservationError::SlowReads
+            | ObservationError::Changed { .. },
+        ) => {
             // The last published interest set still identifies the client's visible peers.
             *step = "party_skull";
             party_skull::refresh(stream, authority, session, false).await?;
@@ -1149,10 +1155,9 @@ where
                 world_map(stream, authority, session, step).await?;
             }
         }
-        // The discarded candidate consumed no appearance, visibility or item cursor.
         // A pending respawn fences the dead Character's appearance only until its
         // placement; the next refresh observes it again.
-        Err(ObservationError::Changed { .. } | ObservationError::RespawnPending) => {}
+        Err(ObservationError::RespawnPending) => {}
         Err(ObservationError::Unavailable) => return Err(ServeEnd::Disconnected),
     }
     *step = "world_clock";
