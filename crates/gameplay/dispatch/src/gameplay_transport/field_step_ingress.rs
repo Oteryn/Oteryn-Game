@@ -23,12 +23,10 @@ use crate::movement::{CardinalStep, MovementError};
 use crate::spell::cast::PlayerSpellState;
 use oteryn_gameplay_durability::durability::native_world_items::SpellGroundTarget;
 
-const ENVIRONMENT_ENERGY_FIELD: &str = "oteryn:item.tibia.i2126";
-const ATRAD_FIRE: MovementLocalPosition = MovementLocalPosition {
-    x: 32075,
-    y: 32532,
-    floor: 9,
-};
+fn atrad_fire() -> MovementLocalPosition {
+    let (x, y, floor) = CONTACT.atrad;
+    MovementLocalPosition { x, y, floor }
+}
 
 fn environment_contact(
     source: &crate::content::native_gameplay::NativeGameplayState,
@@ -79,11 +77,12 @@ pub(in crate::gameplay_transport) fn bundle_environment_contact(
         return None;
     }
     // Atrad's hideout uses the permanent fire from the native base map.
-    let (field, external_id) = if destination == ATRAD_FIRE {
-        ("oteryn:item.tibia.i2123", "2123")
+    let field = if destination == atrad_fire() {
+        CONTACT.fire
     } else {
-        (ENVIRONMENT_ENERGY_FIELD, "2126")
+        CONTACT.environment_energy_field
     };
+    let external_id = field.strip_prefix("oteryn:item.tibia.i")?;
     let index = source.item_index()?;
     let revision = index.revision(field)?;
     let definition_ref = index.definition_ref("Item", field, revision)?;
@@ -253,7 +252,7 @@ impl StepIngressRead<'_, '_> {
                     // Receipt joins prove this exact native or scripted field; an
                     // absent caster alone cannot bypass player-field policy.
                     let environmental = match item.definition.production_key.as_str() {
-                        ENVIRONMENT_ENERGY_FIELD => item.native_map_origin || item.environment_field_origin,
+                        key if key == CONTACT.environment_energy_field => item.native_map_origin || item.environment_field_origin,
                         key => item.environment_field_origin
                             && crate::content::bosses::activity_template::herald::HeraldFireFieldAttack::FIRE_ITEMS.contains(&key),
                     };
@@ -311,12 +310,7 @@ impl StepIngressRead<'_, '_> {
                         // their caster leaves. Historical ownership is not a
                         // requirement for crossing a non-damaging field.
                         if item.field_origin.as_ref().is_some_and(|origin| {
-                            matches!(
-                                origin.source_item_key.as_str(),
-                                "oteryn:item.tibia.i2134"
-                                    | "oteryn:item.tibia.i2135"
-                                    | "oteryn:item.tibia.i21465"
-                            )
+                            CONTACT.safe.contains(&origin.source_item_key.as_str())
                         }) {
                             continue;
                         }
@@ -398,7 +392,7 @@ impl StepIngressRead<'_, '_> {
         if first_magic_field
             || (player_contact.is_none()
                 && non_player_contact.is_none()
-                && self.destination == ATRAD_FIRE)
+                && self.destination == atrad_fire())
         {
             non_player_contact = bundle_environment_contact(
                 room.movement_cells(),
@@ -909,12 +903,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 }
             }
-            let world_data=if read.items().iter().any(|item|item.field_origin.is_some()) || read.items().iter().any(|item|matches!(item.definition.production_key.as_str(),"oteryn:item.tibia.i10181"|"oteryn:item.tibia.i10182")){crate::durability::spell_field_policy::read_world_field_policy_in_transaction(&mut tx,owner.root,fence.runtime_scope,fence.scope_ownership_generation.get()).await?}else{None};
+            let world_data=if read.items().iter().any(|item|item.field_origin.is_some()) || read.items().iter().any(|item|CONTACT.no_pvp_removal.contains(&item.definition.production_key.as_str())){crate::durability::spell_field_policy::read_world_field_policy_in_transaction(&mut tx,owner.root,fence.runtime_scope,fence.scope_ownership_generation.get()).await?}else{None};
             let removal = world_data.as_ref()
                 .is_some_and(|policy| policy.mode() == crate::durability::spell_field_policy::FieldWorldType::NoPvp)
                 .then(|| {
-                    read.items().iter().find(|item| matches!(item.definition.production_key.as_str(),
-                        "oteryn:item.tibia.i10181" | "oteryn:item.tibia.i10182"))
+                    read.items().iter().find(|item| CONTACT.no_pvp_removal.contains(&item.definition.production_key.as_str()))
                         .map(|item| item.item_instance_id)
                 })
                 .flatten();
@@ -1300,4 +1293,30 @@ mod tests {
         assert_eq!(runtime.read_actor_position(actor)?, origin);
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContactContent {
+    environment_energy_field: &'static str,
+    atrad: (i32, i32, i16),
+    fire: &'static str,
+    safe: Vec<&'static str>,
+    no_pvp_removal: Vec<&'static str>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CONTACT: std::sync::LazyLock<ContactContent> = std::sync::LazyLock::new(|| {
+    let content: ContactContent = serde_json::from_str(include_str!(
+        "../../../../../content/combat/field-contact.json"
+    ))
+    .expect("invalid combat/field-contact content");
+
+    content
+});
+
+#[test]
+fn load_contact_content() {
+    assert!(!CONTACT.environment_energy_field.is_empty());
 }
