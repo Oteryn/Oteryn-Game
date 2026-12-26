@@ -45,7 +45,8 @@ pub(super) fn is_watch(key: &str) -> bool {
 }
 
 pub(super) fn is_watch_id(id: u16) -> bool {
-    matches!(id, 2445..=2448 | 2771 | 2906 | 6091)
+    (NOVELTY_SOURCES.range.0..=NOVELTY_SOURCES.range.1).contains(&id)
+        || NOVELTY_SOURCES.watches.contains(&id)
 }
 
 fn outcome(disposition: UseDisposition) -> UseOutcome {
@@ -581,15 +582,47 @@ pub(super) fn carries_lantern_key(
                 .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item)),
         )
         .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
-        .any(|item| item.definition.production_key == "oteryn:item.tibia.i23733")
+        .any(|item| item.definition.production_key == NOVELTY_SOURCES.key)
 }
 
 pub(super) fn lantern_feedback(at: MovementLocalPosition, has_key: bool) -> &'static str {
-    if at.floor.abs_diff(10) >= 2 || at.x.abs_diff(32891) >= 2 || at.y.abs_diff(31619) >= 2 {
-        "The lantern begins to glow as you polish it."
+    if at.floor.abs_diff(NOVELTY_SOURCES.floor) >= 2
+        || at.x.abs_diff(NOVELTY_SOURCES.x) >= 2
+        || at.y.abs_diff(NOVELTY_SOURCES.y) >= 2
+    {
+        NOVELTY_SOURCES.glow
     } else if has_key {
-        "The lantern reveals a hidden door. You have the key to open it."
+        NOVELTY_SOURCES.unlocked
     } else {
-        "The lantern reveals a hidden door. You need its key to open it."
+        NOVELTY_SOURCES.locked
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoveltySources<'a> {
+    range: (u16, u16),
+    watches: [u16; 3],
+    key: &'a str,
+    glow: &'a str,
+    unlocked: &'a str,
+    locked: &'a str,
+    x: i32,
+    y: i32,
+    floor: i16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static NOVELTY_SOURCES: std::sync::LazyLock<NoveltySources<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/watches-and-lantern.json"
+        ))
+        .expect("invalid watches-and-lantern content")
+    });
+
+#[test]
+fn loads_novelty_sources() {
+    assert!(NOVELTY_SOURCES.range.0 <= NOVELTY_SOURCES.range.1);
 }

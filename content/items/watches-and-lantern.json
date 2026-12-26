@@ -1,0 +1,18 @@
+{
+  "range": [
+    2445,
+    2448
+  ],
+  "watches": [
+    2771,
+    2906,
+    6091
+  ],
+  "key": "oteryn:item.tibia.i23733",
+  "glow": "The lantern begins to glow as you polish it.",
+  "unlocked": "The lantern reveals a hidden door. You have the key to open it.",
+  "locked": "The lantern reveals a hidden door. You need its key to open it.",
+  "x": 32891,
+  "y": 31619,
+  "floor": 10
+}

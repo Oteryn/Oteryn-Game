@@ -430,7 +430,7 @@ impl RottenBloodCallbacks {
         runtime: &ChannelRuntimeV1,
         begin: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
     ) -> Result<u8, ()> {
-        if begin.definition_key() != "oteryn:creature.bakragore"
+        if begin.definition_key() != ROTTEN_ROOMS.bakragore
             || !self.accepts_source_death(runtime, begin)
         {
             return Err(());
@@ -754,18 +754,18 @@ pub(super) async fn drive(
             .map_err(|_| ())?
             .position());
         let center = RoomPosition {
-            x: 33008,
+            x: ROTTEN_ROOMS.center_x,
             y: if key == mur::MURCION_KEY {
-                32367
+                ROTTEN_ROOMS.murcion_y
             } else {
-                32334
+                ROTTEN_ROOMS.other_y
             },
-            floor: 15,
+            floor: ROTTEN_ROOMS.floor,
         };
         let mut maximum = 0;
         for (a, p, s) in &census {
             if let Some(session) = s
-                && near(center, pos(p.position()), 15)
+                && near(center, pos(p.position()), ROTTEN_ROOMS.radius)
             {
                 maximum = maximum.max(
                     states
@@ -807,7 +807,14 @@ pub(super) async fn drive(
         let mut waved = false;
         let mut interval_draw = || {
             waved = true;
-            draw(native, actor, occurrence.sequence, 0, 1001).map_or(0, |n| 8000 + u64::from(n))
+            draw(
+                native,
+                actor,
+                occurrence.sequence,
+                0,
+                ROTTEN_ROOMS.delay_draw,
+            )
+            .map_or(0, |n| ROTTEN_ROOMS.delay_ms + u64::from(n))
         };
         let effects: Vec<BossSummonChange> = if key == mur::MURCION_KEY {
             boss.murcion
@@ -1102,4 +1109,31 @@ pub(super) async fn spawn_child(
         return Err(());
     }
     Ok(Some(actor))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RottenRooms<'a> {
+    bakragore: &'a str,
+    center_x: i32,
+    murcion_y: i32,
+    other_y: i32,
+    floor: i16,
+    radius: u32,
+    delay_draw: u32,
+    delay_ms: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ROTTEN_ROOMS: std::sync::LazyLock<RottenRooms<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/rotten-blood-rooms.json"
+    ))
+    .expect("invalid rotten-blood-rooms content")
+});
+
+#[test]
+fn loads_rotten_rooms() {
+    assert!(ROTTEN_ROOMS.delay_draw > 0);
 }

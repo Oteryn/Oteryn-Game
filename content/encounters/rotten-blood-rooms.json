@@ -1,0 +1,10 @@
+{
+  "bakragore": "oteryn:creature.bakragore",
+  "center_x": 33008,
+  "murcion_y": 32367,
+  "other_y": 32334,
+  "floor": 15,
+  "radius": 15,
+  "delay_draw": 1001,
+  "delay_ms": 8000
+}

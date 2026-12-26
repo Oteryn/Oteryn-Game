@@ -98,12 +98,10 @@ pub(super) async fn use_board(
             .and_then(|revision| items.definition_ref("Item", key, revision))
             == Some(reference)
     };
-    let is_board = ["oteryn:item.tibia.i19236", "oteryn:item.tibia.i19245"]
-        .into_iter()
-        .any(matches_item);
-    let memorial = (31518..=31523)
+    let is_board = EVENT_SOURCES.boards.into_iter().any(matches_item);
+    let memorial = (EVENT_SOURCES.memorial.0..=EVENT_SOURCES.memorial.1)
         .any(|id| matches_item(&format!("oteryn:item.tibia.i{id}")))
-        .then_some("oteryn:quest.golden_outfits_quest");
+        .then_some(EVENT_SOURCES.quest);
     if (!is_board && memorial.is_none()) || entry.pickupable {
         return None;
     }
@@ -223,4 +221,26 @@ pub(super) async fn stall_commit<F: std::future::Future>(
     } else {
         commit.await
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EventSources<'a> {
+    boards: [&'a str; 2],
+    memorial: (u16, u16),
+    quest: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static EVENT_SOURCES: std::sync::LazyLock<EventSources<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/world-event-sources.json"
+    ))
+    .expect("invalid world-event-sources content")
+});
+
+#[test]
+fn loads_event_sources() {
+    assert!(EVENT_SOURCES.memorial.0 <= EVENT_SOURCES.memorial.1);
 }

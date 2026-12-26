@@ -80,7 +80,9 @@ struct PrimalCallbackState {
 }
 
 fn in_room(p: MovementLocalPosition) -> bool {
-    p.floor == 15 && (33547..=33570).contains(&p.x) && (32749..=32769).contains(&p.y)
+    p.floor == PRIMAL_ROOM.floor
+        && (PRIMAL_ROOM.x.0..=PRIMAL_ROOM.x.1).contains(&p.x)
+        && (PRIMAL_ROOM.y.0..=PRIMAL_ROOM.y.1).contains(&p.y)
 }
 fn draw(root: &GameplayDecisionRoot, now: u64, ordinal: &mut u64) -> u32 {
     let mut occurrence = [0; 16];
@@ -542,7 +544,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                             source,
                             started_us: now,
                             expiry_us: now
-                                .checked_add(4_000_000)
+                                .checked_add(PRIMAL_ROOM.pod_expiry_us)
                                 .ok_or(DurabilityError::Unavailable)?,
                             created: false,
                         });
@@ -1548,4 +1550,27 @@ fn primal_parent_registered(runtime: &ChannelRuntimeV1, boss: ExactActorRef) -> 
         ) => Ok(false),
         Err(_) => Err(()),
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrimalRoom {
+    x: (i32, i32),
+    y: (i32, i32),
+    floor: i16,
+    pod_expiry_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PRIMAL_ROOM: std::sync::LazyLock<PrimalRoom> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/primal-room.json"
+    ))
+    .expect("invalid primal-room content")
+});
+
+#[test]
+fn loads_primal_room() {
+    assert!(PRIMAL_ROOM.x.0 <= PRIMAL_ROOM.x.1);
 }

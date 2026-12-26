@@ -1,0 +1,9 @@
+{
+  "boss": "oteryn:boss.outburst",
+  "creature": "oteryn:creature.outburst",
+  "minimum_players": 1,
+  "maximum_players": 5,
+  "minimum_level": 1,
+  "time_limit_ms": 1200000,
+  "after_kill_ms": 60000
+}

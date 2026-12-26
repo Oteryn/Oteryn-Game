@@ -1,0 +1,11 @@
+{
+  "boards": [
+    "oteryn:item.tibia.i19236",
+    "oteryn:item.tibia.i19245"
+  ],
+  "memorial": [
+    31518,
+    31523
+  ],
+  "quest": "oteryn:quest.golden_outfits_quest"
+}

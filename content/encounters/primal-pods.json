@@ -1,0 +1,11 @@
+{
+  "damage_time_ms": 2000,
+  "spawn_time_ms": 4000,
+  "damage_percent": 5,
+  "pod": 39176,
+  "draw_blood": 1,
+  "teleport": 11,
+  "energy_hit": 12,
+  "key": "oteryn:item.tibia.i39176",
+  "damage_bonus": 500
+}
