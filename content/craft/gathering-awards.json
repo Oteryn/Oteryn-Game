@@ -1,0 +1,75 @@
+{
+  "source": "Crystal 201189f8 skinning.lua:153-191, data-crystal/scripts/lib/register_actions.lua:418-444, data/scripts/actions/tools/sickle.lua:4-7; item_craft.rs:330-331,1239-1265",
+  "rottin_tracks": [
+    "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/mission01",
+    "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/task01"
+  ],
+  "awards": [
+    {
+      "tools": [
+        "oteryn:item.tibia.i5908",
+        "oteryn:item.tibia.i5942"
+      ],
+      "before": 7445,
+      "after": 7446,
+      "yield_item": null,
+      "award": "Ice"
+    },
+    {
+      "tools": [
+        "oteryn:item.tibia.i5908",
+        "oteryn:item.tibia.i5942"
+      ],
+      "before": 10426,
+      "after": null,
+      "yield_item": 10429,
+      "award": "Marble"
+    },
+    {
+      "tools": [
+        "oteryn:item.tibia.i9306"
+      ],
+      "before": 13989,
+      "after": 13988,
+      "yield_item": 13992,
+      "award": "Sandfish"
+    },
+    {
+      "tools": [
+        "oteryn:item.tibia.i3483"
+      ],
+      "before": 12560,
+      "after": 12560,
+      "yield_item": null,
+      "award": "DirtyWater"
+    },
+    {
+      "tools": [],
+      "before": 231,
+      "after": 231,
+      "yield_item": 3042,
+      "award": "Gold"
+    },
+    {
+      "tools": [],
+      "before": 3653,
+      "after": 3651,
+      "yield_item": 3605,
+      "award": "Farmer"
+    },
+    {
+      "tools": [],
+      "before": 5463,
+      "after": 5462,
+      "yield_item": 5466,
+      "award": "Sweetener"
+    },
+    {
+      "tools": [],
+      "before": 5464,
+      "after": 5463,
+      "yield_item": 5466,
+      "award": "Sweetener"
+    }
+  ]
+}

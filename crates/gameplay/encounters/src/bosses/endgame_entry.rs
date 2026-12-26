@@ -10,7 +10,7 @@
 
 use std::future::Future;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
 pub enum QuestFamily {
     PrimalOrdeal,
     SoulWar,
@@ -24,66 +24,63 @@ pub struct Encounter {
     final_boss: bool,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry<'a> {
+    #[serde(borrow)]
+    keys: Vec<&'a str>,
+    boss_key: &'a str,
+    family: QuestFamily,
+    final_boss: bool,
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Policy<'a> {
+    boss_key: &'a str,
+    lever: (u16, u16, i8),
+    retry_seconds: Option<u64>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    encounters: [Entry<'a>; 12],
+    #[serde(borrow)]
+    policies: [Policy<'a>; 12],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/bosses/endgame-entry.json"
+    ))
+    .expect("invalid embedded endgame-entry")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.policies.len(), 12);
+    assert!(DATA.policies.iter().enumerate().all(|(i, row)| {
+        !DATA.policies[..i]
+            .iter()
+            .any(|other| other.boss_key == row.boss_key)
+    }));
+    let mut keys = std::collections::BTreeSet::new();
+    for row in &DATA.encounters {
+        assert!(row.keys.contains(&row.boss_key));
+        assert!(row.keys.iter().all(|key| keys.insert(key)));
+        assert!(DATA.policies.iter().any(|p| p.boss_key == row.boss_key));
+    }
+    assert_eq!(keys.len(), 15);
+}
 impl Encounter {
     pub fn from_boss_key(key: &str) -> Option<Self> {
-        let (boss_key, family, final_boss) = match key {
-            "oteryn:creature.the_primal_menace" => (
-                "oteryn:creature.the_primal_menace",
-                QuestFamily::PrimalOrdeal,
-                true,
-            ),
-            "oteryn:creature.goshnar_s_cruelty" => (
-                "oteryn:creature.goshnar_s_cruelty",
-                QuestFamily::SoulWar,
-                false,
-            ),
-            "oteryn:creature.goshnar_s_greed" => (
-                "oteryn:creature.goshnar_s_greed",
-                QuestFamily::SoulWar,
-                false,
-            ),
-            "oteryn:creature.goshnar_s_hatred" => (
-                "oteryn:creature.goshnar_s_hatred",
-                QuestFamily::SoulWar,
-                false,
-            ),
-            "oteryn:creature.goshnar_s_malice" => (
-                "oteryn:creature.goshnar_s_malice",
-                QuestFamily::SoulWar,
-                false,
-            ),
-            "oteryn:creature.goshnar_s_spite" => (
-                "oteryn:creature.goshnar_s_spite",
-                QuestFamily::SoulWar,
-                false,
-            ),
-            // Entry always names the source's initial purple phase. Blue/green
-            // remain valid native terminal identities in the separate kill owner.
-            "oteryn:creature.goshnar_s_megalomania"
-            | "oteryn:creature.goshnar_s_megalomania_blue"
-            | "oteryn:creature.goshnar_s_megalomania_green"
-            | "oteryn:creature.goshnar_s_megalomania_purple" => (
-                "oteryn:creature.goshnar_s_megalomania_purple",
-                QuestFamily::SoulWar,
-                true,
-            ),
-            "oteryn:creature.ichgahal" => {
-                ("oteryn:creature.ichgahal", QuestFamily::RottenBlood, false)
-            }
-            "oteryn:creature.murcion" => {
-                ("oteryn:creature.murcion", QuestFamily::RottenBlood, false)
-            }
-            "oteryn:creature.vemiath" => {
-                ("oteryn:creature.vemiath", QuestFamily::RottenBlood, false)
-            }
-            "oteryn:creature.chagorz" => {
-                ("oteryn:creature.chagorz", QuestFamily::RottenBlood, false)
-            }
-            "oteryn:creature.bakragore" => {
-                ("oteryn:creature.bakragore", QuestFamily::RottenBlood, true)
-            }
-            _ => return None,
-        };
+        let row = DATA.encounters.iter().find(|row| row.keys.contains(&key))?;
+        let (boss_key, family, final_boss) = (row.boss_key, row.family, row.final_boss);
         Some(Self {
             boss_key,
             family,
@@ -133,26 +130,13 @@ pub fn source_entry_policy(encounter: Encounter) -> Option<SourceEntryPolicy> {
     // select20h (Greed's later392 overrides372); final452,471 starts purple/72h.
     // Current Wiki Soul War Quest/Spoiler revision 1134584 sets the final
     // retry to 68h, overriding the donors' 72h; phase timers are separate.
-    let (lever, retry_seconds) = match encounter.boss_key {
-        "oteryn:creature.the_primal_menace" => ((33547, 32752, 14), 72_000),
-        "oteryn:creature.goshnar_s_malice" => ((33678, 31599, 14), 72_000),
-        "oteryn:creature.goshnar_s_spite" => ((33773, 31634, 14), 72_000),
-        "oteryn:creature.goshnar_s_greed" => ((33775, 31665, 14), 72_000),
-        "oteryn:creature.goshnar_s_hatred" => ((33772, 31601, 14), 72_000),
-        "oteryn:creature.goshnar_s_cruelty" => ((33853, 31854, 6), 72_000),
-        "oteryn:creature.goshnar_s_megalomania_purple" => (
-            (33675, 31634, 14),
-            u64::from(
-                oteryn_gameplay_content::content::bosses::activity_template::SOUL_WAR_FINAL_RETRY_SECONDS,
-            ),
-        ),
-        "oteryn:creature.ichgahal" => ((32979, 32333, 15), 72_000),
-        "oteryn:creature.murcion" => ((32979, 32365, 15), 72_000),
-        "oteryn:creature.vemiath" => ((33079, 32333, 15), 72_000),
-        "oteryn:creature.chagorz" => ((33079, 32367, 15), 72_000),
-        "oteryn:creature.bakragore" => ((33015, 32392, 15), 244_800),
-        _ => return None,
-    };
+    let policy = DATA
+        .policies
+        .iter()
+        .find(|p| p.boss_key == encounter.boss_key)?;
+    let lever = policy.lever;
+    // The final Soul War retry follows the shared activity template.
+    let retry_seconds=policy.retry_seconds.unwrap_or_else(||u64::from(oteryn_gameplay_content::content::bosses::activity_template::SOUL_WAR_FINAL_RETRY_SECONDS));
     Some(SourceEntryPolicy {
         lever,
         retry_seconds,

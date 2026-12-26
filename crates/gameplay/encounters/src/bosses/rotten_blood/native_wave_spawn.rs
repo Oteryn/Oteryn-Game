@@ -104,13 +104,11 @@ impl NativeWaveSpawnOwner {
     pub fn for_boss(runtime: &ChannelRuntimeV1, boss: ExactActorRef) -> Option<Self> {
         let snapshot = runtime.companion_snapshot(boss).ok()?;
         let key = &snapshot.state.policy.definition_key;
-        let key = match key.as_str() {
-            "oteryn:creature.ichgahal" => "oteryn:creature.ichgahal",
-            "oteryn:creature.murcion" => "oteryn:creature.murcion",
-            "oteryn:creature.vemiath" => "oteryn:creature.vemiath",
-            "oteryn:creature.bakragore" => "oteryn:creature.bakragore",
-            _ => return None,
-        };
+        let key = DATA
+            .bosses
+            .iter()
+            .copied()
+            .find(|&boss| boss == key.as_str())?;
         let binding = runtime.binding();
         Some(Self {
             boss,
@@ -342,3 +340,32 @@ impl NativeWaveSpawnOwner {
 #[cfg(test)]
 #[path = "native_wave_spawn_tests.rs"]
 mod tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    bosses: [&'a str; 4],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/rotten-blood-waves.json"
+    ))
+    .expect("invalid embedded rotten-blood-waves")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.bosses.len(), 4);
+    assert!(
+        DATA.bosses
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.bosses[..i].iter().any(|other| other == row))
+    );
+}

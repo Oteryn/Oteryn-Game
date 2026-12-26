@@ -229,12 +229,9 @@ impl CreatureRewardTable {
                         _ => false,
                     })));
                 // Canary monster.lua equipmentBags, constants.lua:8-10 @47dfd51f.
-                let bag = matches!(
-                    item.production_definition.production_key.as_str(),
-                    "oteryn:item.tibia.i34109"
-                        | "oteryn:item.tibia.i39546"
-                        | "oteryn:item.tibia.i43895"
-                );
+                let bag = DATA
+                    .equipment_bags
+                    .contains(&item.production_definition.production_key.as_str());
                 if equipment || bag {
                     self.daily_boss_equipment
                         .insert(item.production_definition.production_key.clone());
@@ -783,33 +780,123 @@ impl CreatureRewardTable {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(borrow)]
+    exact_capacity: [(&'a str, &'a str, u32); 19],
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    source_plain_corpses: [(&'a str, &'a str); 20],
+    #[serde(borrow)]
+    isle_plain_corpses: [(&'a str, &'a str); 6],
+    #[serde(borrow)]
+    private_reward_plain_corpses: [(&'a str, &'a str); 3],
+    #[serde(borrow)]
+    equipment_bags: [&'a str; 3],
+    #[serde(borrow)]
+    soul_war_bosses: [(&'a str, &'a str); 7],
+    #[serde(borrow)]
+    soul_war_creatures: [(&'a str, &'a str); 10],
+    #[serde(borrow)]
+    questpc7_capacity: [(&'a str, u16); 3],
+    #[serde(borrow)]
+    ordinary_capacity: [(&'a str, u16, bool); 15],
+    #[serde(borrow)]
+    tusk_shield: [(&'a str, &'a str); 3],
+    #[serde(borrow)]
+    corpse_free: [&'a str; 4],
+    #[serde(borrow)]
+    shared_private: [(&'a str, &'a str); 5],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/creatures/reward-corpses.json"
+    ))
+    .expect("invalid embedded reward-corpses")
+});
+static SOUL_WAR_BODIES: LazyLock<Vec<&str>> = LazyLock::new(|| {
+    let mut keys: Vec<_> = DATA
+        .soul_war_bosses
+        .iter()
+        .chain(&DATA.soul_war_creatures)
+        .map(|row| row.1)
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    keys
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(
+        DATA.source_plain_corpses
+            .iter()
+            .map(|r| r.0)
+            .collect::<HashSet<_>>()
+            .len(),
+        20
+    );
+    assert!(DATA.isle_plain_corpses.windows(2).all(|w| w[0].0 < w[1].0));
+    assert!(
+        DATA.private_reward_plain_corpses
+            .windows(2)
+            .all(|w| w[0].0 < w[1].0)
+    );
+    assert!(DATA.equipment_bags.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(
+        DATA.soul_war_bosses
+            .iter()
+            .map(|r| r.0)
+            .collect::<HashSet<_>>()
+            .len(),
+        7
+    );
+    assert_eq!(
+        DATA.soul_war_creatures
+            .iter()
+            .map(|r| r.0)
+            .collect::<HashSet<_>>()
+            .len(),
+        10
+    );
+    assert_eq!(
+        DATA.questpc7_capacity
+            .iter()
+            .map(|r| r.0)
+            .collect::<HashSet<_>>()
+            .len(),
+        3
+    );
+    assert_eq!(
+        DATA.ordinary_capacity
+            .iter()
+            .map(|r| r.0)
+            .collect::<HashSet<_>>()
+            .len(),
+        15
+    );
+    assert!(DATA.tusk_shield.windows(2).all(|w| w[0].0 < w[1].0));
+    assert!(DATA.corpse_free.windows(2).all(|w| w[0] < w[1]));
+    assert!(DATA.shared_private.windows(2).all(|w| w[0].0 < w[1].0));
+    assert!(DATA.exact_capacity.windows(2).all(|w| w[0].0 < w[1].0));
+}
 fn source_soul_war_corpse_pair(
     creature: &str,
     profile: &ProjectV2CreatureAuthoring,
     corpse: &SectionRef,
 ) -> bool {
-    let expected_reward_boss = match (creature, corpse.key.as_str()) {
-        ("oteryn:creature.goshnar_s_cruelty", "oteryn:item.tibia.i33859")
-        | ("oteryn:creature.goshnar_s_greed", "oteryn:item.tibia.i33863")
-        | ("oteryn:creature.goshnar_s_spite", "oteryn:item.tibia.i33867")
-        | ("oteryn:creature.goshnar_s_malice", "oteryn:item.tibia.i33871")
-        | ("oteryn:creature.goshnar_s_hatred", "oteryn:item.tibia.i33875")
-        | (
-            "oteryn:creature.goshnar_s_megalomania_blue"
-            | "oteryn:creature.goshnar_s_megalomania_green",
-            "oteryn:item.tibia.i33889",
-        ) => true,
-        ("oteryn:creature.bony_sea_devil", "oteryn:item.tibia.i33797")
-        | ("oteryn:creature.cloak_of_terror", "oteryn:item.tibia.i33801")
-        | ("oteryn:creature.many_faces", "oteryn:item.tibia.i33805")
-        | ("oteryn:creature.branchy_crawler", "oteryn:item.tibia.i33809")
-        | ("oteryn:creature.vibrant_phantom", "oteryn:item.tibia.i33813")
-        | ("oteryn:creature.brachiodemon", "oteryn:item.tibia.i33817")
-        | ("oteryn:creature.rotten_golem", "oteryn:item.tibia.i33897")
-        | ("oteryn:creature.infernal_demon", "oteryn:item.tibia.i33901")
-        | ("oteryn:creature.turbulent_elemental", "oteryn:item.tibia.i33905")
-        | ("oteryn:creature.courage_leech", "oteryn:item.tibia.i33909") => false,
-        _ => return false,
+    let pair = (creature, corpse.key.as_str());
+    let expected_reward_boss = if DATA.soul_war_bosses.contains(&pair) {
+        true
+    } else if DATA.soul_war_creatures.contains(&pair) {
+        false
+    } else {
+        return false;
     };
     corpse.family == "Item"
         && corpse.revision == "definition-r1"
@@ -827,28 +914,10 @@ fn source_exact_corpse_capacity(creature: &str, corpse: &SectionRef) -> Option<u
     if corpse.family != "Item" || corpse.revision != "definition-r1" {
         return None;
     }
-    match (creature, corpse.key.as_str()) {
-        ("oteryn:creature.dragon_lord", "oteryn:item.tibia.i5984") => Some(56),
-        ("oteryn:creature.glooth_golem", "oteryn:item.tibia.i20972") => Some(38),
-        ("oteryn:creature.hydra", "oteryn:item.tibia.i6048") => Some(36),
-        ("oteryn:creature.lost_berserker", "oteryn:item.tibia.i16071") => Some(50),
-        ("oteryn:creature.lucifuga_aranea", "oteryn:item.tibia.i7344") => Some(52),
-        ("oteryn:creature.madareth", "oteryn:item.tibia.i7893") => Some(60),
-        ("oteryn:creature.magma_crawler", "oteryn:item.tibia.i15991") => Some(50),
-        ("oteryn:creature.memory_of_a_fungus", "oteryn:item.tibia.i15872") => Some(50),
-        ("oteryn:creature.memory_of_a_hero", "oteryn:item.tibia.i18134") => Some(60),
-        ("oteryn:creature.memory_of_a_pirate", "oteryn:item.tibia.i18190") => Some(50),
-        ("oteryn:creature.moohtant", "oteryn:item.tibia.i20996") => Some(50),
-        ("oteryn:creature.orewalker", "oteryn:item.tibia.i15911") => Some(50),
-        ("oteryn:creature.pirate_buccaneer", "oteryn:item.tibia.i18190") => Some(50),
-        ("oteryn:creature.pirate_corsair", "oteryn:item.tibia.i18194") => Some(50),
-        ("oteryn:creature.pirate_cutthroat", "oteryn:item.tibia.i18198") => Some(50),
-        ("oteryn:creature.pirate_marauder", "oteryn:item.tibia.i18202") => Some(50),
-        ("oteryn:creature.priestess", "oteryn:item.tibia.i18210") => Some(50),
-        ("oteryn:creature.reflection_of_mawhawk", "oteryn:item.tibia.i21004") => Some(50),
-        ("oteryn:creature.werehyaena", "oteryn:item.tibia.i33821") => Some(48),
-        _ => None,
-    }
+    let rows = &DATA.exact_capacity;
+    let index = rows.binary_search_by_key(&creature, |row| row.0).ok()?;
+    let (_, item, capacity) = rows[index];
+    (item == corpse.key).then_some(capacity)
 }
 
 static FOURTH_QUARTER_PLAIN_CORPSES: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
@@ -877,70 +946,20 @@ fn crystal_plain_corpses() -> &'static [(String, u32)] {
     &CORPSES
 }
 
-const SOURCE_PLAIN_CORPSES: &[(&str, &str)] = &[
-    (
-        "oteryn:creature.aspect_of_power",
-        "oteryn:item.tibia.i33949",
-    ),
-    ("oteryn:creature.blue_butterfly", "oteryn:item.tibia.i4993"),
-    ("oteryn:creature.frostfur", "oteryn:item.tibia.i7349"),
-    ("oteryn:creature.gnorre_chyllson", "oteryn:item.tibia.i7349"),
-    (
-        "oteryn:creature.grimgor_guteater",
-        "oteryn:item.tibia.i7349",
-    ),
-    ("oteryn:creature.insect_swarm", "oteryn:item.tibia.i10403"),
-    (
-        "oteryn:creature.kreebosh_the_exile",
-        "oteryn:item.tibia.i7349",
-    ),
-    ("oteryn:creature.lovely_snake", "oteryn:item.tibia.i3998"),
-    (
-        "oteryn:creature.norgle_glacierbeard",
-        "oteryn:item.tibia.i7349",
-    ),
-    ("oteryn:creature.orcus_the_cruel", "oteryn:item.tibia.i7349"),
-    ("oteryn:creature.pink_butterfly", "oteryn:item.tibia.i4378"),
-    ("oteryn:creature.raging_fire", "oteryn:item.tibia.i21815"),
-    ("oteryn:creature.rocky", "oteryn:item.tibia.i7349"),
-    ("oteryn:creature.hateful_soul", "oteryn:item.tibia.i33793"),
-    (
-        "oteryn:creature.necromantic_focus",
-        "oteryn:item.tibia.i33984",
-    ),
-    ("oteryn:creature.poor_soul", "oteryn:item.tibia.i33891"),
-    (
-        "oteryn:creature.purple_butterfly",
-        "oteryn:item.tibia.i4992",
-    ),
-    ("oteryn:creature.red_butterfly", "oteryn:item.tibia.i4991"),
-    (
-        "oteryn:creature.symbol_of_hatred",
-        "oteryn:item.tibia.i33792",
-    ),
-    ("oteryn:creature.weeping_soul", "oteryn:item.tibia.i33876"),
-];
+static SOURCE_PLAIN_CORPSES: std::sync::LazyLock<[(&'static str, &'static str); 20]> =
+    std::sync::LazyLock::new(|| DATA.source_plain_corpses);
 
 // Crystal keeps rewardBoss enabled, with a plain physical corpse and no private loot table.
-pub(crate) const ISLE_PLAIN_CORPSES: &[(&str, &str)] = &[
-    ("oteryn:creature.boogey", "oteryn:item.tibia.i9407"),
-    ("oteryn:creature.dirtbeard", "oteryn:item.tibia.i9403"),
-    ("oteryn:creature.doctor_perhaps", "oteryn:item.tibia.i9402"),
-    ("oteryn:creature.evil_mastermind", "oteryn:item.tibia.i9404"),
-    ("oteryn:creature.mephiles", "oteryn:item.tibia.i9406"),
-    ("oteryn:creature.monstor", "oteryn:item.tibia.i9405"),
-];
+pub(crate) static ISLE_PLAIN_CORPSES: std::sync::LazyLock<[(&'static str, &'static str); 6]> =
+    std::sync::LazyLock::new(|| DATA.isle_plain_corpses);
 
 fn crystal_plain_body_id(key: &str) -> Option<u32> {
     key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
 }
 
 // These reward bosses mint a verified plain Ground body. Their loot is separate.
-const PRIVATE_REWARD_PLAIN_CORPSES: &[(&str, &str)] = &[
-    ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589"),
-    ("oteryn:creature.heoni", "oteryn:item.tibia.i11590"),
-    ("oteryn:creature.the_collector", "oteryn:item.tibia.i9695"),
-];
+static PRIVATE_REWARD_PLAIN_CORPSES: std::sync::LazyLock<[(&'static str, &'static str); 3]> =
+    std::sync::LazyLock::new(|| DATA.private_reward_plain_corpses);
 
 fn source_plain_corpse_pair(creature: &str, corpse: &SectionRef, private_reward: bool) -> bool {
     corpse.family == "Item"
@@ -983,12 +1002,7 @@ fn verified_source_corpses(
             && record.admission.legal_destinations.contains(&NativeItemDestination::Ground)
             && matches!(&record.semantics.stack, F::Known(value) if value.stackable == F::Known(false));
         if !common { return false; }
-        let source_48 = matches!(definition.production_key.as_str(),
-            "oteryn:item.tibia.i33797" | "oteryn:item.tibia.i33801" | "oteryn:item.tibia.i33805"
-            | "oteryn:item.tibia.i33809" | "oteryn:item.tibia.i33813" | "oteryn:item.tibia.i33817"
-            | "oteryn:item.tibia.i33859" | "oteryn:item.tibia.i33863" | "oteryn:item.tibia.i33867"
-            | "oteryn:item.tibia.i33871" | "oteryn:item.tibia.i33875" | "oteryn:item.tibia.i33889"
-            | "oteryn:item.tibia.i33897" | "oteryn:item.tibia.i33901" | "oteryn:item.tibia.i33905" | "oteryn:item.tibia.i33909")
+        let source_48 = SOUL_WAR_BODIES.binary_search(&definition.production_key.as_str()).is_ok()
             && record.admission.legal_destinations == [NativeItemDestination::Ground]
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::Known(ReferenceItemType::Container))
             && matches!(&record.semantics.physical, F::Known(value)
@@ -997,7 +1011,7 @@ fn verified_source_corpses(
         let ordinary_plain = crystal_plain_body_id(&definition.production_key)
             .is_some_and(|id| crystal_plain_corpses().iter().any(|(_, body)| *body == id));
         let source_plain = (ordinary_plain
-            || SOURCE_PLAIN_CORPSES.iter().chain(PRIVATE_REWARD_PLAIN_CORPSES).chain(ISLE_PLAIN_CORPSES)
+            || SOURCE_PLAIN_CORPSES.iter().chain(PRIVATE_REWARD_PLAIN_CORPSES.iter()).chain(ISLE_PLAIN_CORPSES.iter())
                 .any(|(_, key)| *key == definition.production_key))
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::NotApplicable)
             && record.semantics.container == F::NotApplicable;
@@ -1006,12 +1020,7 @@ fn verified_source_corpses(
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::NotApplicable)
             && matches!(&record.semantics.physical, F::Known(value) if value.pickupable == F::Known(false))
             && record.semantics.container == F::NotApplicable;
-        let questpc7_capacity = match definition.production_key.as_str() {
-            "oteryn:item.tibia.i6048" => Some(36),
-            "oteryn:item.tibia.i20972" => Some(38),
-            "oteryn:item.tibia.i33821" => Some(48),
-            _ => None,
-        };
+        let questpc7_capacity = DATA.questpc7_capacity.iter().find_map(|&(key,capacity)| (key==definition.production_key).then_some(capacity));
         let source_questpc7 = questpc7_capacity.is_some_and(|capacity|
             record.admission.legal_destinations == [NativeItemDestination::Ground]
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::Known(ReferenceItemType::Container))
@@ -1020,24 +1029,7 @@ fn verified_source_corpses(
             && matches!(&record.semantics.container, F::Known(value) if value.capacity == F::Known(capacity)));
         // Crystal items.xml records larger physical containers for these roots.
         // The independent reward work and view limits remain at 48 entries.
-        let ordinary_capacity = match definition.production_key.as_str() {
-            "oteryn:item.tibia.i5984" => Some((56, false)),
-            "oteryn:item.tibia.i7344" => Some((52, false)),
-            "oteryn:item.tibia.i7893" => Some((60, false)),
-            "oteryn:item.tibia.i15872" => Some((50, false)),
-            "oteryn:item.tibia.i15911" => Some((50, true)),
-            "oteryn:item.tibia.i15991" => Some((50, false)),
-            "oteryn:item.tibia.i16071" => Some((50, false)),
-            "oteryn:item.tibia.i18134" => Some((60, true)),
-            "oteryn:item.tibia.i18190" => Some((50, true)),
-            "oteryn:item.tibia.i18194" => Some((50, true)),
-            "oteryn:item.tibia.i18198" => Some((50, true)),
-            "oteryn:item.tibia.i18202" => Some((50, true)),
-            "oteryn:item.tibia.i18210" => Some((50, true)),
-            "oteryn:item.tibia.i20996" => Some((50, false)),
-            "oteryn:item.tibia.i21004" => Some((50, false)),
-            _ => None,
-        };
+        let ordinary_capacity = DATA.ordinary_capacity.iter().find_map(|&(key,capacity,movable)| (key==definition.production_key).then_some((capacity,movable)));
         let source_ordinary = ordinary_capacity.is_some_and(|(capacity, movable)|
             record.admission.legal_destinations == [NativeItemDestination::Ground]
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::Known(ReferenceItemType::Container))
@@ -1056,18 +1048,7 @@ fn source_bestiary_stars(profile: &ProjectV2CreatureAuthoring) -> Option<u8> {
 }
 
 fn source_tusk_shield_pair(creature: &str, loot: &SectionRef) -> bool {
-    loot.revision == "definition-r1"
-        && matches!(
-            (creature, loot.key.as_str()),
-            (
-                "oteryn:creature.animated_clomp",
-                "oteryn:loot.creature.animated_clomp"
-            ) | ("oteryn:creature.clomp", "oteryn:loot.creature.clomp")
-                | (
-                    "oteryn:creature.terrified_elephant",
-                    "oteryn:loot.creature.terrified_elephant"
-                )
-        )
+    loot.revision == "definition-r1" && DATA.tusk_shield.contains(&(creature, loot.key.as_str()))
 }
 
 struct CorpseAdmission<'a> {
@@ -1115,13 +1096,7 @@ fn row(
             .details
             .as_ref()
             .is_some_and(|details| !details.system_eligibility.reward_boss)
-        && matches!(
-            creature,
-            "oteryn:creature.cave_hydra"
-                | "oteryn:creature.mushroom"
-                | "oteryn:creature.pillar_of_dark_energy"
-                | "oteryn:creature.spiteful_spitter"
-        )
+        && DATA.corpse_free.contains(&creature)
     {
         return Ok(corpse_free_row(xp_amount, race));
     }
@@ -1141,19 +1116,9 @@ fn row(
     // quest kills. Eligibility belongs to the exact creature and Item revision.
     let shared_private_body = private_reward
         && corpse.revision == "definition-r1"
-        && matches!(
-            (creature, corpse.key.as_str()),
-            (
-                "oteryn:creature.ancient_spawn_of_morgathla",
-                "oteryn:item.tibia.i21004"
-            ) | ("oteryn:creature.bullwark", "oteryn:item.tibia.i20996")
-                | (
-                    "oteryn:creature.grandfather_tridian",
-                    "oteryn:item.tibia.i18110"
-                )
-                | ("oteryn:creature.lokathmor", "oteryn:item.tibia.i7893")
-                | ("oteryn:creature.the_bloodweb", "oteryn:item.tibia.i7344")
-        );
+        && DATA
+            .shared_private
+            .contains(&(creature, corpse.key.as_str()));
     if !source_plain {
         items
             .get(&corpse)

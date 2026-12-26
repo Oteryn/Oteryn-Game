@@ -100,45 +100,72 @@ pub fn get(npc: &str) -> Option<&'static Greeting> {
     data()?.iter().find(|entry| entry.npc == npc)
 }
 
-const ARITO_TASK: &str = "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task";
 pub(crate) const ARITO_GREETING: &str = "Be mourned, pilgrim in flesh. Be mourned in my tavern.";
 pub(crate) const ARITO_FAREWELL: &str = "Do visit us again.";
 
-/// Existing canonical tracks for the source-owned conditional greetings.
-/// zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:
-/// a_sleeping_dragon.lua:50-53, jack_springer.lua:64-67, arito.lua:53-60.
-pub const CONDITIONAL_QUEST_TRACKS: [&str; 3] = [
-    "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
-    "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
-    ARITO_TASK,
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    tracks: [&'a str; 3],
+    #[serde(borrow)]
+    npcs: [&'a str; 3],
+    dragon_stage: i64,
+    jack_minimum: i64,
+    arito_stage: i64,
+    arito_message: &'a str,
+    dragon_variant: &'a str,
+    jack_variant: &'a str,
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/dialogues/quests-2/conditional-greetings.json"
+    ))
+    .expect("invalid embedded conditional-greetings")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.tracks.len(), 3);
+    assert!(
+        DATA.tracks
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.tracks[..i].iter().any(|other| other == row))
+    );
+    assert!(DATA.npcs.windows(2).all(|w| w[0] < w[1]));
+}
+pub static CONDITIONAL_QUEST_TRACKS: std::sync::LazyLock<[&'static str; 3]> =
+    std::sync::LazyLock::new(|| DATA.tracks);
 
 pub fn uses_quest_progress(npc: &str) -> bool {
-    matches!(
-        npc,
-        "oteryn:npc.a_sleeping_dragon" | "oteryn:npc.arito" | "oteryn:npc.jack_springer"
-    )
+    DATA.npcs.binary_search(&npc).is_ok()
 }
 
 /// `None` cache is unreadable, not a new character. A readable copy with an
 /// absent track selects the source's default branch; neither guard treats -1 as started.
 pub fn select(npc: &str, tracks: Option<&BTreeMap<String, i64>>) -> Option<&'static str> {
-    if npc == "oteryn:npc.arito" {
-        return Some(if tracks?.get(ARITO_TASK) == Some(&2) {
-            "Thank god you are back!! Did you find....err...what we were talking about??"
+    if npc == DATA.npcs[1] {
+        return Some(if tracks?.get(DATA.tracks[2]) == Some(&DATA.arito_stage) {
+            DATA.arito_message
         } else {
             ARITO_GREETING
         });
     }
     let source = get(npc)?;
     let variant = match npc {
-        "oteryn:npc.a_sleeping_dragon" => {
-            (tracks?.get(CONDITIONAL_QUEST_TRACKS[0]).copied() == Some(27)).then_some("dream")
-        }
-        "oteryn:npc.jack_springer" => tracks?
+        key if key == DATA.npcs[0] => (tracks?.get(CONDITIONAL_QUEST_TRACKS[0]).copied()
+            == Some(DATA.dragon_stage))
+        .then_some(DATA.dragon_variant),
+        key if key == DATA.npcs[2] => tracks?
             .get(CONDITIONAL_QUEST_TRACKS[1])
-            .is_some_and(|value| *value >= 1)
-            .then_some("started"),
+            .is_some_and(|value| *value >= DATA.jack_minimum)
+            .then_some(DATA.jack_variant),
         // Sea of Light is not a batch-2 track and grants no greeting authority here.
         "oteryn:npc.spectulus" => return None,
         _ => None,
@@ -151,7 +178,7 @@ pub fn select(npc: &str, tracks: Option<&BTreeMap<String, i64>>) -> Option<&'sta
 
 /// The source distinguishes an explicit farewell from leaving the talk radius.
 pub fn walkaway(npc: &str) -> Option<&'static str> {
-    if npc == "oteryn:npc.arito" {
+    if npc == DATA.npcs[1] {
         return Some(ARITO_FAREWELL);
     }
     if npc == "oteryn:npc.spectulus" {

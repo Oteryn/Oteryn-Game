@@ -1,0 +1,9 @@
+{
+  "source": "native_wave_spawn.rs:108-111",
+  "bosses": [
+    "oteryn:creature.ichgahal",
+    "oteryn:creature.murcion",
+    "oteryn:creature.vemiath",
+    "oteryn:creature.bakragore"
+  ]
+}

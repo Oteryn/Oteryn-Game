@@ -1,0 +1,19 @@
+{
+  "source": "Crystal 201189f a_sleeping_dragon.lua:50-53, jack_springer.lua:64-67, arito.lua:53-60",
+  "tracks": [
+    "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+    "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+    "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task"
+  ],
+  "npcs": [
+    "oteryn:npc.a_sleeping_dragon",
+    "oteryn:npc.arito",
+    "oteryn:npc.jack_springer"
+  ],
+  "dragon_stage": 27,
+  "jack_minimum": 1,
+  "arito_stage": 2,
+  "arito_message": "Thank god you are back!! Did you find....err...what we were talking about??",
+  "dragon_variant": "dream",
+  "jack_variant": "started"
+}

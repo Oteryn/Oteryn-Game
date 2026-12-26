@@ -6,11 +6,7 @@ use super::RoomPosition;
 pub const VEMIATH_KEY: &str = "oteryn:creature.vemiath";
 pub const PILLAR_KEY: &str = "oteryn:creature.pillar_of_dark_energy";
 pub const ELDER_BLOODJAW_KEY: &str = "oteryn:creature.elder_bloodjaw";
-pub const VEMIATH_ROOM_CENTRE: RoomPosition = RoomPosition {
-    x: 33_043,
-    y: 32_335,
-    floor: 15,
-};
+pub const VEMIATH_ROOM_CENTRE: RoomPosition = super::point(3);
 pub const SUMMON_COUNT_RANGE_TILES: u16 = 17;
 pub const SUMMON_OFFSET_TILES: u8 = 1;
 pub const PILLAR_FLOOR: u8 = 4;

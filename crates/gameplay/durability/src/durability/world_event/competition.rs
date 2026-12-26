@@ -153,46 +153,39 @@ pub(crate) async fn colours_winner(
 }
 
 // Creature roster from TibiaWiki BR Colours of Magic revision 428851.
-const FEIZ_CREATURES: &[&str] = &[
-    "oteryn:creature.barbarian_brutetamer",
-    "oteryn:creature.blue_djinn",
-    "oteryn:creature.braindeath",
-    "oteryn:creature.chakoya_windcaller",
-    "oteryn:creature.dark_apprentice",
-    "oteryn:creature.dark_magician",
-    "oteryn:creature.deepling_spellsinger",
-    "oteryn:creature.diabolic_imp",
-    "oteryn:creature.draken_spellweaver",
-    "oteryn:creature.dwarf_geomancer",
-    "oteryn:creature.dworc_voodoomaster",
-    "oteryn:creature.efreet",
-    "oteryn:creature.elder_bonelord",
-    "oteryn:creature.elf_arcanist",
-    "oteryn:creature.green_djinn",
-    "oteryn:creature.ice_witch",
-    "oteryn:creature.infernalist",
-    "oteryn:creature.lizard_dragon_priest",
-    "oteryn:creature.lizard_magistratus",
-    "oteryn:creature.lizard_snakecharmer",
-    "oteryn:creature.mad_mage",
-    "oteryn:creature.marid",
-    "oteryn:creature.merlkin",
-    "oteryn:creature.minotaur_mage",
-    "oteryn:creature.necromancer",
-    "oteryn:creature.orc_shaman",
-    "oteryn:creature.priestess",
-    "oteryn:creature.quara_hydromancer",
-    "oteryn:creature.quara_hydromancer_scout",
-    "oteryn:creature.raging_mage",
-    "oteryn:creature.warlock",
-    "oteryn:creature.witch",
-];
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    feiz_creatures: [&'a str; 32],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/world-quests/colours-of-magic.json"
+    ))
+    .expect("invalid embedded colours-of-magic")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert!(DATA.feiz_creatures.windows(2).all(|w| w[0] < w[1]));
+}
 
 pub(crate) fn colours_xp_percent(winner: Option<i16>, shared: bool, creature: &str) -> i64 {
     match winner {
         Some(entrant) if entrant == ColoursFaction::Furb as i16 && shared => 30,
-        Some(entrant) if entrant == ColoursFaction::Feiz as i16
-            && FEIZ_CREATURES.binary_search(&creature).is_ok() => 25,
+        Some(entrant)
+            if entrant == ColoursFaction::Feiz as i16
+                && DATA.feiz_creatures.binary_search(&creature).is_ok() =>
+        {
+            25
+        }
         _ => 0,
     }
 }

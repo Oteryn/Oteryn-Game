@@ -51,7 +51,7 @@ impl AppearanceContent<String> for NativeCosmeticsView {
         }
         keys.push(MARRIAGE_GRANT_KEY.into());
         keys.extend(
-            SOURCE_MOUNT_GRANTS
+            DATA.grants
                 .iter()
                 .filter(|source| self.source_mount_admitted(source))
                 .map(|source| source.grant.into()),
@@ -71,10 +71,7 @@ impl AppearanceContent<String> for NativeCosmeticsView {
         {
             return fact;
         }
-        if let Some(source) = SOURCE_MOUNT_GRANTS
-            .iter()
-            .find(|source| source.grant == grant_key)
-        {
+        if let Some(source) = DATA.grants.iter().find(|source| source.grant == grant_key) {
             let compatible = provenance == "crystal-9f5a72c-quest-rewards-v1"
                 && target == EarnedCosmetic::Mount(source.mount)
                 && self.source_mount_admitted(source);
@@ -127,9 +124,7 @@ impl AppearanceContent<String> for NativeCosmeticsView {
         sex: crate::domain::appearance::Sex,
     ) -> UnlockFact {
         if grant_key == MARRIAGE_GRANT_KEY
-            || SOURCE_MOUNT_GRANTS
-                .iter()
-                .any(|source| source.grant == grant_key)
+            || DATA.grants.iter().any(|source| source.grant == grant_key)
             || provenance == DROME_PROVENANCE
             || provenance == crate::content::store_cosmetics::PROVENANCE
         {
@@ -163,82 +158,44 @@ impl AppearanceContent<String> for NativeCosmeticsView {
 
 // Crystal 201189f data/XML/mounts.xml:211,231; data/XML/outfits.xml:112,244.
 // These are explicit grant mappings against already admitted native definitions.
-struct SourceMountGrant {
-    mount: &'static str,
-    grant: &'static str,
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SourceMountGrant<'a> {
+    mount: &'a str,
+    grant: &'a str,
     look: u32,
 }
 
-const SOURCE_MOUNT_GRANTS: &[SourceMountGrant] = &[
-    SourceMountGrant {
-        mount: "oteryn:content.mount.bright_percht_sleigh",
-        grant: "oteryn:content.mount.bright_percht_sleigh/quest-grant",
-        look: 1164,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.bright_percht_sleigh_final",
-        grant: "oteryn:content.mount.bright_percht_sleigh_final/quest-grant",
-        look: 1233,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.bright_percht_sleigh_variant",
-        grant: "oteryn:content.mount.bright_percht_sleigh_variant/quest-grant",
-        look: 1230,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.cold_percht_sleigh",
-        grant: "oteryn:content.mount.cold_percht_sleigh/quest-grant",
-        look: 1163,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.cold_percht_sleigh_final",
-        grant: "oteryn:content.mount.cold_percht_sleigh_final/quest-grant",
-        look: 1232,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.cold_percht_sleigh_variant",
-        grant: "oteryn:content.mount.cold_percht_sleigh_variant/quest-grant",
-        look: 1229,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.dark_percht_sleigh",
-        grant: "oteryn:content.mount.dark_percht_sleigh/quest-grant",
-        look: 1165,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.dark_percht_sleigh_final",
-        grant: "oteryn:content.mount.dark_percht_sleigh_final/quest-grant",
-        look: 1234,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.dark_percht_sleigh_variant",
-        grant: "oteryn:content.mount.dark_percht_sleigh_variant/quest-grant",
-        look: 1231,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.mutated_abomination_mount",
-        grant: "oteryn:content.mount.mutated_abomination_mount/quest-grant",
-        look: 1599,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.noxious_ripptor",
-        grant: "oteryn:content.mount.noxious_ripptor/quest-grant",
-        look: 1577,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.rift_runner",
-        grant: "oteryn:content.mount.rift_runner/quest-grant",
-        look: 848,
-    },
-    SourceMountGrant {
-        mount: "oteryn:content.mount.stampor_mount",
-        grant: "oteryn:content.mount.stampor_mount/quest-grant",
-        look: 378,
-    },
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    grants: [SourceMountGrant<'a>; 13],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/cosmetics/source-mount-grants.json"
+    ))
+    .expect("invalid embedded source-mount-grants")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.grants.len(), 13);
+    assert!(DATA.grants.iter().enumerate().all(|(i, row)| {
+        !DATA.grants[..i]
+            .iter()
+            .any(|other| other.grant == row.grant)
+    }));
+}
 
 impl NativeCosmeticsView {
-    fn source_mount_admitted(&self, source: &SourceMountGrant) -> bool {
+    fn source_mount_admitted(&self, source: &SourceMountGrant<'_>) -> bool {
         self.mount_metadata(source.mount)
             .is_some_and(|(look, _, _)| look == source.look)
     }

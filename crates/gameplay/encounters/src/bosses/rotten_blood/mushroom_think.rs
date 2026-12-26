@@ -5,11 +5,32 @@ use std::collections::BTreeMap;
 
 pub const MUSHROOM_KEY: &str = "oteryn:creature.mushroom";
 /// Bosses whose presence keeps a mushroom (sorted).
-pub const MUSHROOM_BOSSES: [&str; 3] = [
-    "oteryn:creature.bakragore",
-    "oteryn:creature.ichgahal",
-    "oteryn:creature.murcion",
-];
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    bosses: [&'a str; 3],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/mushroom.json"
+    ))
+    .expect("invalid embedded mushroom")
+});
+pub static MUSHROOM_BOSSES: std::sync::LazyLock<[&'static str; 3]> =
+    std::sync::LazyLock::new(|| DATA.bosses);
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert!(MUSHROOM_BOSSES.windows(2).all(|w| w[0] < w[1]));
+}
+
 pub const TRIGGER_RANGE_TILES: u16 = 1;
 pub const TRIGGER_DELAY_MS: u64 = 1_000;
 pub const FUSE_MS: u64 = 18_000;

@@ -6,12 +6,42 @@ pub const SAPLING_PROFILE: &str = "oteryn:creature.carnisylvan_sapling";
 
 // Crystal 201189f item_unmovable.lua:103–106. The map objects occupy the
 // original cells. The live targets use the nearest admitted cell to each.
-const SAPLINGS: [[i32; 3]; 4] = [
-    [32609, 32489, 12],
-    [32609, 32504, 12],
-    [32628, 32488, 12],
-    [32629, 32506, 12],
-];
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue {
+    #[serde(rename = "source")]
+    _source: String,
+    saplings: [[i32; 3]; 4],
+    placement_offsets: [(i32, i32); 9],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/bosses/galthen.json"
+    ))
+    .expect("invalid embedded galthen")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.saplings.len(), 4);
+    assert_eq!(
+        DATA.placement_offsets
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        9
+    );
+    assert!(
+        DATA.saplings
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.saplings[..i].iter().any(|other| other == row))
+    );
+}
 
 pub(super) fn yselda(candidate: &BossLeverCandidate) -> bool {
     candidate.creature_key.as_deref() == Some(YSELDA)
@@ -26,28 +56,19 @@ pub(super) fn saplings(
     project: impl Fn([i32; 3]) -> Result<LogicalCell, ActivityTemplateRefusal>,
     admits: impl Fn(LogicalCell) -> bool,
 ) -> Result<Vec<LogicalCell>, ActivityTemplateRefusal> {
-    let mut positions = Vec::with_capacity(SAPLINGS.len());
-    for source in SAPLINGS {
+    let mut positions = Vec::with_capacity(DATA.saplings.len());
+    for source in DATA.saplings {
         let origin = project(source)?;
-        let position = [
-            (0, 0),
-            (0, 1),
-            (1, 0),
-            (0, -1),
-            (-1, 0),
-            (1, 1),
-            (-1, 1),
-            (1, -1),
-            (-1, -1),
-        ]
-        .into_iter()
-        .map(|(dx, dy)| LogicalCell {
-            x: origin.x + dx,
-            y: origin.y + dy,
-            z: origin.z,
-        })
-        .find(|cell| admits(*cell) && !positions.contains(cell))
-        .ok_or(ActivityTemplateRefusal::UnknownPlacement)?;
+        let position = DATA
+            .placement_offsets
+            .into_iter()
+            .map(|(dx, dy)| LogicalCell {
+                x: origin.x + dx,
+                y: origin.y + dy,
+                z: origin.z,
+            })
+            .find(|cell| admits(*cell) && !positions.contains(cell))
+            .ok_or(ActivityTemplateRefusal::UnknownPlacement)?;
         positions.push(position);
     }
     Ok(positions)
