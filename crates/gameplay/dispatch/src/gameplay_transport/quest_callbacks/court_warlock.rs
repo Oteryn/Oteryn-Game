@@ -17,7 +17,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-type SourceBossMember = (
+pub(super) type SourceBossMember = (
     ExactActorRef,
     MovementPositionSnapshot,
     GameSessionId,
@@ -551,6 +551,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if staged.get().is_some() {
                     self.clear_source_boss(admission.id);
                 }
+                self.tell_entry_waits(map, lever, session, &roster.members, &party)
+                    .await;
                 return UseDisposition::Rejected;
             }
             Err(error)
@@ -1052,7 +1054,7 @@ pub(super) fn source_boss_lever(callback: &Callback) -> Option<SourceBossLever> 
         "oteryn:quest-callback/questpc7-grave-scarlett-lever" => {
             Some(SourceBossLever::ScarlettEtzel)
         }
-        _ => room_lever(callback),
+        _ => room_lever(callback).or_else(|| entry_cooldowns::lever(callback)),
     }
 }
 

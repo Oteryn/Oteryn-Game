@@ -471,13 +471,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None => added_key,
         };
         if tools.is_empty() {
-            return Ok(match shown_key {
-                Some(key) => {
-                    self.use_tool_script(actor, command, intent, source, key)
-                        .await
-                }
-                None => None,
-            });
+            let Some(key) = shown_key else {
+                return Ok(None);
+            };
+            let rest = self.use_unmatched_tool(actor, command, intent, source, (key, target));
+            if let Some(answer) = Box::pin(rest).await? {
+                return Ok(Some(answer));
+            }
+            return Ok(self
+                .use_tool_script(actor, command, intent, source, key)
+                .await);
         }
         let Some(fence) = command.item_fence else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -540,12 +543,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Ok(None);
             }
-            if let Some(key) = shown_key
-                && let Some(answer) = self
+            if let Some(key) = shown_key {
+                let rest = self.use_unmatched_tool(actor, command, intent, source, (key, target));
+                if let Some(answer) = Box::pin(rest).await? {
+                    return Ok(Some(answer));
+                }
+                if let Some(answer) = self
                     .use_tool_script(actor, command, intent, source, key)
                     .await
-            {
-                return Ok(Some(answer));
+                {
+                    return Ok(Some(answer));
+                }
             }
             // A different liquid retains the ordinary map-fluid route.
             return Ok(
@@ -616,6 +624,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .selected_instance
                         .then_some((selected.item_instance_id, intent)),
                     weapon_attack,
+                    unmatched: None,
                 },
             )
             .await)

@@ -30,6 +30,17 @@ pub struct StepPoison {
     pub effect: Option<u16>,
 }
 
+/// The look that the player has for a while after the step.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepOutfit {
+    pub look_type: u16,
+    pub duration_ms: u32,
+    /// The magic effect on the player.
+    #[serde(default)]
+    pub effect: Option<u16>,
+}
+
 /// The trap works only while this tile holds exactly so many things: its ground, the objects on
 /// it and the creatures there.
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -56,13 +67,15 @@ pub struct StepHazard {
     pub appearance: Option<u16>,
     #[serde(default)]
     pub positions: Vec<Position>,
-    /// A hazard has a hit, a poison or both.
+    /// A hazard has a hit, a poison, a look or several of them.
     #[serde(default)]
     pub harm: Option<Harm>,
     #[serde(default)]
     pub vocation: Option<VocationHarm>,
     #[serde(default)]
     pub poison: Option<StepPoison>,
+    #[serde(default)]
+    pub outfit: Option<StepOutfit>,
     #[serde(default)]
     pub armed_by: Option<StepArming>,
     #[serde(default)]
@@ -92,6 +105,14 @@ impl StepPoison {
     }
 }
 
+impl StepOutfit {
+    fn valid(&self) -> bool {
+        self.look_type != 0
+            && (1_000..=3_600_000).contains(&self.duration_ms)
+            && self.effect.is_none_or(|effect| (1..=255).contains(&effect))
+    }
+}
+
 impl StepHazard {
     #[must_use]
     pub fn harm_for(&self, base_vocation: Option<&str>) -> Option<&Harm> {
@@ -114,9 +135,10 @@ impl StepHazard {
             && self.positions.len() <= MAX_POSITIONS
             && distinct == self.positions.len()
             && self.positions.iter().all(on_map)
-            && (self.harm.is_some() || self.poison.is_some())
+            && (self.harm.is_some() || self.poison.is_some() || self.outfit.is_some())
             && self.harm.is_none_or(|harm| harm.valid())
             && self.poison.is_none_or(|poison| poison.valid())
+            && self.outfit.is_none_or(|outfit| outfit.valid())
             && self
                 .armed_by
                 .is_none_or(|arming| on_map(&arming.position) && arming.things != 0)
@@ -263,6 +285,8 @@ mod tests {
                 "poison",
                 json!({"minimum": 20, "maximum": 70, "initial": 71, "interval_ms": 6000}),
             ),
+            ("outfit", json!({"look_type": 0, "duration_ms": 30_000})),
+            ("outfit", json!({"look_type": 1065, "duration_ms": 0})),
             (
                 "armed_by",
                 json!({"position": {"x": 1, "y": 1, "floor": 0}, "things": 0}),
@@ -288,6 +312,13 @@ mod tests {
         }))?;
         assert!(poison.harm_for(Some("knight")).is_none());
         assert_eq!(poison.poison.map(|poison| poison.initial), Some(50));
+        // Crystal movements_mazzinor.lua:1-3 only changes the look.
+        row(json!({
+            "key": "oteryn:step-hazard/secret-library/vortex", "appearance": 28673,
+            "positions": [{"x": 32717, "y": 32716, "floor": -10}],
+            "outfit": {"look_type": 1065, "duration_ms": 30_000, "effect": 12},
+            "sources": ["fixture"]
+        }))?;
         let trap = row(json!({
             "key": "oteryn:step-hazard/paradox-tower/tree",
             "positions": [{"x": 32497, "y": 31888, "floor": -7}],

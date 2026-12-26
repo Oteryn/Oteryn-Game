@@ -31,6 +31,8 @@ pub mod barbarian_mead;
 #[cfg(test)]
 pub mod batch3_a;
 pub mod bewitched;
+pub mod callback_gates;
+mod callback_permits;
 pub mod capture_pickup;
 pub mod carried_demand;
 pub mod carried_step;
@@ -58,6 +60,7 @@ pub mod elemental_arrival;
 pub mod elemental_spheres;
 pub mod elvenbane;
 mod embedded_catalogues;
+pub mod entry_cooldowns;
 pub mod falcon;
 pub mod fire_feathered_native;
 pub mod first_pull;
@@ -80,6 +83,7 @@ pub mod last_creep_native;
 pub mod lightbearer;
 pub mod lions_rock;
 pub mod liquid_black;
+pub mod live_targets;
 pub mod loader;
 pub mod log;
 #[cfg(test)]

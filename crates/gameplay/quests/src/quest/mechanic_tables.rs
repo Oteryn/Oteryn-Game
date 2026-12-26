@@ -1,10 +1,11 @@
 //! The rows that the native quest mechanics read, from
 //! `content/quests/mechanic-tables/r4_<name>.json`. Each mechanic keeps its rules in its own module.
 use super::{
-    KEY_PREFIX, carried_step, creature_steps, elemental_arrival, elemental_spheres,
-    fire_feathered_native, harm_wards, koshei_amulet, lions_rock, quest_scripts, rotten_blood,
-    rottin_walls, shared_switches, side_passages, source_world_objects, staggers, step_hazards,
-    threatened_dreams, use_starts, valid_quest_key, world_callbacks::ground_add,
+    KEY_PREFIX, callback_gates, callback_permits, carried_step, creature_steps, elemental_arrival,
+    elemental_spheres, entry_cooldowns, fire_feathered_native, harm_wards, koshei_amulet,
+    lions_rock, live_targets, quest_scripts, rotten_blood, rottin_walls, shared_switches,
+    side_passages, source_world_objects, staggers, step_hazards, threatened_dreams, use_starts,
+    valid_quest_key, world_callbacks::ground_add,
 };
 use crate::r4_entries::{R4_MECHANIC_TABLES, parse_rows};
 use serde::{Deserialize, Deserializer};
@@ -83,8 +84,11 @@ struct KeyList {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Row {
+    CallbackGate(callback_gates::CallbackGate),
+    CallbackPermit(callback_permits::CallbackPermit),
     CarriedStep(carried_step::Recipe),
     CreatureStep(creature_steps::CreatureStep),
+    EntryCooldown(entry_cooldowns::EntryCooldown),
     FireFeatheredOrb(fire_feathered_native::Orb),
     GroundAdd(Box<ground_add::GroundAdd>),
     HarmWard(harm_wards::HarmWard),
@@ -93,6 +97,7 @@ enum Row {
     LightVessel(threatened_dreams::LightVessel),
     LionObject(source_world_objects::LionObject),
     LionTrial(lions_rock::Trial),
+    LiveTarget(live_targets::LiveTarget),
     OverlordAltar(elemental_spheres::Altar),
     QuestScript(Box<quest_scripts::Script>),
     ReadyObject(source_world_objects::ReadyObject),
@@ -112,8 +117,11 @@ enum Row {
 pub(super) struct Table {
     pub(super) altar_recipes: Vec<elemental_arrival::Recipe>,
     pub(super) altar_rules: Vec<elemental_spheres::SummonRule>,
+    pub(super) callback_gates: Vec<callback_gates::CallbackGate>,
+    pub(super) callback_permits: Vec<callback_permits::CallbackPermit>,
     pub(super) carried_steps: Vec<carried_step::Recipe>,
     pub(super) creature_steps: Vec<creature_steps::CreatureStep>,
+    pub(super) entry_cooldowns: Vec<entry_cooldowns::EntryCooldown>,
     pub(super) fire_feathered_orbs: Vec<fire_feathered_native::Orb>,
     pub(super) ground_adds: Vec<ground_add::GroundAdd>,
     pub(super) harm_wards: Vec<harm_wards::HarmWard>,
@@ -121,6 +129,7 @@ pub(super) struct Table {
     pub(super) light_vessels: Vec<threatened_dreams::LightVessel>,
     pub(super) lion_objects: Vec<source_world_objects::LionObject>,
     pub(super) lion_trials: Vec<lions_rock::Trial>,
+    pub(super) live_targets: Vec<live_targets::LiveTarget>,
     pub(super) quest_scripts: Vec<quest_scripts::Script>,
     pub(super) ready_objects: Vec<source_world_objects::ReadyObject>,
     pub(super) rotten_essences: Vec<rotten_blood::EssenceSource>,
@@ -141,8 +150,11 @@ impl Table {
         Self {
             altar_recipes: Vec::new(),
             altar_rules: Vec::new(),
+            callback_gates: Vec::new(),
+            callback_permits: Vec::new(),
             carried_steps: Vec::new(),
             creature_steps: Vec::new(),
+            entry_cooldowns: Vec::new(),
             fire_feathered_orbs: Vec::new(),
             ground_adds: Vec::new(),
             harm_wards: Vec::new(),
@@ -150,6 +162,7 @@ impl Table {
             light_vessels: Vec::new(),
             lion_objects: Vec::new(),
             lion_trials: Vec::new(),
+            live_targets: Vec::new(),
             quest_scripts: Vec::new(),
             ready_objects: Vec::new(),
             rotten_essences: Vec::new(),
@@ -177,6 +190,28 @@ impl Table {
     fn insert(&mut self, row: Row) -> Result<(), String> {
         row.check_keys()?;
         match row {
+            Row::CallbackGate(row) => {
+                row.check()?;
+                if self
+                    .callback_gates
+                    .iter()
+                    .any(|known| known.callback == row.callback)
+                {
+                    return Err(format!("duplicate callback {}", row.callback));
+                }
+                self.callback_gates.push(row);
+            }
+            Row::CallbackPermit(row) => {
+                row.check()?;
+                if self
+                    .callback_permits
+                    .iter()
+                    .any(|known| known.callback == row.callback)
+                {
+                    return Err(format!("duplicate callback {}", row.callback));
+                }
+                self.callback_permits.push(row);
+            }
             Row::CarriedStep(row) => self.carried_steps.push(row),
             Row::CreatureStep(row) => {
                 row.check()?;
@@ -184,6 +219,17 @@ impl Table {
                     return Err(format!("duplicate key {}", row.key));
                 }
                 self.creature_steps.push(row);
+            }
+            Row::EntryCooldown(row) => {
+                row.check()?;
+                if self
+                    .entry_cooldowns
+                    .iter()
+                    .any(|known| known.callback == row.callback || known.boss_key == row.boss_key)
+                {
+                    return Err(format!("duplicate callback or boss {}", row.callback));
+                }
+                self.entry_cooldowns.push(row);
             }
             Row::FireFeatheredOrb(row) => self.fire_feathered_orbs.push(row),
             Row::GroundAdd(row) => {
@@ -224,6 +270,17 @@ impl Table {
             Row::LightVessel(row) => self.light_vessels.push(row),
             Row::LionObject(row) => self.lion_objects.push(row),
             Row::LionTrial(row) => self.lion_trials.push(row),
+            Row::LiveTarget(row) => {
+                row.check()?;
+                if self
+                    .live_targets
+                    .iter()
+                    .any(|known| known.callback == row.callback)
+                {
+                    return Err(format!("duplicate callback {}", row.callback));
+                }
+                self.live_targets.push(row);
+            }
             Row::OverlordAltar(row) => {
                 self.altar_recipes.push(elemental_arrival::Recipe {
                     altar: row.altar,
@@ -309,7 +366,8 @@ impl Table {
     }
 
     /// A mechanic that addresses its rows by number needs exactly that many, and every kind but
-    /// `creature_step`, `ground_add`, `quest_script`, `side_passage`, `stagger`, `step_hazard`,
+    /// `callback_gate`, `callback_permit`, `creature_step`, `entry_cooldown`, `ground_add`,
+    /// `harm_ward`, `live_target`, `quest_script`, `side_passage`, `stagger`, `step_hazard`,
     /// `timed_toggle` and `use_start` and every list needs a row.
     fn check_complete(&self) -> Result<(), String> {
         for (kind, rows, wanted) in [
@@ -359,10 +417,17 @@ impl Row {
         const ITEM: &str = "item.tibia.i";
         const PROGRESS: &str = "quest-progress/";
         match self {
+            Self::CallbackGate(row) => check_key(row.callback, CALLBACK),
+            Self::CallbackPermit(row) => check_key(row.callback, CALLBACK),
             Self::CarriedStep(row) => check_all([(row.key, CALLBACK), (row.item, ITEM)]),
             Self::CreatureStep(row) => check_all([
                 (row.key.as_str(), "creature-step/"),
                 (row.creature.as_str(), "creature."),
+            ]),
+            Self::EntryCooldown(row) => check_all([
+                (row.callback, CALLBACK),
+                (row.boss, "creature."),
+                (row.boss_key, "boss."),
             ]),
             Self::FireFeatheredOrb(row) => check_all([
                 (row.key, CALLBACK),
@@ -388,6 +453,7 @@ impl Row {
             Self::LionTrial(row) => {
                 check_all([(row.key, CALLBACK), (row.flag, PROGRESS), (row.item, ITEM)])
             }
+            Self::LiveTarget(row) => check_key(row.callback, CALLBACK),
             Self::OverlordAltar(row) => {
                 check_all([(row.key, "item-arrival/"), (row.creature, "creature.")])
             }

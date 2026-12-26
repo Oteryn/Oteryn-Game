@@ -650,6 +650,21 @@ impl Registry {
         }
     }
 
+    pub(super) fn library_desk_waits(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        player: ExactActorRef,
+        session: GameSessionId,
+        position: MovementLocalPosition,
+    ) -> bool {
+        self.active.lock().is_ok_and(|active| {
+            active.iter().any(|phase| {
+                matches!(&phase.fight, Fight::SecretLibrary(fight)
+                    if fight.desk_waits(runtime, player, session, position))
+            })
+        })
+    }
+
     pub(super) fn unleash_library_desk(
         &self,
         runtime: &ChannelRuntimeV1,

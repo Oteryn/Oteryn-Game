@@ -1809,6 +1809,9 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
     }
     let mut keys = BTreeSet::new();
     validate_definition_targets(callbacks)?;
+    super::callback_gates::check_registry(callbacks)?;
+    super::entry_cooldowns::check_registry(callbacks)?;
+    super::live_targets::check_registry(callbacks)?;
     endurance::check_registry(callbacks)?;
     target_range::check_registry(callbacks)?;
     let mut selectors = BTreeMap::<Vec<u8>, Vec<&Callback>>::new();
@@ -1887,7 +1890,9 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                 callback.key
             ));
         }
-        if callback.selector.target_definition.is_some() {
+        if callback.selector.target_definition.is_some()
+            || super::live_targets::of(&callback.key).is_some()
+        {
             continue;
         }
         let bewitched_item = callback
@@ -2055,7 +2060,8 @@ fn validate_document(
                 let dangerous_depths = gnome_chart
                     || cartography
                     || super::threatened_dreams::retains_panpipes(callback)
-                    || super::threatened_dreams::fills_light_vessel(callback);
+                    || super::threatened_dreams::fills_light_vessel(callback)
+                    || super::callback_permits::area_tool(callback);
                 callback.trigger != Trigger::Use
                     || callback.actor_kind != ActorKind::Player
                     || !callback.requires_world_admission
@@ -2211,6 +2217,7 @@ fn validate_document(
                 && selector.action.is_none()
                 && selector.native.is_none()
                 && selector.target_definition.is_none()
+                && super::live_targets::of(&callback.key).is_none()
                 && callback.effects.place_item.is_none()
                 && callback.effects.carried_target_transform.is_none()
                 && !callback.effects.loot_merchant
