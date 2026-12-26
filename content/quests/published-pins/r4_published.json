@@ -1882,7 +1882,7 @@
     {
       "kind": "gameplay",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
-      "current": "72d601362e1b132a5b1d9d83002351a298ae807cc673771185ad6d1d727a4761",
+      "current": "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6",
       "previous": [
         "e7b93071256675e0761e1f327fdedbd5aa17626185b4c01dec3d8dfe505cb6a9"
       ],
@@ -2747,28 +2747,28 @@
       "kind": "content_train_successor",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "unit": "2c5453b476d04277fef5fcb9a0816805c039d3361eea70bf28ffda1846693c8f",
-      "train": "72d601362e1b132a5b1d9d83002351a298ae807cc673771185ad6d1d727a4761",
+      "train": "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6",
       "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "unit": "69a1b3cfaa0d7f3b921da0ea7bb3bafd1de62a22e484e4c333541ba29c9b2a79",
-      "train": "72d601362e1b132a5b1d9d83002351a298ae807cc673771185ad6d1d727a4761",
+      "train": "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6",
       "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "unit": "e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620",
-      "train": "72d601362e1b132a5b1d9d83002351a298ae807cc673771185ad6d1d727a4761",
+      "train": "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6",
       "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "unit": "e7b93071256675e0761e1f327fdedbd5aa17626185b4c01dec3d8dfe505cb6a9",
-      "train": "72d601362e1b132a5b1d9d83002351a298ae807cc673771185ad6d1d727a4761",
+      "train": "f8af03dc54dafba9eabf82270507f9950e1d228aa7f4a3d8a030493f8f8419d6",
       "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
     },
     {
