@@ -1,7 +1,7 @@
 //! NPC-MARRIAGE-1 Item participant. Existing instances, custody, Text and Craft audit.
 use super::*;
 use crate::durability::item_mint_audit::TransactionResourceUsage;
-use crate::durability::npc_marriage::MarriageRequest;
+use crate::durability::npc_marriage::{LINES, MarriageRequest};
 use sha2::{Digest, Sha256};
 use sqlx::types::Uuid;
 
@@ -36,14 +36,14 @@ pub(crate) async fn prepare<C: ItemLoopContent>(
                 f.weight.is_none() || stack_maximum(f.stack).ok() != Some((1, false))
             })
         {
-            return Ok(Err("The native wedding items are unavailable."));
+            return Ok(Err(LINES.missing_items));
         }
     }
     let world = *fence.runtime_scope.world_id().as_bytes();
     let bag=sqlx::query("SELECT i.item_instance_id,i.definition_family,i.definition_production_key,i.definition_revision_ref FROM game_item_container_slots s JOIN game_item_instances i USING(item_instance_id) WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid AND i.world_id=s.world_id AND i.lifecycle=1 FOR UPDATE OF i")
         .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_slice()).fetch_optional(&mut ***tx).await?;
     let Some(bag) = bag else {
-        return Ok(Err("Keep your wedding items in your main backpack."));
+        return Ok(Err(LINES.backpack));
     };
     let parent: Uuid = bag.try_get("item_instance_id")?;
     let bag_definition = TypedDefinitionRef {
@@ -86,9 +86,7 @@ pub(crate) async fn prepare<C: ItemLoopContent>(
                         == Some(&definition.revision_ref)
             });
             let Some(input) = input else {
-                return Ok(Err(
-                    "You need a plain wedding ring and wedding outfit box in your main backpack.",
-                ));
+                return Ok(Err(LINES.required_items));
             };
             inputs.push(json!({"item":input.try_get::<Uuid,_>("item_instance_id")?.to_string(),"before":input.try_get::<Value,_>("before")?,"ordinal":input.try_get::<String,_>("ordinal")?}));
         }
@@ -117,14 +115,14 @@ pub(crate) async fn prepare<C: ItemLoopContent>(
         let mut weight = carried;
         for definition in output_definitions {
             let Some(unit) = content.loop_facts(definition).and_then(|f| f.weight) else {
-                return Ok(Err("The native wedding item weight is unavailable."));
+                return Ok(Err(LINES.missing_weight));
             };
             weight = weight
                 .checked_add(u64::from(unit))
                 .ok_or(DurabilityError::InvalidStoredState)?;
         }
         if weight > capacity {
-            return Ok(Err("You cannot carry the wedding items. Make room first."));
+            return Ok(Err(LINES.overweight));
         }
     }
     let mut ordinal = 0_u64;
