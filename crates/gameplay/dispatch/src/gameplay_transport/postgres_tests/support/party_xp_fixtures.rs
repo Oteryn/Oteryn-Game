@@ -1096,8 +1096,9 @@ async fn scenario(
     // from the outside contributor and the party member before the leader kills.
     let foreign_hit = 4..=9;
     // The PZ leader earns XP from five damage and leaves the ally at least as much:
-    // the rat has 20 health and no defence to soften the leader's swing.
-    let pz_hit = 5..=9;
+    // the rat has 20 health and no defence to soften the leader's swing. A staged ally needs
+    // the same bound, or a content-seeded swing can kill the rat before the leader's.
+    let earning_hit = 5..=9;
     let finishing_health = if matches!(case, Case::ForgeForeign) {
         // Keep the leader the top damager even though the other two swing first.
         foreign_hit.end() + 1
@@ -1119,8 +1120,12 @@ async fn scenario(
                     }
                 ));
             }
-            let command = if foreign_case || matches!(case, Case::Pz) {
-                let staged_hit = if foreign_case { &foreign_hit } else { &pz_hit };
+            let command = if foreign_case || staged_ally || matches!(case, Case::Pz) {
+                let staged_hit = if foreign_case {
+                    &foreign_hit
+                } else {
+                    &earning_hit
+                };
                 let states = owner.states.spell_states.lock().await;
                 let state = states
                     .get(&runtime, actor, session)
