@@ -1,9 +1,11 @@
-# Row kind quest_script and other row fields
+# Quest scripts and other new row fields (lane e)
 changed: df462cc115 (first engine commit): row kind `quest_script`; NPC-callback `self_target` with a one-item `give`.
 changed: b2a77c147c: `on` reward, creature_step, death, every; checks roll, facing, outfit, boss_ready; condition fields `say`, `to`; actions `move`, `become`; `credit.behind`; a lock counts from the time of its step.
 changed: cfd1fc3b70: `roll.die`; `remove` also takes objects of the map file away.
 changed: 361840dbf5: action `send_back` (only `creature_step`).
-All changes are additive: a row that was valid before stays valid. 
+changed: 816526a5f7: flat form with `kind`, bare checks, silent refusals, `for_ms` 0; checks `any`, `object` without position; condition `leave_effect`; `on` hurt, worn, step and creature_step by `area`; `remove_creatures.percent`, `credit.killers`, `credit.wearing`; action `move_creatures`; `:` in lock names.
+changed: aaee491e77: a Cults symbol row may have `selector.native`.
+All changes are additive: a row that was valid before stays valid. ENGINE_SHA holds the newest commit and contains all of them.
 
 ## 1. `quest_script` (from df462cc115)
 
@@ -170,4 +172,53 @@ Cults of Tibia
 Forgotten Knowledge
 - Teleport tree: `facing`. Rod: `move` with `shift`. Energy fence and similar: `creature_step`.
   Challenger portals: `on.step` + `boss_ready`.
-Not covered by rows: worn items (boots of homecoming, the Misguided amulet and its drops).
+
+## 4. Third engine commit (816526a5f7)
+
+Other written forms, same meaning: `{"kind": "effect", "effect": 15}` for `{"effect": {"effect": 15}}` (checks and
+actions); a check alone in `require` or `only_if` for `{"check": ...}`; `message: ""` and `effect: 0` for a silent
+refusal; `place.for_ms: 0` for an object that stays until a restart. An unknown field is refused at load.
+
+More `on`:
+```json
+{"step": {"area": {"from":{},"to":{}}, "appearance": 32414}}
+{"creature_step": {"creatures": ["oteryn:creature.<c>"], "area": {"from":{},"to":{}}, "appearance": 1234}}
+{"hurt": {"creatures": ["oteryn:creature.<c>"], "area": {"from":{},"to":{}}, "at_most_health": 49999}}
+{"worn": {"items": ["oteryn:item.tibia.i25296"]}}
+```
+- `area` in place of `positions` needs `appearance`: every tile of the area that shows it. For objects that move.
+- `hurt`: once for each hit, up to one second later, while a player is in the area. No player (like `death`); the
+  trigger tile is the creature's. A hit that kills does not count. Do not use it for a creature of an encounter
+  that counts hits itself (ward waves): both would write one counter range.
+- `worn`: up to one second after a player puts the item on, and again when the player comes in with it on. It has a
+  player. No `boss_ready`. There is no event for taking it off.
+
+More checks and fields:
+```json
+{"any": [{"object": {"appearance": 100}}, {"object": {"appearance": 200}}]}
+{"check": {"object": {"appearance": 100}}}
+{"check": {"level": {"minimum": 8}}, "to": {"x":1,"y":2,"floor":-7}, "effect": 11, "leave_effect": 3}
+{"remove_creatures": {"area": {"from":{},"to":{}}, "percent": 40}}
+{"credit": {"callback": "oteryn:quest-callback/<row>", "killers": "top_party", "wearing": ["oteryn:item.tibia.i25296"]}}
+{"move_creatures": {"creatures": ["oteryn:creature.<a>"], "area": {"from":{},"to":{}}, "to": {"x":1,"y":2,"floor":-15},
+                    "health_of": {"creatures": ["oteryn:creature.<b>"], "area": {"from":{},"to":{}}}, "effect": 11}}
+```
+- `any`: 2 to 24 checks, no `any` or `boss_ready` inside. `object` without `position`: the tile of the trigger.
+- `percent`: 1 to 99, its own roll for each creature, before `limit`.
+- `killers` (only `on.death`, not with `area` or `behind`): `all` who hurt it, `top`, or `top_party`. Players who left
+  the Channel get nothing. `wearing` works with every credit and looks when the credit is paid.
+- `move_creatures`: to `to` or a free tile next to it. For a swap move the first creature away before the other
+  one takes its tile. `health_of` sets the life first.
+
+### Recipes
+- Soul vortex 5580: `on.step` with `area` and `appearance`, `then` `remove`, `say`, `effect`, `credit` of a row with
+  `maximum` 9. One script for 32414 and one for 32415.
+- Forms of one tile (corrupted soul): `on.death`, `object` without position. Scripts of one death run in file
+  order and each one sees what the one before did: write 27->28 before 26->27, and the script that places the first form last.
+- Dragonking vortex: `step` or `creature_step` with `area`, then `move` or `move_creatures` with `health_of`.
+- Soulcatcher: `on.hurt` with `at_most_health`, `roll` 1..15 of 100, `spawn`.
+- Glowing amulet: `on.death` of bully and thief, `credit` `top_party` with `wearing` 25296. Mission 2 -> 3: `on.worn` + `credit`.
+- Cue at the end of a 600 s portal: a step at 599000 that checks the portal object. At 600000 the portal is already gone.
+- Symbols: add `"native": {"position": <same as position>, "ordinal": 2, "appearance": 25682}` (25683 for 2 and 6)
+  to the selector of `barkless_symbol_0` to `9` and `12`; keep `action` 5535.
+Not covered by rows: a durable change of an item that is worn (25296 -> 25297 on the body), its random drop, boots of homecoming.

@@ -3,15 +3,16 @@
 //! Locks and waiting steps are Channel memory. A restart drops both, and the map comes back as its
 //! file shows it, so a change that a later step would have undone is gone as well. Nothing that a
 //! player keeps waits here except a due credit, which is tried again while the Channel runs.
-use super::script_actors::{facing, roll, send_back};
+use super::script_actors::{Killer, chosen, facing, move_creature, roll, send_back};
 use super::*;
 use crate::durability::quest_state::SourceStepOccurrence;
 use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
 use oteryn_gameplay_quests::quest::quest_scripts::{
-    self, Action, Area, Check, Condition, LockScope, Otherwise, Script,
+    self, Action, Area, Check, Condition, Killers, LockScope, Otherwise, Script,
 };
 use oteryn_protocol_oteryn::world_object::UseIntent;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 const MAX_LOCKS: usize = 4_096;
 const MAX_RUNNING: usize = 1_024;
@@ -22,7 +23,7 @@ const CREDIT_TRIES: u8 = 30;
 const SECOND_US: u64 = 1_000_000;
 
 /// Who started a script, and where.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(super) struct Turn {
     pub(super) actor: ExactActorRef,
     /// Nobody when a creature or the clock started it.
@@ -31,6 +32,8 @@ pub(super) struct Turn {
     pub(super) at: Position,
     /// The tile that a creature came from.
     pub(super) from: Option<Position>,
+    /// The players who hurt the creature that died, when the script asks for them.
+    pub(super) killers: Arc<[Killer]>,
 }
 
 impl Turn {
@@ -41,6 +44,7 @@ impl Turn {
             id: command.command_id(),
             at,
             from: None,
+            killers: Arc::default(),
         }
     }
 
@@ -76,7 +80,7 @@ fn lock_key(lock: &str, scope: LockScope, turn: &Turn) -> LockKey {
     (lock.to_owned(), owner)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Running {
     script: &'static Script,
     turn: Turn,
@@ -88,7 +92,10 @@ struct Running {
 #[derive(Clone)]
 struct Owed {
     callback: &'static str,
+    actor: ExactActorRef,
     session: GameSessionId,
+    /// The player has to wear one of these, or nothing is asked.
+    wearing: &'static [String],
     command: CommandRef,
     tries: u8,
     due_us: u64,
@@ -111,6 +118,11 @@ pub(super) struct Scripts {
     next: u64,
     /// When each repeated script runs next, in the order of the rows.
     repeats: Vec<u64>,
+    /// The hits that each `on.hurt` script knows of each creature.
+    pub(super) hits: Vec<(usize, ExactActorRef, u64)>,
+    /// The items that players wore when the `on.worn` scripts looked last.
+    pub(super) worn: BTreeSet<(GameSessionId, [u8; 16])>,
+    pub(super) look_due_us: u64,
 }
 
 impl Scripts {
@@ -230,6 +242,7 @@ impl Scripts {
         running
             .chain(self.owed.values().map(|owed| owed.due_us))
             .chain(self.repeats.iter().copied())
+            .chain((self.look_due_us != 0).then_some(self.look_due_us))
             .min()
     }
 
@@ -386,7 +399,7 @@ fn check(look: &Look<'_>, turn: &Turn, check: &Check) -> Option<bool> {
         Check::Object {
             position,
             appearance,
-        } => shows(look.map, *position, *appearance),
+        } => shows(look.map, position.unwrap_or(turn.at), *appearance),
         Check::Creatures {
             creatures,
             area,
@@ -409,6 +422,13 @@ fn check(look: &Look<'_>, turn: &Turn, check: &Check) -> Option<bool> {
             .outfit_at(look.now_us)
             .is_some_and(|worn| looks.contains(&worn)),
         Check::BossReady { boss } => *look.waits.get(boss.as_str())? == 0,
+        Check::Any(checks) => {
+            let answers: Vec<_> = checks.iter().map(|one| check(look, turn, one)).collect();
+            if !answers.contains(&Some(true)) && answers.contains(&None) {
+                return None;
+            }
+            answers.contains(&Some(true))
+        }
     })
 }
 
@@ -624,7 +644,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if run && let Some(map) = self.bundle_map() {
             let (mut runtime, mut states) = self.lock_callback_guards().await;
             for script in scripts {
-                self.start_script((&mut runtime, &mut states), map, script, *turn);
+                self.start_script((&mut runtime, &mut states), map, script, turn.clone());
             }
         }
     }
@@ -677,7 +697,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 break;
             }
             if self.admits(map, (&mut runtime, &mut states), &turn, script, &waits) {
-                self.start_script((&mut runtime, &mut states), map, script, turn);
+                self.start_script((&mut runtime, &mut states), map, script, turn.clone());
             }
         }
         runtime.read_actor_position(actor).unwrap_or(entered)
@@ -920,6 +940,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 creatures,
                 area,
                 limit,
+                percent,
                 effect,
             } => {
                 let limit = limit.map_or(usize::MAX, usize::from);
@@ -929,7 +950,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 for (actor, at, key) in creatures_inside(runtime, creatures, area)
                     .into_iter()
+                    .filter(|(actor, _, _)| {
+                        percent.is_none_or(|percent| chosen(runtime, turn, *actor, percent))
+                    })
                     .take(limit)
+                    .collect::<Vec<_>>()
                 {
                     let removed = runtime
                         .remove_current_native_encounter_subject(stamp, actor, &key, content)
@@ -988,19 +1013,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 callback,
                 area,
                 behind,
+                killers,
+                wearing,
             } => {
                 let left = turn
                     .from
                     .filter(|_| *behind)
                     .map(|at| Area { from: at, to: at });
-                let players = reached(runtime, states, turn, left.as_ref().or(area.as_ref()));
+                let players = match killers {
+                    // A killer who died in the same fight keeps the credit.
+                    Some(who) => turn
+                        .killers
+                        .iter()
+                        .filter(|killer| match who {
+                            Killers::All => killer.hurt,
+                            Killers::Top => killer.top,
+                            Killers::TopParty => killer.top || killer.party,
+                        })
+                        .map(|killer| (killer.actor, killer.session))
+                        .collect(),
+                    None => reached(runtime, states, turn, left.as_ref().or(area.as_ref())),
+                };
                 let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() else {
                     return;
                 };
-                for (_, session) in players {
+                for (actor, session) in players {
                     let kept = scripts.owe(Owed {
                         callback,
+                        actor,
                         session,
+                        wearing,
                         command: turn.command_for(session),
                         tries: CREDIT_TRIES,
                         due_us: now,
@@ -1050,11 +1092,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
             }
+            Action::MoveCreatures {
+                creatures,
+                area,
+                to,
+                health_of,
+                effect,
+            } => {
+                let health = health_of.as_ref().and_then(|other| {
+                    let (model, _, _) = creatures_inside(runtime, &other.creatures, &other.area)
+                        .into_iter()
+                        .next()?;
+                    runtime.live_creature_health(model)
+                });
+                for (actor, _, _) in creatures_inside(runtime, creatures, area) {
+                    match move_creature(runtime, actor, *to, health, now) {
+                        Ok(at) => {
+                            if let Some(effect) = effect {
+                                map.facts.emit_movement_effect(tile(at), *effect);
+                            }
+                        }
+                        Err(error) => super::super::operator_event(&format!(
+                            "event=quest_script_move_refused reason={error:?}"
+                        )),
+                    }
+                }
+            }
         }
     }
 
     /// Called by the source owner cycle, bounded by the waiting scripts and credits.
     pub(super) async fn run_due_scripts(&self) {
+        self.run_hurt_scripts().await;
+        self.run_worn_scripts().await;
         self.run_creature_scripts().await;
         self.run_repeated_scripts().await;
         let now = self.owner_now().get();
@@ -1109,6 +1179,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if !self.meets_storage(callback, owed.session) {
             return true;
+        }
+        if !owed.wearing.is_empty() {
+            let Some(worn) = self.worn_equipment(owed.actor, owed.session).await else {
+                return false;
+            };
+            let wears = worn
+                .items
+                .iter()
+                .any(|item| owed.wearing.contains(&item.definition.production_key));
+            if !wears {
+                return true;
+            }
         }
         let fence = match self.current_quest_fence_durable(owed.session).await {
             Ok(Some(fence)) => fence,

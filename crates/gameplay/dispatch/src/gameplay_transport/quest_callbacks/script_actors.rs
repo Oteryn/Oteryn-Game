@@ -1,6 +1,6 @@
 //! The parts of a quest script that move players, change creatures or start without a player:
 //! refusals with a landing, forms, steps and deaths of creatures, and scripts that repeat.
-use super::scripts::{BossWaits, Guards, Turn, inside, place_of, shows};
+use super::scripts::{BossWaits, Guards, Scripts, Turn, inside, place_of, shows};
 use super::*;
 use crate::foundation::MovementFacing;
 use crate::map::facts::MonsterStep;
@@ -17,14 +17,76 @@ use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 const MAX_TRIGGERS: usize = 1_024;
+/// The hits on one creature that one owner cycle answers.
+const MAX_HITS: usize = 16;
+/// How often the scripts of worn items look.
+const LOOK_US: u64 = 1_000_000;
 
 /// A script that a creature started. It runs in the next owner cycle.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(in crate::gameplay_transport) struct Trigger {
     script: &'static Script,
     turn: Turn,
+}
+
+/// A player who hurt the creature that died, or belongs to the party of the first of them.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Killer {
+    pub(super) actor: ExactActorRef,
+    pub(super) session: GameSessionId,
+    pub(super) hurt: bool,
+    pub(super) top: bool,
+    pub(super) party: bool,
+}
+
+/// The players of this death who are still in the Channel, frozen when the creature dies.
+fn killers_of(runtime: &ChannelRuntimeV1, target: ExactActorRef) -> Arc<[Killer]> {
+    let hurt: BTreeSet<_> = runtime
+        .all_source_player_damage_shares(target)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|share| share.total != 0)
+        .map(|share| *share.character.as_bytes())
+        .collect();
+    let top = runtime
+        .top_damage_contributor(target)
+        .ok()
+        .and_then(|principal| principal.present());
+    let party = top.as_ref().and_then(|top| {
+        runtime
+            .cached_world_party(top.actor, top.session)
+            .ok()
+            .flatten()
+    });
+    runtime
+        .positioned_player_census()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(actor, _, session)| {
+            // Also a player whose own write is under way.
+            let (_, lease) = runtime.present_player_lease(actor).ok()?;
+            let character = *lease.character_id().as_bytes();
+            let killer = Killer {
+                actor,
+                session,
+                hurt: hurt.contains(&character),
+                top: top
+                    .as_ref()
+                    .is_some_and(|top| *top.character.as_bytes() == character),
+                party: party.is_some_and(|party| {
+                    party
+                        .members
+                        .iter()
+                        .any(|member| member.character == character)
+                }),
+            };
+            (killer.hurt || killer.top || killer.party).then_some(killer)
+        })
+        .collect()
 }
 
 fn on_map(at: MovementLocalPosition) -> Option<Position> {
@@ -93,6 +155,7 @@ pub(in crate::gameplay_transport) fn note_creature_step(
                 id,
                 at,
                 from: Some(from),
+                killers: Arc::default(),
             };
             wait_for_owner(states, Trigger { script, turn });
         }
@@ -125,6 +188,12 @@ pub(in crate::gameplay_transport) fn note_death(
     let Some(id) = creature_event(target, b"death", 0) else {
         return;
     };
+    let asked = scripts.iter().any(|(_, script)| script.asks_killers());
+    let killers = if asked {
+        killers_of(runtime, target)
+    } else {
+        Arc::default()
+    };
     for (on, script) in scripts {
         if on.area.is_none_or(|area| area.contains(at)) {
             let turn = Turn {
@@ -133,6 +202,7 @@ pub(in crate::gameplay_transport) fn note_death(
                 id,
                 at,
                 from: None,
+                killers: Arc::clone(&killers),
             };
             wait_for_owner(states, Trigger { script, turn });
         }
@@ -161,6 +231,57 @@ pub(super) fn roll(runtime: &ChannelRuntimeV1, turn: &Turn, (die, of): (u8, u16)
     )
     .ok()?;
     u16::try_from(crate::spell::uniform_draw(value, 1, i64::from(of))).ok()
+}
+
+/// The roll of one creature among those that an action takes.
+pub(super) fn chosen(
+    runtime: &ChannelRuntimeV1,
+    turn: &Turn,
+    creature: ExactActorRef,
+    percent: u8,
+) -> bool {
+    let Some(id) = creature_event(creature, b"choice", turn.id.get()) else {
+        return false;
+    };
+    let own = Turn {
+        actor: creature,
+        session: None,
+        id,
+        ..turn.clone()
+    };
+    roll(runtime, &own, (0, 100)).is_some_and(|drawn| drawn <= u16::from(percent))
+}
+
+/// Puts a living creature on this tile, or on the first free one around it. Answers where.
+pub(super) fn move_creature(
+    runtime: &mut ChannelRuntimeV1,
+    actor: ExactActorRef,
+    to: Position,
+    health: Option<u64>,
+    now_us: u64,
+) -> Result<Position, CarrierError> {
+    let centre = local(to);
+    let around = (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy)));
+    let free = std::iter::once((0, 0))
+        .chain(around)
+        .map(|(dx, dy)| MovementLocalPosition {
+            x: centre.x + dx,
+            y: centre.y + dy,
+            ..centre
+        })
+        .find(|cell| runtime.native_summon_cell_free(*cell))
+        .ok_or(CarrierError::PlanConflict)?;
+    let arrival = on_map(free).ok_or(CarrierError::PlanConflict)?;
+    if let Some(health) = health.and_then(|health| i64::try_from(health).ok()) {
+        if runtime.companion_snapshot(actor)?.health < health {
+            runtime.restore_encounter_creature_health(actor)?;
+        }
+        lower_health(runtime, actor, health, now_us)?;
+    }
+    let mut movement = runtime.borrow_movement_position();
+    let before = movement.read(actor)?;
+    movement.commit_creature_relocation(actor, before, free)?;
+    Ok(arrival)
 }
 
 pub(super) fn facing(runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> Option<Direction> {
@@ -257,6 +378,17 @@ impl Drop for RewardScripts<'_> {
     }
 }
 
+fn known_of(
+    scripts: &Scripts,
+    session: GameSessionId,
+) -> impl Iterator<Item = (GameSessionId, [u8; 16])> + '_ {
+    scripts
+        .worn
+        .iter()
+        .filter(move |(known, _)| *known == session)
+        .copied()
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Read before the Channel guards are taken, and only for a script that asks.
     pub(super) async fn boss_waits(&self, turn: &Turn, scripts: &[&'static Script]) -> BossWaits {
@@ -307,12 +439,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
         }
         if let Some(to) = condition.to {
-            self.move_player(
+            let left = place_of(runtime, turn.actor);
+            let moved = self.move_player(
                 (&mut *runtime, &mut *states),
                 map,
                 (turn.actor, session),
                 to,
             );
+            if let (true, Some(effect), Some(left)) = (moved, condition.leave_effect, left) {
+                map.facts.emit_movement_effect(tile(left), effect);
+            }
         }
         if let (Some(effect), Some(at)) = (condition.effect, place_of(runtime, turn.actor)) {
             map.facts.emit_movement_effect(tile(at), effect);
@@ -433,6 +569,172 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    /// The hits on creatures since the last owner cycle, while a player is near.
+    pub(super) async fn run_hurt_scripts(&self) {
+        let rows = quest_scripts::of_hurts();
+        let Some(map) = self.bundle_map().filter(|_| !rows.is_empty()) else {
+            return;
+        };
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
+        let Ok(known) = self
+            .states
+            .quest_callbacks
+            .scripts
+            .lock()
+            .map(|mut scripts| std::mem::take(&mut scripts.hits))
+        else {
+            return;
+        };
+        let mut seen = Vec::new();
+        let mut started = Vec::new();
+        for (number, (on, script)) in rows.iter().enumerate() {
+            let near = inside(&runtime, &on.area);
+            if !near.iter().any(|(_, _, session)| session.is_some()) {
+                continue;
+            }
+            let half = (on.area.to.x - on.area.from.x).max(on.area.to.y - on.area.from.y) / 2 + 1;
+            for (actor, at, _) in near.into_iter().filter(|(_, _, session)| session.is_none()) {
+                let wanted = runtime
+                    .current_live_creature_identity(actor)
+                    .is_ok_and(|key| on.creatures.iter().any(|kind| kind.as_bytes() == key));
+                let Ok((health, _, hits)) = runtime.encounter_health_and_hits(actor) else {
+                    continue;
+                };
+                if !wanted {
+                    continue;
+                }
+                let before = known
+                    .iter()
+                    .find(|(row, creature, _)| (*row, *creature) == (number, actor))
+                    .map(|(_, _, hits)| *hits);
+                let Some(before) = before else {
+                    // The creature counts its hits from now on, in the whole area.
+                    let centre = local(Position {
+                        x: on.area.from.x + (on.area.to.x - on.area.from.x) / 2,
+                        y: on.area.from.y + (on.area.to.y - on.area.from.y) / 2,
+                        floor: at.floor,
+                    });
+                    let radius = u8::try_from(half).unwrap_or(u8::MAX);
+                    if runtime
+                        .track_encounter_hits_near(actor, centre, radius)
+                        .is_ok()
+                    {
+                        seen.push((number, actor, hits));
+                    }
+                    continue;
+                };
+                seen.push((number, actor, hits));
+                if on
+                    .at_most_health
+                    .is_some_and(|most| health > i64::from(most))
+                {
+                    continue;
+                }
+                for hit in (before..hits).take(MAX_HITS) {
+                    if let Some(id) = creature_event(actor, b"hit", hit) {
+                        let turn = Turn {
+                            actor,
+                            session: None,
+                            id,
+                            at,
+                            from: None,
+                            killers: Arc::default(),
+                        };
+                        started.push(Trigger { script, turn });
+                    }
+                }
+            }
+        }
+        if let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() {
+            scripts.hits = seen;
+        }
+        for Trigger { script, turn } in started {
+            if self.admits(
+                map,
+                (&mut runtime, &mut states),
+                &turn,
+                script,
+                &BossWaits::new(),
+            ) {
+                self.start_script((&mut runtime, &mut states), map, script, turn);
+            }
+        }
+    }
+
+    /// The players who put on an item with a script since the last look. A player who comes in
+    /// with the item on counts as well.
+    pub(super) async fn run_worn_scripts(&self) {
+        let rows = quest_scripts::of_worn();
+        let Some(map) = self.bundle_map().filter(|_| !rows.is_empty()) else {
+            return;
+        };
+        let now = self.owner_now().get();
+        let due = self
+            .states
+            .quest_callbacks
+            .scripts
+            .lock()
+            .is_ok_and(|mut scripts| {
+                let due = scripts.look_due_us <= now;
+                if due {
+                    scripts.look_due_us = now.saturating_add(LOOK_US);
+                }
+                due
+            });
+        if !due {
+            return;
+        }
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
+        let mut worn = BTreeSet::new();
+        let mut put_on = Vec::new();
+        for (actor, _, session) in runtime.positioned_player_census().unwrap_or_default() {
+            if states.is_dead(actor) {
+                continue;
+            }
+            let Ok(scripts) = self.states.quest_callbacks.scripts.lock() else {
+                return;
+            };
+            let Some(copy) = self.states.owner_copies.worn(session) else {
+                // Not known now: what was worn stays known.
+                worn.extend(known_of(&scripts, session));
+                continue;
+            };
+            for item in &copy.equipment().items {
+                let key = &item.definition.production_key;
+                if !rows.iter().any(|(on, _)| on.items.contains(key)) {
+                    continue;
+                }
+                let one = (session, item.item_instance_id);
+                worn.insert(one);
+                if !scripts.worn.contains(&one) {
+                    let event = [b"worn".as_slice(), &item.item_instance_id].concat();
+                    let id = creature_event(actor, &event, copy.equipment().revision);
+                    put_on.push((actor, session, key.clone(), id));
+                }
+            }
+        }
+        if let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() {
+            scripts.worn = worn;
+        }
+        for (actor, session, item, id) in put_on {
+            for (_, script) in rows.iter().filter(|(on, _)| on.items.contains(&item)) {
+                let (Some(id), Some(at)) = (id, place_of(&runtime, actor)) else {
+                    continue;
+                };
+                let turn = Turn::of_player(actor, CommandRef::new(session, id), at);
+                if self.admits(
+                    map,
+                    (&mut runtime, &mut states),
+                    &turn,
+                    script,
+                    &BossWaits::new(),
+                ) {
+                    self.start_script((&mut runtime, &mut states), map, script, turn);
+                }
+            }
+        }
+    }
+
     /// The scripts that repeat while a player is near.
     pub(super) async fn run_repeated_scripts(&self) {
         let rows = quest_scripts::repeated();
@@ -468,6 +770,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 id,
                 at,
                 from: None,
+                killers: Arc::default(),
             };
             if self.admits(
                 map,

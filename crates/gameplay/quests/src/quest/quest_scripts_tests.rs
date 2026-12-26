@@ -72,8 +72,7 @@ fn a_script_that_cannot_run_as_written_is_refused() {
         ("/on", json!({"tool": {"items": ["oteryn:item.tibia.i7"]}})),
         ("/on", json!({"step": {"positions": []}})),
         ("/require/0/check/track/minimum", Value::Null),
-        ("/require/0/message", json!("")),
-        ("/require/0/effect", json!(0)),
+        ("/require/0/effect", json!(256)),
         ("/require/2/check/unlocked/lock", json!("Test Lever")),
         // The steps run in the order of their times.
         ("/then/1/after_ms", json!(40_000)),
@@ -135,6 +134,151 @@ fn the_index_finds_scripts_by_what_starts_them() -> TestResult {
     assert_eq!(index.steps.len(), 2);
     assert!(index.tools.is_empty());
     assert!(index.credited.contains("oteryn:quest-callback/test/credit"));
+    Ok(())
+}
+
+#[test]
+fn the_other_written_forms_mean_the_same() -> TestResult {
+    let mut other = row();
+    other["require"] = json!([
+        {"check": {"kind": "track", "track": "oteryn:quest-progress/test", "minimum": 7},
+         "message": "", "effect": 0},
+        {"kind": "unlocked", "lock": "cults:test/lever"},
+        {"check": {"object": {"appearance": 9}}, "message": "No."}
+    ]);
+    other["then"][1]["only_if"] = json!([{"facing": "north"}]);
+    other["then"][2]["do"] = json!([{"kind": "place", "appearance": 300, "for_ms": 0}]);
+    let script = read(other.clone())?;
+    let silent = &script.require[0];
+    assert!(silent.message.is_none() && silent.effect.is_none());
+    assert!(
+        matches!(&script.require[1].check, Check::Unlocked { lock, .. } if lock == "cults:test/lever")
+    );
+    assert!(matches!(
+        script.require[2].check,
+        Check::Object { position: None, .. }
+    ));
+    assert!(matches!(
+        script.then[2].actions[0],
+        Action::Place { for_ms: None, .. }
+    ));
+    // A word that no field has is refused in this form as well.
+    for (pointer, value) in [
+        (
+            "/require/0/check",
+            json!({"kind": "track", "track": "oteryn:quest-progress/test", "minimum": 7, "max": 9}),
+        ),
+        (
+            "/require/1",
+            json!({"kind": "unlocked", "lock": "a", "message": "No."}),
+        ),
+        ("/require/1", json!({"kind": "locked", "lock": "a"})),
+        (
+            "/then/2/do/0",
+            json!({"kind": "place", "appearance": 300, "seconds": 1}),
+        ),
+    ] {
+        let mut wrong = other.clone();
+        if let Some(field) = wrong.pointer_mut(pointer) {
+            *field = value;
+        }
+        assert!(read(wrong).is_err(), "{pointer}");
+    }
+    Ok(())
+}
+
+#[test]
+fn one_of_many_checks_is_enough_and_keeps_its_bounds() {
+    let any = |checks: Value| {
+        let mut row = swamp();
+        row["require"] = json!([{"check": {"any": checks}}]);
+        read(row).is_ok()
+    };
+    let object = json!({"object": {"appearance": 9}});
+    let kind = json!({"kind": "object", "appearance": 8, "position": at(1000)});
+    assert!(any(json!([object, kind])));
+    assert!(!any(json!([object])));
+    assert!(!any(json!([object, {"any": [object, kind]}])));
+    assert!(
+        !any(json!([object, {"level": {"minimum": 1}}])),
+        "no player"
+    );
+    assert!(!any(
+        json!([object, {"boss_ready": {"boss": "oteryn:boss.test"}}])
+    ));
+}
+
+#[test]
+fn an_area_of_tiles_needs_the_look_that_it_means() -> TestResult {
+    let area = json!({"from": at(1000), "to": at(1010)});
+    let mut step = swamp();
+    step["on"] = json!({"creature_step": {
+        "creatures": ["oteryn:creature.a"], "area": area, "appearance": 9
+    }});
+    let mut bare = step.clone();
+    bare["on"]["creature_step"]["appearance"] = Value::Null;
+    assert!(read(bare).is_err());
+    let mut both = step.clone();
+    both["on"]["creature_step"]["positions"] = json!([at(1000)]);
+    assert!(read(both).is_err());
+    let mut player = row();
+    player["on"] = json!({"step": {"area": area, "appearance": 9}});
+    let scripts: &'static [Script] = vec![read(step)?, read(player)?].leak();
+    let index = index_of(scripts);
+    assert_eq!(index.creature_step_areas.len(), 1);
+    assert_eq!(index.step_areas.len(), 1);
+    assert!(index.steps.is_empty() && index.creature_steps.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_death_a_hit_and_a_worn_item_start_scripts() -> TestResult {
+    let area = json!({"from": at(1000), "to": at(1010)});
+    let script = |on: Value, action: Value| {
+        json!({
+            "key": "oteryn:quest-script/test/start", "on": on,
+            "then": [{"do": [action]}], "sources": ["fixture"]
+        })
+    };
+    let death = json!({"death": {"creatures": ["oteryn:creature.a"]}});
+    let hurt = json!({"hurt": {
+        "creatures": ["oteryn:creature.a"], "area": area, "at_most_health": 49_999
+    }});
+    let worn = json!({"worn": {"items": ["oteryn:item.tibia.i25296"]}});
+    let killers = json!({"credit": {
+        "callback": "oteryn:quest-callback/test/credit", "killers": "top_party",
+        "wearing": ["oteryn:item.tibia.i25296"]
+    }});
+    let own = json!({"credit": {"callback": "oteryn:quest-callback/test/credit"}});
+    let spawn = json!({"spawn": {"creature": "oteryn:creature.b", "positions": [at(1000)]}});
+    assert!(read(script(death.clone(), killers.clone()))?.asks_killers());
+    assert!(read(script(hurt.clone(), killers.clone())).is_err());
+    assert!(read(script(worn.clone(), killers.clone())).is_err());
+    assert!(
+        read(script(hurt.clone(), own.clone())).is_err(),
+        "no player"
+    );
+    let mut two = killers;
+    two["credit"]["area"] = area.clone();
+    assert!(read(script(death, two)).is_err());
+    let scripts: &'static [Script] =
+        vec![read(script(hurt.clone(), spawn))?, read(script(worn, own))?].leak();
+    let index = index_of(scripts);
+    assert_eq!((index.hurts.len(), index.worn.len()), (1, 1));
+
+    let swap = json!({"move_creatures": {
+        "creatures": ["oteryn:creature.a"], "area": area, "to": at(1020),
+        "health_of": {"creatures": ["oteryn:creature.b"], "area": area}, "effect": 11
+    }});
+    assert!(read(script(hurt.clone(), swap.clone())).is_ok());
+    let mut nobody = swap;
+    nobody["move_creatures"]["health_of"]["creatures"] = json!([]);
+    assert!(read(script(hurt.clone(), nobody)).is_err());
+    let part = |percent: u8| {
+        let action = json!({"remove_creatures": {"area": area, "percent": percent}});
+        read(script(hurt.clone(), action)).is_ok()
+    };
+    assert!(part(40) && !part(0) && !part(100));
     Ok(())
 }
 
@@ -215,7 +359,7 @@ fn a_portal_refuses_with_a_landing_and_moves_the_player() -> TestResult {
             "on": {"step": {"positions": [at(1000)]}},
             "require": [{
                 "check": {"boss_ready": {"boss": "oteryn:boss.test"}},
-                "message": "Wait {time}.", "say": "No!", "to": at(1005)
+                "message": "Wait {time}.", "say": "No!", "to": at(1005), "leave_effect": 3
             }],
             "then": [{"do": [{"move": {"to": {"shift": {"floors": 1}}, "effect": 11}}]}],
             "sources": ["fixture"]
@@ -226,6 +370,9 @@ fn a_portal_refuses_with_a_landing_and_moves_the_player() -> TestResult {
     let mut on_use = portal();
     on_use["on"] = json!({"callback": "oteryn:quest-callback/test/lever"});
     assert!(read(on_use).is_err(), "a callback row has its own landing");
+    let mut stays = portal();
+    stays["require"][0]["to"] = Value::Null;
+    assert!(read(stays).is_err(), "nobody leaves a tile");
     let mut late = portal();
     late["then"][0]["only_if"] = json!([{"check": {"boss_ready": {"boss": "oteryn:boss.test"}}}]);
     assert!(read(late).is_err(), "a step never waits for a stored value");

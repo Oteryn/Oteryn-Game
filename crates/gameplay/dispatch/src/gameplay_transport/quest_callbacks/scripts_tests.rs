@@ -74,7 +74,7 @@ fn a_repeated_command_runs_its_steps_once() -> TestResult {
 #[test]
 fn locks_of_tiles_and_players_do_not_meet() -> TestResult {
     let (first, second) = (turn(0x75, 1)?, turn(0x76, 1)?);
-    let mut away = first;
+    let mut away = first.clone();
     away.at.x += 1;
     let mut scripts = Scripts::default();
     scripts.lock(lock_key("a", LockScope::Tile, &first), 1, 0);
@@ -95,7 +95,7 @@ fn a_waiting_step_and_a_credit_give_the_next_wake() -> TestResult {
     assert_eq!(scripts.next_due_us(), None);
     scripts.running.push(Running {
         script,
-        turn: first,
+        turn: first.clone(),
         step: 1,
         start_us: 0,
         due_us: 500,
@@ -107,6 +107,8 @@ fn a_waiting_step_and_a_credit_give_the_next_wake() -> TestResult {
     assert!(scripts.running.is_empty());
     let owed = Owed {
         callback: ROW,
+        actor: first.actor,
+        wearing: &[],
         session: first.session.ok_or("session")?,
         command: first.command().ok_or("command")?,
         tries: 1,
@@ -193,6 +195,18 @@ fn the_first_failing_condition_gives_the_refusal() -> TestResult {
     assert_eq!(message(&conditions[5..]).as_deref(), Some("unread"));
     assert_eq!(message(&conditions[6..]).as_deref(), Some("second boss"));
     assert_eq!(message(&conditions[9..]).as_deref(), Some("third"));
+
+    let any = |checks: serde_json::Value| -> Result<Option<bool>, serde_json::Error> {
+        let one: Check = serde_json::from_value(json!({ "any": checks }))?;
+        Ok(check(&look, &turn, &one))
+    };
+    let mission = |from: i64| json!({"kind": "track", "track": "oteryn:mission", "minimum": from});
+    let unknown = json!({"track": {"track": "oteryn:unknown", "minimum": 1}});
+    assert_eq!(any(json!([mission(9), mission(7)]))?, Some(true));
+    assert_eq!(any(json!([mission(9), mission(8)]))?, Some(false));
+    assert_eq!(any(json!([unknown, mission(7)]))?, Some(true));
+    // It stays unknown, so that `not` does not let the player pass either.
+    assert_eq!(any(json!([mission(9), unknown]))?, None);
     Ok(())
 }
 
