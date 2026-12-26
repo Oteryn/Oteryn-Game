@@ -25191,6 +25191,16 @@
         ]
       },
       {
+        "grant_key": "oteryn:content.mount.krakoloss/quest-grant",
+        "target": {
+          "kind": "Mount",
+          "mount_key": "oteryn:content.mount.krakoloss"
+        },
+        "compatible_provenance": [
+          "crystal-9f5a72c-quest-rewards-v1"
+        ]
+      },
+      {
         "grant_key": "oteryn:content.mount.reliable_ram/quest-grant",
         "target": {
           "kind": "Mount",
@@ -41430,6 +41440,16 @@
           },
           "compatible_provenance": [
             "task-board-shop-v1"
+          ]
+        },
+        {
+          "grant_key": "oteryn:content.mount.krakoloss/quest-grant",
+          "target": {
+            "kind": "Mount",
+            "mount_key": "oteryn:content.mount.krakoloss"
+          },
+          "compatible_provenance": [
+            "crystal-9f5a72c-quest-rewards-v1"
           ]
         },
         {
