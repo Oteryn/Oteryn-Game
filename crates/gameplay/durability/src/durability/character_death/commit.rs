@@ -200,7 +200,9 @@ impl DurabilityRoot {
                         held.len().saturating_sub(usize::from(has_twist)),
                     )
                         .map_err(|_| DurabilityError::InvalidStoredState)?;
-                    let operation = ProgressionOperation::ApplyDeathExperienceLoss {
+                    let promoted_with_current_premium =
+                        promotion::benefit(&mut tx, fence.character_id, premium).await?;
+                    let operation = |regular_blessings| ProgressionOperation::ApplyDeathExperienceLoss {
                         death_occurrence: request.occurrence,
                         death_policy_revision: request.policy.death_policy_revision.clone(),
                         declared_difference_revision: request
@@ -208,26 +210,46 @@ impl DurabilityRoot {
                             .declared_difference_revision
                             .clone(),
                         regular_blessings,
-                        promoted_with_current_premium: promotion::benefit(&mut tx, fence.character_id, premium).await?,
+                        promoted_with_current_premium,
                     };
                     let opponent_levels = if !adventurer_applied && matches!(world, Some(FieldWorldType::Pvp)) {
                         unfair_fight_opponent_levels(&mut tx, fence, contributors).await?
                     } else { 0 };
-                    let mut staged = match crate::domain::progression::calculate_progression_with_opponents(
-                        &snapshot,
-                        &request.context,
-                        &request.policy_revision,
-                        &operation,
-                        &request.policy,
-                        crate::domain::progression::DeathLossModifiers {
-                            bless_reduction_percent: charm_loss.as_ref().map_or(0, |loss| loss.percent),
-                            death_rule: world.map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule),
-                            opponent_levels,
-                        },
-                    ) {
+                    let stage = |regular_blessings| {
+                        crate::domain::progression::calculate_progression_with_opponents(
+                            &snapshot,
+                            &request.context,
+                            &request.policy_revision,
+                            &operation(regular_blessings),
+                            &request.policy,
+                            crate::domain::progression::DeathLossModifiers {
+                                bless_reduction_percent: charm_loss.as_ref().map_or(0, |loss| loss.percent),
+                                death_rule: world.map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule),
+                                opponent_levels,
+                            },
+                        )
+                    };
+                    let mut staged = match stage(regular_blessings) {
                         Ok(staged) => staged,
                         Err(error) => {
                             return Ok(Err(CharacterProgressionError::Calculation(error)));
+                        }
+                    };
+                    // What the Store's Death Redemption can give back: the experience that
+                    // all regular blessings would have saved at this death.
+                    let redeemable = if adventurer_applied
+                        || retro_world.is_some_and(|world| world.is_hardcore())
+                    {
+                        0
+                    } else {
+                        match stage(crate::domain::death::MAX_REGULAR_BLESSINGS) {
+                            Ok(blessed) => {
+                                staged.death_experience_lost.get()
+                                    - blessed.death_experience_lost.get()
+                            }
+                            Err(error) => {
+                                return Ok(Err(CharacterProgressionError::Calculation(error)));
+                            }
                         }
                     };
                     if adventurer_applied {
@@ -420,6 +442,18 @@ impl DurabilityRoot {
                     receipt
                         .execute(&mut *tx)
                         .await?;
+                    if redeemable > 0 {
+                        sqlx::query(
+                            "INSERT INTO game_character_death_redemptions(death_occurrence_id,character_id,redeemable_experience,died_at_ms)
+                             VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4)",
+                        )
+                        .bind(request.occurrence.0.as_slice())
+                        .bind(fence.character_id.as_bytes().as_slice())
+                        .bind(redeemable)
+                        .bind(committed_at)
+                        .execute(&mut *tx)
+                        .await?;
+                    }
                     // M51, Crystal201189f svargrond_arena.lua:259-313:
                     // committed death ends this exact shared-pit occupancy. The
                     // fenced Character root serializes later admissions; replay
