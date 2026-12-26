@@ -28,10 +28,14 @@ static GOURMET_FOODS: std::sync::LazyLock<GourmetFoods> = std::sync::LazyLock::n
     .expect("invalid embedded GourmetFoods")
 });
 
+static FOOD_EFFECTS: std::sync::LazyLock<std::collections::HashMap<u32, FoodEffect>> =
+    std::sync::LazyLock::new(|| GOURMET_FOODS.foods.values().copied().collect());
+
 #[test]
 fn loads_gourmet_foods() {
     assert!(
         !GOURMET_FOODS.foods.is_empty()
+            && FOOD_EFFECTS.len() == GOURMET_FOODS.foods.len()
             && GOURMET_FOODS
                 .foods
                 .iter()
@@ -80,7 +84,7 @@ fn new_source_condition_matches(item_id: u32, conditions: GourmetConditions) -> 
         item_id,
         remaining_ms: GOURMET_BUFF_SECONDS * 1000,
     });
-    let Some((_, effect)) = GOURMET_FOODS.foods.values().find(|(id, _)| *id == item_id) else {
+    let Some(effect) = FOOD_EFFECTS.get(&item_id) else {
         return false;
     };
     match effect {

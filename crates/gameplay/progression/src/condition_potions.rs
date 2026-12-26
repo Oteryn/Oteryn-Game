@@ -21,8 +21,15 @@ pub enum ConditionPotion {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+struct PotionRule {
+    condition: PotionCondition,
+    vocations: Option<Vec<String>>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ConditionPotions {
-    potions: std::collections::HashMap<String, PotionCondition>,
+    potions: std::collections::HashMap<String, PotionRule>,
 }
 
 // Invalid embedded data is a build defect. Never serve a partial catalogue.
@@ -41,7 +48,7 @@ fn loads_condition_potions() {
             && CONDITION_POTIONS
                 .potions
                 .iter()
-                .all(|(key, potion)| key == potion.key())
+                .all(|(key, rule)| key == rule.condition.key())
     );
 }
 
@@ -63,16 +70,7 @@ impl ConditionPotion {
     }
 
     pub fn allows_base_vocation(self, vocation: &str) -> bool {
-        match self {
-            Self::Berserk => vocation == "knight",
-            Self::Mastermind => matches!(vocation, "sorcerer" | "druid"),
-            Self::Bullseye => vocation == "paladin",
-            // The donor has no vocation restriction for Transcendence.
-            Self::Transcendence => matches!(
-                vocation,
-                "none" | "sorcerer" | "druid" | "knight" | "paladin" | "monk"
-            ),
-        }
+        PotionCondition::Skill(self).allows_base_vocation(vocation)
     }
 
     pub const fn values(self) -> ConditionValues {
@@ -123,7 +121,10 @@ impl From<ConditionPotion> for PotionCondition {
 
 impl PotionCondition {
     pub fn from_key(key: &str) -> Option<Self> {
-        CONDITION_POTIONS.potions.get(key).copied()
+        CONDITION_POTIONS
+            .potions
+            .get(key)
+            .map(|rule| rule.condition)
     }
 
     pub const fn key(self) -> &'static str {
@@ -153,11 +154,14 @@ impl PotionCondition {
     }
 
     pub fn allows_base_vocation(self, vocation: &str) -> bool {
-        match self {
-            Self::Skill(potion) => potion.allows_base_vocation(vocation),
-            Self::Antidote => true,
-            Self::MagicShield => matches!(vocation, "sorcerer" | "druid"),
-        }
+        CONDITION_POTIONS
+            .potions
+            .get(self.key())
+            .is_some_and(|rule| {
+                rule.vocations
+                    .as_ref()
+                    .is_none_or(|allowed| allowed.iter().any(|key| key == vocation))
+            })
     }
 
     /// Lua's integer setter truncates the donor's positive floating-point formula.
