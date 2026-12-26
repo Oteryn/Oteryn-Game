@@ -2122,7 +2122,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        if encounter.phase == Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::SecretLibrary)
+        if encounter.phase
+            == Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::SecretLibrary)
             && !self.states.quest_sessions.lock().is_ok_and(|sessions| {
                 players.iter().all(|(_, session, _)| {
                     sessions
