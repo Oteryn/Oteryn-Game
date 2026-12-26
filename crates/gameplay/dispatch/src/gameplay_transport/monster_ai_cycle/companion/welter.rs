@@ -7,26 +7,141 @@ use oteryn_gameplay_encounters::bosses::the_welter::native_owner::{
     WelterCarrierExt, WelterConsumeLedger, WelterPrey,
 };
 
-const WELTER: &str = "oteryn:creature.the_welter";
-const EGG: &str = "oteryn:creature.egg";
-const SPAWN: &str = "oteryn:creature.spawn_of_the_welter";
-/// Its defences are due every two seconds.
-const DEFENCE_US: u64 = 2_000_000;
-const HATCH_US: u64 = 10_000_000;
-/// How long an egg waits that found no room for its spawn.
-const HATCH_RETRY_US: u64 = 1_000_000;
-const LAY_PERCENT: u64 = 9;
-const DEVOUR_PERCENT: u64 = 8;
-/// It lays no egg where ten eggs or spawns are this near, on its floor.
-const BROOD: usize = 10;
-const BROOD_TILES: u16 = 50;
-/// Crystal `utils_definitions.hpp`.
-const DRAW_BLOOD: u16 = 1;
-const GREEN_RINGS: u16 = 9;
-const TELEPORT: u16 = 11;
-const MAGIC_BLUE: u16 = 13;
-const HIT_BY_POISON: u16 = 17;
-const POISON_AREA: u16 = 21;
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WelterRules {
+    interval_micros: u64,
+    chance_ppm: u64,
+    participants: [(String, String, String); 3],
+    #[serde(rename = "health")]
+    _health: serde::de::IgnoredAny,
+    #[serde(rename = "range")]
+    _range: serde::de::IgnoredAny,
+}
+
+impl WelterRules {
+    fn welter(&self) -> &str {
+        &self.participants[0].0
+    }
+    fn egg(&self) -> &str {
+        &self.participants[1].0
+    }
+    fn spawn(&self) -> &str {
+        &self.participants[2].0
+    }
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static WELTER_RULES: std::sync::LazyLock<WelterRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/bosses/welter.json"
+    ))
+    .expect("invalid embedded encounters/bosses/welter.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_welter_rules() {
+    assert!(
+        WELTER_RULES.interval_micros > 0
+            && WELTER_RULES.chance_ppm <= 1_000_000
+            && WELTER_RULES.chance_ppm.is_multiple_of(10_000)
+    );
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WelterPresentation {
+    line: String,
+    #[serde(rename = "speaker")]
+    _speaker: serde::de::IgnoredAny,
+    egg: String,
+    spawn: String,
+    healing: String,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static PRESENTATION: std::sync::LazyLock<WelterPresentation> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/bosses/welter-presentation.json"
+    ))
+    .expect("invalid embedded encounters/bosses/welter-presentation.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_presentation() {
+    assert!(!PRESENTATION.line.is_empty() && CUES.healing > 0);
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BroodRules {
+    hatch_us: u64,
+    hatch_retry_us: u64,
+    lay_percent: u64,
+    brood: usize,
+    brood_tiles: u16,
+    lay: String,
+    hatch: String,
+    followup: String,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static BROOD_RULES: std::sync::LazyLock<BroodRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/bosses/welter-brood.json"
+    ))
+    .expect("invalid embedded encounters/bosses/welter-brood.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_brood_rules() {
+    assert!(
+        BROOD_RULES.lay_percent <= 100
+            && BROOD_RULES.hatch_us > 0
+            && BROOD_RULES.hatch_retry_us > 0
+    );
+}
+struct BroodEffects {
+    spawn: u16,
+    lay: u16,
+    followup: u16,
+    healing: u16,
+    egg: u16,
+    hatch: u16,
+}
+// Resolve the same client bindings once, outside the per-creature loop.
+#[allow(clippy::expect_used)]
+static CUES: std::sync::LazyLock<BroodEffects> = std::sync::LazyLock::new(|| {
+    let bindings: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../../content/presentations/bindings/client-ids.json"
+    ))
+    .expect("client bindings");
+    let records = bindings["records"]
+        .as_array()
+        .expect("presentation records");
+    let effect = |alias: &str| {
+        records
+            .iter()
+            .find(|row| row["kind"] == "effect" && row["key"] == alias)
+            .and_then(|row| row["client_id"].as_u64())
+            .and_then(|id| u16::try_from(id).ok())
+            .expect("Welter effect")
+    };
+    BroodEffects {
+        spawn: effect(&PRESENTATION.spawn),
+        lay: effect(&BROOD_RULES.lay),
+        followup: effect(&BROOD_RULES.followup),
+        healing: effect(&PRESENTATION.healing),
+        egg: effect(&PRESENTATION.egg),
+        hatch: effect(&BROOD_RULES.hatch),
+    }
+});
 
 /// When each Welter defends itself next and when each egg hatches. Only these have an entry.
 #[derive(Debug, Default)]
@@ -49,19 +164,20 @@ impl WelterBrood {
         }
         let mut due = Vec::new();
         for actor in thought {
-            if runtime.matches_live_creature_identity(*actor, WELTER.as_bytes()) {
+            if runtime.matches_live_creature_identity(*actor, WELTER_RULES.welter().as_bytes()) {
                 let (_, next) = self
                     .welters
                     .entry(actor.actor_local_id())
-                    .or_insert((*actor, now.saturating_add(DEFENCE_US)));
+                    .or_insert((*actor, now.saturating_add(WELTER_RULES.interval_micros)));
                 if now >= *next {
-                    *next = now.saturating_add(DEFENCE_US);
+                    *next = now.saturating_add(WELTER_RULES.interval_micros);
                     due.push(*actor);
                 }
-            } else if runtime.matches_live_creature_identity(*actor, EGG.as_bytes()) {
+            } else if runtime.matches_live_creature_identity(*actor, WELTER_RULES.egg().as_bytes())
+            {
                 self.eggs
                     .entry(actor.actor_local_id())
-                    .or_insert((*actor, now.saturating_add(HATCH_US)));
+                    .or_insert((*actor, now.saturating_add(BROOD_RULES.hatch_us)));
             }
         }
         due
@@ -82,7 +198,7 @@ impl WelterBrood {
     fn hatch_later(&mut self, egg: ExactActorRef, now: u64) {
         self.eggs.insert(
             egg.actor_local_id(),
-            (egg, now.saturating_add(HATCH_RETRY_US)),
+            (egg, now.saturating_add(BROOD_RULES.hatch_retry_us)),
         );
     }
 }
@@ -103,10 +219,10 @@ impl CompanionTurn<'_> {
             }
         }
         for welter in due {
-            if self.rolls(welter, "welter.lay", LAY_PERCENT) {
+            if self.rolls(welter, "welter.lay", BROOD_RULES.lay_percent) {
                 self.lay(runtime, welter);
             }
-            if self.rolls(welter, "welter.devour", DEVOUR_PERCENT) {
+            if self.rolls(welter, "welter.devour", WELTER_RULES.chance_ppm / 10_000) {
                 self.devour(runtime, &mut brood.devoured, welter);
             }
         }
@@ -127,7 +243,7 @@ impl CompanionTurn<'_> {
             return;
         };
         let at = at.position();
-        let Ok(near) = runtime.positioned_actors_near(at, BROOD_TILES) else {
+        let Ok(near) = runtime.positioned_actors_near(at, BROOD_RULES.brood_tiles) else {
             return;
         };
         let brood = near
@@ -135,25 +251,27 @@ impl CompanionTurn<'_> {
             .filter(|(actor, position, session)| {
                 session.is_none()
                     && position.position().floor == at.floor
-                    && [EGG, SPAWN].iter().any(|creature| {
-                        runtime.matches_live_creature_identity(*actor, creature.as_bytes())
-                    })
+                    && [WELTER_RULES.egg(), WELTER_RULES.spawn()]
+                        .iter()
+                        .any(|creature| {
+                            runtime.matches_live_creature_identity(*actor, creature.as_bytes())
+                        })
             })
             .count();
-        if brood >= BROOD {
+        if brood >= BROOD_RULES.brood {
             return;
         }
-        let cue = self.effect(runtime, welter, welter, GREEN_RINGS);
+        let cue = self.effect(runtime, welter, welter, CUES.lay);
         self.emit(runtime, cue);
         // Refused only at the Channel's creature limit; the next lay tries again.
-        let _ = runtime.admit_native_creature_in_place_of(welter, EGG);
+        let _ = runtime.admit_native_creature_in_place_of(welter, WELTER_RULES.egg());
     }
 
     /// `false` where the Channel is at its creature limit; the egg stays.
     fn hatch(&self, runtime: &mut ChannelRuntimeV1, egg: ExactActorRef) -> bool {
-        let cue = self.effect(runtime, egg, egg, POISON_AREA);
+        let cue = self.effect(runtime, egg, egg, CUES.hatch);
         if runtime
-            .admit_native_creature_in_place_of(egg, SPAWN)
+            .admit_native_creature_in_place_of(egg, WELTER_RULES.spawn())
             .is_err()
         {
             return false;
@@ -164,7 +282,7 @@ impl CompanionTurn<'_> {
                 .remove_current_native_encounter_subject(
                     stamp,
                     egg,
-                    EGG,
+                    WELTER_RULES.egg(),
                     self.content.source_digest(),
                 )
                 .is_ok()
@@ -181,20 +299,23 @@ impl CompanionTurn<'_> {
     ) {
         let registration = {
             let read = |creature| runtime.companion_policy(creature).ok();
-            let (Some(boss), Some(egg), Some(spawn)) = (read(WELTER), read(EGG), read(SPAWN))
-            else {
+            let (Some(boss), Some(egg), Some(spawn)) = (
+                read(WELTER_RULES.welter()),
+                read(WELTER_RULES.egg()),
+                read(WELTER_RULES.spawn()),
+            ) else {
                 return;
             };
             let Ok(health) = u64::try_from(boss.maximum_health) else {
                 return;
             };
             runtime.bind_welter_pinned_definition(
-                WELTER,
+                WELTER_RULES.welter(),
                 &boss.display_name,
                 health,
-                EGG,
+                WELTER_RULES.egg(),
                 &egg.display_name,
-                SPAWN,
+                WELTER_RULES.spawn(),
                 &spawn.display_name,
             )
         };
@@ -210,17 +331,17 @@ impl CompanionTurn<'_> {
             return;
         };
         let effect = match prey {
-            WelterPrey::Egg => HIT_BY_POISON,
-            WelterPrey::Spawn => DRAW_BLOOD,
+            WelterPrey::Egg => CUES.egg,
+            WelterPrey::Spawn => CUES.spawn,
         };
         let cue = self.effect_at(runtime, welter, on, effect);
         self.emit(runtime, cue);
         let line = ProjectV2Voice {
-            text: "<the welter devours his spawn and heals himself>".to_owned(),
+            text: PRESENTATION.line.clone(),
             mode: ProjectV2SpeechMode::Say,
         };
         self.chat.publish_monster_speech(runtime, welter, &line);
-        let cue = self.effect(runtime, welter, welter, MAGIC_BLUE);
+        let cue = self.effect(runtime, welter, welter, CUES.healing);
         self.emit(runtime, cue);
     }
 
@@ -232,7 +353,7 @@ impl CompanionTurn<'_> {
     ) {
         for followup in followups {
             for actor in &followup.born {
-                let cue = self.effect(runtime, *actor, *actor, TELEPORT);
+                let cue = self.effect(runtime, *actor, *actor, CUES.followup);
                 self.emit(runtime, cue);
             }
             self.chat.publish_monster_line(
@@ -258,7 +379,10 @@ mod tests {
                 .admit_monster_lab_creature(MovementLocalPosition { x, y: 1, floor: -7 }, key, 800)
                 .expect("creature")
         };
-        let (welter, egg) = (creature(1, WELTER), creature(2, EGG));
+        let (welter, egg) = (
+            creature(1, WELTER_RULES.welter()),
+            creature(2, WELTER_RULES.egg()),
+        );
         let thought = [welter, egg, creature(3, "oteryn:creature.rat")];
         let mut brood = WelterBrood::default();
         for second in 0..10 {
@@ -267,13 +391,16 @@ mod tests {
             assert_eq!(due.contains(&welter), second > 0 && second % 2 == 0);
             assert!(brood.take_hatching(now).is_empty());
         }
-        assert_eq!(brood.take_hatching(HATCH_US), [egg]);
-        assert!(brood.take_hatching(HATCH_US).is_empty(), "it hatches once");
+        assert_eq!(brood.take_hatching(BROOD_RULES.hatch_us), [egg]);
+        assert!(
+            brood.take_hatching(BROOD_RULES.hatch_us).is_empty(),
+            "it hatches once"
+        );
         assert_eq!((brood.welters.len(), brood.eggs.len()), (1, 0));
-        brood.hatch_later(egg, HATCH_US);
-        assert!(brood.take_hatching(HATCH_US).is_empty());
+        brood.hatch_later(egg, BROOD_RULES.hatch_us);
+        assert!(brood.take_hatching(BROOD_RULES.hatch_us).is_empty());
         assert_eq!(
-            brood.take_hatching(HATCH_US + HATCH_RETRY_US),
+            brood.take_hatching(BROOD_RULES.hatch_us + BROOD_RULES.hatch_retry_us),
             [egg],
             "an egg without room for its spawn tries again"
         );
