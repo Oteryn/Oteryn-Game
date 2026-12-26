@@ -5,7 +5,7 @@ use super::*;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_content::content::native_monster_callbacks::QualifiedNativeCallback;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 enum Rule {
     Guardian,
     GuardianDecrease,
@@ -31,18 +31,13 @@ fn rule(source: &QualifiedNativeCallback) -> Result<Rule, CarrierError> {
     if entry.ability.revision != "definition-r1" || entry.creature.revision != "definition-r1" {
         return Err(CarrierError::CreatureTargetMismatch);
     }
-    match (entry.creature.key.as_str(), entry.ability.key.as_str()) {
-        ("oteryn:creature.the_time_guardian", "oteryn:ability.spell.time_guardian") => {
-            Ok(Rule::Guardian)
-        }
-        ("oteryn:creature.the_time_guardian", "oteryn:ability.spell.time_guardiann") => {
-            Ok(Rule::GuardianDecrease)
-        }
-        ("oteryn:creature.charging_outburst", "oteryn:ability.spell.outburst_explode") => {
-            Ok(Rule::Outburst)
-        }
-        _ => Err(CarrierError::CreatureTargetMismatch),
-    }
+    health_sources()?
+        .callbacks
+        .iter()
+        .find_map(|(creature, ability, rule)| {
+            (*creature == entry.creature.key && *ability == entry.ability.key).then_some(*rule)
+        })
+        .ok_or(CarrierError::CreatureTargetMismatch)
 }
 impl ChannelRuntimeV1 {
     fn null_health_sample(
@@ -82,15 +77,7 @@ impl ChannelRuntimeV1 {
     ) -> Result<NativeNullHealthSample, CarrierError> {
         let snapshot = self.companion_snapshot(actor)?;
         let key = snapshot.state.policy.definition_key.as_str();
-        let allowed = match rule(source)? {
-            Rule::Outburst => key == "oteryn:creature.outburst",
-            Rule::Guardian | Rule::GuardianDecrease => matches!(
-                key,
-                "oteryn:creature.the_time_guardian"
-                    | "oteryn:creature.the_blazing_time_guardian"
-                    | "oteryn:creature.the_freezing_time_guardian"
-            ),
-        };
+        let allowed = health_sources()?.allows(rule(source)?, key);
         let actual = native
             .policies()
             .policies()
@@ -120,15 +107,15 @@ impl ChannelRuntimeV1 {
         native: &NativeGameplayState,
         source: &QualifiedNativeCallback,
     ) -> Result<NativeNullHealthSample, CarrierError> {
+        let data = health_sources()?;
         if rule(source)? != Rule::Outburst
             || !native.policies().policies().iter().any(|policy| {
-                policy.definition_key == "oteryn:creature.outburst"
-                    && policy.maximum_health == 290_000
+                policy.definition_key == data.outburst && policy.maximum_health == data.entry_health
             })
         {
             return Err(CarrierError::CreatureTargetMismatch);
         }
-        self.null_health_sample(native, source, 290_000)
+        self.null_health_sample(native, source, data.entry_health)
     }
     /// Revalidate the entire current target snapshot and immutable sample pin.
     /// Negative deltas use the canonical native lethal/receipt owner with NO
@@ -199,15 +186,7 @@ impl ChannelRuntimeV1 {
             return Err(CarrierError::PlanConflict);
         }
         let key = target.state.policy.definition_key.as_str();
-        let target_allowed = match sample.rule {
-            Rule::Outburst => key == "oteryn:creature.outburst",
-            Rule::Guardian | Rule::GuardianDecrease => matches!(
-                key,
-                "oteryn:creature.the_time_guardian"
-                    | "oteryn:creature.the_blazing_time_guardian"
-                    | "oteryn:creature.the_freezing_time_guardian"
-            ),
-        };
+        let target_allowed = health_sources()?.allows(sample.rule, key);
         if !target_allowed
             || !native
                 .policies()
@@ -264,3 +243,46 @@ impl ChannelRuntimeV1 {
 
 #[cfg(test)]
 mod tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HealthSources {
+    callbacks: Vec<(String, String, Rule)>,
+    outburst: String,
+    guardians: Vec<String>,
+    entry_health: i64,
+}
+
+static HEALTH_SOURCES: std::sync::LazyLock<Result<HealthSources, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/encounters/null-health.json"
+        ))
+    });
+
+#[test]
+fn health_sources_loads() -> Result<(), &'static serde_json::Error> {
+    let data = HEALTH_SOURCES.as_ref()?;
+    assert!(data.entry_health > 0);
+    assert!(data.callbacks.iter().all(|(_, _, rule)| match rule {
+        Rule::Outburst => !data.outburst.is_empty(),
+        _ => !data.guardians.is_empty(),
+    }));
+    Ok(())
+}
+
+fn health_sources() -> Result<&'static HealthSources, CarrierError> {
+    HEALTH_SOURCES
+        .as_ref()
+        .map_err(|_| CarrierError::CreatureTargetMismatch)
+}
+impl HealthSources {
+    fn allows(&self, rule: Rule, key: &str) -> bool {
+        match rule {
+            Rule::Outburst => key == self.outburst,
+            Rule::Guardian | Rule::GuardianDecrease => {
+                self.guardians.iter().any(|peer| key == peer)
+            }
+        }
+    }
+}

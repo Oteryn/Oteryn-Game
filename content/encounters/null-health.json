@@ -1,0 +1,26 @@
+{
+  "callbacks": [
+    [
+      "oteryn:creature.the_time_guardian",
+      "oteryn:ability.spell.time_guardian",
+      "Guardian"
+    ],
+    [
+      "oteryn:creature.the_time_guardian",
+      "oteryn:ability.spell.time_guardiann",
+      "GuardianDecrease"
+    ],
+    [
+      "oteryn:creature.charging_outburst",
+      "oteryn:ability.spell.outburst_explode",
+      "Outburst"
+    ]
+  ],
+  "outburst": "oteryn:creature.outburst",
+  "guardians": [
+    "oteryn:creature.the_time_guardian",
+    "oteryn:creature.the_blazing_time_guardian",
+    "oteryn:creature.the_freezing_time_guardian"
+  ],
+  "entry_health": 290000
+}
