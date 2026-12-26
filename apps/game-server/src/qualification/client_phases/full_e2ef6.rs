@@ -2054,6 +2054,7 @@ async fn observed_death(
     }
     client.session_mut().attack_target(None).await?;
     client.take_events();
+    let carried = custody(client.inventory().ok_or("death entry inventory missing")?);
     let hp = client
         .actor_vitals()
         .ok_or("death entry vitals missing")?
@@ -2089,7 +2090,26 @@ async fn observed_death(
         return Err(format!("respawn lacks a new matching native death-history receipt: before={history:?} after={latest:?}").into());
     }
     let after = progress(client).await?;
+    settle_death_custody(client, &carried).await?;
     Ok((encounter, before, after))
+}
+
+/// The server sends what a death took from the inventory on a later refresh than the respawn
+/// position and vitals (`composed_admission/death.rs`, `inventory_changed`). Wait for that change
+/// before the inventory is read. A death that takes nothing leaves the inventory as it was.
+async fn settle_death_custody(
+    client: &mut DevClientSession,
+    carried: &[(u8, u32, u32, u32, u16)],
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while client
+        .inventory()
+        .is_none_or(|view| custody(view) == carried)
+        && tokio::time::Instant::now() < deadline
+    {
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+    Ok(())
 }
 
 /// Independent oracle from the accepted finite experience table, including delevelling.
@@ -3082,7 +3102,9 @@ async fn blessing_death(
             earn_death_prerequisites(&mut attacker, Slot { index: 0, ..slot }, world, spawns, 8, 0).await?;
             let (prior, _, _) = client_row_c20c::read_protection(&mut client).await?;
             let prior = prior.0.ok_or("Twist PvP prerequisite has no preceding PvE death receipt")?;
+            let carried = custody(client.inventory().ok_or("Twist PvP inventory missing")?);
             let (before, after) = observed_pvp_death(&mut client, &mut attacker, world, spawns).await?;
+            settle_death_custody(&mut client, &carried).await?;
             let regular = vec![WISDOM.2.to_owned()];
             if after.0 >= before.0 || blessings(&mut client).await? != regular {
                 return Err(format!("Twist PvP must lose XP, consume only Twist and retain Wisdom: before={before:?} after={after:?}").into());
