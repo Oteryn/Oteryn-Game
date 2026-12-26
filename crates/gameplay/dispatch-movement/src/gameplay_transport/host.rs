@@ -28,7 +28,7 @@ use crate::map::overlay::TilePos;
 use crate::movement::{CardinalStep, MovementError};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::StepInChannel;
 use oteryn_gameplay_dispatch_core::gameplay_transport::container_view::ContainerObservation;
-use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::{Hosted, ImbuementHost};
 use oteryn_gameplay_dispatch_core::gameplay_transport::logout::LogoutZones;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::elemental_arrival::PendingElementalArrival;
 use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::OwnerCopies;
@@ -109,7 +109,7 @@ impl<'o, 'a, 'f, 's, H> std::ops::Deref for MovementOwner<'o, 'a, 'f, 's, H> {
 }
 
 /// What the movement needs from owners that the core does not hold. The dispatch implements it.
-pub trait MovementHost: Sync {
+pub trait MovementHost: ImbuementHost + Sync {
     /// Always locked after `runtime`, never before.
     fn spell_states(&self) -> &Mutex<ChannelSpellStates>;
     /// Always locked after the spell states, never before.
@@ -482,6 +482,8 @@ pub trait MovementHost: Sync {
     fn task_board_lane_after_kills(
         &self,
     ) -> impl Future<Output = CheckoutOutcome<Option<SpellLanePermit>>>;
+    /// The connection of the session in an activity room.
+    fn activity_connection(&self, session: GameSessionId) -> Option<AdmittedSession>;
     fn at_locker(
         &self,
         actor: ExactActorRef,

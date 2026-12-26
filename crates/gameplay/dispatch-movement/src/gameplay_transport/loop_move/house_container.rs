@@ -2,11 +2,12 @@
 //! A carried read grants no House custody; current House roots have their own fenced read.
 use super::super::container_view::ContainerObservation;
 use super::super::host::{MovementHost, MovementOwner};
-use super::super::item_ref_admission::{definition_ref, generation_item_facts, pinned_index};
+use super::super::item_ref_admission::{definition_ref, pinned_index};
 use super::super::item_view::{ItemKey, ViewItem};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::{CheckoutOutcome, consume_transform::HouseActionContext};
 use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
+use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
 use oteryn_protocol_oteryn::container_tree::MAX_CONTAINER_VIEW_ENTRIES;
 use std::num::NonZeroU32;
 
@@ -178,8 +179,8 @@ pub(super) async fn move_item(
     binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
     equipped_slot: Option<u8>,
 ) -> super::super::item_move::LoopMoveResult {
-    use super::super::item_move::{LoopMoveRefusal, LoopMoveResult, LoopTarget};
-    use crate::durability::item_loop_move::{LoopDestination, LoopMoveRequest};
+    use super::super::item_move::{LoopMoveResult, LoopTarget};
+    use crate::durability::item_loop_move::{LoopDestination, LoopMoveRefusal, LoopMoveRequest};
     let refused = LoopMoveResult::Refused;
     let Some(fence) = command.item_fence else {
         return refused(LoopMoveRefusal::Rejected);
@@ -196,7 +197,7 @@ pub(super) async fn move_item(
         {
             return refused(LoopMoveRefusal::Rejected);
         }
-        let Some(native) = super::super::equipment_move::native_for_move(
+        let Some(native) = super::super::host::native_for_move(
             &runtime,
             admission.active_generation,
             states.is_dead(actor),
@@ -225,7 +226,7 @@ pub(super) async fn move_item(
         super::super::session_ingress::ItemMutationReceipt::HouseMove(context.receipt_context()),
     );
     let weights = super::super::item_ref_admission::NativeItemWeights(native)
-        .for_pickup(admission, fence.game_session_id);
+        .for_pickup(&admission.0, fence.game_session_id);
     let write = admission.root.commit_house_item_loop_drag_at(
         permit,
         admission.character,

@@ -5433,6 +5433,7 @@ dependencies = [
  "oteryn-gameplay-foundation",
  "oteryn-gameplay-items",
  "oteryn-gameplay-quests",
+ "oteryn-gameplay-social",
  "oteryn-gameplay-spell",
  "oteryn-gameplay-spell-rules",
  "oteryn-gameplay-world",

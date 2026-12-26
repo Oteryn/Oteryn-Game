@@ -34,12 +34,9 @@ pub mod seed_drop;
 
 use super::connection::UseCommand;
 use super::container_view::ContainerObservation;
-use super::equipment_move::native_for_move;
-use super::host::{MovementHost, MovementOwner};
+use super::host::{MovementHost, MovementOwner, native_for_move};
 use super::item_move::{LoopMove, LoopMoveResult, LoopTarget};
-use super::item_ref_admission::{
-    NativeItemWeights, definition_ref, generation_item_facts, pinned_index,
-};
+use super::item_ref_admission::{NativeItemWeights, definition_ref, pinned_index};
 use super::item_use::from_memory::Remembered;
 use super::item_view::{ItemKey, ViewItem};
 use crate::content::item_ref::ItemDefinitionIndex;
@@ -57,6 +54,7 @@ use crate::map::overlay::AddedItem;
 use crate::map::overlay::{ChannelOverlay, TilePos, map_revision};
 use crate::map::view::{self, EntryFacts, MapFacts};
 use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::Corpses;
+use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
 use oteryn_protocol_oteryn::container_tree::MAX_CONTAINER_VIEW_ENTRIES;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
