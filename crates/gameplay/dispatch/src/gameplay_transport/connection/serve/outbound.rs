@@ -5,8 +5,22 @@ use crate::gameplay_transport::session_ingress::{RetainedLook, RetainedReply};
 use oteryn_protocol_oteryn::capability_tables::COMMAND_TYPE_ITEM_LOOK_INTENT;
 use routing::item_look::{self, LookViews};
 
-/// Keep backpressure from holding a serve phase beyond the existing liveness cadence.
+/// Keep backpressure from holding a serve phase beyond the existing liveness cadence. The frame
+/// is queued for the socket's own task, in order; only a peer whose queue is full waits here.
 pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
+    stream: &mut W,
+    frame: &[u8],
+) -> std::io::Result<()> {
+    tokio::time::timeout(
+        IDLE_LIVENESS.interval,
+        crate::gameplay_transport::tcp_tls::queue_frame(stream, frame),
+    )
+    .await
+    .map_err(|_| crate::gameplay_transport::tcp_tls::record_write_timeout())?
+}
+
+/// [`write_frame`] for a caller that must know that the frame was written to the socket.
+pub(super) async fn deliver_frame<W: AsyncWrite + Unpin>(
     stream: &mut W,
     frame: &[u8],
 ) -> std::io::Result<()> {
@@ -16,6 +30,14 @@ pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
     )
     .await
     .map_err(|_| crate::gameplay_transport::tcp_tls::record_write_timeout())?
+}
+
+/// Waits until every frame so far was written to the socket. The socket's task bounds each of
+/// its writes by the liveness interval, so a peer that takes nothing ends this wait too.
+pub(super) async fn delivered<W: AsyncWrite + Unpin>(stream: &mut W) -> std::io::Result<()> {
+    tokio::io::AsyncWriteExt::flush(stream)
+        .await
+        .inspect_err(crate::gameplay_transport::tcp_tls::record_write_failure)
 }
 
 pub(super) async fn stash_delta<W: AsyncWrite + Unpin>(

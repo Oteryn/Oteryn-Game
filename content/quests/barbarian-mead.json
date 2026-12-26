@@ -1,0 +1,49 @@
+{
+  "key": "oteryn:quest-callback/barbarian-test-mead",
+  "awake_bear": "oteryn:quest-callback/barbarian-test/awake-bear",
+  "quest": "oteryn:quest.the_ice_islands_quest",
+  "legacy_questline": "oteryn:quest-progress/storage/41174",
+  "draw": "oteryn:quest-progress/native/barbarian_test/mead_draw",
+  "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/barbarian_test/action_mead.lua:",
+  "tracks": [
+    "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
+    "oteryn:quest-progress/quest/u8_0/barbarian_test/mission01",
+    "oteryn:quest-progress/quest/u8_0/barbarian_test/mead_success_sips",
+    "oteryn:quest-progress/quest/u8_0/barbarian_test/mead_total_sips"
+  ],
+  "position": [
+    32201,
+    31154,
+    -7
+  ],
+  "ordinal": 2,
+  "appearance": 7142,
+  "ranges": [
+    [
+      -1,
+      8
+    ],
+    [
+      -1,
+      3
+    ],
+    [
+      -1,
+      2147483647
+    ],
+    [
+      0,
+      2147483647
+    ],
+    [
+      0,
+      5
+    ]
+  ],
+  "reset": 1,
+  "drinking": 2,
+  "passed": 3,
+  "limit": 20,
+  "goal": 9,
+  "failed_roll": 1
+}

@@ -728,7 +728,7 @@ pub(super) async fn exercise(
             assert_eq!(clocks, (1, 1));
             if name.ends_with("-kill") {
                 let full_scope = if name.contains("-released-exhaustion-") {
-                    Some(Box::pin(fill_corpse_capacity(owner, &source)).await?)
+                    Some(Box::pin(fill_corpse_capacity(owner, h, &source)).await?)
                 } else {
                     None
                 };
@@ -750,6 +750,7 @@ pub(super) async fn exercise(
 
 async fn fill_corpse_capacity(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
     ground: &crate::durability::item_mint::GroundPlacement,
 ) -> TestResult<[u8; 16]> {
     use crate::durability::item_mint::{
@@ -758,7 +759,9 @@ async fn fill_corpse_capacity(
     };
     use crate::foundation::ScopeOwnershipGeneration;
 
-    let cap = u32::try_from(crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE)?;
+    // The limit of the store, made small enough to fill.
+    let cap = 64_u32;
+    crate::durability::item_mint::limit_ground_corpses_for_test(&h.pool, cap).await?;
     let definition = TypedDefinitionRef {
         family: "Item".into(),
         production_key: "fixture:m49.capacity_corpse".into(),

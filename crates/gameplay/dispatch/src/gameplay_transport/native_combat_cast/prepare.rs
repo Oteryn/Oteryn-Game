@@ -271,24 +271,9 @@ pub async fn prepare_from_owners(
     } else {
         ElementalStance::None
     }; // unconsumed for these recipes
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
-    let creatures = roster
-        .iter()
-        .filter(|(_, _, s)| s.is_none())
-        .map(|(actor, _, _)| {
-            runtime
-                .companion_snapshot(*actor)
-                .map_err(|_| SpellCastDisposition::Rejected)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let player_predecessors: Vec<(ExactActorRef, GameSessionId, PlayerSpellState)> = states
-        .actors
-        .iter()
-        .filter(|(a, s, _)| states.get(runtime, *a, *s).is_some())
-        .cloned()
-        .collect();
+    let roster = cast_roster(runtime, actor)?;
+    let creatures = roster_creatures(runtime, &roster)?;
+    let player_predecessors = roster_players(runtime, states, actor, &roster, &creatures);
     let SpatialPhase {
         position,
         bindings,
@@ -523,7 +508,7 @@ fn plan_spatial(
     let is_delayed = parameters.get("delay_ms").is_some();
     let is_divine_grenade = parameters["spell_name"] == "divine grenade";
     let held = (is_delayed && !is_divine_grenade && intent.target != SpellTarget::SelfOrigin)
-        .then(|| delayed_strikes::held_target(runtime, attack_target))
+        .then(|| delayed_strikes::held_target(runtime, actor, attack_target))
         .flatten();
     let bash = spell.key == monk_equipment::SHIELD_BASH;
     let bash_held = bash && matches!(intent.target, SpellTarget::None | SpellTarget::AttackTarget);
@@ -764,9 +749,7 @@ pub(in crate::gameplay_transport) fn planned_tiles(
     let key = recipe["key"]
         .as_str()
         .ok_or(SpellCastDisposition::Rejected)?;
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let roster = cast_roster(runtime, actor)?;
     plan_spatial(
         runtime,
         states,
@@ -1808,9 +1791,20 @@ pub(in crate::gameplay_transport) async fn prepare_strike_due(
     } else {
         0
     };
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+    // As in `plan_spatial`: a due area hits where it was placed, a due chain starts at the caster.
+    let roster = if parameters.get("chain").is_none() {
+        let at = saved.scheduled.position;
+        cast_roster_at(
+            runtime,
+            MovementLocalPosition {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            },
+        )?
+    } else {
+        cast_roster(runtime, saved.binding.caster)?
+    };
     let intent = SpellCastIntent {
         spell: index,
         target: SpellTarget::None,

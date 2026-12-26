@@ -280,9 +280,8 @@ fn current_contributor(
     entry: &PendingKillSettlement,
     character: &[u8; 16],
 ) -> Option<(ExactActorRef, GameSessionId)> {
-    let census = runtime.positioned_actor_census().ok()?;
+    let census = runtime.positioned_player_census().ok()?;
     census.into_iter().find_map(|(actor, _, session)| {
-        let session = session?;
         let lease = runtime.bound_attacker_lease(actor, session).ok()?;
         (lease.character_id().as_bytes() == character
             && entry.damage_shares.iter().any(|damage| {
@@ -344,10 +343,9 @@ fn local_members(
     let now = precise_death(entry)?.get();
     let mut local = Vec::new();
     for (actor, position, session) in runtime
-        .positioned_actor_census()
+        .positioned_player_census()
         .map_err(|_| SpellItemError::Rejected("XP census"))?
     {
-        let Some(session) = session else { continue };
         let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
             continue;
         };
@@ -462,6 +460,8 @@ fn split_group(
             SharedExperiencePool {
                 creature_xp: base,
                 party_xp,
+                // Crystal creature.cpp:538-575: a sharing party gets the experience of its
+                // summons in full, inside the pool above.
                 summon_xp: 0,
             },
         )
@@ -507,9 +507,9 @@ fn split_group(
             {
                 continue;
             }
-            let damage_share = |base: i64| {
-                i64::try_from(base as u128 * u128::from(damage.total) / total)
-                    .map_err(|_| SpellItemError::Rejected("XP damage overflow"))
+            let damage_share = |base| {
+                damage_experience(base, damage, total)
+                    .ok_or(SpellItemError::Rejected("XP damage overflow"))
             };
             (damage_share(event_base)?, damage_share(base)?)
         } else {
@@ -532,6 +532,23 @@ fn split_group(
     })
 }
 
+/// The experience one contributor has from its own damage and from that of its summons. Crystal
+/// creature.cpp:1114-1133 rounds each attacker by itself and :1225-1238 halves a summon's.
+fn damage_experience(
+    base: i64,
+    damage: &crate::foundation::RewardDamageShare,
+    total: u128,
+) -> Option<i64> {
+    let base = u128::try_from(base).ok()?;
+    let part = |dealt: u64| {
+        base.checked_mul(u128::from(dealt))
+            .and_then(|share| share.checked_div(total))
+    };
+    let own = part(damage.total.saturating_sub(damage.summon))?;
+    let summon = part(damage.summon)? / 2;
+    i64::try_from(own.checked_add(summon)?).ok()
+}
+
 /// Freeze bounded committed event data; consuming authority is re-proved in SQL.
 pub(super) fn capture_activity_at_death(
     runtime: &ChannelRuntimeV1,
@@ -546,16 +563,17 @@ pub(super) fn capture_activity_at_death(
     // resolved again under the World owner at consumption, before any award.
     let mut captured = std::collections::BTreeSet::new();
     captured.insert(*principal.as_bytes());
-    let census = runtime.positioned_actor_census()?;
+    let census = runtime.positioned_player_census()?;
     let local = census
         .iter()
         .filter_map(|(a, _, s)| {
-            (*s).and_then(|s| runtime.bound_attacker_lease(*a, s).ok())
+            runtime
+                .bound_attacker_lease(*a, *s)
+                .ok()
                 .map(|l| *l.character_id().as_bytes())
         })
         .collect::<std::collections::BTreeSet<_>>();
     for (actor, _, session) in census {
-        let Some(session) = session else { continue };
         let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
             continue;
         };
@@ -598,4 +616,31 @@ pub(super) fn capture_activity_at_death(
         }
         Some(cells.into_values().collect())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::damage_experience;
+
+    /// Crystal creature.cpp:1114-1133,1225-1238: each attacker is rounded down by itself, then a
+    /// summon's share is halved and rounded down again.
+    #[test]
+    fn the_damage_of_a_summon_brings_half_the_experience() -> Result<(), String> {
+        let character = crate::foundation::CharacterId::decode(&[
+            7, 7, 7, 7, 7, 7, 0x70, 7, 0x80, 7, 7, 7, 7, 7, 7, 7,
+        ])
+        .map_err(|error| format!("{error:?}"))?;
+        for (summon, expected) in [(0, 101), (40, 80), (100, 50)] {
+            let share = crate::foundation::RewardDamageShare {
+                character,
+                total: 100,
+                summon,
+                lease_generation: None,
+                session: None,
+                last_damage_at_ms: None,
+            };
+            assert_eq!(damage_experience(101, &share, 100), Some(expected));
+        }
+        Ok(())
+    }
 }

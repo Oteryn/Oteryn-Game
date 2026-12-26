@@ -39,8 +39,9 @@ use crate::durability::spell_item_transaction::{
     apply_physical_item_line, assert_spell_item_scope_with_recovery, begin_spell_owner_transaction,
     check_scope_transaction, commit_creature_item_owner_transaction, creature_item_recovery_record,
     decoded_definition, decoded_placement, ground, integer, item_definition_valid,
-    locked_tile_rows_for_scope, prepare_creature_scope_removal_in_transaction,
-    read_creature_scope_tile_in_transaction, reference, source_map_protection_tags, uuid, uuid_v7,
+    item_protection_tags_in_transaction, locked_tile_rows_for_scope,
+    prepare_creature_scope_removal_in_transaction, read_creature_scope_tile_in_transaction,
+    reference, uuid, uuid_v7,
 };
 use crate::durability::spell_items_abi::*;
 pub use herald_fields::{HeraldFieldClear, HeraldFieldRefresh};
@@ -1614,20 +1615,9 @@ async fn creature_scope_item_tags_in_transaction(
     item: &crate::durability::spell_items_abi::DurableTileItem,
 ) -> Result<(bool, bool)> {
     check_scope_transaction(tx, authority).await?;
-    let row = sqlx::query("SELECT nm.source_attributes, EXISTS(SELECT 1 FROM game_spell_item_lines sl WHERE sl.transaction_id=i.minted_transaction_id AND sl.item_instance_id=i.item_instance_id AND sl.operation_kind=1) AS spell_origin FROM game_item_instances i LEFT JOIN game_native_map_item_receipts nm ON nm.transaction_id=i.minted_transaction_id AND nm.item_instance_id=i.item_instance_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND i.state_revision=$3::text::numeric(20,0) AND i.definition_family=$4 AND i.definition_production_key=$5 AND i.definition_revision_ref=$6 FOR UPDATE OF i")
-        .bind(item.item_instance_id.as_slice()).bind(authority.world_bytes().as_slice())
-        .bind(item.state_revision.to_string()).bind(&item.definition.family)
-        .bind(&item.definition.production_key).bind(&item.definition.revision_ref)
-        .fetch_optional(&mut **tx).await?.ok_or(SpellItemError::Rejected("Destroy current Item changed"))?;
-    if let Some(attributes) = row.try_get::<Option<serde_json::Value>, _>("source_attributes")? {
-        return source_map_protection_tags(&attributes);
-    }
-    if row.try_get::<bool, _>("spell_origin")? {
-        return Ok((false, false));
-    }
-    Err(SpellItemError::Rejected(
-        "Destroy Item protection provenance unknown",
-    ))
+    item_protection_tags_in_transaction(tx, authority.world_bytes(), item)
+        .await?
+        .ok_or(SpellItemError::Rejected("Destroy current Item changed"))
 }
 
 #[allow(clippy::too_many_arguments)]

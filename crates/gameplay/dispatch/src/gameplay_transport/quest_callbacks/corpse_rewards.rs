@@ -75,6 +75,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(reward) = corpse_reward(&definition.production_key) else {
             return Ok(None);
         };
+        // The reward is proven by the rows of the corpse.
+        if !self.states.corpse_is_stored(item_id).await {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        }
         let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };

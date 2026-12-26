@@ -287,6 +287,17 @@ pub(super) async fn rotated_drawer_capacity(
         .map_err(|_| DurabilityError::InvalidStoredState)
 }
 
+/// Which connection reads the Ground rows of a scope, and whether it waits for a writer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GroundRows {
+    /// On the write holder.
+    Settled,
+    /// On the write holder, after a sculpture transaction has ended.
+    AfterSculpture,
+    /// On a read connection.
+    Observed,
+}
+
 /// One live loop drop or map-MINT Ground item with its persisted append ordinal, for the overlay.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoopGroundItem {
@@ -778,17 +789,31 @@ async fn lock_live_item(
     item: [u8; 16],
     world: [u8; 16],
 ) -> LoopResult<Option<(TypedDefinitionRef, u32, u64)>> {
-    let row = sqlx::query(
-        "SELECT definition_family, definition_production_key, definition_revision_ref, quantity, \
+    live_item(tx, item, world, true).await
+}
+
+/// The live item with its state revision, under its row lock when `lock` is set.
+async fn live_item(
+    tx: &mut Transaction<'_, Postgres>,
+    item: [u8; 16],
+    world: [u8; 16],
+    lock: bool,
+) -> LoopResult<Option<(TypedDefinitionRef, u32, u64)>> {
+    let sql = "SELECT definition_family, definition_production_key, definition_revision_ref, quantity, \
                 state_revision::text AS state_revision \
            FROM game_item_instances \
           WHERE item_instance_id = encode($1,'hex')::uuid AND world_id = encode($2,'hex')::uuid \
-            AND lifecycle = 1 FOR UPDATE",
-    )
-    .bind(item.as_slice())
-    .bind(world.as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+            AND lifecycle = 1 FOR UPDATE";
+    let sql = if lock {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR UPDATE")
+    };
+    let row = sqlx::query(sql)
+        .bind(item.as_slice())
+        .bind(world.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     row.map(|row| {
         Ok((
             definition_of(&row)?,
@@ -3152,8 +3177,8 @@ impl DurabilityRoot {
 
     /// `container` with its parent and its direct contents (newest first) when it is in
     /// `character_id`'s carried tree, the main backpack included; `None` otherwise.
-    /// Retain the Character root's shared lock across ownership and entry reads,
-    /// serializing with the composition-rule-4 writers of this carried tree.
+    /// One snapshot holds the ownership and the entries together, so a transfer that commits
+    /// meanwhile cannot mix the old owner with the new contents.
     pub async fn read_item_loop_container(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
@@ -3163,89 +3188,79 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &record).await?;
-                    let read: LoopResult<Option<LoopContainer>> = async {
-                        // Custody and entries are separate READ COMMITTED statements.
-                        // A historical owner result cannot authorize entries read after
-                        // a concurrent transfer. All carried-tree writers lock this
-                        // root first; take its shared lock before any custody read.
-                        let root = sqlx::query(
-                            "SELECT character_id FROM game_character_roots \
-                              WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1 FOR SHARE",
-                        )
-                        .bind(character_id.as_bytes().as_slice())
-                        .fetch_optional(&mut *tx)
-                        .await?;
-                        if root.is_none() {
-                            return Ok(None);
-                        }
-                        let slot = load_slot(&mut tx, character_id).await?;
-                        let main = slot.is_some_and(|slot| slot.item_instance_id == container);
-                        if !main
-                            && !matches!(loop_owner(&mut tx, container).await?,
-                            Some((owner, depth)) if owner == *character_id.as_bytes()
-                                && (0..=ITEM_LOOP_DEPTH_MAX).contains(&depth))
-                        {
-                            return Ok(None);
-                        }
-                        let Some(row) = sqlx::query(
-                            "SELECT i.definition_family, i.definition_production_key, \
-                                    i.definition_revision_ref, i.quantity, \
-                                    COALESCE(n.parent_item_instance_id, \
-                                             e.parent_item_instance_id)::text AS parent \
-                               FROM game_item_instances i \
-                               LEFT JOIN game_item_nested_entries n \
-                                 ON n.item_instance_id = i.item_instance_id \
-                               LEFT JOIN game_item_container_entries e \
-                                 ON e.item_instance_id = i.item_instance_id \
-                              WHERE i.item_instance_id = encode($1,'hex')::uuid \
-                                AND i.lifecycle = 1",
-                        )
-                        .bind(container.as_slice())
-                        .fetch_optional(&mut *tx)
-                        .await?
-                        else {
-                            return Ok(None);
-                        };
-                        let entries = if main {
-                            load_entries(&mut tx, container).await?
-                        } else {
-                            load_nested_entries(&mut tx, container).await?
-                        };
-                        let fluids = super::item_transfer::load_fluids(&mut tx, &entries).await?;
-                        Ok(Some(LoopContainer {
-                            container: InventoryItem {
-                                item_instance_id: container,
-                                definition: definition_of(&row)?,
-                                quantity: stored_u32(row.try_get("quantity")?)?,
-                            },
-                            parent: if main {
-                                None
-                            } else {
-                                optional_uuid(row.try_get("parent")?)?
-                            },
-                            entries,
-                            fluids,
-                            capacity_override: None,
-                        }))
+        self.run_look_in_turn(record, move |tx| {
+            Box::pin(async move {
+                let read: LoopResult<Option<LoopContainer>> = async {
+                    let root = sqlx::query(
+                        "SELECT character_id FROM game_character_roots \
+                          WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1",
+                    )
+                    .bind(character_id.as_bytes().as_slice())
+                    .fetch_optional(&mut **tx)
+                    .await?;
+                    if root.is_none() {
+                        return Ok(None);
                     }
-                    .await;
-                    let read = match read {
-                        Ok(read) => read,
-                        Err(LoopError::Durability(error)) => return Err(error),
-                        Err(LoopError::Database(error)) => return Err(error.into()),
-                        Err(LoopError::Refused(_)) => None,
+                    let slot = load_slot(tx, character_id).await?;
+                    let main = slot.is_some_and(|slot| slot.item_instance_id == container);
+                    if !main
+                        && !matches!(loop_owner(tx, container).await?,
+                        Some((owner, depth)) if owner == *character_id.as_bytes()
+                            && (0..=ITEM_LOOP_DEPTH_MAX).contains(&depth))
+                    {
+                        return Ok(None);
+                    }
+                    let Some(row) = sqlx::query(
+                        "SELECT i.definition_family, i.definition_production_key, \
+                                i.definition_revision_ref, i.quantity, \
+                                COALESCE(n.parent_item_instance_id, \
+                                         e.parent_item_instance_id)::text AS parent \
+                           FROM game_item_instances i \
+                           LEFT JOIN game_item_nested_entries n \
+                             ON n.item_instance_id = i.item_instance_id \
+                           LEFT JOIN game_item_container_entries e \
+                             ON e.item_instance_id = i.item_instance_id \
+                          WHERE i.item_instance_id = encode($1,'hex')::uuid \
+                            AND i.lifecycle = 1",
+                    )
+                    .bind(container.as_slice())
+                    .fetch_optional(&mut **tx)
+                    .await?
+                    else {
+                        return Ok(None);
                     };
-                    super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(read)
-                })
+                    let entries = if main {
+                        load_entries(tx, container).await?
+                    } else {
+                        load_nested_entries(tx, container).await?
+                    };
+                    let fluids = super::item_transfer::load_fluids(tx, &entries).await?;
+                    Ok(Some(LoopContainer {
+                        container: InventoryItem {
+                            item_instance_id: container,
+                            definition: definition_of(&row)?,
+                            quantity: stored_u32(row.try_get("quantity")?)?,
+                        },
+                        parent: if main {
+                            None
+                        } else {
+                            optional_uuid(row.try_get("parent")?)?
+                        },
+                        entries,
+                        fluids,
+                        capacity_override: None,
+                    }))
+                }
+                .await;
+                match read {
+                    Ok(read) => Ok(read),
+                    Err(LoopError::Durability(error)) => Err(error),
+                    Err(LoopError::Database(error)) => Err(error.into()),
+                    Err(LoopError::Refused(_)) => Ok(None),
+                }
             })
-            .await
+        })
+        .await
     }
 
     /// Historical root hint for a bounded external container path. The view
@@ -3411,7 +3426,17 @@ impl DurabilityRoot {
         &self,
         scope: RuntimeScopeRefV1,
     ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
-        self.read_item_loop_ground_for_scope_inner(scope, false)
+        self.read_item_loop_ground_for_scope_inner(scope, GroundRows::Settled)
+            .await
+    }
+
+    /// [`Self::read_item_loop_ground_for_scope`] for a picture: on a read connection. It takes
+    /// no lock and decides no write.
+    pub async fn observe_item_loop_ground_for_scope(
+        &self,
+        scope: RuntimeScopeRefV1,
+    ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
+        self.read_item_loop_ground_for_scope_inner(scope, GroundRows::Observed)
             .await
     }
 
@@ -3420,21 +3445,20 @@ impl DurabilityRoot {
         &self,
         scope: RuntimeScopeRefV1,
     ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
-        self.read_item_loop_ground_for_scope_inner(scope, true)
+        self.read_item_loop_ground_for_scope_inner(scope, GroundRows::AfterSculpture)
             .await
     }
 
     async fn read_item_loop_ground_for_scope_inner(
         &self,
         scope: RuntimeScopeRefV1,
-        synchronize_sculpture: bool,
+        read: GroundRows,
     ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
         let world = scope.world_id();
         let (scope_kind, channel, instance) = ground_scope_columns(scope);
-        self.issue_semantic_pass_in_turn().await?
-            .run(move |holder, deadline| {
+        self.run_read_in_turn(read == GroundRows::Observed, &mut (), move |holder, deadline, _| {
                 Box::pin(async move {
-                    let mut tx = if synchronize_sculpture {
+                    let mut tx = if read == GroundRows::AfterSculpture {
                         let mut tx = super::db::begin_sculpture_observation(holder, deadline)
                             .await?;
                         #[cfg(test)]
@@ -3450,8 +3474,8 @@ impl DurabilityRoot {
                     // A committed corpse retains its MINT provenance when
                     // an exact subsequent drop supplies its Ground custody.
                     // The combined cap covers ordinary drops, fields, and all live corpses.
-                    // Migration 3332 also reserves up to 20,000 permanent butterfly remains.
-                    let bound = 20_000 + ITEM_LOOP_CHANNEL_DROPS_MAX + super::field_removal::CHANNEL_FIELDS_MAX + super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX + super::item_mint::KOSHEI_REMAINS_HEADROOM;
+                    // Migration 3332 also reserves room for permanent butterfly remains.
+                    let bound = super::item_mint::PERMANENT_REMAINS_MAX + ITEM_LOOP_CHANNEL_DROPS_MAX + super::field_removal::CHANNEL_FIELDS_MAX + super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX + super::item_mint::KOSHEI_REMAINS_HEADROOM;
                     let rows = sqlx::query(
                             "SELECT i.item_instance_id::text, i.world_id::text, g.channel_id::text, g.scope_kind, g.instance_id::text, \
                                     i.definition_family, i.definition_production_key, \

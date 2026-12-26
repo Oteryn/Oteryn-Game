@@ -2,9 +2,15 @@
 use super::targuna_ram::QUEST;
 use super::{NpcDefinitionPredecessor, QuestStateCatalogue, definition_hash};
 
-const MAIN: &str = "oteryn:quest-callback/targuna-main-continent";
-const EAST: &str = "oteryn:quest-callback/targuna-main-continent-east";
-const HINT: &str = "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/main_continent_hint";
+crate::quest::native_facts::objects::facts!("targuna-arrival.json",
+    main: &'static str => text,
+    east: &'static str => text,
+    hint: &'static str => text,
+);
+
+const MAIN: &str = FACTS.main;
+const EAST: &str = FACTS.east;
+const HINT: &str = FACTS.hint;
 
 pub(super) fn retain_predecessor(catalogue: &mut QuestStateCatalogue) {
     let tracks = catalogue

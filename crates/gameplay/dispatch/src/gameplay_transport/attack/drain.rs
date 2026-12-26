@@ -7,6 +7,7 @@ mod swing_skip;
 pub(super) use swing_skip::SwingSkips;
 
 use super::super::pvp_live::StagedPvpEquipment;
+use super::entries::SwingCaller;
 use super::shared_experience::aggressive_monster;
 use super::skill_training::{TrainingDue, swing_block, swing_family, train_hit};
 use super::*;
@@ -24,6 +25,7 @@ use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::gameplay_transport::kill_reward::KillSettlementQueue;
 use crate::gameplay_transport::monster_reflection::MonsterReflection;
+use crate::gameplay_transport::node_metrics::{RuntimeGuard, RuntimeUser, wait_runtime};
 use crate::gameplay_transport::task_board::bounty_talisman;
 use crate::spell::cast::{CharacterCastFacts, SwingSkills};
 use crate::spell::combat_execution::actor_atom;
@@ -57,11 +59,21 @@ pub(super) struct SelectedSwing {
     pub(super) ordinal: u16,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CompanionHit {
+    creature: ExactActorRef,
+    think: u64,
+    spell: Option<creature_blow::SpellBlow>,
+}
+
 /// A PvP swing the attacker's pass drew for a player target; its defence is met after
 /// the pass (PVP-DEFENCE-1).
 #[derive(Debug, Clone)]
 pub(super) struct PvpSwing {
     primary: ExactActorRef,
+    /// The attacker's creature that dealt the hit, and the think it chose it in. Absent for a
+    /// swing of the attacker itself.
+    companion: Option<CompanionHit>,
     target_session: GameSessionId,
     leech: Option<crate::spell::delayed_execution::SpellLeechTarget>,
     pub(super) actor: ExactActorRef,
@@ -230,7 +242,7 @@ impl StarvedSwings {
 }
 
 type AttackOwners<'a> = (
-    tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
+    RuntimeGuard<'a, ChannelRuntimeV1>,
     tokio::sync::MutexGuard<'a, ChannelSpellStates>,
     tokio::sync::MutexGuard<'a, LocalObjectRuntime>,
     tokio::sync::MutexGuard<'a, ChannelAttackStates>,
@@ -238,9 +250,35 @@ type AttackOwners<'a> = (
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// One owner pass over every held target: at most one swing per attacker (`DEADLINE_STATE`
-    /// catch-up), never a backlog.
+    /// catch-up), never a backlog. Fixtures drive their swings with it.
+    #[cfg(test)]
     pub(in crate::gameplay_transport) async fn drain_auto_attacks(&self) {
-        self.drain_auto_attacks_at_time(None).await;
+        self.drain_auto_attacks_at_time(None, SwingCaller::Every)
+            .await;
+    }
+
+    /// The combat tick of one connection. The first tick after a due time makes that swing for
+    /// the whole Channel; a tick that finds none due makes no pass. The Bounty state of the own
+    /// session stays as fresh as its tick while its copy is proven.
+    pub(in crate::gameplay_transport) async fn tick_auto_attacks(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) {
+        self.drain_auto_attacks_at_time(None, SwingCaller::Tick(session))
+            .await;
+        let attacks = {
+            let attack = self.states.attack.lock().await;
+            attack.index(actor, session).is_some_and(|index| {
+                let entry = &attack.entries[index];
+                entry.state.target().is_some() && entry.weapon.is_some()
+            })
+        };
+        if attacks && self.states.owner_copies.note(session).proven() {
+            self.root
+                .with_periodic_lock_budget(self.swing_talisman(actor, session))
+                .await;
+        }
     }
 
     #[cfg(test)]
@@ -248,11 +286,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         now: SemanticTimeMicros,
     ) {
-        self.drain_auto_attacks_at_time(Some(now)).await;
+        self.drain_auto_attacks_at_time(Some(now), SwingCaller::Every)
+            .await;
     }
 
     // Preserve the owner order without blocking position readers behind a lower owner.
     pub(in crate::gameplay_transport) async fn lock_attack_owners(&self) -> AttackOwners<'_> {
+        let wait = wait_runtime(RuntimeUser::Attack);
         loop {
             let runtime = self.runtime.lock().await;
             let Ok(states) = self.states.spell_states.try_lock() else {
@@ -273,13 +313,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 drop(self.states.attack.lock().await);
                 continue;
             };
-            return (runtime, states, objects, attack);
+            return (wait.held(runtime), states, objects, attack);
         }
     }
 
-    async fn drain_auto_attacks_at_time(&self, now: Option<SemanticTimeMicros>) {
+    async fn drain_auto_attacks_at_time(
+        &self,
+        now: Option<SemanticTimeMicros>,
+        caller: SwingCaller,
+    ) {
         let mut starved = false;
-        Box::pin(self.auto_attack_turn(now, &mut starved)).await;
+        Box::pin(self.auto_attack_turn(now, caller, &mut starved)).await;
         if starved {
             // The combat tick runs in a player's connection, which answers nothing meanwhile.
             // The scope's owner waits for the write connection instead of this pass.
@@ -317,7 +361,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return;
                 }
                 let mut starved = false;
-                self.auto_attack_turn(now, &mut starved).await;
+                self.auto_attack_turn(now, SwingCaller::Starved, &mut starved)
+                    .await;
                 if !starved {
                     return;
                 }
@@ -328,7 +373,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// One pass. `starved` tells that a due swing was not made because the write connection was
     /// busy; that swing kept its clock, its ordinal and its ammunition.
-    async fn auto_attack_turn(&self, now: Option<SemanticTimeMicros>, starved: &mut bool) {
+    async fn auto_attack_turn(
+        &self,
+        now: Option<SemanticTimeMicros>,
+        caller: SwingCaller,
+        starved: &mut bool,
+    ) {
         // In a hold nobody hits. A due swing keeps its clock and is made once after it.
         if self.stands_still() {
             return;
@@ -338,14 +388,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let interval = constants.attack_interval_micros();
         // An exit before the attackers are visited leaves every due swing. It names its step.
-        let mut pass = {
-            let attack = self.states.attack.lock().await;
-            swing_skip::DueSwing::of_pass(
+        let (rows, mut pass) = {
+            let mut attack = self.states.attack.lock().await;
+            let claimed_at = now.unwrap_or_else(|| self.owner_now());
+            let Some(rows) = attack.entries.claim(caller, claimed_at, interval) else {
+                return;
+            };
+            let pass = swing_skip::DueSwing::of_pass(
                 &attack.skips,
-                &attack.entries,
-                now.unwrap_or_else(|| self.owner_now()),
+                rows.swinging(&attack.entries),
+                claimed_at,
                 interval,
-            )
+            );
+            (rows, pass)
         };
         pass.at("pass_room");
         let Some(room) = self.rooms().gate_auto_attack() else {
@@ -364,9 +419,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let cloak_target = {
             let runtime = self.runtime.lock().await;
             let attack = self.states.attack.lock().await;
-            attack
-                .entries
-                .iter()
+            rows.swinging(&attack.entries)
+                .into_iter()
                 .filter_map(|entry| entry.state.target())
                 .any(|target| {
                     runtime
@@ -395,7 +449,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     add(hit.target);
                 }
             }
-            for entry in &attack.entries {
+            for entry in rows.swinging(&attack.entries) {
                 for target in swing_candidate_targets(
                     entry,
                     &runtime,
@@ -428,7 +482,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let (runtime, states, _objects, attack) = self.lock_attack_owners().await;
             let mut lineages = BTreeMap::new();
             let mut observations = Vec::new();
-            for entry in &attack.entries {
+            for entry in rows.swinging(&attack.entries) {
                 if let Some(target_lineage) =
                     soul_war_swing_source(entry, &runtime, content, candidate_now, constants)
                     && let Some(observation) = observe_current_visible_actor_for_source_read(
@@ -508,13 +562,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return;
         }
-        let sessions = self
-            .states
-            .attack
-            .lock()
-            .await
-            .entries
-            .iter()
+        let sessions = rows
+            .swinging(&self.states.attack.lock().await.entries)
+            .into_iter()
             // No swing without a loaded weapon: such an attacker needs no talisman yet, and
             // looking for one costs every pass a read attempt and two Channel locks.
             .filter(|entry| entry.state.target().is_some() && entry.weapon.is_some())
@@ -540,7 +590,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let attack = self.states.attack.lock().await;
             let digest = runtime.content_pin().server_artifact_digest();
             let mut required = false;
-            for entry in &attack.entries {
+            for entry in rows.swinging(&attack.entries) {
                 // Missing metadata belongs to this entry; the real pass below
                 // retries it without starving unrelated attackers.
                 if let Ok(targets) = native_health_swing_targets(
@@ -569,7 +619,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
-        attack.prune(&runtime);
+        if rows.housekeeping {
+            attack.prune(&runtime);
+        }
         let root = GameplayDecisionRoot::from_bytes(digest);
         let mut trained = TrainingDue::new();
         let mut stalled_pvp = Vec::new();
@@ -598,11 +650,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         attack.kills.bind_kill_notices(&self.states.server_messages);
-        let attackers: Vec<_> = attack
-            .entries
-            .iter()
-            .map(|e| (e.actor, e.session))
-            .collect();
+        let attackers = rows.visited(&attack.entries);
         let mut activity_cells: Vec<_> = attack
             .entries
             .iter()
@@ -627,7 +675,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let copies = &self.states.owner_copies;
         pass.settled();
         let skips = Arc::clone(&attack.skips);
-        skips.keep(&attackers);
+        if rows.housekeeping {
+            skips.keep(&attackers);
+        }
         for (actor, session) in attackers {
             let Some(index) = attack.index(actor, session) else {
                 continue;
@@ -661,6 +711,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             entry.settle_held_target(&runtime, room, now);
             if entry.state.target().is_none() {
                 due.settled();
+            }
+            // Housekeeping looks at every entry; a swing that came due since the claim belongs
+            // to the next tick, which reads its facts first.
+            if !rows.may_swing(entry) {
+                due.waits();
+                continue;
             }
             due.at("soul_war_source");
             // An unavailable source read defers only its own attacker.
@@ -1184,6 +1240,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     entry.state = state_after;
                     entry.next_ordinal = ordinal_after;
                 }
+                if self.charged_weapon_may_move(session) {
+                    due.at("weapon_in_command");
+                    if let Some(index) = attack.index(actor, session) {
+                        let entry = &mut attack.entries[index];
+                        entry.state = state_before;
+                        entry.next_ordinal = ordinal_before;
+                    }
+                    continue;
+                }
                 ranged::ShotImpact::Ordinary
             };
             let Some(index) = attack.index(actor, session) else {
@@ -1576,6 +1641,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     due.settled();
                     pending_pvp.push_back(PvpSwing {
                         primary,
+                        companion: None,
                         target_session,
                         leech: (has_area && (offence.life_leech != 0 || offence.mana_leech != 0))
                             .then_some(crate::spell::delayed_execution::SpellLeechTarget {
@@ -1712,6 +1778,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 if selected.weapon.ranged.is_none() && !split_melee && physical_immune {
                     due.settled();
+                    self.spend_weapon_charge(entry.session);
                     continue;
                 }
                 if let Some(ranged) = &selected.weapon.ranged
@@ -1775,6 +1842,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
                 if physical_immune && secondary_immune {
                     due.settled();
+                    self.spend_weapon_charge(entry.session);
                     if train {
                         train_swing(
                             &mut states,
@@ -1947,6 +2015,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let landed = final_parts[0].saturating_add(final_parts[1]);
                 if landed <= 0 {
                     due.settled();
+                    if selected.weapon.ranged.is_none() {
+                        self.spend_weapon_charge(entry.session);
+                    }
                     if train {
                         train_swing(
                             &mut states,
@@ -2054,6 +2125,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 due.settled();
+                if selected.weapon.ranged.is_none() {
+                    self.spend_weapon_charge(entry.session);
+                }
                 if result.committed_health_loss().is_some() {
                     states.apply_received_damage_reflection(
                         &runtime,
@@ -2395,7 +2469,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         };
                         let origin = snapshot.position;
                         let neighbours: Vec<_> = runtime
-                            .visible_entities()
+                            .visible_entities_near(origin, 1)
                             .creatures
                             .into_iter()
                             .filter_map(|creature| {
@@ -2609,6 +2683,79 @@ fn battle_instinct_for_actor(
 }
 
 impl ChannelAttackStates {
+    /// Queues one hit of `master`'s creature on `target`, the player the master attacks. It is a
+    /// hit of the master in every way but its strength: the queue reads the master's right to hit
+    /// that player just before the hit, and the damage, the skull and the frag are the master's.
+    /// It takes the master's next swing ordinal, for a victim accepts one attacker's hits in order.
+    pub(in crate::gameplay_transport) fn queue_companion_hit(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        blow: &creature_blow::CreatureBlow,
+        (master, session): (ExactActorRef, GameSessionId),
+        target: ExactActorRef,
+    ) -> Option<()> {
+        // The conditions of a companion have no owner on players.
+        if blow.only_conditions() {
+            return None;
+        }
+        let think = CompanionHit {
+            creature: blow.attacker,
+            think: blow.sequence,
+            spell: blow.spell,
+        };
+        // A creature whose last hits still wait for their read hits nobody meanwhile.
+        if self.pending_pvp.iter().any(|hit| {
+            hit.companion.is_some_and(|queued| {
+                queued.creature == think.creature && queued.think != think.think
+            })
+        }) {
+            return None;
+        }
+        let index = self.index(master, session)?;
+        let (_, lineage) = self.entries[index]
+            .state
+            .held_target_lineage()
+            .filter(|(held, _)| *held == target)?;
+        let target_session = runtime.present_player_lease(target).ok()?.0;
+        let lease = runtime.bound_attacker_lease(master, session).ok()?;
+        self.pending_pvp.try_reserve(1).ok()?;
+        let ordinal = self.entries[index].next_ordinal;
+        // The last ordinal of the lineage is left to the master's own swing, which ends it.
+        self.entries[index].next_ordinal = ordinal.checked_add(1)?;
+        self.pending_pvp.push_back(PvpSwing {
+            primary: target,
+            companion: Some(think),
+            target_session,
+            leech: None,
+            actor: master,
+            session,
+            extension: true,
+            train: false,
+            target,
+            lineage,
+            ordinal,
+            components: (
+                i64::from(blow.damage),
+                0,
+                crate::content::ProjectV2RangedElement::Physical,
+            ),
+            outgoing_percent: 100,
+            modifiers: HitModifiers::default(),
+            committed_impact: None,
+            effect: None,
+            revision: "formula:creature-melee",
+            weapon: WeaponFacts {
+                weapon: SwingWeapon::Fists,
+                item_key: None,
+                ranged: None,
+                content_digest: runtime.content_pin().server_artifact_digest(),
+            },
+            attacker: lease.character_id(),
+            generation: lease.generation(),
+        });
+        Some(())
+    }
+
     pub(in crate::gameplay_transport) fn reconcile_pvp_impact(
         &mut self,
         command: CommandRef,
@@ -2780,6 +2927,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 (hit.target, block, now),
                                 trained,
                             );
+                            self.spend_pvp_charge(&hit);
                             finish_pvp_swing(
                                 &mut states,
                                 &runtime,
@@ -2849,6 +2997,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (hit.target, block, now),
                 trained,
             );
+            self.spend_pvp_charge(hit);
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
             return PvpLanding::Done(true);
         }
@@ -2871,10 +3020,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return PvpLanding::Done(true);
         }
-        if hit.weapon.ranged.is_none()
-            && !target_facts(runtime, room, hit.actor, hit.session, hit.target, now)
-                .is_ok_and(|facts| facts.same_floor && facts.distance <= 1)
-        {
+        let reaches = match hit.companion {
+            Some(companion) => companion_reaches(runtime, room, companion, hit),
+            None => {
+                hit.weapon.ranged.is_some()
+                    || target_facts(runtime, room, hit.actor, hit.session, hit.target, now)
+                        .is_ok_and(|facts| facts.same_floor && facts.distance <= 1)
+            }
+        };
+        if !reaches {
             // No ammunition or mana was paid. Preserve the target for a later swing.
             return PvpLanding::Done(true);
         }
@@ -2899,11 +3053,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(_) => return PvpLanding::Done(false),
         };
-        let Some(components) = pvp_swing_components(
-            hit.components,
-            target_protection.black,
-            hit.outgoing_percent,
-        ) else {
+        // Crystal combat.cpp:790-803 halves the damage of an attacking player; a summon's stays.
+        let components = if hit.companion.is_some() {
+            Some(hit.components)
+        } else {
+            pvp_swing_components(
+                hit.components,
+                target_protection.black,
+                hit.outgoing_percent,
+            )
+        };
+        let Some(components) = components else {
             return PvpLanding::Done(true);
         };
         let Some(occurrence) =
@@ -2924,6 +3084,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                 })
         {
+            self.spend_pvp_charge(hit);
             finish_pvp_swing(states, runtime, content, hit, 0, now, trained);
             return PvpLanding::Done(true);
         }
@@ -2940,7 +3101,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         });
         let (physical_raw, secondary_raw, converted_element) = components;
         // The physical primary meets a block even on a pure elemental swing.
-        let block = if hit.weapon.ranged.is_some() {
+        let spell = hit.companion.and_then(|companion| companion.spell);
+        let block = if hit.weapon.ranged.is_some() || spell.is_some() {
             None
         } else {
             attack.preview_pvp_block(runtime, states, hit.target, target_session, now)
@@ -2969,11 +3131,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     armor,
                 )
             };
-            reduce(physical_raw, defence, 0).and_then(|damage| {
-                player_melee_after_defence(damage, protection, |protected| {
-                    reduce(protected, None, armor)
+            // A spell of the attacker's creature meets the armour only where it says so.
+            let physical = spell.is_none_or(|spell| {
+                spell.kind == Some(crate::player_lethal::PlayerHitKind::Physical)
+            });
+            if !physical {
+                Some(physical_raw)
+            } else if spell.is_some_and(|spell| !spell.armor) {
+                player_melee_after_defence(physical_raw, protection, Some)
+            } else {
+                reduce(physical_raw, defence, 0).and_then(|damage| {
+                    player_melee_after_defence(damage, protection, |protected| {
+                        reduce(protected, None, armor)
+                    })
                 })
-            })
+            }
         }) else {
             return PvpLanding::Done(true);
         };
@@ -2999,7 +3171,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return PvpLanding::Done(true);
             };
             crate::spell::cast::WheelAttackComponents {
-                primary: (primary, crate::player_lethal::PlayerHitKind::Physical),
+                primary: (
+                    primary,
+                    spell
+                        .and_then(|spell| spell.kind)
+                        .unwrap_or(crate::player_lethal::PlayerHitKind::Physical),
+                ),
                 secondary: (
                     u32::try_from(secondary_raw).unwrap_or(0),
                     match converted_element {
@@ -3072,23 +3249,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             u32::try_from(magnitude).ok()
         };
-        let Some(damage) = crate::spell::cast::PreparedWheelAttackHit::prepare(
-            runtime,
-            crate::spell::cast::WheelAttackActor {
-                actor: hit.actor,
-                session: hit.session,
-                state: attacker,
-            },
-            crate::spell::cast::WheelAttackActor {
-                actor: hit.target,
-                session: target_session,
-                state: target,
-            },
-            parts,
-            perfect_damage,
-            now.get(),
-            &mut after_equipment,
-        ) else {
+        let source = crate::spell::cast::WheelAttackActor {
+            actor: hit.actor,
+            session: hit.session,
+            state: attacker,
+        };
+        let struck = crate::spell::cast::WheelAttackActor {
+            actor: hit.target,
+            session: target_session,
+            state: target,
+        };
+        let damage = if hit.companion.is_some() {
+            crate::spell::cast::PreparedWheelAttackHit::prepare_companion(
+                runtime,
+                source,
+                struck,
+                parts,
+                now.get(),
+                &mut after_equipment,
+            )
+        } else {
+            crate::spell::cast::PreparedWheelAttackHit::prepare(
+                runtime,
+                source,
+                struck,
+                parts,
+                perfect_damage,
+                now.get(),
+                &mut after_equipment,
+            )
+        };
+        let Some(damage) = damage else {
             return PvpLanding::Done(true);
         };
         let magnitude = i64::from(damage.magnitude());
@@ -3101,6 +3292,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (hit.target, block, now),
                 trained,
             );
+            self.spend_pvp_charge(hit);
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
             return PvpLanding::Done(true);
         }
@@ -3175,6 +3367,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// A committed PvP swing shows the HP it took to the attacker and the struck player,
     /// and its critical or fatal hit effect to every observer of the target tile.
+    /// The weapon of the player pays for its own hit, not for one of its creature.
+    fn spend_pvp_charge(&self, hit: &PvpSwing) {
+        if hit.companion.is_none() && hit.weapon.ranged.is_none() {
+            self.spend_weapon_charge(hit.session);
+        }
+    }
+
     fn emit_pvp_swing_visuals(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -3197,7 +3396,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 hit.actor,
                 hit.target,
                 applied,
-                swing_element(&hit.weapon),
+                hit_element(hit),
                 perfect_shot,
             )
         {
@@ -3211,6 +3410,64 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             map.facts.emit_creature_visual(runtime, cue);
         }
+    }
+}
+
+/// Whether the attacker's creature may still hit `hit`'s target: it is the attacker's, stands
+/// within its reach of the target and outside a protection zone.
+fn companion_reaches(
+    runtime: &ChannelRuntimeV1,
+    room: &QualifiedNativeEntryRoom,
+    companion: CompanionHit,
+    hit: &PvpSwing,
+) -> bool {
+    let owned = runtime
+        .companion_snapshot(companion.creature)
+        .is_ok_and(|snapshot| {
+            snapshot
+                .state
+                .master
+                .is_some_and(|master| (master.actor, master.session) == (hit.actor, hit.session))
+        });
+    let (Ok(from), Ok(to)) = (
+        runtime.read_actor_position(companion.creature),
+        runtime.read_actor_position(hit.target),
+    ) else {
+        return false;
+    };
+    let same_place = from.context() == to.context();
+    let (from, to) = (from.position(), to.position());
+    owned
+        && same_place
+        && from.floor == to.floor
+        && companion_range(companion.spell, from, to)
+        && in_protection_zone(room, from) == Some(false)
+}
+
+/// Whether `from` and `to` on one floor are within a melee hit or within `spell`'s range.
+fn companion_range(
+    spell: Option<creature_blow::SpellBlow>,
+    from: MovementLocalPosition,
+    to: MovementLocalPosition,
+) -> bool {
+    let within = match spell {
+        None => 1,
+        Some(spell) if spell.range == 0 => {
+            return crate::ai_think::companion::companion_sees(from, to);
+        }
+        Some(spell) => u32::from(spell.range),
+    };
+    from.x.abs_diff(to.x).max(from.y.abs_diff(to.y)) <= within
+}
+
+fn hit_element(hit: &PvpSwing) -> oteryn_protocol_oteryn::damage_element::DamageElement {
+    match hit
+        .companion
+        .and_then(|companion| companion.spell)
+        .and_then(|spell| spell.kind)
+    {
+        Some(kind) => crate::gameplay_transport::analyser::element(kind),
+        None => swing_element(&hit.weapon),
     }
 }
 

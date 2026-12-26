@@ -15,7 +15,7 @@ const EXPECTED: [(&str, i64); 5] = [
 
 /// Half-second rounds of one opponent's fight.
 const MINIMUM_ROUNDS: usize = 26;
-const MAXIMUM_ROUNDS: usize = 120;
+const MAXIMUM_ROUNDS: usize = 240;
 
 pub(super) fn assert_wave(
     runtime: &ChannelRuntimeV1,
@@ -169,10 +169,20 @@ pub(super) async fn assert_combat(
             DromeCreatureRole::Scissorion => 1,
         };
         for round in 0..MAXIMUM_ROUNDS {
-            // A beam is due once in eight seconds and is not cast while the opponent
-            // stands diagonally to the player. Its steps follow the content digest,
-            // so the fight goes on until every authored spell had its turn.
-            if round >= MINIMUM_ROUNDS {
+            // A beam misses while the opponent stands diagonally to the player, and so
+            // does the plus-shaped field-clearing area. Its steps follow the content
+            // digest, so the fight goes on until every authored effect had its turn.
+            let effects_seen = match role {
+                DromeCreatureRole::Domestikion => {
+                    round >= MINIMUM_ROUNDS
+                        && mana_drain
+                        && wall_state(&harness.pool).await? == RETIRED_WALL
+                }
+                DromeCreatureRole::Murmillion => paralyze,
+                DromeCreatureRole::Scissorion => invisible && revealed_by_attack,
+                DromeCreatureRole::Hoodinion | DromeCreatureRole::Mearidion => true,
+            };
+            if round >= MINIMUM_ROUNDS && damage && effects_seen {
                 let states = owner.states.spell_states.lock().await;
                 let every_spell_was_cast = (1..=spells).all(|entry| {
                     if (role, entry) == (DromeCreatureRole::Hoodinion, 2) {
@@ -273,22 +283,9 @@ pub(super) async fn assert_combat(
         }
         if role == DromeCreatureRole::Domestikion {
             assert!(mana_drain, "Domestikion drained no mana");
-            let state: (i16, i64, i64, bool, i64) = sqlx::query_as(
-                "SELECT i.lifecycle,i.quantity,i.state_revision::bigint,
-                    EXISTS (SELECT 1 FROM game_item_ground_locations g
-                        WHERE g.item_instance_id=i.item_instance_id),
-                    (SELECT count(*) FROM game_spell_item_receipts r
-                     JOIN game_spell_item_lines l USING(transaction_id)
-                     WHERE r.spell_production_key='oteryn:ability.creature.domestikion.clear-fields'
-                       AND l.operation_kind=2 AND l.item_instance_id=i.item_instance_id)
-                 FROM game_item_instances i WHERE i.item_instance_id=$1::text::uuid",
-            )
-            .bind(WALL)
-            .fetch_one(&harness.pool)
-            .await?;
             assert_eq!(
-                state,
-                (2, 0, 2, false, 1),
+                wall_state(&harness.pool).await?,
+                RETIRED_WALL,
                 "the native field-clearing cast did not retire its wall"
             );
         }
@@ -313,6 +310,26 @@ pub(super) async fn assert_combat(
 }
 
 const WALL: &str = "00000000-0000-7000-8000-00000000d20e";
+
+/// Lifecycle, quantity, revision, still on the ground, field-clearing receipts.
+type WallState = (i16, i64, i64, bool, i64);
+const RETIRED_WALL: WallState = (2, 0, 2, false, 1);
+
+async fn wall_state(pool: &sqlx::PgPool) -> Result<WallState, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT i.lifecycle,i.quantity,i.state_revision::bigint,
+            EXISTS (SELECT 1 FROM game_item_ground_locations g
+                WHERE g.item_instance_id=i.item_instance_id),
+            (SELECT count(*) FROM game_spell_item_receipts r
+             JOIN game_spell_item_lines l USING(transaction_id)
+             WHERE r.spell_production_key='oteryn:ability.creature.domestikion.clear-fields'
+               AND l.operation_kind=2 AND l.item_instance_id=i.item_instance_id)
+         FROM game_item_instances i WHERE i.item_instance_id=$1::text::uuid",
+    )
+    .bind(WALL)
+    .fetch_one(pool)
+    .await
+}
 
 async fn seed_magic_wall(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,

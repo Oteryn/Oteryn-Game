@@ -239,12 +239,11 @@ pub(super) async fn exercise(
             .fetch_one(&mut *tx)
             .await?;
         let blocked_query = if case == 117 {
-            let world = id(42).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-            sqlx::query("SELECT pg_advisory_xact_lock(45,hashtext($1))")
-                .bind(world)
+            // The party look takes no advisory lock, so the case holds the roster itself.
+            sqlx::query("LOCK TABLE game_party_members IN ACCESS EXCLUSIVE MODE")
                 .execute(&mut *tx)
                 .await?;
-            "%pg_advisory_xact_lock(45,%"
+            "%FROM game_party_members%"
         } else if case == 120 {
             sqlx::query("LOCK TABLE game_character_bestiary_progress IN ACCESS EXCLUSIVE MODE")
                 .execute(&mut *tx)

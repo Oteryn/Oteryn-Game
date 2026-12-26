@@ -1,9 +1,12 @@
 //! Writer passes of the publishers that feed Platform from durable outboxes.
 use super::{
     DB_PASS_DEADLINE, DIAGNOSTIC_PROCESS, DurabilityError, DurabilityRoot, IssuedSemanticPass,
+    read_pool::answer_look,
 };
+use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::durability::{CheckoutOutcome, SqlxFailureClass};
-use std::{future::Future, panic::Location, time::Duration};
+use sqlx::{Postgres, Transaction};
+use std::{future::Future, panic::Location, pin::Pin, time::Duration};
 use tokio::time::Instant;
 
 /// How long a publisher waits for its turn on a busy holder.
@@ -40,6 +43,33 @@ impl DurabilityRoot {
                     error => error,
                 })
         })
+    }
+
+    /// What a publisher step reads: a look, or on a root without read connections the pass of
+    /// [`Self::issue_publisher_pass`], so a busy node does not stop the feed.
+    pub(in crate::durability) async fn run_publisher_look<T, F>(
+        &self,
+        recovery: CharacterRecoveryFenceV1,
+        look: F,
+    ) -> Result<T, DurabilityError>
+    where
+        T: Send + 'static,
+        F: for<'t> FnOnce(
+                &'t mut Transaction<'_, Postgres>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+            + Send
+            + 'static,
+    {
+        if self.has_read_connections() {
+            return self.run_look_in_turn(recovery, look).await;
+        }
+        self.issue_publisher_pass()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(answer_look(holder, deadline, Some(recovery), look))
+            })
+            .await
     }
 }
 

@@ -1,0 +1,517 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/ferumbras-ascension/colour-draw-1",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33451,
+          "y": 32779,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 33451,
+            "y": 32779,
+            "floor": -11
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "lever": [
+        9125,
+        9126
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
+          "minimum": -1,
+          "maximum": 0,
+          "set": -1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/color_lever",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:1-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:366-369"
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 1,
+          "of": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33451,
+            "y": 32779,
+            "floor": -11
+          },
+          "effect": 167
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You choose the colour of decay."
+    },
+    {
+      "key": "oteryn:quest-callback/ferumbras-ascension/colour-draw-2",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33451,
+          "y": 32779,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 33451,
+            "y": 32779,
+            "floor": -11
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "lever": [
+        9125,
+        9126
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
+          "minimum": -1,
+          "maximum": 0,
+          "set": -1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/color_lever",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:1-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:366-369"
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 2,
+          "to": 2,
+          "of": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33451,
+            "y": 32779,
+            "floor": -11
+          },
+          "effect": 168
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You choose the colour of decay."
+    },
+    {
+      "key": "oteryn:quest-callback/ferumbras-ascension/colour-draw-3",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33451,
+          "y": 32779,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 33451,
+            "y": 32779,
+            "floor": -11
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "lever": [
+        9125,
+        9126
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
+          "minimum": -1,
+          "maximum": 0,
+          "set": -1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/color_lever",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:1-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:366-369"
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 3,
+          "to": 3,
+          "of": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33451,
+            "y": 32779,
+            "floor": -11
+          },
+          "effect": 169
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You choose the colour of decay."
+    },
+    {
+      "key": "oteryn:quest-callback/ferumbras-ascension/colour-draw-4",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33451,
+          "y": 32779,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 33451,
+            "y": 32779,
+            "floor": -11
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "lever": [
+        9125,
+        9126
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
+          "minimum": -1,
+          "maximum": 0,
+          "set": -1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/color_lever",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:1-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:366-369"
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 4,
+          "to": 4,
+          "of": 4
+        },
+        "magic": {
+          "position": {
+            "x": 33451,
+            "y": 32779,
+            "floor": -11
+          },
+          "effect": 170
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You choose the colour of decay."
+    },
+    {
+      "key": "oteryn:quest-callback/ferumbras-ascension/colour-select-1",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33448,
+          "y": 32804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33448,
+            "y": 32804,
+            "floor": -10
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "lever": [
+        9125,
+        9126
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/color_lever",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:1-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:371-374",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33448,
+            "y": 32804,
+            "floor": -10
+          },
+          "effect": 3
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You select the correct colour."
+    },
+    {
+      "key": "oteryn:quest-callback/ferumbras-ascension/colour-select-3",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33450,
+          "y": 32804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33450,
+            "y": 32804,
+            "floor": -10
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "lever": [
+        9125,
+        9126
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/color_lever",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:1-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:376-379",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33450,
+            "y": 32804,
+            "floor": -10
+          },
+          "effect": 3
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You select the correct colour."
+    },
+    {
+      "key": "oteryn:quest-callback/ferumbras-ascension/colour-select-4",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33452,
+          "y": 32804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33452,
+            "y": 32804,
+            "floor": -10
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "lever": [
+        9125,
+        9126
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/color_lever",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:1-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:381-384",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33452,
+            "y": 32804,
+            "floor": -10
+          },
+          "effect": 3
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You select the correct colour."
+    },
+    {
+      "key": "oteryn:quest-callback/ferumbras-ascension/colour-select-2",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33454,
+          "y": 32804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33454,
+            "y": 32804,
+            "floor": -10
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "lever": [
+        9125,
+        9126
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/color_lever",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:1-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:386-389",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33454,
+            "y": 32804,
+            "floor": -10
+          },
+          "effect": 3
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You select the correct colour."
+    }
+  ]
+}

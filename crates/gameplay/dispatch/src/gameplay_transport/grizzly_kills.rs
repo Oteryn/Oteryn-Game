@@ -779,10 +779,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return None;
                     }
                     let actor = runtime
-                        .positioned_actor_census()
+                        .positioned_player_census()
                         .ok()?
                         .into_iter()
-                        .find(|(_, _, observed)| *observed == Some(session))?
+                        .find(|(_, _, observed)| *observed == session)?
                         .0;
                     let lease = runtime.bound_attacker_lease(actor, session).ok()?;
                     let hit_snapshot = self.quest_catalogue.as_ref().and_then(|catalogue| {
@@ -1439,6 +1439,7 @@ mod encounter_credit_tests {
                     character: CharacterId::decode(&p.character)
                         .map_err(|_| CarrierError::PlanConflict)?,
                     total: (i as u64 + 1) * 10,
+                    summon: 0,
                     lease_generation: Some(p.lease_generation),
                     session: Some(p.session),
                     last_damage_at_ms: Some(1),

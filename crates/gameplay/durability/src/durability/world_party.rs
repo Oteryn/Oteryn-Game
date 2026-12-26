@@ -193,11 +193,10 @@ async fn read_world_party_views(
         return Err(reject("party refresh scope binding"));
     }
     let census = runtime
-        .positioned_actor_census()
+        .positioned_player_census()
         .map_err(|_| reject("party refresh census"))?;
     let mut characters = std::collections::BTreeSet::new();
     for (actor, _, session) in census {
-        let Some(session) = session else { continue };
         let character = super::admission_journal::party_target_binding::current_colocated_party_character_for_scope_in_transaction(
             tx, root, scope, runtime, actor, session).await?;
         let Some(character) = character else {
@@ -318,12 +317,79 @@ pub(super) async fn observe_world_party_batch(
     Ok(snapshots.into_values().collect())
 }
 
+macro_rules! root_world_sql {
+    () => {
+        "SELECT uuid_send(world_id) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid"
+    };
+}
+
+macro_rules! membership_sql {
+    () => {
+        "SELECT p.party_id::text,p.revision::text,p.leader_character_id::text,p.shared_xp_enabled FROM game_party_members m JOIN game_parties p USING(party_id) WHERE m.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid"
+    };
+}
+
+macro_rules! members_sql {
+    () => {
+        "SELECT m.character_id::text,m.seq::text,m.presence_revision::text,m.presence_state,m.presence_channel_id::text FROM game_party_members m WHERE party_id=encode($1,'hex')::uuid ORDER BY m.seq"
+    };
+}
+
+/// The reads of [`party_snapshot`], with or without their row locks.
+struct PartyStatements {
+    root_world: &'static str,
+    membership: &'static str,
+    members: &'static str,
+}
+
 pub(super) async fn observe_world_party(
     tx: &mut Transaction<'_, Postgres>,
     world: [u8; 16],
     character: [u8; 16],
 ) -> Result<PartySnapshot> {
-    let actual:Option<Vec<u8>>=sqlx::query_scalar("SELECT uuid_send(world_id) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR SHARE").bind(character.as_slice()).fetch_optional(&mut **tx).await?;
+    // The Character stays in this World until the caller's writes commit.
+    party_snapshot(
+        tx,
+        world,
+        character,
+        PartyStatements {
+            root_world: concat!(root_world_sql!(), " FOR SHARE"),
+            membership: concat!(membership_sql!(), " FOR SHARE OF p,m"),
+            members: concat!(members_sql!(), " FOR SHARE"),
+        },
+    )
+    .await
+}
+
+/// The same projection from the one snapshot of a look, which locks nothing.
+pub(super) async fn look_at_world_party(
+    tx: &mut Transaction<'_, Postgres>,
+    world: [u8; 16],
+    character: [u8; 16],
+) -> Result<PartySnapshot> {
+    party_snapshot(
+        tx,
+        world,
+        character,
+        PartyStatements {
+            root_world: root_world_sql!(),
+            membership: membership_sql!(),
+            members: members_sql!(),
+        },
+    )
+    .await
+}
+
+async fn party_snapshot(
+    tx: &mut Transaction<'_, Postgres>,
+    world: [u8; 16],
+    character: [u8; 16],
+    statements: PartyStatements,
+) -> Result<PartySnapshot> {
+    let actual: Option<Vec<u8>> = sqlx::query_scalar(statements.root_world)
+        .bind(character.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     if actual.as_deref() != Some(world.as_slice()) {
         return Err(reject("party Character world"));
     }
@@ -331,8 +397,11 @@ pub(super) async fn observe_world_party(
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000000)::bigint")
             .fetch_one(&mut **tx)
             .await?;
-    let row=sqlx::query("SELECT p.party_id::text,p.revision::text,p.leader_character_id::text,p.shared_xp_enabled FROM game_party_members m JOIN game_parties p USING(party_id) WHERE m.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid FOR SHARE OF p,m")
-  .bind(character.as_slice()).bind(world.as_slice()).fetch_optional(&mut **tx).await?;
+    let row = sqlx::query(statements.membership)
+        .bind(character.as_slice())
+        .bind(world.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     let Some(row) = row else {
         return Ok(PartySnapshot {
             world,
@@ -346,8 +415,10 @@ pub(super) async fn observe_world_party(
         });
     };
     let party = uuid(row.try_get("party_id")?)?;
-    let rows=sqlx::query("SELECT m.character_id::text,m.seq::text,m.presence_revision::text,m.presence_state,m.presence_channel_id::text FROM game_party_members m WHERE party_id=encode($1,'hex')::uuid ORDER BY m.seq FOR SHARE")
-  .bind(party.as_slice()).fetch_all(&mut **tx).await?;
+    let rows = sqlx::query(statements.members)
+        .bind(party.as_slice())
+        .fetch_all(&mut **tx)
+        .await?;
     if rows.len() > 50 {
         return Err(reject("party size50"));
     }
@@ -664,7 +735,13 @@ async fn apply_world_party_command_inner(
                         let seq:String=sqlx::query_scalar("UPDATE game_parties SET next_seq=next_seq+1,revision=revision+1 WHERE party_id=encode($1,'hex')::uuid RETURNING (next_seq-1)::text").bind(id.as_slice()).fetch_one(&mut **tx).await?;
                         sqlx::query("INSERT INTO game_party_invitations(party_id,invitee,seq,expires_at) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,clock_timestamp()+interval '300 seconds') ON CONFLICT(party_id,invitee) DO UPDATE SET expires_at=clock_timestamp()+interval '300 seconds'")
        .bind(id.as_slice()).bind(target.as_slice()).bind(seq).execute(&mut **tx).await?;
-                        notices::enqueue(tx, id, target, oteryn_protocol_oteryn::party::PartyMembershipChange::Invited).await?;
+                        notices::enqueue(
+                            tx,
+                            id,
+                            target,
+                            oteryn_protocol_oteryn::party::PartyMembershipChange::Invited,
+                        )
+                        .await?;
                     }
                 }
             }
@@ -695,7 +772,13 @@ async fn apply_world_party_command_inner(
                         sqlx::query("INSERT INTO game_party_members(character_id,party_id,seq,presence_state,presence_channel_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4,CASE WHEN $5::bytea IS NULL THEN NULL ELSE encode($5,'hex')::uuid END)").bind(character.as_slice()).bind(requested.as_slice()).bind(r.try_get::<String,_>("seq")?).bind(presence).bind(presence_channel).execute(&mut **tx).await?;
                         sqlx::query("DELETE FROM game_party_invitations WHERE party_id=encode($2,'hex')::uuid AND invitee=encode($1,'hex')::uuid").bind(character.as_slice()).bind(requested.as_slice()).execute(&mut **tx).await?;
                         sqlx::query("UPDATE game_parties SET revision=revision+1 WHERE party_id=encode($1,'hex')::uuid").bind(requested.as_slice()).execute(&mut **tx).await?;
-                        notices::enqueue(tx, requested, character, oteryn_protocol_oteryn::party::PartyMembershipChange::Joined).await?;
+                        notices::enqueue(
+                            tx,
+                            requested,
+                            character,
+                            oteryn_protocol_oteryn::party::PartyMembershipChange::Joined,
+                        )
+                        .await?;
                     }
                 } else {
                     disposition = "NOT_INVITED"
@@ -926,13 +1009,19 @@ async fn remove_member_with_succession(
     party: [u8; 16],
     character: [u8; 16],
 ) -> Result<()> {
-    sqlx::query("SELECT game_party_remove_with_succession(encode($1,'hex')::uuid,encode($2,'hex')::uuid)")
-        .bind(party.as_slice())
-        .bind(character.as_slice())
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query(
+        "SELECT game_party_remove_with_succession(encode($1,'hex')::uuid,encode($2,'hex')::uuid)",
+    )
+    .bind(party.as_slice())
+    .bind(character.as_slice())
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
+/// Whether World `$1` has an expired switch hold or invitation for the pass below, which proves
+/// the row it takes again.
+const EXPIRED_PARTY_ROWS: &str = "SELECT EXISTS(SELECT 1 FROM game_channel_switch_party_holds h JOIN game_party_members m USING(character_id) JOIN game_parties p USING(party_id) WHERE p.world_id=encode($1,'hex')::uuid AND h.held_until_ms<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint AND NOT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.character_id=h.character_id AND s.session_state IN(1,2))) OR EXISTS(SELECT 1 FROM game_parties p JOIN game_party_invitations i USING(party_id) WHERE p.world_id=encode($1,'hex')::uuid AND i.expires_at<=clock_timestamp())";
+
 /// At most100 oldest expired invitations, exactly one party per transaction, after one expired
 /// Channel-switch Party hold (chsw). The current
 /// scoped owner is independently fenced; World serialization prevents cross-Channel races.
@@ -993,6 +1082,10 @@ async fn initial_member_presence(
         _ => Err(reject("stored party channel visibility")),
     }
 }
+
+/// Whether [`refresh_current_member_presence`] would leave Character `$1` of World `$2` in
+/// Channel `$3` as it is stored, or finds it in no party.
+const PRESENCE_IS_STORED: &str = "SELECT NOT EXISTS(SELECT 1 FROM game_party_members m JOIN game_parties p USING(party_id) LEFT JOIN game_character_social_settings s ON s.character_id=m.character_id WHERE m.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid AND (m.absence_observed_at IS NOT NULL OR m.presence_state<>CASE WHEN COALESCE(s.channel_visibility,1)=1 AND $3::bytea IS NOT NULL THEN 1 ELSE 2 END OR uuid_send(m.presence_channel_id) IS DISTINCT FROM CASE WHEN COALESCE(s.channel_visibility,1)=1 THEN $3::bytea END))";
 
 async fn refresh_current_member_presence(
     tx: &mut Transaction<'_, Postgres>,
@@ -1081,6 +1174,13 @@ impl super::DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| reject("party cleanup recovery authority"))?;
+        permit.check_scope(scope)?;
+        if !self
+            .finds_scope_work(record.clone(), node, scope, generation, EXPIRED_PARTY_ROWS)
+            .await?
+        {
+            return Ok(0);
+        }
         let node = node.clone();
         let mut context = permit;
         self.issue_semantic_pass_in_turn()
@@ -1174,24 +1274,19 @@ impl super::DurabilityRoot {
         world: crate::foundation::WorldId,
         character: crate::foundation::CharacterId,
     ) -> Result<PartySnapshot> {
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
-                    let mut snapshots = observe_world_party_batch(
-                        &mut tx,
-                        *world.as_bytes(),
-                        vec![*character.as_bytes()],
-                    )
-                    .await
-                    .map_err(|_| super::DurabilityError::Unavailable)?;
-                    super::db::commit_semantic_read(tx, deadline).await?;
-                    snapshots.pop().ok_or(super::DurabilityError::InvalidStoredState)
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let mut snapshots =
+                    observe_world_party_batch(tx, *world.as_bytes(), vec![*character.as_bytes()])
+                        .await
+                        .map_err(|_| super::DurabilityError::Unavailable)?;
+                snapshots
+                    .pop()
+                    .ok_or(super::DurabilityError::InvalidStoredState)
             })
-            .await
-            .map_err(SpellItemError::from)
+        })
+        .await
+        .map_err(SpellItemError::from)
     }
 
     /// Complete current Channel-census source pass for node refresh/revision checks.
@@ -1253,6 +1348,55 @@ impl super::DurabilityRoot {
             .await
     }
 
+    /// The party of a sampled Character whose stored presence already says what the sample says,
+    /// or `None` when the pass below has something to prove or write.
+    async fn look_at_party_presence(
+        &self,
+        record: crate::character_recovery_fence::CharacterRecoveryFenceV1,
+        node: &super::runtime_scope_assignment::NodeIncarnationProof,
+        presence: &CurrentPartyPresence,
+    ) -> Result<Option<PartySnapshot>> {
+        let sampled = presence.sampled();
+        let node = node.clone();
+        self.run_look_in_turn(record, move |tx| {
+            Box::pin(async move {
+                let scope = sampled.runtime_scope();
+                if !super::character_progression::observe_runtime_scope_fence(
+                    tx,
+                    scope,
+                    sampled.scope_generation(),
+                    &node,
+                )
+                .await?
+                {
+                    return Ok(None);
+                }
+                let Some(character) = sampled.observe_current_character(tx).await? else {
+                    return Ok(None);
+                };
+                let world = *scope.world_id().as_bytes();
+                let channel = scope
+                    .channel_id()
+                    .map(|channel| channel.as_bytes().to_vec());
+                let stored: bool = sqlx::query_scalar(PRESENCE_IS_STORED)
+                    .bind(character.as_slice())
+                    .bind(world.as_slice())
+                    .bind(channel)
+                    .fetch_one(&mut **tx)
+                    .await?;
+                if !stored {
+                    return Ok(None);
+                }
+                look_at_world_party(tx, world, character)
+                    .await
+                    .map(Some)
+                    .map_err(|_| super::DurabilityError::Unavailable)
+            })
+        })
+        .await
+        .map_err(SpellItemError::from)
+    }
+
     /// The caller revalidates the sampled owner before installing the committed view.
     pub async fn refresh_sampled_world_party_presence(
         &self,
@@ -1264,6 +1408,13 @@ impl super::DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| reject("party presence recovery authority"))?;
+        permit.check_scope(presence.binding().runtime_scope())?;
+        if let Some(view) = self
+            .look_at_party_presence(record.clone(), node, presence)
+            .await?
+        {
+            return Ok(view);
+        }
         let node = node.clone();
         let binding = presence.binding();
         let scope = binding.runtime_scope();
@@ -1297,6 +1448,9 @@ impl super::DurabilityRoot {
             .map_err(SpellItemError::from)
     }
 }
+
+/// Whether World `$1` has a member without a session whose row does not say so yet.
+const UNMARKED_OFFLINE_MEMBERS: &str = "SELECT EXISTS(SELECT 1 FROM game_parties p JOIN game_party_members m USING(party_id) WHERE p.world_id=encode($1,'hex')::uuid AND (m.presence_state<>3 OR m.absence_observed_at IS NULL) AND NOT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.character_id=m.character_id AND s.session_state IN(1,2)))";
 
 /// Current session absence is sufficient only to hide remote presence. It is NOT proof
 /// of legal physical absence or cleared combat deadlines and never authorizes removal.
@@ -1338,6 +1492,19 @@ impl super::DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| reject("party offline recovery authority"))?;
+        permit.check_scope(scope)?;
+        if !self
+            .finds_scope_work(
+                record.clone(),
+                node,
+                scope,
+                generation,
+                UNMARKED_OFFLINE_MEMBERS,
+            )
+            .await?
+        {
+            return Ok(0);
+        }
         let node = node.clone();
         let mut context = permit;
         self.issue_semantic_pass_in_turn()

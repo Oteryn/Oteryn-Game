@@ -89,9 +89,7 @@ impl ThresholdHealSource {
                 _ => return Err(E::Source),
             };
         let record = native
-            .creature_profiles()
-            .records
-            .iter()
+            .creature_records(&caster.key)
             .find(|record| record.profile.target == *caster)
             .ok_or(E::Source)?;
         let Data::Creature(creature) = &record.profile.data else {

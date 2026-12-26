@@ -1,14 +1,13 @@
 //! DEADLINE_STATE steps: one pending deadline per exact actor, cancelled on idle/refusal.
+use super::step_lane::DueStep;
 use super::*;
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
-use crate::ai_think::behaviour_profile::CreatureBehaviourProfile;
-use crate::ai_think::targeting::{self, TargetCandidate};
+use crate::ai_think::near_players::NearPlayers;
+use crate::ai_think::targeting::TargetCandidate;
 
-use crate::foundation::owner_timer::{
-    CatchUpPolicy, FamilyPolicy, SemanticTimeMicros, VirtualOwnerClock,
-};
-use crate::movement::monster_map::{MonsterMap, MonsterPushStep};
+use crate::movement::monster_map::{MonsterMap, MonsterPass, MonsterPushStep};
 use crate::movement::pacing::PacingTime;
 
 #[derive(Clone, Copy)]
@@ -44,25 +43,13 @@ impl CreatureAiTable {
         let cadence_now = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now);
         if self.step_timers.is_none() {
             let b = runtime.binding();
-            self.step_timers = OwnerTimerLane::for_generation(
-                b.runtime_scope(),
-                b.scope_generation(),
-                [(
-                    StepFamily,
-                    FamilyPolicy {
-                        max_pending: 1,
-                        catch_up: CatchUpPolicy::DeadlineState,
-                    },
-                )],
-            )
-            .ok();
+            self.step_timers = Some(StepLane::new(b.runtime_scope(), b.scope_generation()));
         }
         let mut timers = self.step_timers.take()?;
-        for entry in self.entries.values_mut() {
-            if entry.motion.due.is_none() {
-                timers.cancel(StepFamily, entry.state.actor);
-            }
+        for actor in self.entries.take_stepless() {
+            timers.cancel(actor);
         }
+        let near = OnceCell::new();
         loop {
             if current_map.is_some_and(|map| map.source_ground_step_pending()) {
                 // The completed movement published its original Item cohort.
@@ -75,32 +62,30 @@ impl CreatureAiTable {
                 self.step_timers = Some(timers);
                 return None;
             };
-            let mut first = true;
             let mut preparation = None;
-            let fired = timers.drain_due_matching(
-                &VirtualOwnerClock::new(SemanticTimeMicros::from_micros(through_us)),
+            let fired = timers.take_due(
                 fence,
+                through_us,
                 |actor| runtime.contains_live_creature(actor),
-                |_, actor| {
-                    if !first
-                        || current.is_some_and(|map| map.deferred.contains(&actor.actor_local_id()))
-                    {
-                        return false;
+                |actor| {
+                    if current.is_some_and(|map| map.deferred.contains(&actor.actor_local_id())) {
+                        return DueStep::Skip;
                     }
-                    first = false;
-                    let Some(map) = current else { return true };
+                    let Some(map) = current else {
+                        return DueStep::Fire;
+                    };
                     if map.resolved.is_some_and(|(ready, _)| ready == actor) {
-                        return true;
+                        return DueStep::Fire;
                     }
                     let Some(entry) = self.entry(actor) else {
-                        return true;
+                        return DueStep::Fire;
                     };
                     let movement = &entry.state.profile.behavior().movement;
-                    let Some((direction, next, near)) = entry.motion.prepared else {
-                        return true;
+                    let Some((direction, next, beside)) = entry.motion.prepared else {
+                        return DueStep::Fire;
                     };
                     let Ok(before) = runtime.read_actor_position(actor) else {
-                        return true;
+                        return DueStep::Fire;
                     };
                     if (!movement.push_items && !movement.push_creatures)
                         || !step_is_current(runtime, &entry.motion, actor, before)
@@ -108,9 +93,10 @@ impl CreatureAiTable {
                         || (matches!(entry.motion.goal, MovementGoal::WalkBack { .. })
                             && walk_back_player_in_view(
                                 runtime,
-                                &entry.state.profile,
-                                before.position(),
+                                &near,
                                 players,
+                                entry.state.profile.is_native(),
+                                before.position(),
                             ))
                         || creature_step_duration(
                             runtime,
@@ -120,19 +106,19 @@ impl CreatureAiTable {
                             cell(next),
                             cadence_now,
                         )
-                        .and_then(|duration| duration.checked_mul(step_cost(direction, near)))
+                        .and_then(|duration| duration.checked_mul(step_cost(direction, beside)))
                         .and_then(|duration| cadence_now.checked_after(duration))
                         .is_none()
                     {
-                        return true;
+                        return DueStep::Fire;
                     }
                     let creatures = movement.push_creatures
                         && runtime.position_occupied_by_other(actor, next) == Ok(true);
                     if !movement.push_items && !creatures {
-                        return true;
+                        return DueStep::Fire;
                     }
                     let Some(due_us) = entry.motion.due else {
-                        return true;
+                        return DueStep::Fire;
                     };
                     preparation = Some(MonsterPushStep {
                         actor,
@@ -143,7 +129,7 @@ impl CreatureAiTable {
                         items: movement.push_items,
                         creatures,
                     });
-                    false
+                    DueStep::Hold
                 },
             );
             if preparation.is_some() {
@@ -152,16 +138,16 @@ impl CreatureAiTable {
                 self.step_timers = Some(timers);
                 return preparation;
             }
-            let Some(timer) = fired.into_iter().next() else {
+            let Some(actor) = fired else {
                 break;
             };
-            let actor = timer.occurrence;
             let Some(entry) = self.entry_mut(actor) else {
                 continue;
             };
+            let pass = entry.state.pass();
             let motion = &mut entry.motion;
             motion.due = None;
-            let Some((step, next, near)) = motion.prepared.take() else {
+            let Some((step, next, beside)) = motion.prepared.take() else {
                 continue;
             };
             let Ok(snapshot) = runtime.read_actor_position(actor) else {
@@ -170,7 +156,18 @@ impl CreatureAiTable {
             };
             if !step_is_current(runtime, motion, actor, snapshot)
                 || current.and_then(|map| map.resolved) == Some((actor, false))
-                || !admits(cells, blocking, current_map, next)
+                || !current_map.map_or_else(
+                    || admits(cells, blocking, None, next),
+                    |map| {
+                        map.admits_monster(
+                            next,
+                            MonsterPass {
+                                push_items: false,
+                                ..pass
+                            },
+                        )
+                    },
+                )
             {
                 motion.stop();
                 continue;
@@ -189,9 +186,10 @@ impl CreatureAiTable {
             if matches!(motion.goal, MovementGoal::WalkBack { .. })
                 && walk_back_player_in_view(
                     runtime,
-                    &entry.state.profile,
-                    snapshot.position(),
+                    &near,
                     players,
+                    entry.state.profile.is_native(),
+                    snapshot.position(),
                 )
             {
                 motion.stop();
@@ -202,7 +200,7 @@ impl CreatureAiTable {
             let duration =
                 creature_step_duration(runtime, actor, source, ground, cell(next), cadence_now);
             if duration
-                .and_then(|duration| duration.checked_mul(step_cost(step, near)))
+                .and_then(|duration| duration.checked_mul(step_cost(step, beside)))
                 .and_then(|duration| cadence_now.checked_after(duration))
                 .is_none()
             {
@@ -214,7 +212,7 @@ impl CreatureAiTable {
                 content_scope: cells.scope(),
             };
             let moved = match current_map {
-                Some(map) => map.step(runtime, cells, actor, snapshot, step),
+                Some(map) => map.step_with(runtime, cells, actor, snapshot, step, pass),
                 None => step_cardinal(
                     &mut runtime.borrow_movement_position(),
                     actor,
@@ -230,7 +228,7 @@ impl CreatureAiTable {
             }
             if let (Ok(after), Some(duration)) = (
                 moved.as_ref(),
-                duration.and_then(|duration| duration.checked_mul(step_cost(step, near))),
+                duration.and_then(|duration| duration.checked_mul(step_cost(step, beside))),
             ) {
                 runtime.record_walk(actor, *after, duration);
             }
@@ -243,26 +241,45 @@ impl CreatureAiTable {
             }
             motion.step_sequence = motion.step_sequence.saturating_add(1);
             if let MovementGoal::WalkBack { spawn } = motion.goal
-                && (walk_back_player_in_view(runtime, &entry.state.profile, next, players)
-                    || spawn == next)
+                && (walk_back_player_in_view(
+                    runtime,
+                    &near,
+                    players,
+                    entry.state.profile.is_native(),
+                    next,
+                ) || spawn == next)
             {
                 motion.stop();
                 // The next think owns the idle transition and its damage reset.
                 entry.due_us = Some(entry.due_us.map_or(now, |due| due.min(now)));
             }
         }
-        for entry in self.entries.values_mut() {
+        for key in self.entries.open() {
+            let Some(entry) = self.entries.get_mut(&key) else {
+                continue;
+            };
             let actor = entry.state.actor;
             let motion = &mut entry.motion;
             if motion.due.is_some() || matches!(motion.goal, MovementGoal::Stand) {
                 continue;
             }
+            let asked = motion
+                .route_asked
+                .take()
+                .map(|asked| {
+                    oteryn_simulation_determinism::SemanticTimeMicros::from_micros(asked.min(now))
+                })
+                .unwrap_or(cadence_now);
             let Ok(snapshot) = runtime.read_actor_position(actor) else {
                 motion.stop();
                 continue;
             };
             let at = snapshot.position();
             if !motion.target_is_current(runtime) {
+                motion.stop();
+                continue;
+            }
+            if !motion.keep_following(runtime, at, now) {
                 motion.stop();
                 continue;
             }
@@ -302,8 +319,9 @@ impl CreatureAiTable {
                 continue;
             }
             let movement = &entry.state.profile.behavior().movement;
+            let pass = entry.state.pass();
             let near = motion.near.evaluate(at, motion.goal);
-            let goal_target = motion.goal.target();
+            let goal_target = motion.goal.dance().unwrap_or(motion.goal).target();
             let Some(step) = motion.choose_step(
                 actor,
                 at,
@@ -315,20 +333,19 @@ impl CreatureAiTable {
                 root,
                 |next| {
                     let terrain_admits = match current {
-                        Some(map) => map.view.admits_monster_items(next, movement.push_items),
+                        Some(map) => map.view.admits_monster(next, pass),
                         None => admits(cells, blocking, None, next),
                     };
                     terrain_admits
                         && match runtime.position_occupied_by_other(actor, next) {
                             Ok(false) => true,
                             Ok(true) if movement.push_creatures => current.is_some_and(|map| {
-                                runtime.positioned_melee_census().is_ok_and(|census| {
-                                    census.into_iter().any(|(other, position, _)| {
-                                        position.position() == next
-                                            && other != actor
+                                runtime.positioned_creatures_at(next).into_iter().any(
+                                    |(other, _)| {
+                                        other != actor
                                             && runtime.monster_is_pushable(map.content, other)
-                                    })
-                                })
+                                    },
+                                )
                             }),
                             _ => false,
                         }
@@ -361,9 +378,9 @@ impl CreatureAiTable {
                 }
                 _ => duration,
             };
-            let Some(due) = cadence_now
+            let Some(due) = asked
                 .checked_after(duration)
-                .map(|deadline| deadline.get())
+                .map(|deadline| deadline.get().max(now))
             else {
                 motion.stop();
                 continue;
@@ -376,17 +393,7 @@ impl CreatureAiTable {
                 motion.stop();
                 continue;
             };
-            if timers
-                .schedule(
-                    fence,
-                    stamp,
-                    StepFamily,
-                    actor,
-                    Some(actor),
-                    SemanticTimeMicros::from_micros(due),
-                )
-                .is_ok()
-            {
+            if timers.schedule(fence, stamp, actor, due) {
                 motion.expected = Some(snapshot);
                 motion.target_snapshot = motion.goal.target().and_then(|(target, _)| {
                     runtime
@@ -432,17 +439,23 @@ fn step_is_current(
         && runtime.native_summon_role(actor) == Ok(None)
 }
 
+/// No player moves while an owner fires its steps, so one look at where they stand, taken when
+/// the first creature asks, serves every creature that walks back.
 fn walk_back_player_in_view(
     runtime: &ChannelRuntimeV1,
-    profile: &CreatureBehaviourProfile,
-    at: MovementLocalPosition,
+    near: &OnceCell<NearPlayers>,
     players: &[TargetCandidate],
+    native: bool,
+    at: MovementLocalPosition,
 ) -> bool {
-    players.iter().any(|player| {
-        runtime
-            .read_actor_position(player.actor)
-            .is_ok_and(|position| {
-                targeting::perceives(profile.is_native(), at, position.position())
+    near.get_or_init(|| {
+        NearPlayers::new(players.iter().filter_map(|player| {
+            let position = runtime.read_actor_position(player.actor).ok()?.position();
+            Some(TargetCandidate {
+                position,
+                ..*player
             })
+        }))
     })
+    .any_perceived(native, at)
 }

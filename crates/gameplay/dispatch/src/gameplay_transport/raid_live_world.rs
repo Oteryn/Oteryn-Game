@@ -344,7 +344,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Crystal grimvale.lua final(): current players within the
             // same-floor 18-tile spectator square leave before entry opens.
             let players: Vec<_> = runtime
-                .positioned_melee_census()
+                .positioned_melee_player_rows()
                 .map_err(|_| DurabilityError::Unavailable)?
                 .into_iter()
                 .filter_map(|(actor, position, session)| {

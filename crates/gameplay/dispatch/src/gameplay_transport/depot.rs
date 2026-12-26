@@ -192,18 +192,19 @@ pub(super) async fn execute(
         LoopMoveReplay::Moved => DepotOutcome::Moved,
         LoopMoveReplay::Conflicting => DepotOutcome::Rejected,
     };
-    let mut page = admission
-        .root
-        .read_depot_page(
-            admission.character,
-            fence.character_id,
-            town,
-            intent.box_number,
-            intent.page,
-        )
-        .await
-        .ok()?;
-    if replay == LoopMoveReplay::Absent && intent.action != DepotAction::Browse {
+    // Only a move takes its item from the page; any other request shows it.
+    let moves = replay == LoopMoveReplay::Absent && intent.action != DepotAction::Browse;
+    let (root, character) = (admission.root, admission.character);
+    let (owner, chest, number) = (fence.character_id, intent.box_number, intent.page);
+    let mut page = if moves {
+        root.read_depot_page(character, owner, town, chest, number)
+            .await
+    } else {
+        root.look_at_depot_page(character, owner, town, chest, number)
+            .await
+    }
+    .ok()?;
+    if moves {
         let item = match intent.action {
             DepotAction::Deposit(_) => match selected_item {
                 Some(ItemKey::Instance(item)) => Some(item),
@@ -283,15 +284,7 @@ pub(super) async fn execute(
             // The move is durable: a busy holder must not turn it into an unknown outcome.
             let Ok(moved) = super::AdmissionRetryBudget::for_command(admission.root)
                 .retry_command_guard(async || {
-                    admission
-                        .root
-                        .read_depot_page(
-                            admission.character,
-                            fence.character_id,
-                            town,
-                            intent.box_number,
-                            intent.page,
-                        )
+                    root.look_at_depot_page(character, owner, town, chest, number)
                         .await
                 })
                 .await

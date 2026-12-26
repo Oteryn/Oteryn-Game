@@ -1,6 +1,13 @@
 //! Monster StepIn settlement rules. Only the movement owner can capture an occurrence.
 use super::{Deserialize, OnceLock, Position, QuestStateCatalogue, QuestTransition};
 
+crate::quest::native_facts::objects::facts!("world-callbacks-escort.json",
+    progress_prefix: &'static str => text,
+    transition_prefix: &'static str => text,
+    movement_suffix: &'static str => text,
+    increment: i64 => i64,
+);
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EscortRule {
@@ -80,12 +87,13 @@ impl EscortRule {
             && transition.effects[0].track != self.stage_track
             && transition.effects[0]
                 .track
-                .strip_prefix("oteryn:quest-progress/")
+                .strip_prefix(FACTS.progress_prefix)
                 .is_some_and(|counter| {
-                    self.transition == format!("oteryn:quest-transition/{counter}/movement_1")
+                    self.transition.strip_prefix(FACTS.transition_prefix)
+                        .and_then(|key| key.strip_suffix(FACTS.movement_suffix)) == Some(counter)
                 })
             && matches!(transition.effects[0].from, super::QuestComparison::Lt(cap) if cap > 0)
-            && matches!(transition.effects[0].effect, super::QuestEffectKind::Add(1)))
+            && matches!(transition.effects[0].effect, super::QuestEffectKind::Add(amount) if amount == FACTS.increment))
         .then_some(transition)
     }
 }
@@ -97,7 +105,18 @@ fn dangerous_depths_escort_rules_bind_start_finish_and_same_floor_radius() -> Re
     let rules = rules()?;
     let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(rules.len(), 2);
+    for creature in [
+        "oteryn:creature.gnome_pack_crawler",
+        "oteryn:creature.lost_gnome",
+    ] {
+        assert_eq!(
+            rules
+                .iter()
+                .filter(|rule| rule.creature == creature)
+                .count(),
+            1
+        );
+    }
     assert!(callbacks.iter().any(|entry| {
         entry
             .key

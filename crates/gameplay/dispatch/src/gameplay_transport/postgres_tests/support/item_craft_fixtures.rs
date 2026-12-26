@@ -221,7 +221,13 @@ pub(super) async fn exchange_for_receipt(
             if envelope.message_type() == crate::foundation::MessageType::CommandResult {
                 let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
                 if result.command_id == command_id {
-                    let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(result.payload).map_err(debug)?;
+                    // A USE that wrote nothing before the busy window ended is refused as busy.
+                    let disposition = if result.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL {
+                        assert_eq!(result.status, oteryn_protocol_oteryn::CommandStatus::Rejected);
+                        UseDisposition::Rejected
+                    } else {
+                        oteryn_protocol_oteryn::world_object::decode_use_result(result.payload).map_err(debug)?
+                    };
                     if let Some(reply_received) = reply_received {
                         reply_received.notify_one();
                     }

@@ -37,6 +37,7 @@ pub(super) struct TimedRuntime {
     pub(super) sessions: tokio::sync::Mutex<HashMap<GameSessionId, SessionClock>>,
     pub(super) next_tick_ms: std::sync::atomic::AtomicU64,
     refusal_rows: std::sync::Mutex<Option<TimedRowEligibility>>,
+    pub(super) weapon_charges: super::weapon_charge::WeaponCharges,
 }
 
 // Cache on the Channel owner and replace the set if its active generation changes.
@@ -143,6 +144,8 @@ impl TimedRuntime {
         if let Some(clock) = equipment.remove(&source) {
             equipment.insert(destination, clock);
         }
+        self.weapon_charges
+            .follow(source, &self.weapon_charges, destination);
         let mut imbuements = self.imbuement_clocks();
         if let Some(clock) = imbuements.remove(&source) {
             imbuements.insert(destination, clock);
@@ -179,6 +182,18 @@ pub(super) struct MagicConverterClock {
     pub(super) nonce: [u8; 16],
     pub(super) serial: u64,
     pub(super) refused: Option<([u8; 16], [u8; 16])>,
+    /// The upgrade asked for under `serial` whose outcome is not known yet.
+    pub(super) pending: Option<ConverterUpgrade>,
+}
+
+/// One upgrade of the owner tick. Its receipt answers for exactly these items, so a tick that
+/// resumes it asks for the same ones, whatever the player carries by then.
+#[derive(Clone)]
+pub(super) struct ConverterUpgrade {
+    pub(super) source: [u8; 16],
+    pub(super) exchange: oteryn_gameplay_economy::coin_exchange::CoinExchange,
+    pub(super) converter: [u8; 16],
+    pub(super) facts: crate::durability::item_timed_state::TimedDefinitionFacts,
 }
 #[derive(Default)]
 pub(super) struct SessionClock {
@@ -187,9 +202,13 @@ pub(super) struct SessionClock {
     pub(super) refresh_equipment: bool,
     pub(super) equipment_move_refresh_pending: bool,
     pub(super) serial: u64,
+    /// Who the wear is saved for through the list. `None` in a House.
+    pub(super) listed: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
 }
 #[derive(Default)]
 pub(super) struct ItemClock {
+    /// What the list has to know of an item that only runs out by time.
+    pub(super) runs_out: Option<crate::durability::item_timed_state::TimedDefinitionFacts>,
     pub(super) placement: Option<[u8; 16]>,
     pub(super) retired: bool,
     pub(super) regeneration: Option<oteryn_gameplay_progression::regeneration::WornRegeneration>,

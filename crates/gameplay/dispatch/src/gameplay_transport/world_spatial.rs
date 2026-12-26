@@ -184,7 +184,7 @@ fn dead(mut entity: WorldSpatialEntity) -> WorldSpatialEntity {
 }
 
 fn wire_entity(entity: &ChannelEntity) -> WorldSpatialEntity {
-    let actor = if entity.source_icons.iter().next().is_some() {
+    let actor = if !entity.source_icons.is_empty() {
         EntityDetail::ActorWithIcons {
             direction: entity.direction,
             appearance_ref: PLACEHOLDER_APPEARANCE_REF,
@@ -1755,6 +1755,12 @@ mod soulpit_icon_projection_tests {
             return Err("actual entity projection must preserve source icons".into());
         };
         assert_eq!(icons, entity.source_icons);
+        let mut hidden = entity;
+        hidden.source_icons = NativeCreatureIcons::default().with_health_hidden();
+        let EntityDetail::ActorWithIcons { icons, .. } = wire_entity(&hidden).detail else {
+            return Err("the health-hidden mark needs no icon beside it".into());
+        };
+        assert!(icons.health_hidden());
         Ok(())
     }
 }

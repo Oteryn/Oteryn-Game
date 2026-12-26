@@ -14,6 +14,53 @@ use super::purchase_history::StorePurchaseHistoryEntry;
 use super::storage::{PurchaseRequestState, StoreDurabilityError, account_matches};
 use sqlx::Row;
 
+/// The unfinished item purchases of one buyer in one World.
+struct PendingItems {
+    account: [u8; 16],
+    character: [u8; 16],
+    world: [u8; 16],
+    bindings: Vec<Vec<u8>>,
+    removed_only: bool,
+}
+
+impl PendingItems {
+    async fn in_transaction(
+        self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ) -> Result<Vec<super::PendingStorePurchase>, sqlx::Error> {
+        let Self {
+            account,
+            character,
+            world,
+            bindings,
+            removed_only,
+        } = self;
+        let rows: Vec<(sqlx::types::Uuid, Vec<u8>)> = sqlx::query_as(
+            "SELECT p.purchase_request_id,p.binding_digest
+             FROM store_purchase_requests p JOIN game_character_roots c USING(character_id)
+             WHERE p.account_id=encode($1,'hex')::uuid AND p.character_id=encode($2,'hex')::uuid
+               AND c.world_id=encode($3,'hex')::uuid
+               AND (
+                 (p.state=1 AND (p.binding_digest=ANY($4::bytea[]) OR (NOT $5 AND EXISTS (
+                     SELECT 1 FROM game_store_item_reservations r
+                     WHERE r.purchase_request_id=p.purchase_request_id AND r.character_id=p.character_id
+                 ))))
+                 OR (p.state=2 AND p.binding_digest=ANY($4::bytea[])
+                     AND game_store_open_operations(p.answer)>0)
+               )
+               AND NOT EXISTS(SELECT 1 FROM game_store_purchase_retries r WHERE r.retry_id=p.purchase_request_id)
+             ORDER BY (p.binding_digest=ANY($4::bytea[])) DESC,p.created_at,p.purchase_request_id LIMIT 20",
+        ).bind(account.as_slice()).bind(character.as_slice()).bind(world.as_slice()).bind(bindings).bind(removed_only)
+            .fetch_all(&mut **tx).await?;
+        Ok(rows.into_iter().map(|(purchase_id, binding_digest)| super::PendingStorePurchase {
+            purchase_id: *purchase_id.as_bytes(),
+            character_id: character,
+            world_id: world,
+            binding_digest,
+        }).collect())
+    }
+}
+
 impl DurabilityRoot {
     /// Prove whether the original bound request was durably accepted, including
     /// a still-unanswered reservation whose COMMIT response was lost.
@@ -31,7 +78,7 @@ impl DurabilityRoot {
         })).await?
     }
 
-    /// Find an accepted ordinary purchase that has no Game delivery receipt.
+    /// Find an accepted ordinary purchase with a unit that has no Game delivery receipt.
     pub async fn pending_paid_store_item(
         &self,
         account: [u8; 16],
@@ -45,10 +92,7 @@ impl DurabilityRoot {
                  FROM game_store_purchase_history h JOIN store_purchase_requests p USING(purchase_request_id)
                  JOIN game_character_roots c ON c.character_id=p.character_id
                  WHERE c.world_id=encode($3,'hex')::uuid AND h.account_id=encode($1,'hex')::uuid AND h.offer_key=$2 AND h.currency='TIBIA_COIN' AND p.state=2
-                   AND NOT EXISTS(SELECT 1 FROM store_delivery_receipts r
-                       WHERE r.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid)
-                   AND NOT EXISTS(SELECT 1 FROM game_store_restore_conflicts conflict
-                       WHERE conflict.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid)
+                   AND game_store_open_operations(p.answer)>0
                  ORDER BY h.purchased_at_ms,h.purchase_request_id LIMIT 1",
             ).bind(account.as_slice()).bind(offer).bind(world.as_slice()).fetch_optional(&mut *tx).await?;
             commit_semantic_read(tx, deadline).await?;
@@ -97,7 +141,8 @@ impl DurabilityRoot {
 
     /// Select unfinished purchases, including legacy journals identified by an exact quote.
     /// Paid journals without a receipt require one of the supplied exact quote bindings.
-    /// Removed-offer recovery also limits unanswered journals to those bindings.
+    /// Removed-offer recovery also limits unanswered journals to those bindings. It runs when a
+    /// player opens the Store, so it is answered beside the write holder.
     pub async fn pending_store_item_purchases(
         &self,
         account: [u8; 16],
@@ -106,36 +151,23 @@ impl DurabilityRoot {
         legacy_bindings: Vec<Vec<u8>>,
         removed_only: bool,
     ) -> Result<Vec<super::PendingStorePurchase>, StoreDurabilityError> {
+        let read = PendingItems {
+            account,
+            character,
+            world,
+            bindings: legacy_bindings,
+            removed_only,
+        };
+        if removed_only {
+            return self.run_unfenced_look(move |tx| Box::pin(async move {
+                Ok(Ok(read.in_transaction(tx).await?))
+            })).await?;
+        }
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            let rows: Vec<(sqlx::types::Uuid, Vec<u8>)> = sqlx::query_as(
-                "SELECT p.purchase_request_id,p.binding_digest
-                 FROM store_purchase_requests p JOIN game_character_roots c USING(character_id)
-                 WHERE p.account_id=encode($1,'hex')::uuid AND p.character_id=encode($2,'hex')::uuid
-                   AND c.world_id=encode($3,'hex')::uuid
-                   AND (
-                     (p.state=1 AND (p.binding_digest=ANY($4::bytea[]) OR (NOT $5 AND EXISTS (
-                         SELECT 1 FROM game_store_item_reservations r
-                         WHERE r.purchase_request_id=p.purchase_request_id AND r.character_id=p.character_id
-                     ))))
-                     OR (p.state=2 AND p.binding_digest=ANY($4::bytea[])
-                         AND convert_from(p.answer,'UTF8')::jsonb ->> 'result' = 'ACCEPTED'
-                         AND NOT EXISTS (SELECT 1 FROM store_delivery_receipts r
-                             WHERE r.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid)
-                         AND NOT EXISTS(SELECT 1 FROM game_store_restore_conflicts conflict
-                       WHERE conflict.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid))
-                   )
-                   AND NOT EXISTS(SELECT 1 FROM game_store_purchase_retries r WHERE r.retry_id=p.purchase_request_id)
-                 ORDER BY (p.binding_digest=ANY($4::bytea[])) DESC,p.created_at,p.purchase_request_id LIMIT 20",
-            ).bind(account.as_slice()).bind(character.as_slice()).bind(world.as_slice()).bind(legacy_bindings).bind(removed_only)
-                .fetch_all(&mut *tx).await?;
+            let pending = read.in_transaction(&mut tx).await?;
             commit_semantic_read(tx, deadline).await?;
-            Ok(Ok(rows.into_iter().map(|(purchase_id, binding_digest)| super::PendingStorePurchase {
-                purchase_id: *purchase_id.as_bytes(),
-                character_id: character,
-                world_id: world,
-                binding_digest,
-            }).collect()))
+            Ok(Ok(pending))
         })).await?
     }
 

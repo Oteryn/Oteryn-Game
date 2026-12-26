@@ -1,5 +1,4 @@
 //! Per-death Premium is evaluated in the fenced death transaction, never at login.
-use crate::durability::db::commit_semantic_read;
 use super::*;
 use std::{future::Future, pin::Pin};
 
@@ -107,14 +106,10 @@ pub(super) async fn held_blessings(
         .record_for(root)
         .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
     let node = node.clone();
-    root.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
-        let mut tx=begin_semantic_transaction(holder,deadline).await?;
-        assert_recovery_fence(&mut tx,&recovery).await?;
-        lock_admission_relations(&mut tx).await?;
-        if let Err(error)=crate::durability::character_progression::assert_item_only_fence(&mut tx,&fence.item_fence(),&node).await? {return Ok(Err(error));}
+    root.run_look_in_turn(recovery, move |tx|Box::pin(async move {
+        if let Err(error)=crate::durability::character_progression::observe_item_only_fence(tx,&fence.item_fence(),&node).await? {return Ok(Err(error));}
         let held=sqlx::query_scalar("SELECT blessing_key COLLATE \"C\" FROM game_character_blessings WHERE character_id=encode($1,'hex')::uuid ORDER BY 1 LIMIT 33")
-            .bind(fence.character_id.as_bytes().as_slice()).fetch_all(&mut *tx).await?;
-        commit_semantic_read(tx,deadline).await?;
+            .bind(fence.character_id.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
         Ok(Ok(held))
     })).await?
 }

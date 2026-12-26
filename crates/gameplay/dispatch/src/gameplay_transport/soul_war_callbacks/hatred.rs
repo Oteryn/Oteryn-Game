@@ -232,10 +232,9 @@ impl SoulWarCallbacks {
             || snapshot.position != at
             || snapshot.state.policy.definition_key != definition.production_key
             || snapshot.state.policy.definition_revision != definition.revision_ref
-            || !native.creature_profiles().records.iter().any(|record| {
-                record.profile.target.key == definition.production_key
-                    && record.profile.target.revision == definition.revision_ref
-            })
+            || native
+                .creature_record_at(&definition.production_key, &definition.revision_ref)
+                .is_none()
         {
             return Err(());
         }

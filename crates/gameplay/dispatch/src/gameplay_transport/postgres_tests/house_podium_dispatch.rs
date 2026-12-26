@@ -689,12 +689,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::Unavailable) {
         // The harness pool connects as the administrative role, so revoking EXECUTE
         // from the runtime role would not make the target unavailable here.
-        sqlx::query("ALTER FUNCTION game_house_podium_target_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID) RENAME TO test_unavailable_house_podium_target")
+        sqlx::query("ALTER FUNCTION game_house_podium_target_observed(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID) RENAME TO test_unavailable_house_podium_target")
             .execute(&h.pool).await?;
     }
     if matches!(case, Case::WalkReadFailed) {
         sqlx::query(
-            "ALTER FUNCTION game_house_podium_load_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT)
+            "ALTER FUNCTION game_house_podium_load_observed(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT)
              RENAME TO test_unavailable_house_podium_load",
         )
         .execute(&h.pool)
@@ -818,7 +818,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 );
                 sqlx::query(
                     "ALTER FUNCTION test_unavailable_house_podium_load(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT)
-                     RENAME TO game_house_podium_load_fenced",
+                     RENAME TO game_house_podium_load_observed",
                 )
                 .execute(&h.pool)
                 .await?;
@@ -850,7 +850,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 if matches!(case, Case::WalkTargetUnavailable { .. }) {
                     sqlx::query(
                         "ALTER FUNCTION test_house_podium_target(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
-                         RENAME TO game_house_podium_target_fenced",
+                         RENAME TO game_house_podium_target_observed",
                     )
                     .execute(&h.pool)
                     .await?;
@@ -1848,7 +1848,7 @@ async fn conversation(
                         if let Some(h) = walk_fixture.filter(|_| steps == 1) {
                             let mut tx = h.pool.begin().await?;
                             sqlx::query(
-                                "ALTER FUNCTION game_house_podium_target_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
+                                "ALTER FUNCTION game_house_podium_target_observed(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
                                  RENAME TO test_house_podium_target",
                             )
                             .execute(&mut *tx)
@@ -1857,7 +1857,7 @@ async fn conversation(
                                 // Only the final target read is delayed. Both successors arrive
                                 // while the original query still owns its reservation.
                                 sqlx::query(
-                                    "CREATE FUNCTION game_house_podium_target_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
+                                    "CREATE FUNCTION game_house_podium_target_observed(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
                                      RETURNS BYTEA LANGUAGE plpgsql AS $$ BEGIN
                                      PERFORM pg_sleep(1.1);
                                      RETURN test_house_podium_target($1,$2,$3,$4,$5,$6,$7,$8,$9,$10);

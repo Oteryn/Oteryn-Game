@@ -122,7 +122,7 @@ impl Rebirth {
                 };
                 let closed = crate::map::floor::BundleDoors(&index.map().facts);
                 let proofs = runtime
-                    .positioned_melee_census()?
+                    .positioned_melee_player_rows()?
                     .into_iter()
                     .filter_map(|(actor, expected, session)| {
                         session

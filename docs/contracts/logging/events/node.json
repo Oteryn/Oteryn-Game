@@ -330,6 +330,17 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Daily world change NPC placement refused; reason is the closed placement error."
     },
     {
+      "event": "database_connections_above_cores",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "write_connections",
+        "cores"
+      ],
+      "codes": [],
+      "note": "The configuration has more write connections than the database server has cores. The node starts with them; they mostly wait for each other there."
+    },
+    {
       "event": "event_instances",
       "level": "info",
       "span": false,
@@ -380,6 +391,31 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "item_audit_cleanup",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "deleted",
+        "kept",
+        "busy",
+        "waiting",
+        "oldest_waiting_s",
+        "result"
+      ],
+      "codes": [],
+      "note": "Once an hour while [database] item_audit_cleanup is on. waiting counts at most 100000 expired events that the pass has not looked at yet; kept are events that have to stay."
+    },
+    {
+      "event": "item_audit_cleanup_boot",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "state"
+      ],
+      "codes": [],
+      "note": "Once when the node starts to serve: state is on or off, as [database] item_audit_cleanup says."
     },
     {
       "event": "light_period_projection",
@@ -689,6 +725,17 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "raid_schedule_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "step",
+        "error"
+      ],
+      "codes": [],
+      "note": "The raid schedule check failed and will retry; logged once per distinct failure."
     },
     {
       "event": "readiness",

@@ -7,9 +7,11 @@
 //! table, without which the boot steps keep the ordinary semantic-pass deadline,
 //! and `listener.handshake_deadline_ms`, which is 5000 when it is absent.
 
+use crate::durability::channel_batch::GroupLimits;
 use serde::Deserialize;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub use super::metrics_exporter::MetricsConfig;
 
@@ -44,6 +46,17 @@ impl std::fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+/// Whether the Channel can keep `players`, and every one of them may hold a connection.
+fn players_fit(players: u32, max_connections: u32) -> bool {
+    let (Ok(players), Ok(connections)) =
+        (usize::try_from(players), usize::try_from(max_connections))
+    else {
+        return false;
+    };
+    crate::gameplay_transport::ChannelPlayerLimit::new(players)
+        .is_some_and(|limit| limit.fits_listener(connections))
+}
+
 const fn reject<T>(key: &'static str) -> Result<T, ConfigError> {
     Err(ConfigError { key })
 }
@@ -65,16 +78,22 @@ pub struct DatabaseConfig {
     #[serde(default = "default_read_connections")]
     pub read_connections: u32,
     /// Connections that write at the same time. One, the default, sends every write through the
-    /// holder. More need `slot_member_lock` and `cores`.
+    /// holder; 64 are the most. More than one need `slot_member_lock`. A connection is opened when
+    /// it is needed and closed after ten minutes without use. PostgreSQL has to allow the
+    /// connections of every process together (`max_connections`).
     #[serde(default = "default_write_connections")]
     pub write_connections: u32,
-    /// The cores of the database server. Required with more than one write connection, because
-    /// more connections than cores only wait for each other.
+    /// The cores of the database server. More write connections than these mostly wait for each
+    /// other there, so the node says so in one line when it starts.
     #[serde(default)]
     pub cores: Option<u32>,
+    /// The worker threads for the database tasks of this process. 0 takes one for each core, at
+    /// most four; 64 are the most.
+    #[serde(default)]
+    pub runtime_threads: u32,
     /// Every connection holds a shared lock of the slot, so a new owner of the slot starts only
-    /// after all of them have ended. A binary without this lock must not take the slot while a
-    /// node with several write connections runs.
+    /// after all of them have ended. A node without this setting waits for them as well when it
+    /// starts, and gives up with `recovering_slot_members`.
     #[serde(default)]
     pub slot_member_lock: bool,
     /// Whether a background save waits until its commit is on disk.
@@ -84,6 +103,35 @@ pub struct DatabaseConfig {
     /// some seconds later at most. `false` writes every action before its answer, as it always was.
     #[serde(default = "default_background_save")]
     pub background_save: bool,
+    /// The most item actions that one background save writes. One saves each action alone.
+    #[serde(default = "default_save_group_items")]
+    pub save_group_items: u32,
+    /// So long after a background save has its locks it starts no other item action.
+    #[serde(default = "default_save_group_time_ms")]
+    pub save_group_time_ms: u32,
+    /// Whether the audit events of finished items are deleted when their 90 days are over. They
+    /// do not come back.
+    #[serde(default)]
+    pub item_audit_cleanup: bool,
+}
+
+impl DatabaseConfig {
+    /// How much one background save takes, when both settings are within their bounds.
+    pub(crate) fn save_group(&self) -> Option<GroupLimits> {
+        let limits = GroupLimits {
+            items: usize::try_from(self.save_group_items).ok()?,
+            time: Duration::from_millis(u64::from(self.save_group_time_ms)),
+        };
+        limits.valid().then_some(limits)
+    }
+}
+
+const fn default_save_group_items() -> u32 {
+    64
+}
+
+const fn default_save_group_time_ms() -> u32 {
+    50
 }
 
 const fn default_background_save() -> bool {
@@ -140,6 +188,45 @@ pub struct ScopeConfig {
     pub assignment_wait_ms: u64,
     /// Required explicit non-production first-slice actor bound. No fallback exists.
     pub preproduction_actor_capacity: u32,
+    /// How many players may play on this Channel at once, up to
+    /// [`crate::gameplay_transport::ChannelPlayerLimit::MAX`]. Twice
+    /// `listener.max_connections` must cover it. Without the key the Channel keeps 256.
+    #[serde(default)]
+    pub max_players: Option<u32>,
+    /// Creatures one task plans before it lets others run, 1 to
+    /// [`crate::gameplay_transport::MonsterPlanning::MOST_BATCH`]. Without the key 16.
+    #[serde(default)]
+    pub monster_batch: Option<u32>,
+    /// Tasks of this Channel that plan creatures at once, 1 to
+    /// [`crate::gameplay_transport::MonsterPlanning::MOST_TASKS`]. Without the key half the cores.
+    #[serde(default)]
+    pub monster_tasks: Option<u32>,
+}
+
+impl ScopeConfig {
+    /// How the Channel plans its creatures; `None` for a value outside its bounds.
+    pub fn monster_planning(&self) -> Option<crate::gameplay_transport::MonsterPlanning> {
+        use crate::gameplay_transport::MonsterPlanning;
+        let within = |value: Option<u32>, fallback: usize, most: usize| match value {
+            Some(value) => usize::try_from(value)
+                .ok()
+                .filter(|value| (1..=most).contains(value)),
+            None => Some(fallback),
+        };
+        let fallback = MonsterPlanning::default();
+        Some(MonsterPlanning {
+            batch: within(
+                self.monster_batch,
+                fallback.batch,
+                MonsterPlanning::MOST_BATCH,
+            )?,
+            tasks: within(
+                self.monster_tasks,
+                fallback.tasks,
+                MonsterPlanning::MOST_TASKS,
+            )?,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -694,8 +781,14 @@ fn check_database(database: &DatabaseConfig) -> Result<(), ConfigError> {
     if writes > 1 && !database.slot_member_lock {
         return reject("database.slot_member_lock");
     }
-    if writes > 1 && database.cores.is_none_or(|cores| cores < writes) {
-        return reject("database.cores");
+    if database.runtime_threads > crate::durability::MAX_RUNTIME_THREADS {
+        return reject("database.runtime_threads");
+    }
+    if !(1..=64).contains(&database.save_group_items) {
+        return reject("database.save_group_items");
+    }
+    if database.save_group().is_none() {
+        return reject("database.save_group_time_ms");
     }
     Ok(())
 }
@@ -935,6 +1028,14 @@ impl NodeConfig {
         }
         if self.scope.preproduction_actor_capacity != PREPRODUCTION_FIRST_SLICE_ACTOR_CAPACITY {
             return reject("scope.preproduction_actor_capacity");
+        }
+        if let Some(players) = self.scope.max_players
+            && !players_fit(players, listener.max_connections)
+        {
+            return reject("scope.max_players");
+        }
+        if self.scope.monster_planning().is_none() {
+            return reject("scope.monster_planning");
         }
         check_database(&self.database)?;
         check_character(&self.character)?;
@@ -1670,6 +1771,52 @@ s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
         }
     }
 
+    /// Nothing is deleted without the setting.
+    #[test]
+    fn the_item_audit_cleanup_is_off_unless_it_is_turned_on() {
+        let parse = |line: &str| {
+            let node = NODE.replace("holder_slot = 0", &format!("holder_slot = 0\n{line}"));
+            NodeConfig::parse(node.as_bytes()).map(|config| config.database.item_audit_cleanup)
+        };
+        assert_eq!(parse(""), Ok(false));
+        assert_eq!(parse("item_audit_cleanup = true"), Ok(true));
+        assert_eq!(parse("item_audit_cleanup = false"), Ok(false));
+        assert!(parse("item_audit_cleanup = 1").is_err());
+    }
+
+    #[test]
+    fn the_size_of_a_background_save_is_bounded() {
+        let parse = |lines: &str| {
+            let node = NODE.replace("holder_slot = 0", &format!("holder_slot = 0\n{lines}"));
+            NodeConfig::parse(node.as_bytes()).map(|config| config.database.save_group())
+        };
+        let refused = |lines: &str| parse(lines).err().map(|error| error.key);
+        assert_eq!(parse(""), Ok(Some(GroupLimits::default())));
+        for (lines, items, time) in [
+            ("save_group_items = 1\nsave_group_time_ms = 1", 1, 1),
+            (
+                "save_group_items = 64\nsave_group_time_ms = 1000",
+                64,
+                1_000,
+            ),
+        ] {
+            let time = Duration::from_millis(time);
+            assert_eq!(parse(lines), Ok(Some(GroupLimits { items, time })));
+        }
+        for count in [0, 65] {
+            assert_eq!(
+                refused(&format!("save_group_items = {count}")),
+                Some("database.save_group_items")
+            );
+        }
+        for time in [0, 1_001] {
+            assert_eq!(
+                refused(&format!("save_group_time_ms = {time}")),
+                Some("database.save_group_time_ms")
+            );
+        }
+    }
+
     #[test]
     fn several_write_connections_need_their_guarantees() {
         let parse = |lines: &str| {
@@ -1682,21 +1829,26 @@ s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
         assert!(!defaults.slot_member_lock);
         assert!(defaults.background_synchronous_commit);
 
+        assert_eq!(defaults.runtime_threads, 0);
+
         let lock = "slot_member_lock = true";
-        assert!(parse(&format!("write_connections = 4\n{lock}\ncores = 4")).is_ok());
+        // The number of cores warns and refuses nothing.
+        for cores in ["cores = 64", "cores = 3", ""] {
+            for count in [1, 4, 64] {
+                let parsed = parse(&format!("write_connections = {count}\n{lock}\n{cores}"));
+                assert_eq!(parsed.map(|found| found.write_connections), Ok(count));
+            }
+        }
         assert_eq!(
             refused("write_connections = 2\ncores = 4"),
             Some("database.slot_member_lock")
         );
+        assert!(parse("runtime_threads = 64").is_ok());
         assert_eq!(
-            refused(&format!("write_connections = 2\n{lock}")),
-            Some("database.cores")
+            refused("runtime_threads = 65"),
+            Some("database.runtime_threads")
         );
-        assert_eq!(
-            refused(&format!("write_connections = 4\n{lock}\ncores = 3")),
-            Some("database.cores")
-        );
-        for count in [0, 9] {
+        for count in [0, 65] {
             assert_eq!(
                 refused(&format!("write_connections = {count}\n{lock}\ncores = 64")),
                 Some("database.write_connections")
@@ -2940,6 +3092,78 @@ source_authority = "oteryn:game:primary"
             assert_eq!(
                 set(bad).expect_err("out of range").key,
                 "listener.handshake_deadline_ms"
+            );
+        }
+    }
+
+    #[test]
+    fn x7a_limit_of_players_is_optional_and_fits_the_listener() {
+        let parsed = NodeConfig::parse(NODE.as_bytes()).expect("node");
+        assert_eq!(parsed.scope.max_players, None);
+        let set = |players: &str, connections: &str| {
+            NodeConfig::parse(
+                NODE.replace(
+                    "preproduction_actor_capacity = 131072",
+                    &format!("preproduction_actor_capacity = 131072\nmax_players = {players}"),
+                )
+                .replace(
+                    "max_connections = 256",
+                    &format!("max_connections = {connections}"),
+                )
+                .as_bytes(),
+            )
+        };
+        for (players, connections) in [("1", "1"), ("256", "256"), ("500", "256"), ("500", "250")] {
+            let node = set(players, connections).expect("in range");
+            assert_eq!(
+                node.scope.max_players.map(|n| n.to_string()).as_deref(),
+                Some(players)
+            );
+        }
+        for (players, connections) in [("0", "256"), ("501", "256"), ("500", "249"), ("3", "1")] {
+            assert_eq!(
+                set(players, connections).expect_err("refused").key,
+                "scope.max_players"
+            );
+        }
+        // Without the key a small listener boots as before.
+        NodeConfig::parse(
+            NODE.replace("max_connections = 256", "max_connections = 1")
+                .as_bytes(),
+        )
+        .expect("no new check without the key");
+    }
+
+    #[test]
+    fn creature_planning_is_optional_and_bounded() {
+        use crate::gameplay_transport::MonsterPlanning;
+        let scope = |keys: &str| {
+            NodeConfig::parse(
+                NODE.replace(
+                    "preproduction_actor_capacity = 131072",
+                    &format!("preproduction_actor_capacity = 131072\n{keys}"),
+                )
+                .as_bytes(),
+            )
+            .map(|node| node.scope.monster_planning())
+        };
+        assert_eq!(scope("").expect("no key"), Some(MonsterPlanning::default()));
+        assert_eq!(
+            scope("monster_batch = 1024\nmonster_tasks = 1").expect("in range"),
+            Some(MonsterPlanning {
+                batch: 1024,
+                tasks: 1
+            })
+        );
+        for keys in [
+            "monster_batch = 0",
+            "monster_batch = 1025",
+            "monster_tasks = 0",
+            "monster_tasks = 17",
+        ] {
+            assert_eq!(
+                scope(keys).expect_err("refused").key,
+                "scope.monster_planning"
             );
         }
     }

@@ -8,6 +8,7 @@ def extend_records(records, root):
     from boss_movement_item_profiles import extend_records as movement
     from cake_bridge_reference import extend_records as cake
     from crystal_ordinary_items import extend_references as doors
+    from forgotten_knowledge_reference import extend_records as forgotten_knowledge
     from galthen_door_reference import extend_records as galthen
     from nrwicked_profiles import extend_records as arbaziloth_fire
     from qready1_cradle_item_profiles import extend_records as cradle
@@ -17,6 +18,7 @@ def extend_records(records, root):
         owner(records, root)
     records.append(old_paper_definition(root))
     galthen(records)
+    forgotten_knowledge(records)
 
     # The tree projection extends the same identities (world_project_v2_to_tree.py).
     from cook_quest_items import extend_references as cook

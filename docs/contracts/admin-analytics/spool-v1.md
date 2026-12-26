@@ -61,11 +61,17 @@ characters are letters, digits, period, plus, underscore or hyphen.
 | `QUEST_STAGE_CHANGED` | `quest_key`, `previous_stage`, `stage`. |
 | `SPELL_CAST_AGG` | `spell_key`, `vocation_key`, `count`. |
 | `LOOT_DROP_AGG` | `creature_key`, `item_key`, `count` (item units). |
+| `CREATURE_KILL_AGG` | `creature_key`, `count` (kills). |
 
 Aggregates have null actor and session. They close once per stream, UTC minute
 and complete payload dimension tuple. Their occurrence time is the start of
 that minute, divisible by 60,000. ADM-G14 emits spell counts per completed
-minute. There is no individual spell-cast record. Family additions require a
+minute. There is no individual spell-cast record. The Game emits
+`LOOT_DROP_AGG` and `CREATURE_KILL_AGG` when it settles a kill. The loot counts
+as dropped whether a player takes it or not, and corpses are not loot. A kill
+that settles again counts once. `CREATURE_KILLED` stays reserved for a consumer
+that needs its bands; ordinary kills are too frequent for one event each.
+The analytics consumer adds both families to daily sums and keeps no raw facts. Family additions require a
 documented payload and a consumer rollout before producers enable them.
 Names, network addresses, chat, device identifiers, arbitrary payload strings
 and credentials are prohibited. Treat the Game spool as restricted operational

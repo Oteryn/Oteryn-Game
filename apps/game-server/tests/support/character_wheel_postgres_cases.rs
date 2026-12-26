@@ -720,7 +720,7 @@ fn the_admission_reset_clears_a_stale_allocation_once() -> TestResult {
             &r2,
         )
         .await
-        .ok_or("admission load")?;
+        .map_err(debug)?;
         assert_eq!(kept.wheel_ruleset_revision.as_deref(), Some(R1));
         assert_eq!(kept.slots, slots(&[(15, 10)])?);
         assert!(kept.current);
@@ -763,7 +763,7 @@ fn the_admission_reset_clears_a_stale_allocation_once() -> TestResult {
             &r3,
         )
         .await
-        .ok_or("admission load")?;
+        .map_err(debug)?;
         assert_eq!(
             reset,
             WheelAllocation {

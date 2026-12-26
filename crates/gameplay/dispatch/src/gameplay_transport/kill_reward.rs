@@ -166,6 +166,8 @@ pub struct PendingKillSettlement {
     experience_route: Arc<OnceLock<ExperienceRoute>>,
     /// The effective table and one-shot claim are frozen before the first MINT attempt.
     prepared_loot: Arc<OnceLock<PreparedKillLoot>>,
+    /// Why the corpse holds further rolls, in the words of its loot report.
+    pub(super) loot_words: Arc<loot_notice::LootWords>,
     /// The corpse waits in the list of the Channel. A repeated settle goes on with it.
     recorded_corpse: Arc<OnceLock<crate::combat::RecordedCorpseLoot>>,
     boss_clock_settled: Arc<OnceLock<()>>,
@@ -409,6 +411,7 @@ impl PendingKillSettlement {
             source_drop_rates: None,
             prepared_experience: Arc::default(),
             prepared_loot: Arc::default(),
+            loot_words: Arc::default(),
             experience_route: Arc::default(),
             recorded_corpse: Arc::default(),
             boss_clock_settled: Arc::default(),
@@ -567,6 +570,8 @@ struct KillQueueState {
     qualification_echo_portal: QualificationEchoPortal,
     /// Hazard drops drawn at a death and not yet realized; bounded by `HAZARD_DROP_LIMIT`.
     hazard_drops: Vec<super::hazard::HazardDeathDrop>,
+    /// What followed a death and is not shown yet; the monster turn takes them.
+    death_followups: Vec<super::death_followups::DeathFollowup>,
     /// The next deaths' (pod, Patriarch) draws, replacing the decision root's.
     #[cfg(test)]
     forced_hazard_draws: Option<(u32, u32)>,
@@ -809,6 +814,10 @@ impl KillSettlementQueue {
 
     pub(super) fn take_hazard_drops(&self) -> Vec<super::hazard::HazardDeathDrop> {
         std::mem::take(&mut self.state().hazard_drops)
+    }
+
+    pub(super) fn take_death_followups(&self) -> Vec<super::death_followups::DeathFollowup> {
+        std::mem::take(&mut self.state().death_followups)
     }
 
     pub(super) fn bind_kill_notices(&self, hub: &Arc<super::raid_notices::ServerMessageHub>) {
@@ -2094,10 +2103,20 @@ fn apply_scheduled_loot_rate(
             extra_rolls: rolls,
             boosted_entries,
         };
+        // Crystal functions.lua:68-71 raises the chance of the one base roll, Gut included; here
+        // that is `multiplier - 1` more rolls of it. The rolls of a boost stay without Gut.
+        keep_gut_on_base_rolls(&mut table.entries, multiplier - 1);
     } else {
         oteryn_gameplay_items::loot_plan::apply_configured_loot_rate(table, rate);
     }
     table.entries.extend(backpack);
+}
+
+fn keep_gut_on_base_rolls(entries: &mut [crate::combat::LootTableEntry], extra_rolls: u8) {
+    for entry in entries {
+        entry.details.gut_extra_rolls = extra_rolls;
+        keep_gut_on_base_rolls(&mut entry.details.children, extra_rolls);
+    }
 }
 
 fn loot_table_mint_ceiling(
@@ -2344,6 +2363,11 @@ fn record_quest_encounter_kill(
         states
             .soul_war_callbacks
             .record_committed_death(runtime, target, now_ms);
+        states.encounter_phases.note_death(
+            runtime,
+            target,
+            observed_at.map_or(now_ms.saturating_mul(1000), |at| at.get()),
+        );
     }
     if super::raid_live::continue_feroxa_death(runtime, target) {
         return;
@@ -2438,6 +2462,12 @@ fn record_quest_encounter_kill(
             &creature,
             now_ms.saturating_mul(1000),
         );
+    }
+    if wild
+        && first_projection
+        && let Some(followup) = super::death_followups::after_death(runtime, target, &creature)
+    {
+        sink.queue.state().death_followups.push(followup);
     }
     if wild
         && first_projection
@@ -2871,6 +2901,7 @@ fn record_quest_encounter_kill(
                             source_drop_rates: None,
                             prepared_experience: Arc::default(),
                             prepared_loot: Arc::default(),
+                            loot_words: Arc::default(),
                             experience_route: Arc::default(),
                             recorded_corpse: Arc::default(),
                             boss_clock_settled: Arc::default(),
@@ -2976,6 +3007,7 @@ fn record_quest_encounter_kill(
     };
     let world_loot_exclusion = runtime.world_loot_exclusion(&creature);
     exclude_world_loot(&mut row, world_loot_exclusion);
+    let mut loot_reasons = loot_notice::LootReasons::default();
     if let Some(choice) = daily_boost {
         let boosted_creature = creature == choice.creature;
         let boosted_boss = creature == choice.boss;
@@ -3034,6 +3066,7 @@ fn record_quest_encounter_kill(
                     extra_rolls,
                     boosted_entries,
                 };
+                loot_reasons.boosted = boosted_creature;
             }
         }
     }
@@ -3079,6 +3112,8 @@ fn record_quest_encounter_kill(
         &damage_shares,
         top.is_gone(),
     );
+    // The hazard and Prey rolls below come after these entries.
+    let base_entries = row.loot_table.entries.len();
     if let Some(effects) =
         super::hazard::effects(runtime, principal.actor, principal.session, target)
     {
@@ -3095,7 +3130,10 @@ fn record_quest_encounter_kill(
         Arc::make_mut(&mut row).xp_amount = oteryn_simulation_determinism::ExactI64::new(amount);
         let entropy = u64::from_be_bytes(facts.occurrence[..8].try_into().unwrap_or_default());
         let draw = crate::domain::uniform_draw::uniform_draw(entropy, 0, 100) as u32;
-        for _ in 0..effects.extra_loot_rolls(draw) {
+        let extra_rolls = effects.extra_loot_rolls(draw);
+        // `ondroploot_hazard.lua:33-37`: with `partyShareLootBoosts = false` only one roll is named.
+        loot_reasons.hazard = extra_rolls == 1;
+        for _ in 0..extra_rolls {
             let extra: Vec<_> =
                 orc_sam_backpack::ordinary_entries(&creature, &row.loot_table.entries)
                     .cloned()
@@ -3134,6 +3172,7 @@ fn record_quest_encounter_kill(
         let value = u64::from_be_bytes(roll[..8].try_into().unwrap_or([0; 8]));
         let draw = ((u128::from(value) * 100) >> 64) as u8;
         if draw < percent {
+            loot_reasons.prey = true;
             Arc::make_mut(&mut row).loot_table.entries.extend(
                 orc_sam_backpack::ordinary_entries(&creature, &base.loot_table.entries).cloned(),
             );
@@ -3153,12 +3192,11 @@ fn record_quest_encounter_kill(
     };
     let forge = forge_kind.and_then(|(kind, _difficulty)| {
         let origin = runtime.read_actor_position(target).ok()?.position();
-        let census = runtime.positioned_actor_census().ok()?;
+        let census = runtime.positioned_player_census().ok()?;
         let mut involved = std::collections::BTreeSet::new();
         involved.insert(*principal.character.as_bytes());
         involved.extend(damage_shares.iter().map(|d| *d.character.as_bytes()));
         for (actor, _, session) in &census {
-            let Some(session) = session else { continue };
             if runtime
                 .bound_attacker_lease(*actor, *session)
                 .is_ok_and(|lease| involved.contains(lease.character_id().as_bytes()))
@@ -3171,7 +3209,6 @@ fn record_quest_encounter_kill(
         let recipients: Vec<_> = census
             .into_iter()
             .filter_map(|(actor, at, session)| {
-                let session = session?;
                 let lease = runtime.bound_attacker_lease(actor, session).ok()?;
                 involved
                     .contains(lease.character_id().as_bytes())
@@ -3188,8 +3225,9 @@ fn record_quest_encounter_kill(
             recipients,
         })
     });
-    // W22b: the loot owner's Gut Charm on this race widens every creature-product roll, the
-    // extra Prey, daily boost and hazard rolls included.
+    // W22b: the loot owner's Gut Charm on this race widens the creature products of the base
+    // roll. Crystal `ondroploot__base.lua:18-21` alone passes it; the Prey, hazard, boost and
+    // Wealth Duplex rolls have `gut = false`.
     let gut = sink.prey.zip(sink.charms).map_or(0, |(states, charms)| {
         super::attack::charm_combat::gut_bonus_hundredths(
             states,
@@ -3205,7 +3243,7 @@ fn record_quest_encounter_kill(
         )
     });
     if gut > 0 {
-        apply_gut_to_loot(&mut Arc::make_mut(&mut row).loot_table.entries, gut);
+        apply_gut_to_base_roll(&mut Arc::make_mut(&mut row).loot_table, base_entries, gut);
     }
     if top.is_gone() {
         // A proficiency-only entry reserves no loot MINT capacity.
@@ -3280,6 +3318,7 @@ fn record_quest_encounter_kill(
         // A reward boss has exactly one loot route: the private chests. XP/Bosstiary and
         // the empty physical corpse keep their existing independent owner paths.
         Arc::make_mut(&mut row).loot_table.entries.clear();
+        loot_reasons = loot_notice::LootReasons::default();
         Some(frozen)
     } else {
         None
@@ -3331,6 +3370,7 @@ fn record_quest_encounter_kill(
         source_drop_rates: None,
         prepared_experience: Arc::default(),
         prepared_loot: Arc::default(),
+        loot_words: Arc::new(loot_notice::LootWords::new(loot_reasons)),
         experience_route: Arc::default(),
         recorded_corpse: Arc::default(),
         boss_clock_settled: Arc::default(),
@@ -5574,6 +5614,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     });
                 }
                 apply_hunting_stamina_to_loot(&mut loot_table, live_stamina);
+                let receives_loot = live_stamina
+                    .is_none_or(oteryn_gameplay_characters::stamina::hunting_loot_allowed);
+                let mut duplex = false;
                 if loot_table.entries.is_empty()
                     && let Some(bag) = &robbery_bag
                 {
@@ -5595,7 +5638,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     }
                     // A busy holder fails fast here: this settle holds the Channel
                     // spell lane, so the kill is requeued and retried by the next drain.
-                    let active = match corpse_facts {
+                    let active = match &corpse_facts {
                         Some(facts) => facts.wealth_duplex,
                         None => admission
                             .root
@@ -5606,6 +5649,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                                 _ => DurabilityError::CommitRejected,
                             })?,
                     };
+                    let single = loot_table.entries.len();
                     if active
                         && let Ok(base) = admission.reward_table().row(&entry.creature)
                         && !self
@@ -5617,7 +5661,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                             no_progression: false,
                         });
                     }
+                    duplex = loot_table.entries.len() > single;
                 }
+                entry.loot_words.settle(receives_loot, duplex);
                 if let Some(bag) = robbery_bag {
                     // The recovery item remains guaranteed under ordinary loot-rate
                     // modifiers. Full additional rolls retain their distinct causes.
@@ -5773,6 +5819,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     matches!(outcome.rewards.loot, Ok(Some(_))),
                     &outcome.rewards.committed_loot,
                 )
+                .await;
+            admission
+                .count_settled_kill(&entry, &outcome.rewards.committed_loot)
                 .await;
             if !party_was_settled && let Ok(xp) = &outcome.rewards.xp {
                 let award = match xp {
@@ -6178,6 +6227,17 @@ fn apply_gut_to_loot(entries: &mut [crate::combat::LootTableEntry], gut_bonus_hu
     }
 }
 
+/// Gives the Gut Charm to the first `base_entries` of `table`: what follows them are further
+/// rolls of the same monster.
+fn apply_gut_to_base_roll(
+    table: &mut oteryn_gameplay_items::loot_plan::LootTableDefinition,
+    base_entries: usize,
+    gut_bonus_hundredths: u32,
+) {
+    let base = base_entries.min(table.entries.len());
+    apply_gut_to_loot(&mut table.entries[..base], gut_bonus_hundredths);
+}
+
 fn apply_talisman_loot_bonus(
     table: &mut oteryn_gameplay_items::loot_plan::LootTableDefinition,
     bonus_hundredths: i64,
@@ -6338,7 +6398,12 @@ mod party_loot_tests {
                 &receipts,
                 &index,
                 (&principal, creature),
-                Some((&messages, in_party.then_some(&party), None)),
+                Some((
+                    &messages,
+                    in_party.then_some(&party),
+                    None,
+                    "active prey bonus",
+                )),
                 &committed,
             )
         };
@@ -6383,10 +6448,11 @@ mod party_loot_tests {
             vec![players[0]]
         };
         for (_, session, _) in [players[0], member, other_member] {
-            let expected = notified
-                .iter()
-                .any(|player| player.1 == session)
-                .then(|| ServerMessage::StatusText(format!("Loot of {creature}: a gold coin.")));
+            let expected = notified.iter().any(|player| player.1 == session).then(|| {
+                ServerMessage::StatusText(format!(
+                    "Loot of {creature}: a gold coin (active prey bonus)."
+                ))
+            });
             assert_eq!(messages.take(session, 1), expected);
         }
         assert!(streams.next(outsider.0, outsider.1, 1).is_none());

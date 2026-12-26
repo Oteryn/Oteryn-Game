@@ -199,7 +199,8 @@ pub(crate) fn colours_xp_percent(winner: Option<i16>, shared: bool, creature: &s
 
 impl DurabilityRoot {
     pub async fn colours_potion_bonus(&self, world: WorldId, at_ms: i64) -> Result<bool, DurabilityError> {
-        self.try_issue_background_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

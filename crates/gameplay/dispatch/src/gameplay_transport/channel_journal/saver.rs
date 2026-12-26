@@ -1,12 +1,17 @@
-//! The background task that saves the list: one save at a time, the same one again until its
-//! result is known.
+//! The background task that saves the list. Each stream has one save at a time, the same one again
+//! until its result is known. With one write connection there is one stream; with more, saves that
+//! share no owner are on their way at once ([`List::cut`]).
 use super::list::{List, Settled};
 use super::{ChannelJournal, Kinds, new_id};
 use crate::domain::CharacterId;
-use crate::durability::channel_batch::{ChannelSave, ChannelStore, OpenFailure, SaveRefusalReason};
+use crate::durability::channel_batch::{
+    ChannelSave, ChannelStore, OpenFailure, SAVE_STREAMS, SaveRefusalReason,
+};
 use crate::durability::character_revision_sequencer::{CharacterRevisionSequencer, RevisionSlot};
 use oteryn_foundation::CancellationToken;
 use std::collections::BTreeSet;
+use std::pin::Pin;
+use std::task::Poll;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -97,11 +102,16 @@ impl ChannelJournal {
                 }
                 Err(OpenFailure::Later) => {}
             }
+            // A stop closes the list below, so the last values of everybody come before it.
+            if stop_by.is_none() && shutdown.is_cancelled() {
+                owner.collect(self).await;
+            }
             if self.stopping(shutdown, &mut stop_by) {
                 return self.stopped();
             }
             tokio::time::sleep(self.timing.retry).await;
         }
+        let streams = u8::try_from(store.streams().clamp(1, SAVE_STREAMS)).unwrap_or(1);
         let mut last = Instant::now();
         loop {
             self.wait(last, shutdown, stop_by.is_some()).await;
@@ -119,6 +129,25 @@ impl ChannelJournal {
             if late || (stop_by.is_some() && self.unsaved() == 0) {
                 return self.stopped();
             }
+            if streams > 1 {
+                let may_start = || {
+                    shutdown.is_cancelled() == stop_by.is_some()
+                        && stop_by.is_none_or(|by| Instant::now() < by)
+                };
+                // The values that a stop asked for were the last ones.
+                let collect = stop_by.is_none().then(|| last + self.timing.save);
+                let sent = self
+                    .save_round(store, owner, sequencer, (streams, collect), may_start)
+                    .await;
+                if self.with(|list| list.is_lost()).unwrap_or(false) {
+                    return RunEnd::LostRight;
+                }
+                // No identifier could be made. The entries stay.
+                if !sent && self.unsaved() > 0 {
+                    tokio::time::sleep(self.timing.retry).await;
+                }
+                continue;
+            }
             match self.save_next(store, owner, sequencer).await {
                 Some(Settled::LostRight) => return RunEnd::LostRight,
                 Some(Settled::Again) => tokio::time::sleep(self.timing.retry).await,
@@ -135,7 +164,7 @@ impl ChannelJournal {
             return false;
         }
         let by = *stop_by.get_or_insert_with(|| {
-            self.with(List::stop);
+            self.with(|list| list.stop(Instant::now()));
             Instant::now() + self.timing.stop
         });
         Instant::now() >= by
@@ -172,6 +201,82 @@ impl ChannelJournal {
         }
     }
 
+    /// Save what waited when the round began, in up to `streams` saves at once. A free stream takes
+    /// the next save as soon as another one ends, so a slow save holds up only what shares an owner
+    /// with it. This ends when nothing is left that may be sent and every save has its answer: a
+    /// save on its way is never given up. `false` when nothing was sent.
+    ///
+    /// `collect`: when the owner is asked again for what nobody recorded yet. Early saves may keep
+    /// a round going for as long as somebody plays, and those values would never be saved.
+    ///
+    /// `may_start`: whether another save may begin. A planned stop that begins or runs out of its
+    /// time ends the round.
+    async fn save_round<S: ChannelStore, O: ChannelOwner>(
+        &self,
+        store: &S,
+        owner: &O,
+        sequencer: &CharacterRevisionSequencer,
+        (streams, mut collect): (u8, Option<Instant>),
+        may_start: impl Fn() -> bool,
+    ) -> bool {
+        let (mut out, mut sent) = (Vec::new(), false);
+        let mut collecting = None;
+        loop {
+            // Nothing for one free stream is nothing for the next one either.
+            let mut nothing_new = false;
+            for stream in 0..streams {
+                if !may_start() {
+                    break;
+                }
+                if out.iter().any(|(busy, _)| *busy == stream) {
+                    continue;
+                }
+                let next = self.with(|list| {
+                    (!nothing_new || list.has_sent(stream))
+                        .then(|| list.cut(stream, true, &mut new_id))
+                        .flatten()
+                });
+                let Some(save) = next.flatten() else {
+                    nothing_new = true;
+                    continue;
+                };
+                let send = async move {
+                    let settled = self.send(store, owner, sequencer, save).await;
+                    if matches!(settled, Some(Settled::Again)) {
+                        tokio::time::sleep(self.timing.retry).await;
+                    }
+                };
+                out.push((stream, Box::pin(send)));
+                sent = true;
+            }
+            if out.is_empty() && collecting.is_none() {
+                return sent;
+            }
+            let ask = collect.filter(|_| collecting.is_none() && may_start());
+            tokio::select! {
+                () = first_ended(&mut out), if !out.is_empty() => {}
+                // Beside the saves: the owner may wait for something that one of them holds.
+                () = tokio::time::sleep_until(ask.unwrap_or_else(Instant::now)), if ask.is_some() => {
+                    collecting = Some(Box::pin(owner.collect(self)));
+                }
+                () = async {
+                    if let Some(values) = &mut collecting {
+                        values.await;
+                    }
+                }, if collecting.is_some() => {
+                    collecting = None;
+                    collect = Some(Instant::now() + self.timing.save);
+                    self.with(List::begin_round);
+                }
+                // Somebody waits for entries that came after the round began. They go out beside
+                // the saves that are under way.
+                () = self.wake.notified() => {
+                    self.with(List::widen_round);
+                }
+            }
+        }
+    }
+
     /// Send the next save once and take its answer. `None` when nothing waits.
     async fn save_next<S: ChannelStore, O: ChannelOwner>(
         &self,
@@ -179,7 +284,18 @@ impl ChannelJournal {
         owner: &O,
         sequencer: &CharacterRevisionSequencer,
     ) -> Option<Settled> {
-        let save = self.with(|list| list.cut(&mut new_id))??;
+        let save = self.with(|list| list.cut(0, false, &mut new_id))??;
+        self.send(store, owner, sequencer, save).await
+    }
+
+    /// Send `save` once and take its answer.
+    async fn send<S: ChannelStore, O: ChannelOwner>(
+        &self,
+        store: &S,
+        owner: &O,
+        sequencer: &CharacterRevisionSequencer,
+        save: ChannelSave,
+    ) -> Option<Settled> {
         let started = Instant::now();
         let mut slots = match revision_slots(&save, sequencer, started + self.timing.attempt).await
         {
@@ -200,7 +316,14 @@ impl ChannelJournal {
             slot.observe_committed_action();
         }
         drop(slots);
-        let settled = self.with(|list| list.settle(outcome, Instant::now()))?;
+        let (known, settled) = self.with(|list| {
+            let known = list.is_lost();
+            (known, list.settle(save.stream, outcome, Instant::now()))
+        })?;
+        if known {
+            // The save of another stream told it already.
+            return Some(settled);
+        }
         self.moved.notify_waiters();
         owner.report(match &settled {
             Settled::Saved {
@@ -232,6 +355,23 @@ impl ChannelJournal {
         });
         Some(settled)
     }
+}
+
+/// Wait for one of the saves that are `out`, and take it from there.
+async fn first_ended<F: Future<Output = ()> + Unpin>(out: &mut Vec<(u8, F)>) {
+    std::future::poll_fn(|context| {
+        let ended = out
+            .iter_mut()
+            .position(|(_, save)| Pin::new(save).poll(context).is_ready());
+        match ended {
+            Some(at) => {
+                out.swap_remove(at);
+                Poll::Ready(())
+            }
+            None => Poll::Pending,
+        }
+    })
+    .await;
 }
 
 /// The revision slots of every Character whose revision the save moves, in Character order. An

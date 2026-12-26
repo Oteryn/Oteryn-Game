@@ -1171,6 +1171,35 @@ impl ChannelRuntimeV1 {
         }
         Ok(out)
     }
+    /// Every living creature a player owns, with its master and whether it is a familiar. Reads
+    /// the creatures that have a master and no others.
+    pub fn player_companions(&self) -> Vec<(ExactActorRef, CompanionMaster, bool)> {
+        self.carrier
+            .slots
+            .mastered_slots()
+            .filter_map(|(index, slot)| {
+                let Slot::CreatureOccupied {
+                    generation,
+                    companion: Some(state),
+                    health,
+                    ..
+                } = slot
+                else {
+                    return None;
+                };
+                let master = state.master.filter(|_| *health > 0)?;
+                let actor = ExactActorRef(
+                    oteryn_gameplay_foundation::foundation::ActorRef::from_scoped_owner_parts(
+                        self.binding.runtime_scope,
+                        self.binding.scope_generation,
+                        ActorLocalId(u32::try_from(index + 1).ok()?),
+                        ActorLocalGeneration(*generation),
+                    ),
+                );
+                Some((actor, master, state.policy.is_familiar))
+            })
+            .collect()
+    }
     /// Exact current familiar deaths, read from the same physical slots. No client
     /// death notification or prototype/name match can manufacture this source census.
     pub fn dead_owned_familiars(
@@ -1846,9 +1875,95 @@ mod tests {
             )
             .unwrap();
         runtime.compare_companion_state(&before, after).unwrap();
-        assert!(
+        // Two different speed conditions of one instant: the creature keeps a speed, the one of
+        // its own slot, instead of none at all.
+        assert_eq!(
             runtime
                 .actor_active_speed_delta(creature, None, now)
+                .unwrap(),
+            50 + delta
+        );
+    }
+
+    #[test]
+    fn a_creature_hasting_itself_ends_its_paralysis_once() {
+        use super::super::runtime_actor_conditions::*;
+        use oteryn_simulation_determinism::{
+            DecisionOccurrenceId, GameplayDecisionRoot, SemanticTimeMicros,
+        };
+        let (mut runtime, _, _, creature) = paralyzed_creature();
+        let slow = ConditionDefinition::new(
+            "test.long.paralysis",
+            1,
+            ConditionValues::Speed {
+                paralysis: true,
+                range: SpeedRange {
+                    a_min: 0,
+                    a_max: 0,
+                    b_min: 40,
+                    b_max: 40,
+                },
+                duration_ms: 60_000,
+            },
+        )
+        .unwrap();
+        let haste = ConditionDefinition::new(
+            "test.self.haste",
+            1,
+            ConditionValues::Speed {
+                paralysis: false,
+                range: SpeedRange {
+                    a_min: 1300,
+                    a_max: 1300,
+                    b_min: 40,
+                    b_max: 40,
+                },
+                duration_ms: 5000,
+            },
+        )
+        .unwrap();
+        let root = GameplayDecisionRoot::from_bytes([9; 32]);
+        let at = 100;
+        let facts = ApplicationFacts {
+            now: at,
+            base_speed: 220,
+            mana_shield_capacity: 0,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: false,
+            decision_root: &root,
+            occurrence: DecisionOccurrenceId::from_bytes([7; 16]),
+        };
+        // A rune paralyses it in the companion store.
+        let before = runtime.companion_snapshot(creature).unwrap();
+        let mut after = before.state.clone();
+        after
+            .conditions
+            .apply(
+                &slow,
+                Some(creature),
+                ConditionSourceKind::SelfUse,
+                &[],
+                &facts,
+            )
+            .unwrap();
+        runtime.compare_companion_state(&before, after).unwrap();
+        let delta = |runtime: &ChannelRuntimeV1, now| {
+            runtime
+                .actor_active_speed_delta(creature, None, SemanticTimeMicros::from_micros(now))
+                .unwrap()
+        };
+        assert!(delta(&runtime, at) < 0);
+        runtime
+            .commit_creature_self_speed(creature, &haste, facts)
+            .unwrap();
+        assert!(delta(&runtime, at) > 0);
+        // No paralysis is left behind the haste.
+        assert_eq!(delta(&runtime, at + 5_000_000), 0);
+        // The same think again changes nothing.
+        assert!(
+            runtime
+                .commit_creature_self_speed(creature, &haste, facts)
                 .is_err()
         );
     }

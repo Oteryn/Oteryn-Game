@@ -160,6 +160,194 @@ fn slot_index_agrees(runtime: &ChannelRuntimeV1, centre: MovementLocalPosition, 
     }
 }
 
+/// The census near `centre` and the creatures on it against the census of everyone. An actor of
+/// another context refuses the full census; the narrow one then has nothing to be compared with.
+fn slot_census_agrees(
+    runtime: &ChannelRuntimeV1,
+    centre: MovementLocalPosition,
+    reach: u16,
+    also: Option<ExactActorRef>,
+) {
+    let Ok(all) = runtime.positioned_melee_census() else {
+        return;
+    };
+    let near = |at: MovementLocalPosition| {
+        at.x.abs_diff(centre.x) <= u32::from(reach) && at.y.abs_diff(centre.y) <= u32::from(reach)
+    };
+    let wanted = |row: &(
+        ExactActorRef,
+        MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )| { row.2.is_some() || near(row.1.position()) || Some(row.0) == also };
+    let mut found = runtime
+        .positioned_melee_census_near([centre], reach, also)
+        .expect("near census");
+    assert!(found.iter().all(|row| all.contains(row)));
+    found.retain(wanted);
+    assert_eq!(
+        found,
+        all.iter()
+            .copied()
+            .filter(|row| wanted(row))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        runtime.positioned_creatures_at(centre),
+        all.iter()
+            .filter(|row| row.2.is_none() && row.1.position() == centre)
+            .map(|row| (row.0, row.1))
+            .collect::<Vec<_>>()
+    );
+    // Actors just outside may be named by the index; no player there is missing or doubled.
+    for include_control_lost in [true, false] {
+        let everyone = if include_control_lost {
+            runtime.positioned_melee_player_census()
+        } else {
+            runtime.positioned_player_census()
+        }
+        .expect("player census");
+        let mut players = runtime
+            .positioned_players_near(centre, reach, include_control_lost)
+            .expect("near players");
+        assert!(players.iter().all(|row| everyone.contains(row)));
+        players.retain(|row| near(row.1.position()));
+        assert_eq!(
+            players,
+            everyone
+                .iter()
+                .copied()
+                .filter(|row| near(row.1.position()))
+                .collect::<Vec<_>>()
+        );
+        if include_control_lost {
+            for (actor, _, session) in &everyone {
+                assert_eq!(runtime.positioned_player_session(*actor), Some(*session));
+            }
+        }
+    }
+    for (actor, _, session) in &all {
+        assert_eq!(runtime.positioned_player_session(*actor), *session);
+    }
+    // The players a session names, one by one and in one pass, against the census of everyone.
+    let everyone = runtime.positioned_player_census().expect("player census");
+    let by_session = runtime
+        .positioned_players_by_session()
+        .expect("players by session");
+    for session in all.iter().filter_map(|row| row.2) {
+        let mut of_session = everyone.iter().filter(|row| row.2 == session);
+        let wanted = match (of_session.next(), of_session.next()) {
+            (Some(row), None) => Ok(Some((row.0, row.1))),
+            (None, _) => Ok(None),
+            _ => Err(CarrierError::PlayerReservationMismatch),
+        };
+        assert_eq!(runtime.positioned_player_for_session(session), wanted);
+        assert_eq!(
+            by_session.get(&session).copied(),
+            wanted.ok().flatten().map(|found| found.1)
+        );
+    }
+    assert_eq!(
+        runtime.positioned_melee_player_rows().expect("player rows"),
+        all.iter()
+            .copied()
+            .filter(|row| row.2.is_some())
+            .collect::<Vec<_>>()
+    );
+    let actors = runtime.positioned_actor_census().expect("actor census");
+    let here = runtime
+        .positioned_actors_near(centre, reach)
+        .expect("near actors");
+    assert_eq!(
+        here.to_vec(),
+        actors
+            .iter()
+            .copied()
+            .filter(|row| near(row.1.position()))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(runtime.validate_positioned_actors_near(&here), Ok(()));
+    // Two corners of a rectangle that is wider than high.
+    let wide = i32::from(reach);
+    let corners = [
+        (centre.x + wide, centre.y, centre.floor),
+        (centre.x - 2 * wide, centre.y - 3, centre.floor),
+    ];
+    for (rows, include_control_lost) in [(&all, true), (&actors, false)] {
+        assert_eq!(
+            runtime
+                .positioned_actors_around(corners, include_control_lost)
+                .expect("actors around"),
+            rows.iter()
+                .copied()
+                .filter(|row| {
+                    let at = row.1.position();
+                    (centre.x - 2 * wide..=centre.x + wide).contains(&at.x)
+                        && (centre.y - 3..=centre.y).contains(&at.y)
+                })
+                .collect::<Vec<_>>()
+        );
+    }
+    let view = runtime.visible_entities();
+    runtime.learn_actor_names(5);
+    for (entries, pick) in [
+        (&view.players, 0),
+        (&view.creatures, 1),
+        (&view.settling_creatures, 2),
+        (&view.npcs, 3),
+    ] {
+        for entry in entries {
+            let identity = entry.actor.placement_identity();
+            assert_eq!(runtime.placed_actor_named(identity), Some(entry.actor));
+            let viewer = also.unwrap_or(entry.actor);
+            let named = runtime.visible_entities_naming(viewer, identity);
+            let shown = [
+                &named.players,
+                &named.creatures,
+                &named.settling_creatures,
+                &named.npcs,
+            ];
+            for (kind, shown) in shown.into_iter().enumerate() {
+                assert_eq!(
+                    shown
+                        .iter()
+                        .filter(|other| other.actor == entry.actor)
+                        .count(),
+                    usize::from(kind == pick)
+                );
+            }
+        }
+    }
+    assert_eq!(runtime.placed_actor_named([0; 16]), None);
+    assert_eq!(
+        runtime.any_positioned_live_creature(),
+        all.iter().any(|row| row.2.is_none())
+    );
+}
+
+/// What a cast read around it stands while others move far away, and falls when somebody near
+/// moves or comes. An identity names nobody once its actor is gone.
+#[test]
+fn what_was_read_near_a_place_rests_on_that_place_alone() {
+    let mut runtime = runtime(8);
+    let at = |x| MovementLocalPosition { x, y: 0, floor: 7 };
+    let near = runtime.admit_pinned_test_creature(at(1)).expect("near");
+    let far = runtime.admit_pinned_test_creature(at(500)).expect("far");
+    let read = runtime.positioned_actors_near(at(0), 3).expect("read");
+    assert_eq!(read.iter().map(|row| row.0).collect::<Vec<_>>(), [near]);
+    let identity = far.placement_identity();
+    assert_eq!(runtime.placed_actor_named(identity), Some(far));
+    runtime.remove_test_actor(far).expect("far leaves");
+    assert_eq!(runtime.placed_actor_named(identity), None);
+    assert_eq!(runtime.validate_positioned_actors_near(&read), Ok(()));
+    runtime
+        .admit_pinned_test_creature(at(2))
+        .expect("comes near");
+    assert_eq!(
+        runtime.validate_positioned_actors_near(&read),
+        Err(CarrierError::PlayerReservationMismatch)
+    );
+}
+
 /// The narrow view holds what the full view holds there after any sequence of inserts, moves,
 /// floor changes, deaths, removals and rollbacks. Half of the runs hold actors of another
 /// position context.
@@ -185,11 +373,13 @@ fn narrow_views_follow_every_slot_change() {
             let reach = draws.below(24) as u16;
             let random = draws.cell();
             slot_index_agrees(&runtime, random, reach);
+            slot_census_agrees(&runtime, random, reach, draws.actor(&actors));
             // The cell an actor stands on is where the view is surely not empty.
             if let Some(held) = draws.actor(&actors)
                 && let Ok(at) = runtime.read_actor_position(held)
             {
                 slot_index_agrees(&runtime, at.position(), reach);
+                slot_census_agrees(&runtime, at.position(), reach, None);
             }
         }
     }

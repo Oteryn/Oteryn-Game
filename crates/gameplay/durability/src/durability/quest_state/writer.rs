@@ -181,18 +181,32 @@ impl DurabilityRoot {
 
     /// Sample the same transaction timestamp used by quest elapsed-time predicates.
     pub async fn read_quest_clock(&self) -> StoredResult<i64> {
-        let root = self.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let now = root.quest_transaction_seconds(&mut tx).await?;
-                    super::super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(now)
+        if !self.has_read_connections() {
+            let root = self.clone();
+            return self
+                .issue_semantic_pass_in_turn()
+                .await?
+                .run(move |holder, deadline| {
+                    Box::pin(async move {
+                        let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                        let now = root.quest_transaction_seconds(&mut tx).await?;
+                        super::super::db::commit_semantic_read(tx, deadline).await?;
+                        Ok(now)
+                    })
                 })
+                .await;
+        }
+        let mut root = self.clone();
+        self.run_pooled_read(&mut root, |connection, deadline, root| {
+            Box::pin(async move {
+                let mut tx =
+                    super::super::db::begin_observation_transaction(connection, deadline).await?;
+                let now = root.quest_transaction_seconds(&mut tx).await?;
+                super::super::db::commit_semantic_read(tx, deadline).await?;
+                Ok(now)
             })
-            .await
+        })
+        .await
     }
 
     async fn quest_transaction_seconds(
@@ -1106,6 +1120,16 @@ impl DurabilityRoot {
             &source_action,
             Some(super::QuestSourceAction::RottenArea(_))
         );
+        // Another player's committed Use or step credits this Character without a World context.
+        let nearby_credit = context.is_none()
+            && source_action.is_none()
+            && matches!(request.cause, QuestCause::NearbyUse(_))
+            && world_callbacks.iter().any(|callback| {
+                callback.key == request.transition_key
+                    && (callback.effects.credit_radius.is_some()
+                        || callback.effects.gathering.is_some()
+                        || callback.effects.blast_room.is_some())
+            });
         if source_key != soul_input
             || area_key != area_input
             || source_action
@@ -1117,6 +1141,7 @@ impl DurabilityRoot {
                     if matches!(input.as_ref(), super::soul_war_source::SoulWarSourceAction::Step(_))
             ) && !soul_step
             || matches!(request.cause, QuestCause::SourceStep(_)) != soul_step
+            || matches!(request.cause, QuestCause::NearbyUse(_)) != nearby_credit
             || matches!(request.cause, QuestCause::MonsterStep(_))
             || oteryn_gameplay_quests::quest::world_callbacks::escort::rules()
                 .map_err(|_| CharacterProgressionError::InvalidInput)?

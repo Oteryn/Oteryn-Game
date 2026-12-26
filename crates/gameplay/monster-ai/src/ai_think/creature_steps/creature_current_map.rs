@@ -4,7 +4,7 @@ use super::*;
 use crate::ai_think::movement_goal::{CARDINALS, STEPS, route_step};
 use crate::ai_think::{ThinkOccurrence, profile_schedule::decision_occurrence};
 use crate::durability::spell_item_transaction::SpellItemError;
-use crate::movement::monster_map::{CurrentMonsterMap, MonsterPushPreparation};
+use crate::movement::monster_map::{CurrentMonsterMap, MonsterPass, MonsterPushPreparation};
 use crate::movement::path_search::PathOccupancy;
 use crate::movement::path_search::current_path::{PathTileReader, measured_current_route};
 use oteryn_simulation_determinism::deterministic_decision_u64;
@@ -17,7 +17,7 @@ struct PathRead<'a, 'tx, 'db> {
     start: MovementLocalPosition,
     target: MovementLocalPosition,
     exact: bool,
-    push_items: bool,
+    pass: MonsterPass,
     walks_on_fields: [bool; 3],
 }
 impl PathTileReader for PathRead<'_, '_, '_> {
@@ -26,7 +26,7 @@ impl PathTileReader for PathRead<'_, '_, '_> {
             return None;
         }
         self.map.read(self.runtime, at).await;
-        if !self.map.view().admits_monster_items(at, self.push_items) {
+        if !self.map.view().admits_monster(at, self.pass) {
             return None;
         }
         self.occupancy
@@ -94,20 +94,20 @@ impl CreatureAiTable {
         if map.view().source_ground_step_pending() {
             // A prior real translation is awaiting its original physical Item
             // outcome. Do not refresh goals, paths or consume later deadlines.
-            return Ok(self
-                .entries
-                .values()
-                .filter_map(|entry| entry.motion.due)
-                .min());
+            return Ok(self.entries.first_step(|_| true));
         }
-        self.forget_dead(runtime);
+        self.sweep_dead(runtime);
+        self.follow_orders(runtime, runtime.content_pin().map_revision_digest(), now);
+        // The creatures this turn can change. One that only waits for a later step reads no
+        // tile and blocks nothing here; its turn comes with its deadline.
+        let work = self.movement_work(runtime, through_us);
         // All awaited reads precede goal/timer publication. Dropping this future retains inputs,
         // route cursor and cadence. A fresh physical transaction always starts with a fresh cache.
-        // The whole current census is already held by this Channel owner. Batch its
+        // The working creatures are already held by this Channel owner. Batch their
         // exact addresses before the per-actor reads: actors spread across a World
         // must not issue one 256-cell query for each mostly empty spatial chunk.
         let mut positions = Vec::new();
-        for entry in self.entries.values() {
+        for entry in work.iter().filter_map(|key| self.entries.get(key)) {
             let Ok(snapshot) = runtime.read_actor_position(entry.state.actor) else {
                 continue;
             };
@@ -126,7 +126,7 @@ impl CreatureAiTable {
         if map.prefetch_empty_tiles(runtime, &positions).await.is_err() {
             return Ok(None);
         }
-        for entry in self.entries.values() {
+        for entry in work.iter().filter_map(|key| self.entries.get(key)) {
             let Ok(snapshot) = runtime.read_actor_position(entry.state.actor) else {
                 continue;
             };
@@ -143,12 +143,19 @@ impl CreatureAiTable {
             if let Some(home) = entry.state.spawn {
                 map.read(runtime, home).await;
             }
-            if let Some((_, target)) = entry.state.last.as_ref().and_then(|r| r.goal.target()) {
+            let dance = entry.motion.goal.dance();
+            if let Some((_, target)) = entry
+                .state
+                .last
+                .as_ref()
+                .and_then(|r| r.goal.target())
+                .or_else(|| dance.and_then(MovementGoal::target))
+            {
                 map.read_sight(runtime, at, target).await;
                 // A ranged dance checks sight from each tile it may step to.
                 if matches!(
-                    entry.motion.goal,
-                    MovementGoal::KeepDistance { distance, .. }
+                    dance,
+                    Some(MovementGoal::KeepDistance { distance, .. })
                         if crate::movement::path_search::chebyshev(at, target)
                             == i64::from(distance)
                 ) {
@@ -181,6 +188,7 @@ impl CreatureAiTable {
         }
         let navigation = runtime.content_pin().map_revision_digest();
         self.refresh_goals(
+            &work,
             runtime,
             cells,
             blocking,
@@ -189,19 +197,15 @@ impl CreatureAiTable {
             now,
             source,
         );
-        let mut order: Vec<_> = self
-            .entries
-            .values()
-            .filter_map(|entry| {
-                Some((
-                    entry.motion.pending?,
-                    entry.state.actor.actor_local_id(),
-                    entry.state.actor,
-                ))
-            })
-            .collect();
-        order.sort_by_key(|(due, identity, _)| (*due, *identity));
+        let mut order = self.waiting_routes();
         budget.declare_creatures(order.len());
+        if self.plans.on && map.facts().is_some() {
+            let view = map.view();
+            self.take_planned_routes(runtime, &order, now, budget, player_waiting, |at, pass| {
+                view.admits_monster(at, pass)
+            });
+            order.clear();
+        }
         for (_, _, actor) in order {
             if !budget.admits(now, false, player_waiting) {
                 break;
@@ -209,12 +213,8 @@ impl CreatureAiTable {
             let Some(entry) = self.entry(actor) else {
                 continue;
             };
-            let (target, exact) = match entry.motion.goal {
-                MovementGoal::Chase { at, .. } | MovementGoal::KeepDistance { at, .. } => {
-                    (at, false)
-                }
-                MovementGoal::WalkBack { spawn } => (spawn, true),
-                _ => continue,
+            let Some((target, exact)) = entry.motion.goal.searched() else {
+                continue;
             };
             let Ok(position) = runtime.read_actor_position(actor) else {
                 return Ok(None);
@@ -229,7 +229,7 @@ impl CreatureAiTable {
                 start,
                 target,
                 exact,
-                push_items: movement.push_items,
+                pass: entry.state.pass(),
                 walks_on_fields: [
                     movement.walks_on_fire,
                     movement.walks_on_energy,
@@ -323,16 +323,8 @@ impl CreatureAiTable {
         }
         let next = self
             .entries
-            .values()
-            .filter(|entry| !deferred.contains(&entry.state.actor.actor_local_id()))
-            .filter_map(|entry| entry.motion.due)
-            .min();
-        if !deferred.is_empty()
-            || self
-                .entries
-                .values()
-                .any(|entry| entry.motion.pending.is_some())
-        {
+            .first_step(|entry| !deferred.contains(&entry.state.actor.actor_local_id()));
+        if !deferred.is_empty() || self.entries.path_waits() {
             let window = (now / crate::movement::path_budget::PATH_WINDOW_US)
                 .checked_add(1)
                 .and_then(|window| {
@@ -346,6 +338,23 @@ impl CreatureAiTable {
 }
 
 impl CreatureAiTable {
+    /// [`super::super::entries::CreatureEntries::movement_work`] without the dead, which leave
+    /// the table here.
+    fn movement_work(&mut self, runtime: &ChannelRuntimeV1, through_us: u64) -> Vec<[u8; 16]> {
+        let mut work = self.entries.movement_work(through_us);
+        work.retain(|key| {
+            let live = self
+                .entries
+                .get(key)
+                .is_some_and(|entry| runtime.contains_live_creature(entry.state.actor));
+            if !live {
+                self.entries.remove(key);
+            }
+            live
+        });
+        work
+    }
+
     pub(in crate::ai_think) fn retained_summon_route(
         &self,
         runtime: &ChannelRuntimeV1,

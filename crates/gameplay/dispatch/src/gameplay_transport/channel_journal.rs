@@ -23,20 +23,25 @@
 //! It is on by default (owner decision 2026-12-24). `background_save = false` in the `[database]`
 //! section of the node turns it off. Then the node makes no list, and the caller writes at once as
 //! it always did; a list that is off answers [`NotRecorded::Off`].
+mod figures;
+mod held;
 mod list;
 mod saver;
 
+pub use figures::{Figures, Spread};
+pub use list::AgedCorpses;
 pub use saver::{ChannelOwner, RunEnd, SaveReport};
 
 use super::SecureIdentifiers;
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
-    ConditionValue, ExperiencePoint, ExperienceRules, KillFacts, PositionValue, SaveSession,
-    SavedTraining, TrainingChange,
+    ConditionValue, ExperiencePoint, ExperienceRules, KillFacts, MAX_GROUP_ITEMS, PositionValue,
+    SaveSession, SavedTraining, TrainingChange,
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
 use crate::durability::experience_gate::{ExperienceGate, Hold};
 use crate::durability::item_loop_move::LoopGroundItem;
+use crate::durability::item_mint::queued::CorpseStage;
 use crate::durability::item_queue::{NewCorpse, QueuedItem};
 use crate::durability::item_transfer::queued::CorpseCopy;
 use crate::durability::item_use::ItemUseInventory;
@@ -48,7 +53,7 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-/// The clock of the list (design 3.1 and 3.2).
+/// The clock of the list (design 3.1 and 3.2), and the size of its saves.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
     /// From one save to the next.
@@ -69,6 +74,8 @@ pub struct Timing {
     pub retry: Duration,
     /// How long a planned stop may save.
     pub stop: Duration,
+    /// The most item actions of one save.
+    pub group_items: usize,
 }
 
 impl Default for Timing {
@@ -83,6 +90,7 @@ impl Default for Timing {
             attempt: Duration::from_secs(5),
             retry: Duration::from_millis(100),
             stop: Duration::from_secs(60),
+            group_items: MAX_GROUP_ITEMS,
         }
     }
 }
@@ -259,6 +267,13 @@ impl ChannelJournal {
         }
     }
 
+    /// What the list did since the last call, and how old its oldest unsaved entry is. `None` while
+    /// the switch is off.
+    pub fn take_figures(&self) -> Option<Figures> {
+        self.lock()
+            .map(|mut list| list.take_figures(Instant::now()))
+    }
+
     #[must_use]
     pub const fn is_on(&self) -> bool {
         self.list.is_some()
@@ -401,13 +416,14 @@ impl ChannelJournal {
             .push_item(item, from, after, Instant::now())
     }
 
-    /// One shot out of the worn quiver, which the copy of the carried items does not name. The
-    /// caller changes its copy of the quiver when this succeeds. [`NotRecorded::Differs`] while a
-    /// command or the server may write the stored items of the session.
-    pub fn record_shot(&self, shot: QueuedItem) -> Result<(), NotRecorded> {
+    /// An action beside what the copy of the carried items names: a shot out of the worn quiver, or
+    /// the time that a worn item was used up. The caller changes its own copy when this succeeds.
+    /// [`NotRecorded::Differs`] while a command or the server may write the stored items of the
+    /// session.
+    pub fn record_beside(&self, item: QueuedItem) -> Result<(), NotRecorded> {
         self.lock()
             .ok_or(NotRecorded::Off)?
-            .push_beside(shot, Instant::now())
+            .push_beside(item, Instant::now())
     }
 
     /// A command of `session` is about to read or write stored items. Until
@@ -417,6 +433,11 @@ impl ChannelJournal {
         if let Some(mut list) = self.lock() {
             list.begin_command(session);
         }
+    }
+
+    /// Whether a command of `session` may read or write stored items now.
+    pub fn in_command(&self, session: GameSessionId) -> bool {
+        self.lock().is_some_and(|list| list.in_command(session))
     }
 
     /// Whether a command had begun.
@@ -458,6 +479,85 @@ impl ChannelJournal {
         self.lock()
             .ok_or(NotRecorded::Off)?
             .push_kill_corpse(corpse, Instant::now())
+    }
+
+    /// The corpse of a kill that decays by its time alone. Everybody sees it from now on, and it
+    /// is never saved unless somebody touches it. `stored`: the corpses that the store has in this
+    /// scope, as the caller has just read them.
+    pub fn hold_kill_corpse(
+        &self,
+        corpse: QueuedItem,
+        stages: Arc<[CorpseStage]>,
+        stored: usize,
+    ) -> Result<(), NotRecorded> {
+        self.lock().ok_or(NotRecorded::Off)?.hold_kill_corpse(
+            corpse,
+            stages,
+            stored,
+            Instant::now(),
+        )
+    }
+
+    /// The corpses that lie in memory alone.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn held_corpses(&self) -> Vec<Arc<NewCorpse>> {
+        self.lock()
+            .map_or_else(Vec::new, |list| list.held_corpses())
+    }
+
+    /// How many corpses lie on `cell` in memory alone.
+    #[must_use]
+    pub fn held_on_cell(&self, cell: &[u8]) -> usize {
+        self.lock().map_or(0, |list| list.held_on_cell(cell))
+    }
+
+    /// Every corpse that players see and the store does not have. For the comparison with the
+    /// whole stored Ground only: it walks all of them.
+    #[must_use]
+    pub fn corpses_in_memory(&self) -> Vec<[u8; 16]> {
+        self.lock()
+            .map_or_else(Vec::new, |list| list.corpses_in_memory())
+    }
+
+    /// How many corpses lie in memory alone.
+    #[must_use]
+    pub fn held_corpses_len(&self) -> usize {
+        self.lock().map_or(0, |list| list.held_len())
+    }
+
+    /// The store has so many corpses in this scope. The caller holds the spell lane.
+    pub fn stored_corpses(&self, stored: usize) {
+        if let Some(mut list) = self.lock() {
+            list.stored_corpses(stored);
+        }
+    }
+
+    /// What the time did to the corpses that lie in memory alone. The caller shows it.
+    #[must_use]
+    pub fn age_held_corpses(&self) -> AgedCorpses {
+        self.lock().map_or_else(AgedCorpses::default, |mut list| {
+            list.age_held(Instant::now())
+        })
+    }
+
+    /// Before a writer that finds the corpse on a cell by itself: one that lies there in memory
+    /// alone is saved. Whether there was one; then the writer tries again.
+    pub fn store_corpses_on(&self, cell: &[u8]) -> bool {
+        let there = self
+            .lock()
+            .is_some_and(|mut list| list.store_held_on(cell, Instant::now()));
+        if there {
+            self.wake.notify_one();
+        }
+        there
+    }
+
+    /// Whether `corpse` lies in memory alone after its killer left. It cannot be saved any more, so
+    /// nobody takes from it until it is gone.
+    #[must_use]
+    pub fn is_left_behind(&self, corpse: [u8; 16]) -> bool {
+        self.lock().is_some_and(|list| list.is_left_behind(corpse))
     }
 
     /// The corpses that are not saved. The stored rows do not have them, so whoever compares the
@@ -522,20 +622,43 @@ impl ChannelJournal {
         Some(CorpseWrite(Some(self)))
     }
 
+    /// Store those of `corpses` that lie in memory alone, each for itself. The answer is the ones
+    /// that have a place in the store now.
+    pub(super) fn store_corpses(&self, corpses: &[[u8; 16]]) -> Vec<[u8; 16]> {
+        let Some(mut list) = self.lock() else {
+            return corpses.to_vec();
+        };
+        let now = Instant::now();
+        let stored = |corpse: &[u8; 16]| list.store_held(&[*corpse], now).is_ok();
+        corpses.iter().copied().filter(stored).collect()
+    }
+
     /// Wait until all loot from `corpses` that is unsaved now is saved. `false` when it is not by
     /// `deadline`. The caller holds no lane: the save of loot needs it.
     pub async fn loot_saved(&self, corpses: Corpses<'_>, deadline: Instant) -> bool {
         let Some(until) = self.lock().map(|mut list| {
+            // A corpse that lies in memory alone is stored first.
+            if let Corpses::These(ids) = corpses
+                && list.store_held(ids, Instant::now()).is_err()
+            {
+                return None;
+            }
             let until = list.last_loot(corpses);
             if until > 0 {
                 list.save_early();
             }
-            until
+            Some(until)
         }) else {
             return true;
         };
+        let Some(until) = until else {
+            return false;
+        };
         self.wake.notify_one();
-        let reached = self.until(|list| list.reached(until, &[]));
+        let reached = self.until(|list| match corpses {
+            Corpses::These(ids) => list.reached_by(until, &[], ids),
+            Corpses::Any => list.reached(until, &[]),
+        });
         matches!(
             tokio::time::timeout_at(deadline, reached).await,
             Ok(Some(true))
@@ -746,15 +869,20 @@ impl ChannelJournal {
         items: &[[u8; 16]],
         deadline: Instant,
     ) -> bool {
-        self.saved_until(|list| list.last_touching(parties, items), parties, deadline)
-            .await
+        self.saved_until(
+            |list| list.last_touching(parties, items),
+            parties,
+            items,
+            deadline,
+        )
+        .await
     }
 
     /// Wait until every unsaved item action of `party` is saved, for a read of what it carries.
     /// Its place and its training change no item, so such a read does not wait for them.
     /// `false` when they are not saved by `deadline` or were dropped.
     pub async fn carried_saved(&self, party: SaveSession, deadline: Instant) -> bool {
-        self.saved_until(|list| list.last_item_of(party), &[party], deadline)
+        self.saved_until(|list| list.last_item_of(party), &[party], &[], deadline)
             .await
     }
 
@@ -762,6 +890,7 @@ impl ChannelJournal {
         &self,
         last: impl FnOnce(&List) -> u64,
         parties: &[SaveSession],
+        items: &[[u8; 16]],
         deadline: Instant,
     ) -> bool {
         let Some(until) = self.lock().map(|mut list| {
@@ -774,7 +903,7 @@ impl ChannelJournal {
             return true;
         };
         self.wake.notify_one();
-        let reached = self.until(|list| list.reached(until, parties));
+        let reached = self.until(|list| list.reached_by(until, parties, items));
         matches!(
             tokio::time::timeout_at(deadline, reached).await,
             Ok(Some(true))
@@ -856,7 +985,8 @@ impl ChannelJournal {
     }
 
     /// Prepare the end of a session (logout, Channel change, or an end asked for by others):
-    /// nothing more enters the list, and what is there is saved. After the release is committed
+    /// nothing more enters the list, and what is there is saved, the bodies with loot that lay in
+    /// memory alone included: others may still loot them. After the release is committed
     /// call [`CommitFirst::released`]. This also works in a hold, and after a dropped entry.
     pub async fn leave(
         &self,
@@ -879,16 +1009,21 @@ impl ChannelJournal {
     ) -> Result<CommitFirst<'_>, NotReady> {
         let until = match self.lock() {
             Some(mut list) => {
-                let until = list.freeze(parties, items, freeze).ok_or(NotReady::Busy)?;
-                list.save_early();
+                let until = list.freeze(parties, items, freeze, Instant::now());
+                if until.is_some() {
+                    list.save_early();
+                }
+                drop(list);
                 until
             }
-            None => 0,
+            None => Some(0),
         };
         self.wake.notify_one();
+        let until = until.ok_or(NotReady::Busy)?;
         Ok(CommitFirst {
             journal: self,
             parties: parties.to_vec(),
+            items: items.to_vec(),
             until,
         })
     }
@@ -1017,6 +1152,7 @@ pub struct CarriedRead {
 pub struct CommitFirst<'a> {
     journal: &'a ChannelJournal,
     parties: Vec<SaveSession>,
+    items: Vec<[u8; 16]>,
     until: u64,
 }
 
@@ -1029,7 +1165,7 @@ impl CommitFirst<'_> {
         }
         let reached = self
             .journal
-            .until(|list| list.reached(self.until, &self.parties));
+            .until(|list| list.reached_by(self.until, &self.parties, &self.items));
         tokio::time::timeout_at(deadline, reached).await.ok()?
     }
 
@@ -1052,7 +1188,7 @@ impl Drop for CommitFirst<'_> {
 }
 
 /// UUIDv7 bytes for a save or a receipt.
-fn new_id() -> Option<[u8; 16]> {
+pub(super) fn new_id() -> Option<[u8; 16]> {
     let mut bytes = SecureIdentifiers::random::<16>()?;
     bytes[6] = (bytes[6] & 15) | 0x70;
     bytes[8] = (bytes[8] & 63) | 0x80;

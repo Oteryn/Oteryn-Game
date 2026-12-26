@@ -386,7 +386,7 @@ pub(super) async fn trade(
         .retry_command_guard(async || {
             match admission
                 .root
-                .read_character_backpack(admission.character, fence.character_id)
+                .observe_character_backpack(admission.character, fence.character_id)
                 .await
             {
                 Err(ItemTransferError::Unavailable(error)) => {

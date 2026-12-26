@@ -385,8 +385,61 @@ pub(super) async fn observe_character_equipment(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     game_session_id: GameSessionId,
 ) -> Option<Vec<(EquipmentSlot, ViewItem)>> {
-    let equipment = read_current_equipment(admission, game_session_id).await?;
+    let equipment = observe_current_equipment(admission, game_session_id).await?;
     equipment_view(admission, equipment).await
+}
+
+/// [`read_current_equipment`] for a picture: one snapshot on a read connection, without a lock.
+/// No write may be decided by it.
+async fn observe_current_equipment(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    game_session_id: GameSessionId,
+) -> Option<character_equipment::EquipmentSnapshot> {
+    use super::connection::AdmissionRefusal::{Rejected, Unavailable};
+    let digest = admission
+        .root
+        .without_holder_reservation(admission.runtime.lock())
+        .await
+        .content_pin()
+        .server_artifact_digest();
+    let mut refused = None;
+    let read = super::AdmissionRetryBudget::for_command(admission.root)
+        .retry_unavailable(async || {
+            admission
+                .root
+                .observe_movement_equipment(
+                    admission.character,
+                    admission.holder,
+                    game_session_id,
+                    digest,
+                )
+                .await
+                .map_err(|error| match error {
+                    character_equipment::EquipmentError::Durability(error)
+                        if super::transient_preparation(&error) =>
+                    {
+                        refused = super::checkout_outcome(&error);
+                        Unavailable
+                    }
+                    _ => {
+                        refused = None;
+                        Rejected
+                    }
+                })
+        })
+        .await;
+    let Ok(read) = read else {
+        // The enclosing attempt retries where this read may not wait.
+        if let Some(busy) = refused {
+            super::flag_busy(busy);
+        }
+        return None;
+    };
+    if pinned_equipment_digest(admission, read.fence()).await? != digest {
+        return None;
+    }
+    let worn = &admission.states.owner_copies;
+    Some(worn.wears(game_session_id, read.equipment().clone()))
 }
 
 /// The same domain-9 projection under the actual named-House actor and session. The actual
@@ -751,6 +804,8 @@ async fn move_equipment_inner(
     let refused = |stage: RejectionStage| {
         if hotkey {
             stage.log(command.command_id);
+        } else {
+            super::command_refused(command.command_id, stage.token());
         }
         EquipmentMoveResult::Refused(EquipmentMoveRefusal::Rejected)
     };

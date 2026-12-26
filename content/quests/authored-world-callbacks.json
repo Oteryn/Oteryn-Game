@@ -11025,6 +11025,14 @@
           "item": "oteryn:item.tibia.i22254",
           "count": 1,
           "contents": []
+        },
+        "magic": {
+          "position": {
+            "x": 33482,
+            "y": 32774,
+            "floor": -11
+          },
+          "effect": 73
         }
       },
       "success_message": "You have found a bone flute.",
@@ -11035,7 +11043,8 @@
       "sources": [
         "oteryn-authored:ferumbras-ascension/bone-flute",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute_wall.lua:2-15",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3451-3454"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3451-3454",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
       ]
     },
     {

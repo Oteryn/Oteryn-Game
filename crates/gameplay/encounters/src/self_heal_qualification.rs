@@ -27,10 +27,8 @@ impl QualifiedCreatureSelfHeal {
             return Err("detached native content");
         }
         let row = native
-            .creature_profiles()
-            .records
-            .iter()
-            .find(|row| row.profile.target.key == target)
+            .creature_records(target)
+            .next()
             .ok_or("loaded native Creature")?;
         let closure = row
             .attack_definitions

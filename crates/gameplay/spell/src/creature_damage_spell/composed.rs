@@ -48,9 +48,7 @@ impl ComposedSource {
             return Err(AttackError::ContentChanged);
         }
         let record = native
-            .creature_profiles()
-            .records
-            .iter()
+            .creature_records(&entry.creature.key)
             .find(|record| record.profile.target == entry.creature)
             .ok_or(AttackError::InvalidSource)?;
         let Data::Creature(creature) = &record.profile.data else {
@@ -637,7 +635,7 @@ impl ComposedOwner {
         // The current census remains complete; never silently truncate recipients.
         let mut candidates = Vec::new();
         for (actor, position, session) in r
-            .positioned_actor_census()
+            .positioned_actors_around(tiles.iter().copied(), false)
             .map_err(|_| AttackError::InvalidPlan)?
         {
             let at = position.position();

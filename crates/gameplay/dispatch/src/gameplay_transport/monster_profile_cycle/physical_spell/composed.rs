@@ -18,10 +18,10 @@ pub(super) fn source_for(
     ) {
         return None;
     }
-    let record = native.creature_profiles().records.iter().find(|record| {
-        record.profile.target.key == creature.state.policy.definition_key
-            && record.profile.target.revision == creature.state.policy.definition_revision
-    })?;
+    let record = native.creature_record_at(
+        &creature.state.policy.definition_key,
+        &creature.state.policy.definition_revision,
+    )?;
     let definitions = record.attack_definitions.as_ref()?;
     let profiles = super::native_source_profiles(
         native,
@@ -188,7 +188,10 @@ impl<'native, 'turn> CurrentComposed<'native, 'turn> {
         let primary = source.primary_source();
         let mut creatures = Vec::new();
         let semantic_now = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now);
-        for (actor, position, session) in runtime.positioned_actor_census().ok()? {
+        for (actor, position, session) in runtime
+            .positioned_actors_around(base.tiles.keys().copied(), false)
+            .ok()?
+        {
             if session.is_some() || position.context() != from.context() {
                 continue;
             }

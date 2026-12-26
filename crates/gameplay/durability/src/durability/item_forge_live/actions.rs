@@ -85,8 +85,8 @@ pub(super) async fn plan(
     let Some(sliver) = inventory::current_definition(native, FORGE_SLIVER_KEY) else {
         return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
     };
-    let cores = inventory::material_count(tx, fence, inventory, &core).await?;
-    let slivers = inventory::material_count(tx, fence, inventory, &sliver).await?;
+    let cores = inventory::material_count(tx, fence, inventory, &core, true).await?;
+    let slivers = inventory::material_count(tx, fence, inventory, &sliver, true).await?;
     let mut inputs = Vec::new();
     let mut outputs = Vec::new();
     let mut stash = None;
@@ -140,7 +140,7 @@ pub(super) async fn plan(
                 target: a,
                 source: b,
             }) {
-                Ok(quote) => quote,
+                Ok(quote) => quote.under_event(reserved.forge_chance),
                 Err(error) => return Ok(Err(pair_rejection(error))),
             };
             // The established fee owner performs the authoritative carried-coin/bank quote.

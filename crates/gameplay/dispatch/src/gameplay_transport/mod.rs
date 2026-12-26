@@ -71,6 +71,7 @@ mod crystal_map_traversal_tests;
 mod daily_world_variants;
 mod dawnport_departure;
 mod dawnport_trial;
+mod death_followups;
 /// DEATH-ML-LOSS-1 (CP D1433, #2193 Codex P1 4304911165) on PostgreSQL 18.6: a trained actor
 /// whose death lowers its build is rebased onto the receipt's post-loss build at respawn, so its
 /// next training save commits on the lowered durable build instead of returning `Unknown`.
@@ -148,6 +149,7 @@ mod mining;
 mod monk_save;
 mod monster_ai_cycle;
 mod monster_combat_states;
+mod monster_plan;
 mod monster_profile_cycle;
 #[allow(
     dead_code,
@@ -185,6 +187,7 @@ mod party_xp_command;
 mod plain_object;
 mod platform_jail;
 mod player_death_items;
+mod player_limit;
 mod premium_overview;
 mod primal_callbacks;
 mod primal_entry;
@@ -268,12 +271,14 @@ mod tibiadrome;
 mod timed_item;
 mod timed_item_clock;
 mod timed_item_content;
+mod timed_item_save;
 mod timed_item_use;
 mod timed_item_wire;
 mod torch_lifecycle;
 mod tutorial_corruptor;
 mod tutorial_movement;
 mod tutorial_session;
+mod use_admission;
 mod use_receipt_recovery;
 #[cfg(test)]
 #[path = "../../tests/support/value_command_guard.rs"]
@@ -281,6 +286,7 @@ mod value_command_inventory;
 mod viola_book;
 mod vip_presence;
 mod vocation_choice;
+mod weapon_charge;
 pub mod weapon_proficiency;
 mod wire_position;
 mod world_event;
@@ -307,6 +313,7 @@ pub use list_saver::LIST_SAVED_AT_STOP;
 pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
+pub use player_limit::ChannelPlayerLimit;
 pub use promotion_login::PremiumSessions;
 pub use quest_callbacks::load_step_content;
 pub use raid_notices::ChannelBroadcastRefusal;
@@ -360,8 +367,8 @@ use crate::foundation::{
 };
 pub use command_write::{PendingCommand, ReceiptOutcome, ReceiptReadFailure};
 pub(crate) use command_write::{
-    WriteState, current_write, record_committed, record_unresolved, unresolved_write,
-    with_command_identity, with_command_write, with_wire_identity,
+    WriteState, current_write, database_unreadable, record_committed, record_unresolved,
+    unresolved_write, with_command_identity, with_command_write, with_wire_identity,
 };
 use connection::{
     AccountAchievementsReply, AdmissionRefusal, AdmittedSession, ConnectionIdentifiers,
@@ -436,7 +443,12 @@ impl ListenerLimits {
     /// Whether one more connection may be accepted, with `open` connections of which
     /// `entering` are not past their admission.
     fn has_room(&self, open: usize, entering: usize) -> bool {
-        entering < self.connections && open < 2 * self.connections
+        entering < self.connections && open < Self::open_for(self.connections)
+    }
+
+    /// All open connections, players online included, beside `connections` before admission.
+    const fn open_for(connections: usize) -> usize {
+        connections.saturating_mul(2)
     }
 
     pub fn new(
@@ -567,6 +579,9 @@ pub struct GameplayListenerConfig {
     /// Connections before admission, at most the registered 256. As many players again may be
     /// online without taking a place from the next login.
     pub max_connections: usize,
+    /// The configured players of the Channel, at most [`ChannelPlayerLimit::MAX`]. Without it the
+    /// Channel keeps [`ChannelPlayerLimit::DEFAULT`] and nothing more is checked.
+    pub max_players: Option<usize>,
     /// At most the registered 64.
     pub max_handshake_units: usize,
     /// Bound on the wait for a handshake unit, TLS and the entry frame of one connection.
@@ -1019,6 +1034,9 @@ const PLAYER_LEVEL_UNTIL_PROGRESSION_OWNER: u32 = 1;
 
 /// The backoff before pending obligations are requested again (QUEST-STATE-0 §5.4).
 const QUEST_OBLIGATION_RETRY: Duration = Duration::from_secs(60);
+/// A quest load that the database did not answer requests nothing, so it is due again at the
+/// next owner cadence instead of after [`QUEST_OBLIGATION_RETRY`].
+const QUEST_UNREAD_RETRY: Duration = Duration::from_secs(1);
 /// How often the owner looks for sessions whose quest backoff has passed.
 const QUEST_RETRY_CADENCE: Duration = Duration::from_secs(10);
 
@@ -1167,6 +1185,40 @@ struct FenceHold {
     held: bool,
     finish_logout: bool,
     channel_switch: bool,
+    position_wait: PositionWait,
+}
+
+/// How often a clean end still tries again for a commit that hides the current state of the
+/// actor from its last position. The end goes on without a position once this is used up.
+#[derive(Clone, Copy)]
+struct PositionWait {
+    left: u32,
+    /// The part of a logout's own budget that these waits may use.
+    until: Option<tokio::time::Instant>,
+}
+
+impl PositionWait {
+    const ATTEMPTS: u32 = 3;
+
+    const fn until(until: Option<tokio::time::Instant>) -> Self {
+        Self {
+            left: Self::ATTEMPTS,
+            until,
+        }
+    }
+
+    /// Takes one wait, or `false` when the end must go on now.
+    fn take(&mut self) -> bool {
+        if self.left == 0
+            || self
+                .until
+                .is_some_and(|until| tokio::time::Instant::now() >= until)
+        {
+            return false;
+        }
+        self.left -= 1;
+        true
+    }
 }
 
 impl FenceHold {
@@ -1177,6 +1229,7 @@ impl FenceHold {
             held: false,
             finish_logout: false,
             channel_switch: false,
+            position_wait: PositionWait::until(None),
         }
     }
 }
@@ -1309,6 +1362,7 @@ impl FenceHolders {
             held: true,
             finish_logout: true,
             channel_switch: hold.channel_switch,
+            position_wait: hold.position_wait,
         })
     }
 
@@ -1567,6 +1621,13 @@ fn record_join_progress_with_cause(
 /// (OPS-NODE-BOOT-01 D6).
 fn operator_event(line: &str) {
     operator_event_with_trace(line, connection::diagnostic_connection_trace());
+}
+
+/// Names the reason of one refused command, which its wire answer does not carry.
+pub(super) fn command_refused(command_id: u64, reason: &'static str) {
+    operator_event(&format!(
+        "event=command_refused command_id={command_id} reason={reason}"
+    ));
 }
 
 fn log_monster_target_protection_start(kind: &'static str, started_owner_us: u64) {
@@ -2387,6 +2448,18 @@ impl<'r> AdmissionRetryBudget<'r> {
         self.retries_observation().await
     }
 
+    /// [`Self::retries_changed_snapshot`] without the backoff, for the first fresh read. The
+    /// change it lost to is complete, so there is nothing to wait for yet.
+    fn repeats_changed_snapshot_at_once(&self) -> bool {
+        if crate::durability::holder_wait_forbidden() {
+            return false;
+        }
+        if let Some(Some(waiter)) = self.waiter.get() {
+            waiter.stop_waiting();
+        }
+        tokio::time::Instant::now() < self.deadline
+    }
+
     async fn retries_observation(&self) -> bool {
         if let Some(Some(waiter)) = self.waiter.get() {
             waiter.stop_waiting();
@@ -2610,6 +2683,9 @@ const fn progression_pass_refused(
 
 /// Names the arrival step that leaves a first entry not playable.
 fn refuse_arrival(stage: &'static str, cause: impl std::fmt::Display) -> bool {
+    operator_event(&format!(
+        "event=arrival_refused stage={stage} cause={cause}"
+    ));
     connection::join_recovery::retain_entry_refusal(stage, cause);
     connection::join_recovery::retain_primary_entry_refusal();
     false
@@ -2980,6 +3056,7 @@ pub use crate::spell::spell_presentations;
 pub use connection::SERVER_SCHEMA_REVISION;
 #[cfg(any(test, feature = "test-support"))]
 pub use monster_ai_cycle::drive_owner_spawns;
+pub use monster_plan::{MonsterPlanning, set_monster_planning};
 
 #[cfg(test)]
 #[test]

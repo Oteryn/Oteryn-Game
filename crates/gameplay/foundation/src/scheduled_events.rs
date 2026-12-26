@@ -15,6 +15,9 @@
 //!   tries `data/events/scripts/player.lua:658`. Personal boss loot has its own rate
 //!   (`events_scheduler.cpp:381-384`, `data/libs/functions/monstertype.lua:12-15`).
 //!
+//! - Forge chance is a whole percentage too, but adds to the fusion success chance:
+//!   `base + chance - 100` (`game.cpp:11213-11218`). It is one stored value, so of two
+//!   overlapping events the later one decides (`events_scheduler.cpp:177-181,277-279`).
 //! - Fast Exercise is a boolean flag from Crystal 201189f8
 //!   `data/json/eventscheduler/events.json:40-46`. Any active Fast Exercise window enables it.
 //!
@@ -45,6 +48,7 @@ pub struct EventRates {
     pub spawn: u32,
     pub rapid_respawn: bool,
     pub skill: u32,
+    pub forge_chance: u32,
     pub fast_exercise: bool,
     pub double_daily_rewards: bool,
     pub exaltation_overload: bool,
@@ -71,6 +75,7 @@ impl Default for EventRates {
             spawn: NEUTRAL_RATE,
             rapid_respawn: false,
             skill: NEUTRAL_RATE,
+            forge_chance: NEUTRAL_RATE,
             fast_exercise: false,
             double_daily_rewards: false,
             exaltation_overload: false,
@@ -149,6 +154,7 @@ struct SourceRates {
     #[serde(default)]
     rapid_respawn: bool,
     skillrate: Option<u32>,
+    forgechance: Option<u32>,
     #[serde(default)]
     fastexercise: bool,
     #[serde(default)]
@@ -226,6 +232,7 @@ impl Schedule {
                     },
                     rapid_respawn: legacy_rapid_respawn || event.ingame.rapid_respawn,
                     skill: rate(event.ingame.skillrate),
+                    forge_chance: rate(event.ingame.forgechance),
                     fast_exercise: event.ingame.fastexercise,
                     double_daily_rewards: event.ingame.double_daily_rewards,
                     exaltation_overload: event.name == EXALTATION_OVERLOAD
@@ -309,6 +316,11 @@ impl Schedule {
                 spawn: compound(active.spawn, rates.spawn),
                 rapid_respawn: active.rapid_respawn || rates.rapid_respawn,
                 skill: compound(active.skill, rates.skill),
+                forge_chance: if rates.forge_chance == NEUTRAL_RATE {
+                    active.forge_chance
+                } else {
+                    rates.forge_chance
+                },
                 fast_exercise: active.fast_exercise || rates.fast_exercise,
                 double_daily_rewards: active.double_daily_rewards || rates.double_daily_rewards,
                 overload_profile: rates.overload_profile.or(active.overload_profile),
@@ -591,6 +603,20 @@ mod tests {
     }
 
     #[test]
+    fn forge_chance_window_and_later_overlap() -> Result<(), ScheduleError> {
+        // The first event is Crystal 201189f8 data/json/eventscheduler/events.json:4-9.
+        let schedule = Schedule::parse(
+            r#"{"events":[{"name":"Forge Time","startdate":"11/12/2024","enddate":"11/17/2024","ingame":{"forgechance":120}},{"name":"Later","startdate":"11/17/2024","enddate":"11/18/2024","ingame":{"forgechance":110}},{"name":"Loot","startdate":"11/12/2024","enddate":"11/18/2024","ingame":{"lootrate":200}}]}"#,
+        )?;
+        let start = utc_instant("11/12/2024", "00:00").expect("start");
+        let overlap = utc_instant("11/17/2024", "00:00").expect("overlap");
+        assert_eq!(schedule.rates_at(start - 1).forge_chance, NEUTRAL_RATE);
+        assert_eq!(schedule.rates_at(start).forge_chance, 120);
+        assert_eq!(schedule.rates_at(overlap).forge_chance, 110);
+        Ok(())
+    }
+
+    #[test]
     fn overload_requires_both_distinct_valid_islands() {
         let islands = parse_exclusions(ISLANDS).expect("embedded island footprints");
         for island in islands {
@@ -743,7 +769,7 @@ mod tests {
         assert_eq!(&schedule, content_schedule());
         assert_eq!(check(), Ok(()));
         assert!(matches!(Schedule::parse("{"), Err(ScheduleError::Json(_))));
-        assert_eq!(schedule.events.len(), 14);
+        assert_eq!(schedule.events.len(), 15);
         let outside_events = 1_704_067_200;
         assert_eq!(schedule.rates_at(outside_events), EventRates::default());
         let _clock = test_clock::set(schedule, outside_events);
@@ -760,6 +786,7 @@ mod tests {
         let active = EventRates {
             loot: 200,
             fast_exercise: true,
+            forge_chance: 120,
             ..EventRates::default()
         };
         assert_eq!(schedule.rates_at(start), active);
@@ -836,6 +863,7 @@ mod tests {
         let expected = EventRates {
             loot: 200,
             fast_exercise: true,
+            forge_chance: 120,
             ..EventRates::default()
         };
         assert_eq!(schedule.rates_at(start), expected);

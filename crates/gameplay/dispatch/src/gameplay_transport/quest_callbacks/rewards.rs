@@ -22,7 +22,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(pending)) => pending,
             Ok(None) => return None,
-            Err(_) => return Some(UseDisposition::Rejected),
+            Err(_) => return Some(refused()),
         };
         let native = self.active_generation?.native_gameplay()?;
         let item = {
@@ -38,7 +38,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .player_trades
                     .physical(command.game_session_id, None)
             {
-                return Some(UseDisposition::Rejected);
+                return Some(refused());
             }
             let index = pinned_index(&runtime, self.active_generation)?;
             let key = format!("oteryn:item.tibia.i{}", pending.item_source_id);
@@ -60,7 +60,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(bag)) => bag,
             Ok(None) => return Some(UseDisposition::NoRoom),
-            Err(_) => return Some(UseDisposition::Rejected),
+            Err(_) => return Some(refused()),
         };
         let backpack = generation_item_facts(native, &bag.backpack.definition).ok()?;
         let id = CommandId::new(command.command_id).ok()?;
@@ -121,7 +121,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     | RewardClaimRefusal::CarryingCapacity
                     | RewardClaimRefusal::NoMainBackpack,
                 )) => UseDisposition::NoRoom,
-                Err(_) => UseDisposition::Rejected,
+                Err(_) => refused(),
             },
         )
     }

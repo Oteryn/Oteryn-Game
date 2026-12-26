@@ -404,9 +404,8 @@ fn validate_sell_bound(
     sell_max: u64,
     bulk: bool,
 ) -> Result<Option<(u64, u32)>> {
-    if request.shopping_bag.is_some()
-        && request.quantity != 1
-        && (request.fluid_subtype.is_some() || request.full_charges.is_some())
+    // The trade record keeps one fluid or charge state, so such an item is traded one by one.
+    if request.quantity != 1 && (request.fluid_subtype.is_some() || request.full_charges.is_some())
     {
         return Err(NpcTradeError::InvalidInput);
     }
@@ -518,7 +517,7 @@ fn validate_sell_bound(
             } else if bulk {
                 let (maximum, stackable) =
                     stack_maximum(request.item.stack).map_err(|_| NpcTradeError::InvalidInput)?;
-                rules::item_units_for(request.quantity, request.offer_count, maximum, stackable)?
+                shop_options::item_units(request, maximum, stackable)?
             } else {
                 item_units(request)?
             };
@@ -978,7 +977,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| NpcTradeError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -1146,7 +1146,7 @@ impl DurabilityRoot {
         let node = node.clone();
 
         let mut weight_context = weights;
-        self.issue_semantic_pass_in_turn()
+        self.issue_payment_pass()
             .await?
             .run_with_context(&mut weight_context,move |holder, deadline, weights| {
                 Box::pin(async move {

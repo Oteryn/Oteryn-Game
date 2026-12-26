@@ -44,7 +44,7 @@ fn item_index(generation: Option<&ActiveGeneration>) -> Option<&ItemDefinitionIn
 }
 
 /// MAP-ITEM-REF-1 Part B: set atomically with the composed corpse observation
-/// ([`visible_corpses`]), [`observe_item_target`] and [`take_corpse_entry`] (CP ruling on Codex
+/// ([`visible_corpses_near`]), [`observe_item_target`] and [`take_corpse_entry`] (CP ruling on Codex
 /// 4201178872).
 const ITEM_VIEW_OFFERED: bool = true;
 
@@ -154,9 +154,30 @@ pub(super) fn native_item_appearance(
 /// read under the caller's runtime lock. Positions are in the runtime movement frame.
 /// A corpse whose definition the pinned index does not name
 /// is left out; with capability 4 not offered, or no pinned index, there are none.
+#[cfg(test)]
 pub(super) fn visible_corpses(
     runtime: &ChannelRuntimeV1,
     generation: Option<&ActiveGeneration>,
+) -> Vec<ChannelEntity> {
+    corpse_entities(runtime, generation, ChannelRuntimeV1::visible_corpses)
+}
+
+/// The part of [`visible_corpses`] at most `reach` columns and rows from `centre`.
+pub(super) fn visible_corpses_near(
+    runtime: &ChannelRuntimeV1,
+    generation: Option<&ActiveGeneration>,
+    centre: crate::foundation::MovementLocalPosition,
+    reach: u16,
+) -> Vec<ChannelEntity> {
+    corpse_entities(runtime, generation, |runtime| {
+        runtime.visible_corpses_near(centre, reach)
+    })
+}
+
+fn corpse_entities(
+    runtime: &ChannelRuntimeV1,
+    generation: Option<&ActiveGeneration>,
+    corpses: impl FnOnce(&ChannelRuntimeV1) -> Vec<VisibleRuntimeCorpse>,
 ) -> Vec<ChannelEntity> {
     if !ITEM_VIEW_OFFERED {
         return Vec::new();
@@ -164,8 +185,7 @@ pub(super) fn visible_corpses(
     let Some(index) = pinned_index(runtime, generation) else {
         return Vec::new();
     };
-    runtime
-        .visible_corpses()
+    corpses(runtime)
         .into_iter()
         .filter_map(|corpse| {
             let item_definition_ref = index.definition_ref(
@@ -209,10 +229,7 @@ pub(super) fn bound_corpse_for_key(
 ) -> Option<VisibleRuntimeCorpse> {
     match key {
         ItemKey::Entity(identity) => runtime.bound_corpse(identity),
-        ItemKey::Instance(item_id) => runtime
-            .visible_corpses()
-            .into_iter()
-            .find(|corpse| corpse.item.item_instance_id == item_id),
+        ItemKey::Instance(item_id) => runtime.visible_corpse_item(item_id),
         _ => None,
     }
 }
@@ -682,7 +699,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         mut outside_lane: impl AsyncFnMut(bool) -> bool,
     ) -> Result<
-        crate::durability::item_use::ItemUseInventory,
+        std::sync::Arc<crate::durability::item_use::ItemUseInventory>,
         crate::durability::item_use::ItemUseError,
     > {
         #[cfg(test)]
@@ -693,13 +710,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         if let Some(probe) = &probe {
             probe.pause().await;
+            // The probe contends this read, not the inventory that the first pass handed on.
+            super::use_admission::forget_use_inventory();
         }
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         loop {
-            let result = self
-                .root
-                .read_item_use_inventory(self.character, self.holder, fence)
-                .await;
+            let result = self.use_inventory(fence).await;
             if !matches!(
                 &result,
                 Err(crate::durability::item_use::ItemUseError::Unavailable(error))
@@ -732,6 +748,36 @@ tokio::task_local! {
         std::sync::Arc<tokio::sync::Notify>,
         std::sync::Arc<tokio::sync::Notify>,
     )>>;
+}
+
+/// The first inventory of a session that played here before, from what memory holds. It makes
+/// the runtime checks of [`observe_join_inventory`]. `None`: the stored rows decide.
+pub(super) async fn join_inventory_from_memory(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    admitted: super::connection::AdmittedSession,
+    view: &super::item_view::SessionItemView,
+) -> Option<InventoryItems> {
+    let session = admitted.game_session_id;
+    let fence = admitted.item_fence.filter(|fence| {
+        fence.game_session_id == session
+            && fence.connection_generation.get() == admitted.continuity.connection_generation
+    })?;
+    let index = {
+        let runtime = admission
+            .root
+            .without_holder_reservation(admission.runtime.lock())
+            .await;
+        if runtime.house_player_for_session(session).ok()?.is_some()
+            || runtime.player_control_facts(actor, session).is_err()
+            || runtime.binding().runtime_scope() != fence.runtime_scope
+            || runtime.binding().scope_generation() != fence.scope_ownership_generation
+        {
+            return None;
+        }
+        pinned_index(&runtime, admission.active_generation)?
+    };
+    admission.joined_from_memory(&fence, index, view)
 }
 
 /// The newly admitted Channel carries an exact item fence. Use it for the
@@ -795,6 +841,29 @@ pub(super) async fn observe_join_inventory(
     };
     let (carried, equipment) = super::AdmissionRetryBudget::for_command(admission.root)
         .retry_unavailable(async || {
+            // The picture of a joined session takes no lock and waits for no writer. Only the
+            // layout of an old death needs the read that repairs it.
+            let observed = admission
+                .root
+                .observe_carried_view(
+                    admission.character,
+                    admission.holder,
+                    fence,
+                    view.equip_drop().then_some(digest),
+                )
+                .await;
+            match observed {
+                Ok(Some(snapshot)) => return Ok(snapshot),
+                Ok(None) => {}
+                Err(crate::durability::item_use::ItemUseError::Unavailable(error)) => {
+                    if super::transient_preparation(&error) {
+                        return Err(Unavailable);
+                    }
+                    super::report_checkout_failure(&error);
+                    return Err(Rejected);
+                }
+                Err(_) => return Err(Rejected),
+            }
             match admission
                 .root
                 .checkout_initial_carried_view(
@@ -858,18 +927,17 @@ pub(super) async fn observe_character_inventory(
 ) -> Option<InventoryItems> {
     use super::connection::AdmissionRefusal::{Rejected, Unavailable};
     use crate::durability::item_use::ItemUseError;
-    // These reads share the root's single holder with the node cadence. A busy
-    // holder must not turn a valid join/resume into a missing inventory snapshot.
+    // Without read connections these reads share the root's single holder with the node
+    // cadence. A busy holder must not turn a valid join/resume into a missing inventory snapshot.
     let backpack = super::AdmissionRetryBudget::for_command(admission.root)
         .retry_unavailable(async || {
             let current = FreshAdmissionStore::from_root(admission.root.clone())
-                .current_session_at(game_session_id)
+                .observe_current_session(game_session_id)
                 .await
                 .map_err(|error| match error {
                     error if super::transient_preparation(&error) => Unavailable,
                     _ => Rejected,
-                })?
-                .0;
+                })?;
             if current.session_state() != GameSessionState::Active
                 || current.current_game_session_id() != game_session_id
             {
@@ -909,6 +977,21 @@ pub(super) async fn observe_character_inventory(
                 {
                     entered.notify_one();
                     proceed.notified().await;
+                }
+                let observed = admission
+                    .root
+                    .observe_carried_view(admission.character, admission.holder, fence, None)
+                    .await;
+                match observed {
+                    Ok(Some((inventory, _))) => return Ok(inventory.into_backpack()),
+                    // The layout of an old death: only the locked read repairs it.
+                    Ok(None) => {}
+                    Err(ItemUseError::Unavailable(error))
+                        if super::transient_preparation(&error) =>
+                    {
+                        return Err(Unavailable);
+                    }
+                    Err(_) => return Err(Rejected),
                 }
                 admission
                     .root

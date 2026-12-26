@@ -95,6 +95,8 @@ pub struct ChannelSessionStates {
     pub lost: std::sync::Mutex<std::collections::HashMap<GameSessionId, AdmittedSession>>,
     /// Wakes a resume that observed the durable loss before `lost` publication finished.
     pub(super) lost_changed: tokio::sync::Notify,
+    /// The Market of the World, for every look. A leaf lock.
+    pub(super) market: super::market::memory::MarketMemory,
     pub(super) newhaven_travel: newhaven_travel::NewhavenTravel,
     /// NPC-CMD-1a: the NPC conversation and talk limit of each session with capability 3.
     pub npc_conversations: npc_command::NpcConversations,
@@ -309,6 +311,18 @@ impl ChannelSessionStates {
             return None;
         }
         self.corpse_write(corpses)
+    }
+
+    /// Before a command reads the rows of `corpse`: whether the store has them as players see them.
+    /// A corpse that lay in memory alone is saved now. The caller holds no lane, lock or slot.
+    pub(super) async fn corpse_is_stored(&self, corpse: [u8; 16]) -> bool {
+        let Some(journal) = self.journal.get() else {
+            return true;
+        };
+        let deadline = tokio::time::Instant::now() + SAVED_BEFORE_COMMAND;
+        journal
+            .loot_saved(Corpses::These(&[corpse]), deadline)
+            .await
     }
 
     pub(super) fn note_rune_cast(&self, session: GameSessionId) {

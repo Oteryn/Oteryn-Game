@@ -91,7 +91,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     schedule.next_cast_us = None;
                     return true;
                 }
-                let Ok(census) = runtime.positioned_melee_census() else {
+                let Ok(census) = runtime.positioned_melee_player_rows() else {
                     return true;
                 };
                 if !census.iter().any(|(_, _, session)| session.is_some()) {

@@ -170,6 +170,9 @@ pub(super) async fn execute(
         return refused(RefusalReason::InvalidRequest);
     }
     let command = CommandRef::new(admitted.game_session_id, id);
+    if request.operation == Operation::QueryHistory {
+        return history(owner, &admitted, fence, command, request, &intent).await;
+    }
     // A direct owner caller may share the holder with another command. Retry
     // only the read under the existing command budget, before acquiring the lane.
     let receipt = super::AdmissionRetryBudget::for_command(owner.root)
@@ -208,6 +211,66 @@ pub(super) async fn execute(
             // As in recovery: only preparation committed, and a new ordinal can finish it.
             Err(ReservationPrepared) => refused(RefusalReason::Busy),
         },
+    }
+}
+
+/// A look: it takes no mutation lane, probes no receipt and never waits for the write holder.
+async fn history(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    fence: CurrentCharacterItemFence,
+    command: CommandRef,
+    request: Request,
+    intent: &[u8],
+) -> Option<Vec<u8>> {
+    let refused = |reason| Some(refusal_detail(admitted, reason).unwrap_or_default());
+    let Some(actor) = admitted.runtime_actor else {
+        return refused(RefusalReason::SessionStale);
+    };
+    {
+        let runtime = owner.runtime.lock().await;
+        let binding = runtime.binding();
+        if admitted.world_id != binding.world_id()
+            || Some(admitted.channel_id) != binding.channel_id()
+            || fence.runtime_scope != binding.runtime_scope()
+            || fence.scope_ownership_generation != binding.scope_generation()
+            || runtime.owner_fence().is_err()
+        {
+            return refused(RefusalReason::SessionStale);
+        }
+        if owner
+            .active_generation
+            .and_then(|generation| generation.native_gameplay())
+            .is_none()
+        {
+            return refused(RefusalReason::CapabilityUnavailable);
+        }
+        if !runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+            || super::item_ref_admission::pinned_index(&runtime, owner.active_generation).is_none()
+        {
+            return refused(RefusalReason::ControlUnavailable);
+        }
+    }
+    // A reconnect that finds this command pending answers it in `recover_pending`.
+    let ingress = &owner.states.command_ingress;
+    if ingress.remember_use_wire(command, intent).is_some() {
+        ingress.set_use_receipt(command, Some(UseReceipt::Forge(fence)));
+    }
+    match owner
+        .root
+        .read_forge_history(
+            owner.character,
+            owner.holder,
+            fence,
+            command,
+            request.history_limit,
+        )
+        .await
+    {
+        Ok(entries) => Some(result_bytes(admitted, entries.into())),
+        Err(error) => refused(domain_refusal(&error)),
     }
 }
 
@@ -259,9 +322,7 @@ async fn on_lane(
             };
             Some(ForgeResolvedItems { first, second })
         });
-    if request.operation != Operation::QueryHistory
-        && owner.states.spell_states.lock().await.is_dead(actor)
-    {
+    if owner.states.spell_states.lock().await.is_dead(actor) {
         return refused(RefusalReason::CharacterDead);
     }
     let Some(native) = owner.active_generation.and_then(|generation| generation.native_gameplay()) else {
@@ -281,9 +342,7 @@ async fn on_lane(
         };
         index
     };
-    if request.operation != Operation::QueryHistory
-        && let Err(reason) = super::forge_world_open::within_reach(owner, &permit, actor, index).await
-    {
+    if let Err(reason) = super::forge_world_open::within_reach(owner, &permit, actor, index).await {
         return refused(reason);
     }
     // The service resolves coins and cores internally, so it cannot consume an offered trade item.

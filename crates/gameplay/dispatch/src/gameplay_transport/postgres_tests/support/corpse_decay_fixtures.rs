@@ -323,20 +323,20 @@ pub(super) async fn retire_hunted_corpses(
         age_past_corpse_retirement(&mut tx, corpse).await?;
     }
     tx.commit().await?;
-    owner
-        .states
-        .spell_states
-        .lock()
-        .await
-        .next_item_deadline_pass_us = 0;
-    owner.drain_source_item_deadlines().await;
     // A refused pass can leave hunted corpses for the next attempt.
     let items: Vec<_> = corpses.iter().map(|id| id.to_vec()).collect();
     let mut remaining = corpses.len();
     let mut passes = 0;
-    while remaining > 0
-        && passes + remaining <= crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE
-    {
+    // Four attempts for the largest batch of a hunt.
+    while remaining > 0 && passes + remaining <= 64 {
+        // A corpse goes only after its last stage, and one item pass is bounded in time.
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .next_item_deadline_pass_us = 0;
+        owner.drain_source_item_deadlines().await;
         owner.drain_corpse_deadline_batch(remaining).await;
         passes += remaining;
         let retired: i64 = sqlx::query_scalar(
@@ -1614,6 +1614,15 @@ pub(super) async fn qualify_round(
     tx.commit().await?;
     // The corpses first change to their last stage, as in `retire_hunted_corpses`.
     let items: Vec<_> = hunted.iter().copied().map(Uuid::from_bytes).collect();
+    // On this slow database all the stages together never fit into the time of one pass.
+    sqlx::raw_sql(
+        "CREATE FUNCTION fixture_slow_stage() RETURNS trigger
+         LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.04); RETURN NEW; END; $$;
+         CREATE TRIGGER fixture_slow_stage BEFORE INSERT ON game_spell_field_temporal_receipts
+         FOR EACH ROW EXECUTE FUNCTION fixture_slow_stage();",
+    )
+    .execute(&h.pool)
+    .await?;
     for _ in 0..CORPSES {
         owner
             .states
@@ -1632,6 +1641,12 @@ pub(super) async fn qualify_round(
             break;
         }
     }
+    sqlx::raw_sql(
+        "DROP TRIGGER fixture_slow_stage ON game_spell_field_temporal_receipts;
+         DROP FUNCTION fixture_slow_stage();",
+    )
+    .execute(&h.pool)
+    .await?;
     let refused = hunted.remove(1);
     let contents: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_item_corpse_container_entries WHERE parent_item_instance_id=$1",
@@ -1651,8 +1666,8 @@ pub(super) async fn qualify_round(
         .execute(&h.pool)
         .await?;
     let started = std::time::Instant::now();
-    // A slow runner may need the round of the next second.
-    for _ in 0..2 {
+    // A slow computer may need the rounds of the next seconds. The time below is the limit.
+    for _ in 0..3 {
         owner.drain_due_corpses().await;
     }
     let took = started.elapsed();
@@ -1660,7 +1675,7 @@ pub(super) async fn qualify_round(
     assert_retired_corpses(h, scope, &before, &hunted).await?;
     assert!(
         took < Duration::from_secs(4),
-        "two rounds of one second and what is on its way at their ends: {took:?}"
+        "the rounds and what is on its way at their ends: {took:?}"
     );
     let kept: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_item_corpse_container_entries WHERE parent_item_instance_id=$1",

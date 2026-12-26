@@ -125,7 +125,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &receipts,
             index,
             (principal, &entry.creature),
-            (corpse_looted || !committed.is_empty()).then_some((messages, None, native)),
+            (corpse_looted || !committed.is_empty()).then_some((
+                messages,
+                None,
+                native,
+                entry.loot_words.text(),
+            )),
             committed,
         );
         let Ok(mut receipts) = receipts.lock() else {
@@ -215,7 +220,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &runtime,
             principal,
             (party, &generations),
-            (name, &entry.creature),
+            (name, &entry.creature, entry.loot_words.text()),
             items,
             shared_loot,
         );
@@ -227,7 +232,7 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
     runtime: &ChannelRuntimeV1,
     principal: &CapturedRewardPrincipal,
     roster: (&PartySnapshot, &HashMap<GameSessionId, u64>),
-    creature: (&str, &str),
+    creature: (&str, &str, &str),
     items: &[(AnalyserItemCount, String)],
     shared_loot: Option<&SharedLootRecipients>,
 ) {
@@ -240,15 +245,14 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
     {
         return;
     }
-    let (name, creature) = creature;
-    let Ok(census) = runtime.positioned_actor_census() else {
+    let (name, creature, words) = creature;
+    let Ok(census) = runtime.positioned_player_census() else {
         return;
     };
     // A peer can have published the party's new mode or roster while this read was in flight.
     let party = census
         .iter()
         .filter_map(|&(actor, _, session)| {
-            let session = session?;
             let lease = runtime.bound_attacker_lease(actor, session).ok()?;
             let current = runtime.cached_world_party(actor, session).ok().flatten()?;
             (current.world == party.world
@@ -272,7 +276,6 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
     let peers: Vec<_> = census
         .into_iter()
         .filter_map(|(actor, _, session)| {
-            let session = session?;
             if session == principal.session {
                 return None;
             }
@@ -309,20 +312,28 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
         .as_ref()
         .map_or(creature, |policy| policy.display_name.as_str());
     let legacy_descriptions: Vec<_> = items.iter().map(|(_, label)| label.to_owned()).collect();
-    let mut legacy = format!("Loot of {legacy_name}: {}.", legacy_descriptions.join(", "));
+    let mut legacy = format!(
+        "Loot of {legacy_name}: {}{}",
+        legacy_descriptions.join(", "),
+        loot_notice::closing(words),
+    );
     if legacy.len() > MAX_SERVER_MOTD_BYTES {
         legacy.truncate(legacy.floor_char_boundary(MAX_SERVER_MOTD_BYTES - 3));
         legacy.push_str("...");
     }
 
     let mut notices = Vec::new();
-    for chunk in items.chunks(MAX_ANALYSER_LOOT_ITEMS) {
+    let mut chunks = items.chunks(MAX_ANALYSER_LOOT_ITEMS).peekable();
+    while let Some(chunk) = chunks.next() {
         let mut text = format!("Loot of {name}: ");
         for (ordinal, (_, label)) in chunk.iter().enumerate() {
             if ordinal != 0 {
                 text.push_str(", ");
             }
             text.push_str(label);
+        }
+        if chunks.peek().is_none() && !words.is_empty() {
+            text.push_str(&format!(" ({words})"));
         }
         if text.len() > MAX_PARTY_LOOT_TEXT_BYTES {
             text.truncate(text.floor_char_boundary(MAX_PARTY_LOOT_TEXT_BYTES - 3));
@@ -361,6 +372,7 @@ impl AnalyserStreams {
             &ServerMessageHub,
             Option<&PartySnapshot>,
             Option<&NativeGameplayState>,
+            &str,
         )>,
         committed: &[(
             crate::durability::item_mint::CommittedItemMint,
@@ -385,7 +397,7 @@ impl AnalyserStreams {
             .iter()
             .filter(|(mint, _, _)| !receipts.loot.contains(&mint.item_instance_id))
             .collect::<Vec<_>>();
-        if let Some((hub, party, native)) = notice
+        if let Some((hub, party, native, words)) = notice
             && !receipts.loot_reported
         {
             receipts.loot_reported = true;
@@ -399,6 +411,7 @@ impl AnalyserStreams {
                 fresh.iter().map(|(_, definition, quantity)| {
                     loot_notice::item_description(native, definition, *quantity)
                 }),
+                words,
             );
             // The owner always sees its own corpse report; a party shares it.
             let mut recipients = party
@@ -431,7 +444,7 @@ impl AnalyserStreams {
             }
             let item = AnalyserItemCount { item_type, count };
             let label = loot_notice::item_description(
-                notice.and_then(|(_, _, native)| native),
+                notice.and_then(|(_, _, native, _)| native),
                 definition,
                 *quantity,
             );
@@ -468,11 +481,10 @@ fn party_loot_recipients(
         return Vec::new();
     };
     runtime
-        .positioned_actor_census()
+        .positioned_player_census()
         .unwrap_or_default()
         .into_iter()
         .filter_map(|(actor, _, session)| {
-            let session = session?;
             let lease = runtime.bound_attacker_lease(actor, session).ok()?;
             party
                 .members

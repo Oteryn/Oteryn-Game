@@ -8,6 +8,7 @@ mod attack_chase_budget_tests;
 mod attack_player_block_tests;
 mod distance_accuracy_tests;
 mod momentum_tests;
+mod swing_claim_tests;
 
 use super::*;
 use crate::content::native_gameplay::{
@@ -1081,6 +1082,57 @@ fn global_parity_creature_resistance_precedes_armor_and_mitigation() {
             oteryn_gameplay_progression::hit_training::HitBlock::Unblocked,
             89
         )),
+    );
+}
+
+#[test]
+fn a_companion_spell_meets_armour_only_where_it_says_so() {
+    use crate::player_lethal::PlayerHitKind;
+    use oteryn_gameplay_content::content::creature_policy::{
+        CreatureExactRatio, CreatureResistance,
+    };
+    use oteryn_gameplay_progression::hit_training::HitBlock;
+    let percent = |numerator| CreatureExactRatio {
+        numerator,
+        denominator: 1,
+    };
+    let policies = rat_policy([1; 32]);
+    let mut policy = (*policies.policies()[0]).clone();
+    policy.armor = Some(2);
+    policy.mitigation = Some(percent(10));
+    policy.resistances = vec![
+        CreatureResistance {
+            damage_type: "physical".into(),
+            percent: percent(50),
+        },
+        CreatureResistance {
+            damage_type: "fire".into(),
+            percent: percent(-20),
+        },
+    ];
+    policy.damage_immunities = vec!["death".into()];
+    let armoured = |damage: i64, _: bool, armor: u32| {
+        Some((damage - i64::from(armor / 2), HitBlock::Unblocked))
+    };
+    let land = |kind, armor| creature_blow::unblocked_damage(&policy, 200, kind, armor, armoured);
+    // 200 -> 100 after resistance -> 99 after armour -> 89 after mitigation.
+    assert_eq!(
+        land(PlayerHitKind::Physical, true),
+        Some((HitBlock::Unblocked, 89))
+    );
+    // Without the armour flag 200 -> 180 after mitigation -> 90 after resistance.
+    assert_eq!(
+        land(PlayerHitKind::Physical, false),
+        Some((HitBlock::Unblocked, 90))
+    );
+    // Fire never meets armour: 180, and a fifth more by weakness.
+    assert_eq!(
+        land(PlayerHitKind::Fire, true),
+        Some((HitBlock::Unblocked, 216))
+    );
+    assert_eq!(
+        land(PlayerHitKind::Death, false),
+        Some((HitBlock::Immunity, 0))
     );
 }
 

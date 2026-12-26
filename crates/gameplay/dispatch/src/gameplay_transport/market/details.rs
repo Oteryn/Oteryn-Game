@@ -6,14 +6,14 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn project(
     native: &crate::content::native_gameplay::NativeGameplayState,
     query: Query,
-    projection: crate::durability::market::Projection,
+    view: View,
     artwork_digest: Option<[u8; 32]>,
 ) -> Option<Vec<u8>> {
     let reply = match query {
         Query::Book { definition, page } => {
             let index = native.item_index()?;
             let mut rows = Vec::new();
-            for offer in projection.book {
+            for offer in view.book {
                 let d = &offer.definition;
                 if index
                     .definition_ref(d.family(), d.key(), d.revision())
@@ -22,32 +22,20 @@ pub(super) fn project(
                 {
                     continue;
                 }
-                rows.push(wire::MarketRow {
-                    offer: *offer.id.as_bytes(),
-                    definition,
-                    side: if offer.side == crate::durability::market::Side::Buy {
-                        1
-                    } else {
-                        2
-                    },
-                    amount: offer.remaining,
-                    price: offer.piece_price,
-                    state: 1,
-                    anonymous: offer.anonymous,
-                });
+                rows.push(offer.row(definition));
             }
-            let mut statistics = projection.statistics;
+            let mut statistics = view.statistics;
             statistics.definition = definition;
             Reply::Book {
                 definition,
                 page,
                 rows,
                 statistics,
-                has_next: projection.has_next,
+                has_next: view.has_next,
             }
         }
         Query::Statistics { definition } => {
-            let mut statistics = projection.statistics;
+            let mut statistics = view.statistics;
             statistics.definition = definition;
             Reply::Statistics(statistics)
         }
@@ -89,7 +77,7 @@ pub(super) fn project(
                     level: None,
                     forge_class: metadata.and_then(|m| m.forge_class),
                     appearance: None,
-                    depot_units: projection.depot.get(key).copied().unwrap_or(0),
+                    depot_units: view.depot.get(key).copied().unwrap_or(0),
                 };
                 if let Some(record) = profiles.get(&(key, revision)) {
                     if let Known(p) = &record.semantics.presentation

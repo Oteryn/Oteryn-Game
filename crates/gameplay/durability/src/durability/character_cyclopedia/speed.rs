@@ -97,17 +97,13 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_type2_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if let Err(error) = observe_gameplay_fence(tx, &fence, &node).await? {
                 return Ok(Err(error));
             }
-            let row = sqlx::query("SELECT bundle_digest,catalogue_digest,progress::text,occurrence::text FROM game_character_cyclopedia WHERE character_id=encode($1,'hex')::uuid FOR SHARE")
+            let row = sqlx::query("SELECT bundle_digest,catalogue_digest,progress::text,occurrence::text FROM game_character_cyclopedia WHERE character_id=encode($1,'hex')::uuid")
                 .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
             let Some(row) = row else {
-                tx.commit_read(deadline).await?;
                 return Ok(Ok(CyclopediaDiscovery::default()));
             };
             if !BasicArea::reads_content_digest(&row.try_get::<Vec<u8>,_>("catalogue_digest")?) {
@@ -120,7 +116,6 @@ impl DurabilityRoot {
                 bundle: row.try_get("bundle_digest")?,
                 progress: storage::CanonicalProgress::decode(&text)?,
             };
-            tx.commit_read(deadline).await?;
             Ok(Ok(CyclopediaDiscovery { row: Some(row) }))
         })).await?
     }

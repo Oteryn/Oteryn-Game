@@ -131,6 +131,28 @@
       ]
     },
     {
+      "creature": "oteryn:creature.the_sandking",
+      "transition": "oteryn:quest-transition/cults_of_tibia/the_sandking",
+      "define_transition": true,
+      "room": null,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/life/mission",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 8
+          },
+          "set": 8
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:13-26",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:46-50"
+      ]
+    },
+    {
       "creature": "oteryn:creature.the_souldespoiler",
       "transition": "oteryn:quest-transition/cults_of_tibia/the_souldespoiler",
       "effects": [

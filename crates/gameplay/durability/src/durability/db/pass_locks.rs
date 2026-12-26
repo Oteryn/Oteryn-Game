@@ -2,9 +2,16 @@
 //!
 //! An ordinary pass is alone and locks the admission relations against every other writer. A
 //! shared pass names its owners instead. Its relation lock keeps out only the ordinary passes,
-//! here and on another node, and one lock per owner keeps out the passes of the same owner. Both
-//! are taken by [`super::lock_admission_relations`], so the same pass code serves both kinds.
+//! here and in another process, and one lock per owner keeps out the passes of the same owner.
+//! Both are taken by [`super::lock_admission_relations`], so the same pass code serves both kinds.
+//!
+//! Several Channel processes write into one World database, so a pass that knows its owners is a
+//! shared one with one write connection too. Inside such a process the one connection still keeps
+//! its passes in order; what is shared is the database. A process of an older version locks the
+//! relations `EXCLUSIVE` for every pass. That conflicts with the shared mode, so the two are
+//! correct beside each other and only wait more.
 use super::format_trace;
+use crate::domain::CharacterId;
 use crate::durability::DurabilityError;
 use crate::foundation::RuntimeScopeRefV1;
 use std::cell::Cell;
@@ -60,6 +67,11 @@ impl PassKey {
         }
     }
 
+    /// The owner as a stable number.
+    pub(super) fn number(&self) -> u64 {
+        self.bucket().map_or(0, i64::cast_unsigned)
+    }
+
     /// The database lock of this owner, the same one that `lock_admission_domain` takes.
     fn bucket(&self) -> Option<i64> {
         match self {
@@ -87,6 +99,12 @@ impl PassKeys {
         Self(keys.into())
     }
 
+    /// The one owner of a pass that locks only the rows of this Character, for example a read of
+    /// the Character's own receipt that has to wait for an earlier write of the same Character.
+    pub(in crate::durability) fn of_character(character: CharacterId) -> Self {
+        Self::new([PassKey::Character(*character.as_bytes())])
+    }
+
     pub(super) fn iter(&self) -> std::slice::Iter<'_, PassKey> {
         self.0.iter()
     }
@@ -95,20 +113,14 @@ impl PassKeys {
         self.0.binary_search(key).is_ok()
     }
 
-    /// A stable number of the one owner whose passes keep their order: the scope of a
-    /// background save, else the first character, else the first owner.
-    pub(super) fn home(&self, of_scope: bool) -> u64 {
-        let wanted = |key: &&PassKey| match key {
-            PassKey::Scope { .. } => of_scope,
-            PassKey::Character(_) => !of_scope,
-            PassKey::Account(_) | PassKey::Item(_) => false,
-        };
+    /// A stable number of the one owner whose passes keep one connection: the first character,
+    /// else the first owner.
+    pub(super) fn home(&self) -> u64 {
         self.0
             .iter()
-            .find(wanted)
+            .find(|key| matches!(key, PassKey::Character(_)))
             .or_else(|| self.0.first())
-            .and_then(PassKey::bucket)
-            .map_or(0, i64::cast_unsigned)
+            .map_or(0, PassKey::number)
     }
 
     /// The database locks in the one order that `lock_admission_domain` uses too: by the lock
@@ -147,8 +159,8 @@ tokio::task_local! {
     static SHARED_PASS: SharedPass;
 }
 
-/// Runs a pass as a shared one. Only the caller that also asks the gate for a shared place may
-/// use it: the relation lock of such a pass no longer keeps out other shared passes.
+/// Runs a pass as a shared one. The relation lock of such a pass no longer keeps out other
+/// shared passes, so its caller either has a shared place of the gate or the one holder.
 fn shared<F: Future>(keys: PassKeys, pass: F) -> impl Future<Output = F::Output> {
     SHARED_PASS.scope(
         SharedPass {

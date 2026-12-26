@@ -254,7 +254,7 @@ pub(super) async fn logout_and_relog(h: &Harness,
     // present House actor; a generic Channel lookup cannot declare it gone.
     let controller = fresh.controller.ok_or("fresh controller")?;
     let store = FreshAdmissionStore::from_root(h.root.clone());
-    assert!(matches!(owner.final_position_store(&store, fresh.game_session_id, replacement).await
+    assert!(matches!(owner.final_position_store(&store, fresh.game_session_id, replacement).await.0
         .release_logout_session(fresh.game_session_id,
             &crate::gameplay_transport::canonical_uuid(&controller.account_id), controller.transport)
         .await.map_err(debug)?, ExpiredLossReleaseV1::Released { .. }));

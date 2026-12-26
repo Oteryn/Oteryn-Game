@@ -773,10 +773,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok()?;
             let disposition = match result {
                 Some(result)
-                    if result
-                        .recipe
-                        .as_deref()
-                        .is_some_and(|recipe| recipe.starts_with("oteryn:planting.")) =>
+                    if result.recipe.as_deref().is_some_and(|recipe| {
+                        recipe.starts_with("oteryn:planting.")
+                            || recipe == oteryn_gameplay_items::novelty_items::WATERING_RECIPE
+                    }) =>
                 {
                     result.disposition
                 }
@@ -1002,6 +1002,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         nonce: transaction,
                         serial: 0,
                         refused: None,
+                        pending: None,
                     });
             } else {
                 active.remove(&reference.game_session_id());

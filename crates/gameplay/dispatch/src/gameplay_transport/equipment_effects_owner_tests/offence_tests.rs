@@ -148,3 +148,14 @@ fn worn_tier_procs_use_armor_legs_and_boots_in_their_own_slots() -> TestResult {
     );
     Ok(())
 }
+
+/// The weapon hand is slot 5; the tier of a sword worn there is the onslaught tier.
+#[test]
+fn a_tier_of_the_weapon_hand_is_the_onslaught_tier() -> TestResult {
+    let content = native(&super::input()?)?;
+    let mut worn = snapshot(&content, "oteryn:item.tibia.i3264", 5);
+    worn.items[0].tier = 1;
+    let offence = equipped_offence(&worn, &content).ok_or("upgraded sword")?;
+    assert_eq!(offence.weapon_tier, 1);
+    Ok(())
+}

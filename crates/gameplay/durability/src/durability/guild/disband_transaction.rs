@@ -41,6 +41,12 @@ impl GuildDisbandTransaction {
     }
 }
 
+macro_rules! job_assignment_sql {
+    () => {
+        "SELECT 1 FROM game_runtime_scope_assignments WHERE world_id=encode($1,'hex')::uuid AND scope_kind=1 AND state=1 AND holder_node_id=encode($2,'hex')::uuid AND holder_registration_revision=$3::text::numeric ORDER BY scope_key LIMIT 1"
+    };
+}
+
 pub(crate) async fn assert_guild_job_world(
     tx: &mut Transaction<'_, Postgres>,
     node: &NodeIncarnationProof,
@@ -49,12 +55,42 @@ pub(crate) async fn assert_guild_job_world(
     if !crate::durability::runtime_scope_assignment::prove_current_incarnation(tx, node).await? {
         return Err(GuildError::NotCurrent);
     }
+    check_job_assignment(
+        tx,
+        node,
+        world,
+        concat!(job_assignment_sql!(), " FOR SHARE"),
+    )
+    .await
+}
+
+/// [`assert_guild_job_world`] for a look: the same facts from its one snapshot.
+pub(crate) async fn observe_guild_job_world(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    world: crate::foundation::WorldId,
+) -> Result<()> {
+    if !crate::durability::runtime_scope_assignment::observe_current_incarnation(tx, node).await? {
+        return Err(GuildError::NotCurrent);
+    }
+    check_job_assignment(tx, node, world, job_assignment_sql!()).await
+}
+
+async fn check_job_assignment(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    world: crate::foundation::WorldId,
+    statement: &'static str,
+) -> Result<()> {
     // Same genuine World assignment source used by the native Hall World-job owner.
     // A node incarnation alone never grants authority over the requested World.
     let fact = node.fact();
-    let current = sqlx::query("SELECT 1 FROM game_runtime_scope_assignments WHERE world_id=encode($1,'hex')::uuid AND scope_kind=1 AND state=1 AND holder_node_id=encode($2,'hex')::uuid AND holder_registration_revision=$3::text::numeric ORDER BY scope_key LIMIT 1 FOR SHARE")
-        .bind(world.as_bytes().as_slice()).bind(fact.node_id().as_bytes().as_slice())
-        .bind(fact.registration_revision().to_string()).fetch_optional(&mut **tx).await?;
+    let current = sqlx::query(statement)
+        .bind(world.as_bytes().as_slice())
+        .bind(fact.node_id().as_bytes().as_slice())
+        .bind(fact.registration_revision().to_string())
+        .fetch_optional(&mut **tx)
+        .await?;
     if current.is_none() {
         return Err(GuildError::NotCurrent);
     }

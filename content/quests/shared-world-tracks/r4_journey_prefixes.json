@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "transition_prefixes": [
+        "oteryn:quest-reward/podzilla/",
+        "oteryn:quest-callback/podzilla/",
+        "oteryn:quest-transition/native-kills/podzilla-"
+      ],
+      "tracks": [
+        "oteryn:quest-progress/podzilla/journey"
+      ]
+    },
+    {
+      "transition_prefixes": [
+        "oteryn:quest-reward/explorer-society/",
+        "oteryn:quest-callback/explorer-society/"
+      ],
+      "tracks": [
+        "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+        "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+        "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+        "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+        "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+        "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+        "oteryn:quest-progress/quest/u7_6/explorer_society/the_elven_poetry"
+      ]
+    }
+  ]
+}

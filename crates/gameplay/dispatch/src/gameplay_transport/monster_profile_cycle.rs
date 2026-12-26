@@ -20,6 +20,7 @@ pub(super) mod rotten_waves;
 pub(super) mod source_heals;
 pub(super) mod source_items;
 mod turn;
+pub(super) mod turn_catalogue;
 
 pub(super) fn publish_native_facing(
     runtime: &mut ChannelRuntimeV1,
@@ -71,11 +72,10 @@ fn accepts_source_overlay(
     let Ok(key) = runtime.current_live_creature_identity(actor) else {
         return false;
     };
-    let mut records = native
-        .creature_profiles()
-        .records
-        .iter()
-        .filter(|record| record.profile.target.key.as_bytes() == key);
+    let Ok(key) = std::str::from_utf8(key) else {
+        return false;
+    };
+    let mut records = native.creature_records(key);
     let Some(record) = records.next() else {
         return false;
     };

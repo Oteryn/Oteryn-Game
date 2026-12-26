@@ -1,5 +1,26 @@
 use super::*;
 
+/// A screen and a little more: whoever a player names stands here almost always.
+const NAMED_NEAR_REACH: u16 = 16;
+
+fn slot_index(actor: ExactActorRef) -> Option<usize> {
+    usize::try_from(actor.actor_local_id()).ok()?.checked_sub(1)
+}
+
+impl Slot {
+    /// The generation of the player, creature or NPC in this slot.
+    const fn placed_generation(&self) -> Option<u64> {
+        match self {
+            Self::Occupied { generation, .. }
+            | Self::CreatureOccupied { generation, .. }
+            | Self::NpcOccupied { generation, .. } => Some(*generation),
+            Self::VacantReusable { .. }
+            | Self::CreatureReserved { .. }
+            | Self::Exhausted { .. } => None,
+        }
+    }
+}
+
 impl CurrentOwnerExactActorCommit<'_> {
     /// Test builds only: read the borrowed carrier. No mutable carrier crosses this boundary.
     #[cfg(any(test, feature = "test-support"))]
@@ -340,8 +361,7 @@ impl CurrentOwnerCombatDeath<'_> {
         }
         self.carrier
             .corpse_projections
-            .iter()
-            .find(|projection| projection.occurrence.actor == actor)
+            .get(actor)
             .ok_or(CarrierError::CommittedLethalUnavailable)
             .and_then(|projection| Ok((projection.occurrence.death_key()?, projection.position())))
     }
@@ -353,8 +373,7 @@ impl CurrentOwnerCombatDeath<'_> {
         self.carrier.validate_ref(self.continuity, actor.0)?;
         self.carrier
             .corpse_projections
-            .iter()
-            .find(|projection| projection.occurrence.actor == actor)
+            .get(actor)
             .map(|projection| projection.death_at_ms)
             .ok_or(CarrierError::CommittedLethalUnavailable)
     }
@@ -502,6 +521,83 @@ impl ChannelRuntimeV1 {
         ))
     }
 
+    /// A view that shows the entity `identity` names whenever [`Self::visible_entities`] does,
+    /// for a question about that one entity only: the actors around `viewer` and, from anywhere,
+    /// the one with that identity.
+    pub fn visible_entities_naming(
+        &self,
+        viewer: ExactActorRef,
+        identity: [u8; 16],
+    ) -> VisibleRuntimeEntities {
+        let mut view = self
+            .read_movement_actor_position(viewer)
+            .map(|at| self.visible_entities_near(at.position(), NAMED_NEAR_REACH))
+            .unwrap_or_default();
+        if let Some(actor) = self.placed_actor_named(identity)
+            && !view
+                .players
+                .iter()
+                .chain(&view.creatures)
+                .chain(&view.settling_creatures)
+                .chain(&view.npcs)
+                .any(|entry| entry.actor == actor)
+        {
+            let named = self.visible_entities_of(slot_index(actor).into_iter());
+            view.players.extend(named.players);
+            view.creatures.extend(named.creatures);
+            view.settling_creatures.extend(named.settling_creatures);
+            view.npcs.extend(named.npcs);
+        }
+        view
+    }
+
+    /// The player, creature or NPC of this scope whose placement identity is `identity`, as long
+    /// as its slot holds it. An identity not read before asks the slots filled since for theirs.
+    pub fn placed_actor_named(&self, identity: [u8; 16]) -> Option<ExactActorRef> {
+        let slots = &self.carrier.slots;
+        let mut names = slots.identities();
+        names.follow(self.carrier.scope_generation.get(), slots.len());
+        if names.named(&identity).is_none() {
+            for (index, slot) in slots.iter().enumerate() {
+                self.learn_name(&mut names, index, slot);
+            }
+        }
+        let (index, generation) = names.named(&identity)?;
+        let held = slots.get(index).and_then(Slot::placed_generation)?;
+        (held == generation).then(|| self.slot_actor(index, generation))?
+    }
+
+    /// Reads the identities of up to `count` slots ahead of a question, so that the first question
+    /// does not read a whole World's at once. Call it once per turn.
+    pub fn learn_actor_names(&self, count: usize) {
+        let slots = &self.carrier.slots;
+        let mut names = slots.identities();
+        names.follow(self.carrier.scope_generation.get(), slots.len());
+        for index in names.next_slots(count) {
+            if let Some(slot) = slots.get(index) {
+                self.learn_name(&mut names, index, slot);
+            }
+        }
+    }
+
+    fn learn_name(&self, names: &mut slot_store::IdentityIndex, index: usize, slot: &Slot) {
+        if let Some(generation) = slot.placed_generation()
+            && let Some(actor) = self.slot_actor(index, generation)
+        {
+            names.learn(index, generation, || actor.placement_identity());
+        }
+    }
+
+    fn slot_actor(&self, index: usize, generation: u64) -> Option<ExactActorRef> {
+        let local = u32::try_from(index).ok()?.checked_add(1)?;
+        Some(ExactActorRef(ActorRef::from_scoped_owner_parts(
+            self.carrier.runtime_scope,
+            self.carrier.scope_generation,
+            ActorLocalId(local),
+            ActorLocalGeneration(generation),
+        )))
+    }
+
     /// The players and NPCs of [`Self::visible_entities`]; its creature lists stay empty.
     pub fn visible_players_and_npcs(&self) -> VisibleRuntimeEntities {
         let slots = &self.carrier.slots;
@@ -609,10 +705,7 @@ impl ChannelRuntimeV1 {
                             .native_deaths
                             .iter()
                             .any(|death| death.actor() == exact.actor)
-                            || !carrier
-                                .corpse_projections
-                                .iter()
-                                .any(|projection| projection.occurrence.actor == exact.actor))
+                            || !carrier.corpse_projections.contains(exact.actor))
                     {
                         visible.settling_creatures.push(exact);
                     }

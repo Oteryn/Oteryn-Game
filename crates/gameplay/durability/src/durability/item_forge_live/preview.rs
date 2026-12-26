@@ -98,28 +98,28 @@ impl DurabilityRoot {
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
         let node = node.clone();
         let mut context = native;
-        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move|holder,deadline,native|{
+        self.run_pooled_read_in_turn(&mut context,move|connection,deadline,native|{
             let native=*native;
             Box::pin(async move {
-                let mut tx=begin_semantic_transaction(holder,deadline).await?;
-                assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
+                let mut tx=begin_observation_transaction(connection,deadline).await?;
+                observe_recovery_fence(&mut tx,&recovery).await?;
                 let Ok((world,channel))=scope_of(&fence) else{return Ok(Err(ForgeDustLimitError::AuthorityRejected));};
-                if !lock_dust_limit_current(&mut tx,&node,&fence,command,*world.as_bytes(),*channel.as_bytes()).await? {return Ok(Err(ForgeDustLimitError::AuthorityRejected));}
+                if !observe_dust_limit_current(&mut tx,&node,&fence,command).await? {return Ok(Err(ForgeDustLimitError::AuthorityRejected));}
                 if current_dust_limit_content(&mut tx,*world.as_bytes(),*channel.as_bytes()).await?!=Some(native.source_digest()) {return Ok(Err(ForgeDustLimitError::MissingActiveContent));}
-                let Some(inventory)=inventory::read(&mut tx,fence,native).await? else{return Ok(Err(ForgeDustLimitError::InvalidInput));};
+                let Some(inventory)=inventory::read(&mut tx,fence,native,false).await? else{return Ok(Err(ForgeDustLimitError::InvalidInput));};
                 let Some(index)=native.item_index() else{return Ok(Err(ForgeDustLimitError::MissingActiveContent));};
                 let dust=read_forge_dust(&mut tx,fence.character_id).await?;
                 let Some(core)=inventory::current_definition(native,oteryn_gameplay_items::forge::EXALTED_CORE_KEY) else{return Ok(Err(ForgeDustLimitError::MissingActiveContent));};
                 let Some(sliver)=inventory::current_definition(native,oteryn_gameplay_items::forge::FORGE_SLIVER_KEY) else{return Ok(Err(ForgeDustLimitError::MissingActiveContent));};
-                let cores=inventory::material_count(&mut tx,fence,&inventory,&core).await?;
-                let slivers=inventory::material_count(&mut tx,fence,&inventory,&sliver).await?;
+                let cores=inventory::material_count(&mut tx,fence,&inventory,&core,false).await?;
+                let slivers=inventory::material_count(&mut tx,fence,&inventory,&sliver,false).await?;
                 let carried_gold=inventory.items.iter().filter(|item|item.plain && item.location["kind"].as_i64()==Some(1)).try_fold(0_u64,|total,item| {
                     let worth=Coin::from_production_key(&item.facts.definition.production_key).map_or(0,Coin::worth);
                     total.checked_add(worth.checked_mul(u64::from(item.quantity))?)
                 }).ok_or(DurabilityError::InvalidStoredState)?;
                 let account:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(account_id) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
                     .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                let bank:Option<i64>=sqlx::query_scalar("SELECT balance FROM game_account_bank_balances WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid FOR SHARE")
+                let bank:Option<i64>=sqlx::query_scalar("SELECT balance FROM game_account_bank_balances WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid")
                     .bind(account).bind(world.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
                 let bank_gold=u64::try_from(bank.unwrap_or(0)).map_err(|_|DurabilityError::InvalidStoredState)?;
                 let resources=Resources {carried_gold,bank_gold,bank_spendable:!crate::durability::bank::fee_payer_is_junior(fence.character_id),dust:u32::from(dust.balance()),dust_limit:u32::from(dust.limit().get()),cores,slivers};
@@ -131,7 +131,8 @@ impl DurabilityRoot {
                 let quote=selection.and_then(|selection|{
                     let target=inventory.items.iter().find(|item|item.id==selection.items.first)?;
                     let source=inventory.items.iter().find(|item|item.id==selection.items.second)?;
-                    let quote=ForgeQuote::try_from(ForgeRequest {operation:selection.operation,target:target.forge(native)?,source:source.forge(native)?}).ok()?;
+                    let quote=ForgeQuote::try_from(ForgeRequest {operation:selection.operation,target:target.forge(native)?,source:source.forge(native)?}).ok()?
+                        .under_event(oteryn_gameplay_foundation::scheduled_events::current_rates().forge_chance);
                     let (cost,success_percent,target_tier)=quote.preview();
                     Some(ForgePreviewQuote {cost:Cost {gold:cost.gold,dust:cost.dust,cores:cost.cores},target_tier,success_percent,protection_percent:if matches!(selection.operation,ForgeOperation::Fusion {protect:true,..}){oteryn_gameplay_items::forge::FORGE_PROTECTION_PERCENT}else{0}})
                 });

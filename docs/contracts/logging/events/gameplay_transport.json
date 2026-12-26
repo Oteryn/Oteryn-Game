@@ -102,6 +102,17 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Arena portal step refused because the arena gate is busy; character_id is the connection-trace form, not a raw identity."
     },
     {
+      "event": "arrival_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "cause"
+      ],
+      "codes": [],
+      "note": "The arrival, respawn or tutorial step that left a committed first entry not playable, and its closed cause. The join then ends with join_refused phase=held_unplayable. No player identity."
+    },
+    {
       "event": "attack_target_condition_gated",
       "level": "info",
       "span": false,
@@ -201,6 +212,24 @@
       "note": "Once when a Channel starts to serve: state is on or off, as [database] background_save says."
     },
     {
+      "event": "channel_limits",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "players",
+        "notice_recipients",
+        "retained_casts",
+        "tracked_sessions",
+        "entering_connections",
+        "open_connections",
+        "handshake_units",
+        "monster_batch",
+        "monster_tasks"
+      ],
+      "codes": [],
+      "note": "The effective limits of one Channel, once when its listener starts: scope.max_players or its default, the limits taken from it, the fixed number of sessions with a tracked position, and the budgets of the listener."
+    },
+    {
       "event": "channel_play_dropped",
       "level": "warn",
       "span": false,
@@ -286,16 +315,40 @@
       "note": "Collecting tries, mana and hunting stamina for a save took too long; the save goes on without the rest and the next one collects them."
     },
     {
+      "event": "channel_save_wear_late",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Collecting the time that worn items were used up for a save took too long; the save goes on without it and the next one collects it."
+    },
+    {
       "event": "channel_saves",
       "level": "info",
       "span": false,
       "fields": [
-        "saves",
-        "entries",
-        "slowest_ms"
+        "window_ms",
+        "produced",
+        "saved",
+        "groups",
+        "mean_group_tenths",
+        "lag_p50_ms",
+        "lag_p99_ms",
+        "oldest_unsaved_ms",
+        "transaction_p50_us",
+        "transaction_p99_us",
+        "connections_in_use",
+        "connections_idle",
+        "connections_waiting",
+        "connection_wait_p50_us",
+        "connection_wait_p99_us",
+        "commits_per_s_tenths",
+        "lock_waits",
+        "deadlocks",
+        "serialization_failures"
       ],
       "codes": [],
-      "note": "Summary of the ordinary background saves of one Channel since the last line: number of saves, entries in them and the slowest one."
+      "note": "The background saves of one Channel since the last line, about every ten seconds while somebody plays: entries that play produced and that were saved, committed groups and ten times the mean number of entries in one, the time from an action to its COMMIT, the age of the oldest unsaved entry, and the time of one transaction from its first statement to the answer of its COMMIT. Then the write connections of the whole process: those with a pass, the open ones without one and the requests that wait now; and since the last line the time that requests waited for a connection, ten times the COMMITs in a second, the transactions that needed 5 ms or longer for the locks they begin with, those that PostgreSQL ended to break a deadlock (40P01), and the refusals with 40001. No player and no item."
     },
     {
       "event": "channel_session_closed",
@@ -397,6 +450,17 @@
       "fields": [],
       "codes": [],
       "note": "Transient holder failure refused one command without a disconnect (NBREL3)."
+    },
+    {
+      "event": "command_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A cast, an item or equipment move or a stash action was answered with a plain rejection. Reason names the guard that refused it; one line for each refused attempt."
     },
     {
       "event": "command_guard_failed",
@@ -728,6 +792,14 @@
       "note": "Ordinary respawn owner accepted a same_node_successor. Scope identifies the runtime and the expected and actual fields describe the prior and successor assignments."
     },
     {
+      "event": "ground_refresh_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Ten background reads of the stored Ground of a scope were refused in a row. Live map views keep the last picture and the drops and pickups of memory. Logged once per run of refusals."
+    },
+    {
       "event": "guild_stone_move_unfinished",
       "level": "warn",
       "span": false,
@@ -899,7 +971,7 @@
         "error"
       ],
       "codes": [],
-      "note": "Durable failure of a House furniture wrap or unwrap. Stage: lane or pass. Outcome: retried (another attempt follows), refused (nothing stored, Stale reply) or unresolved (the connection ends)."
+      "note": "Durable failure of a House furniture wrap or unwrap, or of the reading of its list. Stage: lane or pass, for the list catalogue_lane or catalogue. Outcome: retried (another attempt follows), refused (nothing stored, Stale reply), unanswered (the list could not be built, error content or encoding) or unresolved (the connection ends)."
     },
     {
       "event": "inspection_unavailable",
@@ -1045,7 +1117,7 @@
         "stage"
       ],
       "codes": [],
-      "note": "Closed logout refusal stage with the connection trace in the log envelope. A release_retry_lifted summary is followed by one detail stage: release_commit_holder, release_condition_save, release_death_save, release_drome_sync, release_familiar_save, release_fence_wait, release_gourmet_checkpoint, release_item_effects, release_kill_rewards, release_list_save, release_offline_training, release_spell_training, release_timed_equipment, or release_wheel_or_monk_save. No account, session or authentication material."
+      "note": "Closed logout refusal stage with the connection trace in the log envelope. A logout that ended before its owner saw it names one of command_rate, input_guard, input_permit, parked_expired, receipt_recovery, or stored_items. A release_retry_lifted summary is followed by one detail stage: release_commit_holder, release_condition_save, release_death_save, release_drome_sync, release_familiar_save, release_fence_wait, release_gourmet_checkpoint, release_item_effects, release_kill_rewards, release_list_save, release_offline_training, release_spell_training, release_timed_equipment, or release_wheel_or_monk_save. No account, session or authentication material."
     },
     {
       "event": "logout_fence_exhausted",
@@ -1130,6 +1202,16 @@
       "note": "A Market mutation ended without a receipt, so the connection is closed and the command is replayed after reconnect. Error is a kind token. No offer, item or Character identity."
     },
     {
+      "event": "market_memory_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "A Channel could not read the changes of its World's Market, so after ten seconds a look reads the database. Logged once per run of failures. Error is a typed failure classification, or too_large when the World has more offers or executions than the memory may hold. No offer, item or player identity."
+    },
+    {
       "event": "monster_field_casts_dropped",
       "level": "warn",
       "span": false,
@@ -1161,6 +1243,16 @@
       ],
       "codes": [],
       "note": "PR3056 test-only (cfg(test)): finite native profile boundary observations for actual pinned Primal/Bakragore rooms. Phase and class are static source tokens only; no identifiers, numeric clocks, payloads or raw errors. No production logging or authority is added."
+    },
+    {
+      "event": "nearby_quest_credit_skipped",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A player near a committed quest Use did not get its storage credit; using the object again repeats it. No player identity."
     },
     {
       "event": "npc_trade_refused",
@@ -1221,6 +1313,14 @@
       ],
       "codes": [],
       "note": "NBTRADE-1: a player trade offer, accept or look refused with Rejected; intent is offer, accept or look, cause names the refusal (refusal_*, durability_*, retry_budget_exhausted, native_gameplay_missing, book_poisoned, other). No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "prey_load_deferred",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "An entering player's Prey could not be loaded within its window because the database stayed busy. The login goes on, Prey commands answer busy, and the periodic pass or the next Prey command loads it. Connection trace in the log envelope; no player identifiers."
     },
     {
       "event": "prey_store_delivery_unresolved",
@@ -1358,6 +1458,17 @@
       "note": "Quest USE teleport preparation refusal with its callback key, map positions and typed movement error."
     },
     {
+      "event": "quest_use_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "key",
+        "at"
+      ],
+      "codes": [],
+      "note": "A quest USE was refused by the check at this source line; unnamed when no check named itself, as at the time limit. Callback key only, no player identity."
+    },
+    {
       "event": "quick_loot_refused",
       "level": "warn",
       "span": false,
@@ -1379,6 +1490,16 @@
       ],
       "codes": [],
       "note": "An expired grace release was put off on this attempt (LOGDBG-C): closed reason set, ms since the grace deadline, generation numbers only; rate-limited per reason."
+    },
+    {
+      "event": "release_without_position",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A session ended and its last position kept the state of an earlier save, with its food and vitals. The reason is dead, gone, vocation, dawnport, guild_stone, paid_quest_callback or the kind of the pending spell commit."
     },
     {
       "event": "resume_bootstrap_failed",
@@ -1422,6 +1543,101 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Legacy rune use refused by a condition gate; gate is the closed gate key."
     },
     {
+      "event": "runtime_load",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "window_ms",
+        "connections",
+        "socket_frames_in",
+        "socket_bytes_in",
+        "socket_bytes_out",
+        "socket_queue_full",
+        "listener_poll_count",
+        "listener_poll_p50_us",
+        "listener_poll_p99_us",
+        "listener_poll_max_us",
+        "listener_poll_total_us",
+        "socket_written_count",
+        "socket_written_p50_us",
+        "socket_written_p99_us",
+        "socket_written_max_us",
+        "socket_written_total_us",
+        "monsters_wait_count",
+        "monsters_wait_p50_us",
+        "monsters_wait_p99_us",
+        "monsters_wait_max_us",
+        "monsters_wait_total_us",
+        "monsters_hold_count",
+        "monsters_hold_p50_us",
+        "monsters_hold_p99_us",
+        "monsters_hold_max_us",
+        "monsters_hold_total_us",
+        "attack_wait_count",
+        "attack_wait_p50_us",
+        "attack_wait_p99_us",
+        "attack_wait_max_us",
+        "attack_wait_total_us",
+        "attack_hold_count",
+        "attack_hold_p50_us",
+        "attack_hold_p99_us",
+        "attack_hold_max_us",
+        "attack_hold_total_us",
+        "combat_wait_count",
+        "combat_wait_p50_us",
+        "combat_wait_p99_us",
+        "combat_wait_max_us",
+        "combat_wait_total_us",
+        "combat_hold_count",
+        "combat_hold_p50_us",
+        "combat_hold_p99_us",
+        "combat_hold_max_us",
+        "combat_hold_total_us",
+        "spells_wait_count",
+        "spells_wait_p50_us",
+        "spells_wait_p99_us",
+        "spells_wait_max_us",
+        "spells_wait_total_us",
+        "spells_hold_count",
+        "spells_hold_p50_us",
+        "spells_hold_p99_us",
+        "spells_hold_max_us",
+        "spells_hold_total_us",
+        "view_wait_count",
+        "view_wait_p50_us",
+        "view_wait_p99_us",
+        "view_wait_max_us",
+        "view_wait_total_us",
+        "view_hold_count",
+        "view_hold_p50_us",
+        "view_hold_p99_us",
+        "view_hold_max_us",
+        "view_hold_total_us",
+        "step_wait_count",
+        "step_wait_p50_us",
+        "step_wait_p99_us",
+        "step_wait_max_us",
+        "step_wait_total_us",
+        "step_hold_count",
+        "step_hold_p50_us",
+        "step_hold_p99_us",
+        "step_hold_max_us",
+        "step_hold_total_us",
+        "conditions_wait_count",
+        "conditions_wait_p50_us",
+        "conditions_wait_p99_us",
+        "conditions_wait_max_us",
+        "conditions_wait_total_us",
+        "conditions_hold_count",
+        "conditions_hold_p50_us",
+        "conditions_hold_p99_us",
+        "conditions_hold_max_us",
+        "conditions_hold_total_us"
+      ],
+      "codes": [],
+      "note": "Where the time of one Channel went, about every ten seconds while the [metrics] endpoint is configured and the listener is polled: the whole polls of the gameplay listener, and by caller the wait for the Channel runtime lock and the time it was held. Each has the count, the p50, p99 and highest time and the sum of all times in microseconds; a percentile is at most 12.5 percent low. A step counts its wait at the start and the publication of its result. Callers that are not named are not measured. The socket figures are of the task of every connection: whole frames and bytes in, bytes out, frames that waited because the queue of their client was full, and the time from queueing a frame to the end of its socket write, whose count is the frames out. No player."
+    },
+    {
       "event": "serve_command_close",
       "level": "info",
       "span": false,
@@ -1453,7 +1669,7 @@
         "error"
       ],
       "codes": [],
-      "note": "Disconnect decision while executing a decoded command. Error is a kind token. Allowed source tokens: achievement_notices.deliver.emit_notice, achievement_notices.deliver.encode_delta, achievement_notices.deliver.encode_earned, achievement_notices.deliver.notification, achievement_notices.deliver.sequence_or_revision, achievement_notices.deliver.write_delta, achievement_notices.immediate.pending_notice, analyser.emit.encode_delta, analyser.emit.revision, analyser.emit.sequence, analyser.emit.write_delta, analyser.snapshot.payload, analyser.snapshot.revision, autowalk.walk.pending_activity_switch, autowalk.walk.route_timeout, autowalk.walk.step_timeout, command.bank_inventory.inventory_committed, command.bank_inventory.observe_inventory, command.execute.appearance_or_house_none, command.execute.bank_permit, command.execute.bank_unknown, command.execute.buffer_step, command.execute.no_path_notice, command.execute.quest_callback, command.execute.receipt_read, command.execute.replay_write, command.execute.result_sequence, command.execute.throttled_sequence, command.execute.training_activity, command.execute.vip_none, command.guards.input, cooldowns.frames.encode_delta, cooldowns.frames.encode_payload, cooldowns.frames.rescue_vitals, cooldowns.frames.revision, cooldowns.frames.sequence, cooldowns.snapshot.deadlines, cooldowns.snapshot.domain, cooldowns.snapshot.encode_payload, cooldowns.write_batch.flush, cooldowns.write_batch.frame_length, cooldowns.write_batch.timeout, cooldowns.write_batch.write_all, cooldowns.write_batch.write_frame, creature_push.route.timeout, cyclopedia_tracker.refresh.encode_delta, cyclopedia_tracker.refresh.encode_snapshot, cyclopedia_tracker.refresh.revision, cyclopedia_tracker.refresh.sequence, cyclopedia_tracker.refresh.write_delta, effects.item_move.item_delta, effects.item_move.map_update, effects.item_move.write_item_delta, effects.item_move.write_map, effects.npc.npc_update, effects.npc.write_npc_update, effects.npc_trade.item_delta, effects.npc_trade.npc_update, effects.npc_trade.write_item_delta, effects.npc_trade.write_npc_update, effects.spell.vitals_delta, effects.spell.write_vitals, effects.step.refresh_vitals, effects.step.spatial, effects.step.tutorial_notice, forge.refresh.inventory_refresh, forge.refresh.item_view, house_transfer.advance.podium_approach, house_transfer.advance.podium_route, house_transfer.execute.encode_result, house_transfer.execute.receipt_read, house_transfer.execute.sequence, house_transfer.execute.terminalize, house_transfer.execute.transfer, house_transfer.execute.write_result, house_transfer.finish.encode_result, house_transfer.finish.sequence, house_transfer.finish.terminalize, house_transfer.finish.write_result, house_transfer.join.actor, house_transfer.join.command_stream, house_transfer.join.encode_overlay, house_transfer.join.encode_snapshot, house_transfer.join.quick_loot, house_transfer.join.scope_ack_error, house_transfer.join.scope_ack_none, house_transfer.join.sequence, house_transfer.join.server_messages, house_transfer.join.snapshot_fence, house_transfer.join.stage_timeout, house_transfer.join.write_snapshot, house_transfer.join.write_snapshot_stopped, house_transfer.party_notices.encode, house_transfer.party_notices.write, house_transfer.podium.write_result, house_transfer.serve.actor, house_transfer.serve.bind_item_move, house_transfer.serve.bind_recovery, house_transfer.serve.buffer_step, house_transfer.serve.command_number, house_transfer.serve.command_route, house_transfer.serve.command_stream, house_transfer.serve.encode_probe, house_transfer.serve.encode_protocol_error, house_transfer.serve.encode_result, house_transfer.serve.encode_snapshot, house_transfer.serve.guard, house_transfer.serve.hireling_route, house_transfer.serve.idle_expired, house_transfer.serve.idle_expiry_error, house_transfer.serve.input_permit, house_transfer.serve.logout_peer, house_transfer.serve.logout_unknown, house_transfer.serve.packed_trade, house_transfer.serve.podium_cancel, house_transfer.serve.podium_deferred, house_transfer.serve.podium_query_cancel, house_transfer.serve.podium_walk, house_transfer.serve.replay_check, house_transfer.serve.result_sequence, house_transfer.serve.revision_cancel, house_transfer.serve.scope_ack_error, house_transfer.serve.scope_ack_none, house_transfer.serve.server_messages_drain, house_transfer.serve.server_messages_join, house_transfer.serve.snapshot_sequence, house_transfer.serve.staff_refresh, house_transfer.serve.terminalize, house_transfer.serve.transfer, house_transfer.serve.transfer_receipt, house_transfer.serve.wrap_reply, house_transfer.serve.write_probe, house_transfer.serve.write_replay, house_transfer.serve.write_snapshot, house_transfer.staff_refresh.refused, idle.tick.emit_notice, idle.tick.logout_unknown, inbound.receive_inner.account_closed, inbound.receive_inner.encode_probe, inbound.receive_inner.idle_checks_timeout, inbound.receive_inner.party_membership, inbound.receive_inner.probe_ids, inbound.receive_inner.read_frame, inbound.receive_inner.server_messages_drain, inbound.receive_inner.server_save_countdown, inbound.receive_inner.write_probe, native_cues.observation_snapshots.encode_snapshot, native_cues.refresh.actor_delta, native_cues.refresh.encode_batch, native_cues.refresh.encode_delta, native_cues.refresh.revision, native_cues.refresh.sequence, native_cues.refresh.write_actor_delta, native_cues.refresh.write_delta, native_cues.refresh_house_effects.encode_batch, native_cues.refresh_house_effects.encode_delta, native_cues.refresh_house_effects.revision, native_cues.refresh_house_effects.sequence, native_cues.refresh_house_effects.write_delta, native_cues.snapshot_observations.domain, native_cues.snapshot_observations.domain_shape, native_cues.snapshot_observations.map_cues, outbound.emit.batch_item_delta, outbound.emit.carried_batch_item_view, outbound.emit.carried_batch_refresh, outbound.emit.chat_rooms_delta, outbound.emit.combat_delta, outbound.emit.depot_item_view, outbound.emit.depot_refresh, outbound.emit.encode_market_delta, outbound.emit.encode_stash_delta, outbound.emit.encode_stash_reply, outbound.emit.guild_inventory_refresh, outbound.emit.item_delta, outbound.emit.logout_notice, outbound.emit.market_revision, outbound.emit.market_sequence, outbound.emit.quest_log_delta, outbound.emit.relocation, outbound.emit.reply_item_view, outbound.emit.reply_refresh, outbound.emit.stash_capability, outbound.emit.stash_item_view, outbound.emit.stash_refresh, outbound.emit.stash_revision, outbound.emit.stash_sequence, outbound.emit.write_batch_item_delta, outbound.emit.write_chat_rooms, outbound.emit.write_combat_delta, outbound.emit.write_item_delta, outbound.emit.write_market_delta, outbound.emit.write_quest_log, outbound.emit.write_stash_delta, outbound.finish.logout_peer, outbound.finish.terminalize, party_skull.refresh.encode_delta, party_skull.refresh.encode_icons, party_skull.refresh.encode_sidecar, party_skull.refresh.published_view, party_skull.refresh.revision, party_skull.refresh.sequence, party_skull.refresh.write_delta, player_trade.refresh.encode_delta, player_trade.refresh.encode_payload, player_trade.refresh.item_delta, player_trade.refresh.item_view, player_trade.refresh.revision_regression, player_trade.refresh.sequence, player_trade.refresh.write_delta, player_trade.refresh.write_item_delta, pvp_expert.refresh.encode_delta, pvp_expert.refresh.revision, pvp_expert.refresh.sequence, pvp_expert.refresh.write_delta, refresh.ambient_sound.encode_batch, refresh.ambient_sound.encode_delta, refresh.ambient_sound.revision, refresh.ambient_sound.sequence, refresh.ambient_sound.write_delta, refresh.channel_list.delta, refresh.channel_list.encode_list, refresh.channel_list.write_delta, refresh.channel_list_extended.delta, refresh.channel_list_extended.encode_list, refresh.channel_list_extended.encode_notice, refresh.channel_list_extended.write_delta, refresh.chase.pending_activity_switch, refresh.chase.relocation, refresh.chat.cast_revision, refresh.chat.cast_sequence, refresh.chat.chat_delta, refresh.chat.encode_cast_delta, refresh.chat.encode_chat_line, refresh.chat.write_cast_delta, refresh.chat.write_chat_delta, refresh.combat.delta, refresh.combat.write_delta, refresh.item_effects.encode_batch, refresh.item_effects.encode_delta, refresh.item_effects.revision, refresh.item_effects.sequence, refresh.item_effects.write_delta, refresh.npc.update_frames, refresh.npc.write_update, refresh.private_echoes.encode_echo, refresh.quest_log.delta, refresh.quest_log.refresh_state, refresh.quest_log.write_delta, refresh.serene.vitals_delta, refresh.serene.write_vitals, refresh.sounds.decision_ordinal, refresh.sounds.encode_batch, refresh.sounds.encode_delta, refresh.sounds.revision, refresh.sounds.sequence, refresh.sounds.write_delta, refresh.typing.delta, refresh.typing.write_delta, refresh.visibility_inner.browse_delta, refresh.visibility_inner.browse_refresh, refresh.visibility_inner.clock_delta, refresh.visibility_inner.container_refresh, refresh.visibility_inner.spatial_refresh, refresh.visibility_inner.weather_delta, refresh.visibility_inner.world_clock, refresh.visibility_inner.world_map_observation, refresh.visibility_inner.world_map_owner, refresh.visibility_inner.world_map_update, refresh.visibility_inner.write_browse_delta, refresh.visibility_inner.write_clock, refresh.visibility_inner.write_weather, refresh.visibility_inner.write_world_map, refresh.write_line.delta, refresh.write_line.line_sequence, refresh.write_line.revision, refresh.write_line.write_delta, result.encode.appearance_none, result.encode.appearance_payload, result.encode.appearance_refusal, result.encode.chat_payload, result.encode.command_result, result.encode.decode_stash, result.encode.depot_payload, result.encode.house_none, result.encode.item_move_payload, result.encode.logout_payload, result.encode.look_payload, result.encode.modal_unavailable, result.encode.no_logout_payload, result.encode.stash_payload, result.encode.stash_round_trip, result.encode.training_payload, result.encode.vip_none, route.logout.reply_unknown, sidecar.write.visibility, sidecar.write_view.encode_delta, sidecar.write_view.encode_payload, sidecar.write_view.published_view, sidecar.write_view.revision, sidecar.write_view.sequence, sidecar.write_view.write_delta, target_move.no_way.emit_notice, target_move.route.timeout, target_move.tick.timeout, use_effects.use_effects.encode_overlay, use_effects.use_effects.inventory_refresh, use_effects.use_effects.overlay_delta, use_effects.use_effects.overlay_domain, use_effects.use_effects.overlay_sequence_or_revision, use_effects.use_effects.training_handoff, use_effects.use_effects.tutorial_notice, use_effects.use_effects.vitals_delta, use_effects.use_effects.write_overlay, use_effects.use_effects.write_vitals, vip_presence.refresh.delta, vip_presence.refresh.timeout, vip_presence.refresh.write_delta."
+      "note": "Disconnect decision while executing a decoded command. Error is a kind token. Allowed source tokens: achievement_notices.deliver.emit_notice, achievement_notices.deliver.encode_delta, achievement_notices.deliver.encode_earned, achievement_notices.deliver.notification, achievement_notices.deliver.sequence_or_revision, achievement_notices.deliver.write_delta, achievement_notices.immediate.pending_notice, analyser.emit.encode_delta, analyser.emit.revision, analyser.emit.sequence, analyser.emit.write_delta, analyser.snapshot.payload, analyser.snapshot.revision, autowalk.walk.pending_activity_switch, autowalk.walk.route_timeout, autowalk.walk.step_timeout, command.bank_inventory.inventory_committed, command.bank_inventory.observe_inventory, command.execute.appearance_or_house_none, command.execute.bank_permit, command.execute.bank_unknown, command.execute.buffer_step, command.execute.no_path_notice, command.execute.quest_callback, command.execute.receipt_read, command.execute.replay_write, command.execute.result_sequence, command.execute.throttled_sequence, command.execute.training_activity, command.execute.vip_none, command.guards.input, cooldowns.frames.encode_delta, cooldowns.frames.encode_payload, cooldowns.frames.rescue_vitals, cooldowns.frames.revision, cooldowns.frames.sequence, cooldowns.snapshot.deadlines, cooldowns.snapshot.domain, cooldowns.snapshot.encode_payload, cooldowns.write_batch.frame_length, cooldowns.write_batch.timeout, cooldowns.write_batch.write_all, cooldowns.write_batch.write_frame, creature_push.route.timeout, cyclopedia_tracker.refresh.encode_delta, cyclopedia_tracker.refresh.encode_snapshot, cyclopedia_tracker.refresh.revision, cyclopedia_tracker.refresh.sequence, cyclopedia_tracker.refresh.write_delta, effects.item_move.item_delta, effects.item_move.map_update, effects.item_move.write_item_delta, effects.item_move.write_map, effects.npc.npc_update, effects.npc.write_npc_update, effects.npc_trade.item_delta, effects.npc_trade.npc_update, effects.npc_trade.write_item_delta, effects.npc_trade.write_npc_update, effects.spell.vitals_delta, effects.spell.write_vitals, effects.step.refresh_vitals, effects.step.spatial, effects.step.tutorial_notice, forge.refresh.inventory_refresh, forge.refresh.item_view, house_transfer.advance.podium_approach, house_transfer.advance.podium_route, house_transfer.execute.encode_result, house_transfer.execute.receipt_read, house_transfer.execute.sequence, house_transfer.execute.terminalize, house_transfer.execute.transfer, house_transfer.execute.write_result, house_transfer.finish.encode_result, house_transfer.finish.sequence, house_transfer.finish.terminalize, house_transfer.finish.write_result, house_transfer.join.actor, house_transfer.join.command_stream, house_transfer.join.encode_overlay, house_transfer.join.encode_snapshot, house_transfer.join.quick_loot, house_transfer.join.scope_ack_error, house_transfer.join.scope_ack_none, house_transfer.join.sequence, house_transfer.join.server_messages, house_transfer.join.snapshot_fence, house_transfer.join.stage_timeout, house_transfer.join.write_snapshot, house_transfer.join.write_snapshot_stopped, house_transfer.party_notices.encode, house_transfer.party_notices.write, house_transfer.podium.write_result, house_transfer.serve.actor, house_transfer.serve.bind_item_move, house_transfer.serve.bind_recovery, house_transfer.serve.buffer_step, house_transfer.serve.command_number, house_transfer.serve.command_route, house_transfer.serve.command_stream, house_transfer.serve.encode_probe, house_transfer.serve.encode_protocol_error, house_transfer.serve.encode_result, house_transfer.serve.encode_snapshot, house_transfer.serve.guard, house_transfer.serve.hireling_route, house_transfer.serve.idle_expired, house_transfer.serve.idle_expiry_error, house_transfer.serve.input_permit, house_transfer.serve.logout_peer, house_transfer.serve.logout_unknown, house_transfer.serve.packed_trade, house_transfer.serve.podium_cancel, house_transfer.serve.podium_deferred, house_transfer.serve.podium_query_cancel, house_transfer.serve.podium_walk, house_transfer.serve.replay_check, house_transfer.serve.result_sequence, house_transfer.serve.revision_cancel, house_transfer.serve.scope_ack_error, house_transfer.serve.scope_ack_none, house_transfer.serve.server_messages_drain, house_transfer.serve.server_messages_join, house_transfer.serve.snapshot_sequence, house_transfer.serve.staff_refresh, house_transfer.serve.terminalize, house_transfer.serve.transfer, house_transfer.serve.transfer_receipt, house_transfer.serve.wrap_reply, house_transfer.serve.write_probe, house_transfer.serve.write_replay, house_transfer.serve.write_snapshot, house_transfer.staff_refresh.refused, idle.tick.emit_notice, idle.tick.logout_unknown, inbound.receive_inner.account_closed, inbound.receive_inner.encode_probe, inbound.receive_inner.idle_checks_timeout, inbound.receive_inner.party_membership, inbound.receive_inner.probe_ids, inbound.receive_inner.read_frame, inbound.receive_inner.server_messages_drain, inbound.receive_inner.server_save_countdown, inbound.receive_inner.write_probe, native_cues.observation_snapshots.encode_snapshot, native_cues.refresh.actor_delta, native_cues.refresh.encode_batch, native_cues.refresh.encode_delta, native_cues.refresh.revision, native_cues.refresh.sequence, native_cues.refresh.write_actor_delta, native_cues.refresh.write_delta, native_cues.refresh_house_effects.encode_batch, native_cues.refresh_house_effects.encode_delta, native_cues.refresh_house_effects.revision, native_cues.refresh_house_effects.sequence, native_cues.refresh_house_effects.write_delta, native_cues.snapshot_observations.domain, native_cues.snapshot_observations.domain_shape, native_cues.snapshot_observations.map_cues, outbound.emit.batch_item_delta, outbound.emit.carried_batch_item_view, outbound.emit.carried_batch_refresh, outbound.emit.chat_rooms_delta, outbound.emit.combat_delta, outbound.emit.depot_item_view, outbound.emit.depot_refresh, outbound.emit.encode_market_delta, outbound.emit.encode_stash_delta, outbound.emit.encode_stash_reply, outbound.emit.guild_inventory_refresh, outbound.emit.item_delta, outbound.emit.logout_notice, outbound.emit.market_revision, outbound.emit.market_sequence, outbound.emit.quest_log_delta, outbound.emit.relocation, outbound.emit.reply_item_view, outbound.emit.reply_refresh, outbound.emit.stash_capability, outbound.emit.stash_item_view, outbound.emit.stash_refresh, outbound.emit.stash_revision, outbound.emit.stash_sequence, outbound.emit.write_batch_item_delta, outbound.emit.write_chat_rooms, outbound.emit.write_combat_delta, outbound.emit.write_item_delta, outbound.emit.write_market_delta, outbound.emit.write_quest_log, outbound.emit.write_stash_delta, outbound.finish.logout_peer, outbound.finish.terminalize, party_skull.refresh.encode_delta, party_skull.refresh.encode_icons, party_skull.refresh.encode_sidecar, party_skull.refresh.published_view, party_skull.refresh.revision, party_skull.refresh.sequence, party_skull.refresh.write_delta, player_trade.refresh.encode_delta, player_trade.refresh.encode_payload, player_trade.refresh.flush, player_trade.refresh.item_delta, player_trade.refresh.item_view, player_trade.refresh.revision_regression, player_trade.refresh.sequence, player_trade.refresh.write_delta, player_trade.refresh.write_item_delta, pvp_expert.refresh.encode_delta, pvp_expert.refresh.revision, pvp_expert.refresh.sequence, pvp_expert.refresh.write_delta, refresh.ambient_sound.encode_batch, refresh.ambient_sound.encode_delta, refresh.ambient_sound.revision, refresh.ambient_sound.sequence, refresh.ambient_sound.write_delta, refresh.channel_list.delta, refresh.channel_list.encode_list, refresh.channel_list.write_delta, refresh.channel_list_extended.delta, refresh.channel_list_extended.encode_list, refresh.channel_list_extended.encode_notice, refresh.channel_list_extended.write_delta, refresh.chase.pending_activity_switch, refresh.chase.relocation, refresh.chat.cast_revision, refresh.chat.cast_sequence, refresh.chat.chat_delta, refresh.chat.encode_cast_delta, refresh.chat.encode_chat_line, refresh.chat.flush, refresh.chat.write_cast_delta, refresh.chat.write_chat_delta, refresh.combat.delta, refresh.combat.write_delta, refresh.item_effects.encode_batch, refresh.item_effects.encode_delta, refresh.item_effects.revision, refresh.item_effects.sequence, refresh.item_effects.write_delta, refresh.npc.update_frames, refresh.npc.write_update, refresh.private_echoes.encode_echo, refresh.quest_log.delta, refresh.quest_log.refresh_state, refresh.quest_log.write_delta, refresh.serene.vitals_delta, refresh.serene.write_vitals, refresh.sounds.decision_ordinal, refresh.sounds.encode_batch, refresh.sounds.encode_delta, refresh.sounds.revision, refresh.sounds.sequence, refresh.sounds.write_delta, refresh.typing.delta, refresh.typing.write_delta, refresh.visibility_inner.browse_delta, refresh.visibility_inner.browse_refresh, refresh.visibility_inner.clock_delta, refresh.visibility_inner.container_refresh, refresh.visibility_inner.spatial_refresh, refresh.visibility_inner.weather_delta, refresh.visibility_inner.world_clock, refresh.visibility_inner.world_map_observation, refresh.visibility_inner.world_map_owner, refresh.visibility_inner.world_map_update, refresh.visibility_inner.write_browse_delta, refresh.visibility_inner.write_clock, refresh.visibility_inner.write_weather, refresh.visibility_inner.write_world_map, refresh.write_line.delta, refresh.write_line.line_sequence, refresh.write_line.revision, refresh.write_line.write_delta, result.encode.appearance_none, result.encode.appearance_payload, result.encode.appearance_refusal, result.encode.chat_payload, result.encode.command_result, result.encode.decode_stash, result.encode.depot_payload, result.encode.house_none, result.encode.item_move_payload, result.encode.logout_payload, result.encode.look_payload, result.encode.modal_unavailable, result.encode.no_logout_payload, result.encode.stash_payload, result.encode.stash_round_trip, result.encode.training_payload, result.encode.vip_none, route.logout.reply_unknown, sidecar.write.visibility, sidecar.write_view.encode_delta, sidecar.write_view.encode_payload, sidecar.write_view.published_view, sidecar.write_view.revision, sidecar.write_view.sequence, sidecar.write_view.write_delta, target_move.no_way.emit_notice, target_move.route.timeout, target_move.tick.timeout, use_effects.use_effects.encode_overlay, use_effects.use_effects.inventory_refresh, use_effects.use_effects.overlay_delta, use_effects.use_effects.overlay_domain, use_effects.use_effects.overlay_sequence_or_revision, use_effects.use_effects.training_handoff, use_effects.use_effects.tutorial_notice, use_effects.use_effects.vitals_delta, use_effects.use_effects.write_overlay, use_effects.use_effects.write_vitals, vip_presence.refresh.delta, vip_presence.refresh.timeout, vip_presence.refresh.write_delta."
     },
     {
       "event": "serve_end",
@@ -1486,6 +1702,30 @@
       ],
       "codes": [],
       "note": "NBEOF-2: closed-schema stage and failure kind after holder retry exhaustion or a non-retryable durability failure."
+    },
+    {
+      "event": "session_rest_restored",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "entry",
+        "created",
+        "stored_food_ms",
+        "food_ms"
+      ],
+      "codes": [],
+      "note": "A Character entered: the food time its last position held and the food time it plays with, in ms."
+    },
+    {
+      "event": "session_rest_saved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "food_ms",
+        "write_sequence"
+      ],
+      "codes": [],
+      "note": "The final position of a session was captured with this food time in ms. Pairs with session_rest_restored of the next entry."
     },
     {
       "event": "skinning_projection_failed",

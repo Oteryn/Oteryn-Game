@@ -16,8 +16,9 @@ fn near_duration_is_doubled_speed_zero_stands_and_replay_keeps_draws_and_steps()
             .entry_mut(creature)
             .expect("entry")
             .state
-            .profile =
-            CreatureBehaviourProfile::project(Some(&behavior), &abilities()).expect("profile");
+            .profile = CreatureBehaviourProfile::project(Some(&behavior), &abilities())
+            .expect("profile")
+            .into();
         channel.thinks(0, true);
         let source = Native {
             actor: creature,
@@ -116,8 +117,9 @@ fn a_ranged_creature_dances_at_its_distance() {
         .entry_mut(creature)
         .expect("entry")
         .state
-        .profile =
-        CreatureBehaviourProfile::project(Some(&behavior), &abilities()).expect("profile");
+        .profile = CreatureBehaviourProfile::project(Some(&behavior), &abilities())
+        .expect("profile")
+        .into();
     channel.thinks(0, true);
     for _ in 0..4 {
         let before = channel.position(creature);
@@ -157,7 +159,8 @@ fn wander_waits_its_interval_and_repeats_on_the_step_timer_inside_the_radius() {
             .expect("entry")
             .state
             .profile = CreatureBehaviourProfile::project(Some(&behavior), &abilities())
-            .expect("wander profile");
+            .expect("wander profile")
+            .into();
         channel.thinks(0, true);
         let due = channel
             .table
@@ -202,7 +205,8 @@ fn a_local_step_is_bound_to_its_start_and_clock_overflow_never_moves_it() {
             .expect("entry")
             .state
             .profile = CreatureBehaviourProfile::project(Some(&behavior), &abilities())
-            .expect("dance profile");
+            .expect("dance profile")
+            .into();
         channel.thinks(0, true);
         let due = channel
             .table

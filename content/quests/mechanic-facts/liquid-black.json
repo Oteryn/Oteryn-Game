@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "questline": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/questline",
+  "visitor": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+  "start": "oteryn:quest-transition/liquid-black/visitor-start",
+  "access": "oteryn:quest-transition/liquid-black/machine-access",
+  "scrutinon": "oteryn:npc.scrutinon",
+  "spectulus": "oteryn:npc.spectulus",
+  "liquid_black_quest": "oteryn:quest.liquid_black_quest",
+  "liquid_black_seashell": "oteryn:quest-callback/liquid-black-seashell",
+  "liquid_black_shortcut_east": "oteryn:quest-callback/liquid-black-shortcut-east",
+  "started": 1,
+  "machine_ready": 3
+}

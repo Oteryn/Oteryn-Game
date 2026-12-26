@@ -36,7 +36,8 @@ impl FreshAdmissionStore {
                     root.issue_owned_pass_by(keys, super::db::LaneUse::CommitFirst, deadline)
                         .await?
                 }
-                _ => root.try_issue_semantic_pass_by(deadline)?,
+                Some(keys) => root.try_issue_semantic_pass_by(deadline)?.of_owners(keys),
+                None => root.try_issue_semantic_pass_by(deadline)?,
             }
             .extended_to_join(Some(deadline));
             let task = root.spawn_task(async move {

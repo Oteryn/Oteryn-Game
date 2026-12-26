@@ -6,8 +6,8 @@ use super::session_ingress::UseReceipt;
 use super::use_receipt_recovery::HouseGuildCommandReceipt;
 use crate::domain::guild::GuildId;
 use crate::durability::guild::{
-    GuildCommand, GuildDisbandJobRequest, GuildDisbandRequest, GuildError, GuildOperationIdentity,
-    GuildOutcome, GuildRequest, GuildResult,
+    GuildCommand, GuildDisbandJobRequest, GuildDisbandOutcome, GuildDisbandRequest, GuildError,
+    GuildOperationIdentity, GuildOutcome, GuildRequest, GuildResult,
 };
 use crate::durability::guild_bank::GuildBankRequest;
 use crate::foundation::{CommandId, CommandRef};
@@ -31,6 +31,9 @@ pub(super) fn owns(kind: u32) -> bool {
         wire::COMMAND_TYPE_GUILD_BANK_INTENT | wire::COMMAND_TYPE_GUILD_BANK_QUERY
     )
 }
+/// Payout, members, invitations and the leader: a step removes at most 100 rows.
+const DISBAND_STEPS_PER_COMMAND: usize = 8;
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn guild_bank_wire(
         &self,
@@ -71,6 +74,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(query) = wire::decode_guild_bank_query(payload) else {
                 return GuildReply::Rejected;
             };
+            // The Channel goes on while the look is read.
+            drop(runtime);
             let result = self
                 .root
                 .query_guild_bank(self.character, self.holder, fence, query, include_guildhall)
@@ -163,22 +168,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(e) => return failure(e),
             };
             if receipt.result == GuildResult::Ok {
-                // The start is durable. The World scheduler can continue a busy cleanup step.
+                // The start is durable. The members leave with this command; the World scheduler
+                // continues after a busy step, an open House or a roster above these steps.
                 drop(runtime);
-                if let Err(error) = self
-                    .root
-                    .advance_guild_disband(
-                        self.character,
-                        self.holder,
-                        GuildDisbandJobRequest {
-                            world_id: admitted.world_id,
-                            guild_id,
-                        },
-                    )
-                    .await
-                    && !matches!(&error, GuildError::Unavailable(cause) if cause.is_holder_unavailable())
-                {
-                    return GuildReply::Unavailable;
+                for _ in 0..DISBAND_STEPS_PER_COMMAND {
+                    match self
+                        .root
+                        .advance_guild_disband(
+                            self.character,
+                            self.holder,
+                            GuildDisbandJobRequest {
+                                world_id: admitted.world_id,
+                                guild_id,
+                            },
+                        )
+                        .await
+                    {
+                        Ok(GuildDisbandOutcome::Advanced { .. }) => {}
+                        Ok(_) => break,
+                        Err(GuildError::Unavailable(cause)) if cause.is_holder_unavailable() => {
+                            break;
+                        }
+                        Err(_) => return GuildReply::Unavailable,
+                    }
                 }
             }
             return reply(Ok(disband_reply(receipt.result)));

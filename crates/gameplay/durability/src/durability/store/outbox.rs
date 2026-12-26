@@ -14,11 +14,8 @@ impl DurabilityRoot {
         if limit == 0 || limit > 256 {
             return Err(StoreValidationError::InvalidQuantity.into());
         }
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
+        self.run_unfenced_look(move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     let rows = sqlx::query(
                         "SELECT r.receipt FROM store_receipt_outbox o \
                          JOIN store_delivery_receipts r USING(operation_id) \
@@ -26,7 +23,7 @@ impl DurabilityRoot {
                          ORDER BY o.publish_attempts,r.decided_at,r.operation_id LIMIT $1",
                     )
                     .bind(i64::from(limit))
-                    .fetch_all(&mut *tx)
+                    .fetch_all(&mut **tx)
                     .await?;
                     let mut receipts = Vec::with_capacity(rows.len());
                     for row in rows {
@@ -35,7 +32,6 @@ impl DurabilityRoot {
                                 .map_err(|_| DurabilityError::InvalidStoredState)?,
                         );
                     }
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(receipts))
                 })
             })
@@ -151,30 +147,26 @@ impl DurabilityRoot {
         &self,
         operation: [u8; 16],
     ) -> Result<Option<(String, String, i64)>, StoreDurabilityError> {
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let registration = sqlx::query_as(
-                        "SELECT encode(p.binding_digest,'hex'),p.recovery_generation::text,p.decided_at
-                         FROM game_store_premium_registrations p
-                         JOIN (
-                             SELECT recovery_generation,reconciled_at
-                             FROM game_character_recovery_admissions
-                             ORDER BY recovery_generation DESC LIMIT 1
-                         ) current_admission USING(recovery_generation)
-                         WHERE p.operation_id=encode($1,'hex')::uuid
-                           AND current_admission.reconciled_at IS NOT NULL",
-                    )
-                    .bind(operation.as_slice())
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(registration))
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let registration = sqlx::query_as(
+                    "SELECT encode(p.binding_digest,'hex'),p.recovery_generation::text,p.decided_at
+                     FROM game_store_premium_registrations p
+                     JOIN (
+                         SELECT recovery_generation,reconciled_at
+                         FROM game_character_recovery_admissions
+                         ORDER BY recovery_generation DESC LIMIT 1
+                     ) current_admission USING(recovery_generation)
+                     WHERE p.operation_id=encode($1,'hex')::uuid
+                       AND current_admission.reconciled_at IS NOT NULL",
+                )
+                .bind(operation.as_slice())
+                .fetch_optional(&mut **tx)
+                .await?;
+                Ok(Ok(registration))
             })
-            .await?
+        })
+        .await?
     }
 
     /// Read committed delivery evidence even after the outbox was acknowledged.

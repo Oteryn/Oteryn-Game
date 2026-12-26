@@ -1,5 +1,6 @@
 //! MOUNTTAME: the existing one-unit use, earned appearance fact and achievement owners,
 //! composed in one fenced transaction. Non-consuming failures still retain their draw.
+use crate::durability::db::pass_locks::PassKeys;
 use super::*;
 use crate::content::native_gameplay::NativeCosmeticsView;
 use crate::content::native_gameplay::mount_taming::{PROVENANCE, rules};
@@ -53,8 +54,24 @@ impl DurabilityRoot {
         command: CommandRef,
         binding: [u8; 32],
     ) -> Result<Option<MountTamingReceipt>> {
-        self.mount_taming_receipt(authority, fence, command, binding, true)
-            .await
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| ItemUseError::AuthorityRejected)?;
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    // Serialize a confirmed miss with the original durable attempt.
+                    lock_admission_relations(&mut tx).await?;
+                    let result = receipt(&mut tx, &fence, command, binding).await;
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await?
     }
 
     /// A fresh command's probe can miss an in-flight attempt. The writer
@@ -66,38 +83,13 @@ impl DurabilityRoot {
         command: CommandRef,
         binding: [u8; 32],
     ) -> Result<Option<MountTamingReceipt>> {
-        self.mount_taming_receipt(authority, fence, command, binding, false)
-            .await
-    }
-
-    async fn mount_taming_receipt(
-        &self,
-        authority: &ReconciledCharacterAuthority<'_, '_>,
-        fence: CurrentCharacterItemFence,
-        command: CommandRef,
-        binding: [u8; 32],
-        confirm_absence: bool,
-    ) -> Result<Option<MountTamingReceipt>> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx =
-                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    // Serialize a confirmed miss with the original durable attempt.
-                    if confirm_absence {
-                        lock_admission_relations(&mut tx).await?;
-                    }
-                    let result = receipt(&mut tx, &fence, command, binding).await;
-                    super::super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(result)
-                })
-            })
-            .await?
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move { Ok(receipt(tx, &fence, command, binding).await) })
+        })
+        .await?
     }
 
     /// `None` means already owned: no attempt, consumption, grant or receipt was written.

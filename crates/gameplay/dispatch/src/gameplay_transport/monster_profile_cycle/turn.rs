@@ -160,6 +160,7 @@ pub(super) async fn run(
     } = turn;
     let binding = runtime.binding();
     let scope = binding.runtime_scope();
+    let turn_facts = facts.clone();
     let mut reads = match (facts, database.as_mut()) {
         (Some(facts), _) => TurnReads::Memory(facts),
         (None, None) => return Err(DurabilityError::Unavailable),
@@ -188,6 +189,7 @@ pub(super) async fn run(
             TurnReads::Database { tx, authority }
         }
     };
+    let catalogue = states.native_profile_pass.catalogue(native);
     // Deferred source tasks precede fresh movement/thinks. Read the
     // same current party basis only when their retained older casts
     // can need it, then release this read transaction after one task.
@@ -196,11 +198,7 @@ pub(super) async fn run(
         || native_pending.is_some()
         || states.spite_steps.creatures.is_pending()
     {
-        let required = native.creature_profiles().records.iter().any(|record| {
-                        matches!(&record.profile.data, crate::content::ProjectV2AuthoringProfileData::Creature(creature)
-                            if creature.details.as_ref().is_some_and(|details| details.reference_level_overrides.iter()
-                                .any(|area| area.party_mode == crate::content::ProjectV2ReferenceLevelPartyMode::LowestMember)))
-                    });
+        let required = catalogue.lowest_member_levels;
         reads.parties(owner.root, runtime, states, required).await
     } else {
         Default::default()
@@ -211,14 +209,14 @@ pub(super) async fn run(
     let wave_enabled = source_instance && states.rotten_waves.observe_source_attempt(runtime);
     let wave_taints = if wave_enabled && wave_boss_present {
         let sessions = runtime
-            .positioned_actor_census()
+            .positioned_player_census()
             .inspect_err(|_| {
                 #[cfg(test)]
                 native_owner_turn(room, "profile_transaction", "census_refused");
             })
             .map_err(|_| crate::durability::DurabilityError::Unavailable)?
             .into_iter()
-            .filter_map(|(_, _, session)| session)
+            .map(|(_, _, session)| session)
             .collect::<Vec<_>>();
         let (tx, authority) = reads.database()?;
         crate::durability::quest_state::rotten_blood::room_taints::read_in_transaction(
@@ -336,7 +334,23 @@ pub(super) async fn run(
     } else {
         None
     };
+    // What the tasks beside this owner worked out since the last turn, and the facts for the
+    // next questions. Without either the turn works everything out itself.
+    let plans = &mut states.native_profile_pass.plans;
+    let path_world = plans.world(
+        owner.active_generation,
+        runtime,
+        &objects,
+        room,
+        turn_facts.as_ref(),
+    );
     let table = &mut states.monster_melee.creature_ai;
+    table.plan_beside(path_world.is_some());
+    if path_world.is_some()
+        && let Some(answers) = plans.take()
+    {
+        table.take_answers(answers);
+    }
     let empty = std::collections::BTreeSet::new();
     let doors = if matches!(
         room.movement_cells().index(),
@@ -710,29 +724,10 @@ pub(super) async fn run(
         player_waiting_now,
     );
     // Native spell proposals carry the source closure's actual formula revision.
-    let formula_revisions = native
-        .creature_profiles()
-        .records
-        .iter()
-        .filter_map(|record| record.attack_definitions.as_ref())
-        .flat_map(|definitions| &definitions.profiles)
-        .filter(|profile| {
-            matches!(
-                profile.data,
-                crate::content::ProjectV2AuthoringProfileData::Formula(_)
-            )
-        })
-        .map(|profile| profile.target.revision.as_str())
-        .collect::<std::collections::BTreeSet<_>>();
-    let formula_revision = if formula_revisions.len() == 1 {
-        formula_revisions
-            .iter()
-            .next()
-            .copied()
-            .unwrap_or(revisions.formula())
-    } else {
-        revisions.formula()
-    };
+    let formula_revision = catalogue
+        .formula_revision
+        .as_deref()
+        .unwrap_or(revisions.formula());
     let schedule_revisions = crate::ability::RevisionSet::new(
         revisions.ruleset(),
         revisions.content(),
@@ -741,20 +736,6 @@ pub(super) async fn run(
         revisions.simulation(),
     )
     .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-    let source_attack_abilities = native
-        .creature_profiles()
-        .records
-        .iter()
-        .filter_map(|record| record.attack_definitions.as_ref())
-        .flat_map(|definitions| &definitions.profiles)
-        .filter(|profile| {
-            matches!(
-                profile.data,
-                crate::content::ProjectV2AuthoringProfileData::Ability(_)
-            )
-        })
-        .map(|profile| &profile.target)
-        .collect::<std::collections::BTreeSet<_>>();
     let summons = &mut states.monster_summons;
     let waves = &mut states.rotten_waves;
     if !pending.ai_known() {
@@ -787,8 +768,11 @@ pub(super) async fn run(
                         .proposals
                         .iter()
                         .filter(|proposal| {
-                            source_attack_abilities.contains(&proposal.ability)
+                            catalogue.attack_abilities.contains(&proposal.ability)
                                 || accepts_source_overlay(runtime, native, actor, &proposal.ability)
+                        })
+                        .filter(|proposal| {
+                            physical_spell::reaches_players(runtime, native, proposal)
                         })
                         .cloned()
                         .collect::<Vec<_>>();
@@ -903,6 +887,21 @@ pub(super) async fn run(
     if !reader.map.validate_transaction(runtime).await {
         return Err(crate::durability::DurabilityError::Unavailable);
     }
+    // Leave the next searches and thinks to the worker pool; this turn does not wait for them.
+    let plans = &mut states.native_profile_pass.plans;
+    if let Some(world) = path_world
+        && plans.idle()
+        && let Some((planner, questions)) = table.questions(
+            runtime,
+            execution_now,
+            &root,
+            &schedule_revisions,
+            candidates,
+            world,
+        )
+    {
+        plans.launch(planner, questions);
+    }
     // Keep the Item scope lock until every synchronous consumer ends.
     let mut map = reader.map;
     let next_due = table.earliest_due().into_iter().chain(next_step).min();
@@ -911,7 +910,11 @@ pub(super) async fn run(
             runtime,
             &mut states.native_self_heals,
             &mut states.native_self_heal_content,
-            native,
+            &source_heals::DefenceTurn {
+                native,
+                room,
+                now: execution_now,
+            },
             &proposals,
         );
         pending.finish_heals();
@@ -967,13 +970,8 @@ pub(super) async fn run(
         return Err(crate::durability::DurabilityError::Unavailable);
     }
     drop(map);
-    let needs_reference_parties = native.creature_profiles().records.iter().any(|record| {
-                    matches!(&record.profile.data, crate::content::ProjectV2AuthoringProfileData::Creature(creature)
-                        if creature.details.as_ref().is_some_and(|details| details.reference_level_overrides.iter()
-                            .any(|area| area.party_mode == crate::content::ProjectV2ReferenceLevelPartyMode::LowestMember)))
-                });
     let parties = reads
-        .parties(owner.root, runtime, states, needs_reference_parties)
+        .parties(owner.root, runtime, states, catalogue.lowest_member_levels)
         .await;
     let mut map = reads.map(runtime, room, &objects, native);
     map.bind_source_ground_steps(Arc::clone(&states.spite_steps.creatures), owner.reset_epoch)

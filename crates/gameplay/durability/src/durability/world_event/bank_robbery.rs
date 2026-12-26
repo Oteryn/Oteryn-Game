@@ -1,9 +1,12 @@
 //! World-owned Bank Robbery selection and Channel projection binding.
+use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::creature_cycle::Look;
 use super::*;
 use crate::durability::character_authority::observe_recovery_fence;
-use crate::durability::character_progression::{assert_runtime_scope_fence, observe_runtime_scope_fence};
+use crate::durability::character_progression::{
+    assert_runtime_scope_fence, observe_item_only_fence, observe_runtime_scope_fence,
+};
 use crate::durability::db::begin_observation_transaction;
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use serde::Deserialize;
@@ -488,10 +491,30 @@ async fn current(
     ).bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
     let Some(epoch) = epoch else { return Ok(None); };
     lock_epoch(tx, world, &epoch).await?;
+    occurrence(tx, world, &epoch).await
+}
+
+/// [`current`] as of the caller's snapshot, for a prompt that decides nothing.
+async fn observe_current(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+) -> Result<Option<Occurrence>, DurabilityError> {
+    let epoch: Option<String> = sqlx::query_scalar(
+        "SELECT reset_epoch::text FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid",
+    ).bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    let Some(epoch) = epoch else { return Ok(None); };
+    occurrence(tx, world, &epoch).await
+}
+
+async fn occurrence(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    epoch: &str,
+) -> Result<Option<Occurrence>, DurabilityError> {
     let state: Option<(i16, String)> = sqlx::query_as(
         "SELECT state, city FROM game_bank_robbery_occurrences
          WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric AND state BETWEEN 1 AND 3",
-    ).bind(world.as_bytes().as_slice()).bind(&epoch).fetch_optional(&mut **tx).await?;
+    ).bind(world.as_bytes().as_slice()).bind(epoch).fetch_optional(&mut **tx).await?;
     state.map(|(state, city)| {
         let phase = match state {
             1 => Phase::RobberAlive,
@@ -526,6 +549,16 @@ pub(in crate::durability) async fn bank_suspended(
 ) -> Result<bool, DurabilityError> {
     let Some(city) = npc.and_then(banker_city) else { return Ok(false); };
     Ok(current(tx, world).await?.is_some_and(|o| o.city == city && o.phase.suspended()))
+}
+
+/// [`bank_suspended`] as of the caller's snapshot, for a prompt that decides nothing.
+pub(in crate::durability) async fn observe_bank_suspended(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    npc: Option<&str>,
+) -> Result<bool, DurabilityError> {
+    let Some(city) = npc.and_then(banker_city) else { return Ok(false); };
+    Ok(observe_current(tx, world).await?.is_some_and(|o| o.city == city && o.phase.suspended()))
 }
 
 /// The exact admitted conversation. The caller resolves it under the Channel owner lock.
@@ -566,7 +599,9 @@ pub struct ReturnReceipt {
     prompt_generation: u64,
 }
 
-use crate::durability::character_progression::{CharacterProgressionError as ProgressionError, uuid_text};
+use crate::durability::character_progression::{
+    CharacterProgressionError as ProgressionError, uuid_text,
+};
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::foundation::CommandRef;
 use oteryn_protocol_oteryn::npc_service::NpcTalkIntent;
@@ -581,6 +616,14 @@ pub(super) async fn player_fenced(
     {
         return Ok(false);
     }
+    controlled(tx, fence).await
+}
+
+/// Whether a client controls the fenced session now.
+async fn controlled(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: &CurrentCharacterItemFence,
+) -> Result<bool, DurabilityError> {
     sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions
         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=2 AND current_transport_ref IS NOT NULL)")
         .bind(fence.game_session_id.as_bytes().as_slice()).fetch_one(&mut **tx).await.map_err(Into::into)
@@ -593,16 +636,17 @@ async fn carried_bag(
     bag: Option<[u8; 16]>,
 ) -> Result<Option<[u8; 16]>, DurabilityError> {
     let world = fence.runtime_scope.world_id();
-    let bag: Option<String> = sqlx::query_scalar(
-        "SELECT i.item_instance_id::text FROM game_bank_robbery_bags b
+    // Only the hand-in names its bag, and only it takes the bag.
+    let sql = "SELECT i.item_instance_id::text FROM game_bank_robbery_bags b
          JOIN game_item_instances i USING (item_instance_id)
          JOIN game_quest_callback_carried(encode($3,'hex')::uuid,encode($1,'hex')::uuid) c ON c.item=i.item_instance_id
          WHERE b.world_id=encode($1,'hex')::uuid AND b.reset_epoch=$2::text::numeric
            AND ($4::bytea IS NULL OR i.item_instance_id=encode($4,'hex')::uuid)
            AND b.retired_transaction_id IS NULL AND i.lifecycle=1 AND i.quantity=1
            AND i.world_id=b.world_id AND i.definition_production_key=$5 AND c.kind IN ('container','nested')
-         ORDER BY b.ordinal LIMIT 1 FOR UPDATE OF i",
-    )
+         ORDER BY b.ordinal LIMIT 1 FOR UPDATE OF i";
+    let sql = if bag.is_some() { sql } else { sql.trim_end_matches(" FOR UPDATE OF i") };
+    let bag: Option<String> = sqlx::query_scalar(sql)
     .bind(world.as_bytes().as_slice()).bind(epoch.to_string())
     .bind(fence.character_id.as_bytes().as_slice()).bind(bag.as_ref().map(|id| id.as_slice()))
     .bind(BAG).fetch_optional(&mut **tx).await?;
@@ -621,14 +665,11 @@ impl DurabilityRoot {
     ) -> Result<bool, DurabilityError> {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if !observe_runtime_scope_fence(tx, scope, generation, &node).await? {
                 return Ok(false);
             }
-            announced(&mut tx, scope.world_id(), epoch).await
+            announced(tx, scope.world_id(), epoch).await
         })).await
     }
 
@@ -645,26 +686,25 @@ impl DurabilityRoot {
         };
         let recovery = authority.record_for(self).map_err(|_| ProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            let Some(o) = current(&mut tx, fence.runtime_scope.world_id()).await? else { return Ok(Ok(None)); };
+        // The hand-in proves the occurrence, the player and the bag again under their locks.
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            let Some(o) = observe_current(tx, fence.runtime_scope.world_id()).await? else { return Ok(Ok(None)); };
             if city != o.city || o.epoch != conversation.reset_epoch {
                 return Ok(Ok(None));
             }
-            if !player_fenced(&mut tx, &node, &fence).await? {
+            if fence.runtime_scope.channel_id().is_none()
+                || observe_item_only_fence(tx, &fence, &node).await?.is_err()
+                || !controlled(tx, &fence).await?
+            {
                 return Ok(Err(ProgressionError::AuthorityRejected));
             }
             let bag = if greeting && o.phase == Phase::BagOutstanding {
-                carried_bag(&mut tx, &fence, o.epoch, None).await?.map(|bag| RecognizedBag {
+                carried_bag(tx, &fence, o.epoch, None).await?.map(|bag| RecognizedBag {
                     fence, conversation, bag,
                 })
             } else {
                 None
             };
-            // The observation linearizes under the occurrence lock, before any first return.
-            commit_semantic_read(tx, deadline).await?;
             Ok(Ok(Some(Dialogue { phase: o.phase, bag })))
         })).await?
     }
@@ -692,7 +732,7 @@ impl DurabilityRoot {
     ) -> Result<Option<ReturnReceipt>, ProgressionError> {
         let recovery = authority.record_for(self).map_err(|_| ProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id)).await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

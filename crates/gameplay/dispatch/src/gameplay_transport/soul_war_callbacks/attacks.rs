@@ -155,10 +155,10 @@ fn current_source(
     if current.state.master.is_some() || runtime.native_summon_master(proposal.issuer).is_some() {
         return None;
     }
-    let row = native.creature_profiles().records.iter().find(|r| {
-        r.profile.target.key == current.state.policy.definition_key
-            && r.profile.target.revision == current.state.policy.definition_revision
-    })?;
+    let row = native.creature_record_at(
+        &current.state.policy.definition_key,
+        &current.state.policy.definition_revision,
+    )?;
     let source = native.soul_war_source_attacks(&row.profile.target)?;
     if source.behavior().attacks.get(proposal.entry_index)?.ability != proposal.ability {
         return None;
@@ -374,7 +374,7 @@ fn accept_retained(
         source.observed_at_us
     } else {
         let players = runtime
-            .positioned_melee_census()
+            .positioned_melee_player_rows()
             .map_err(|_| ())?
             .into_iter()
             .filter_map(|(actor, position, session)| {
@@ -483,7 +483,7 @@ async fn drive_one_due(
             .source_registered_creature_census()
             .map_err(|_| ())?;
         let target = task.target.ok_or(())?;
-        let census = runtime.positioned_melee_census().map_err(|_| ())?;
+        let census = runtime.positioned_melee_player_rows().map_err(|_| ())?;
         let caster = registered
             .iter()
             .find(|(actor, _)| *actor == task.source.issuer);

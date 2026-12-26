@@ -106,45 +106,56 @@ impl SeasonalItem {
 
 // Keep the three targets of the authored quest and repeat them over the six
 // source-documented care cycles. Each ration is one unit, as in the authored route.
+super::const_facts::facts!(include_str!("../../../../../content/quests/demons-lullaby-care.json"),
+    quest: Key,
+    npc: Key,
+    track: Key,
+    item: u32,
+    goal: u8,
+    rest_ms: i64,
+    attention_ms: i64,
+    demands: [(u32,u8,bool,Key); 3],
+    rewards: [u32; 7],
+    month: i32,
+    starts: i32,
+    closes: i32,
+    bonus_ends: i32,
+    world_goal: i64,
+    return_stages: i64,
+);
+
+const fn demand((item, quantity, consumes, prompt): (u32, u8, bool, Key)) -> Demand {
+    Demand {
+        item,
+        quantity,
+        consumes,
+        prompt,
+    }
+}
+
 pub const DEMONS_LULLABY: SeasonalItem = SeasonalItem {
-    quest: "oteryn:quest.authored.demon_s_lullaby",
-    item: 12178,
+    quest: DATA.quest,
+    item: DATA.item,
     rules: Rules {
-        goal: 6,
-        rest_ms: 20 * 60 * 60 * 1000,
-        attention_ms: 15_000,
+        goal: DATA.goal,
+        rest_ms: DATA.rest_ms,
+        attention_ms: DATA.attention_ms,
     },
     demands: &[
-        Demand {
-            item: 3120,
-            quantity: 1,
-            consumes: true,
-            prompt: "The infant wants mouldy cheese.",
-        },
-        Demand {
-            item: 3583,
-            quantity: 1,
-            consumes: true,
-            prompt: "The infant wants dragon ham.",
-        },
-        Demand {
-            item: 2966,
-            quantity: 1,
-            consumes: false,
-            prompt: "The infant wants to hear a war drum.",
-        },
+        demand(DATA.demands[0]),
+        demand(DATA.demands[1]),
+        demand(DATA.demands[2]),
     ],
-    rewards: &[12575, 12576, 12577, 12578, 30362, 30363, 30364],
-    month: 5,
-    starts: 7,
-    closes: 14,
-    bonus_ends: 21,
-    world_goal: 500,
+    rewards: &DATA.rewards,
+    month: DATA.month,
+    starts: DATA.starts,
+    closes: DATA.closes,
+    bonus_ends: DATA.bonus_ends,
+    world_goal: DATA.world_goal,
 };
 
-pub const LULLABY_NPC: &str = "oteryn:npc.demon_mother";
-
-pub const LULLABY_TRACK: &str = "oteryn:quest-progress/demon-s-lullaby/care";
+pub const LULLABY_NPC: &str = DATA.npc;
+pub const LULLABY_TRACK: &str = DATA.track;
 
 pub(super) fn extend(
     catalogue: super::QuestStateCatalogue,
@@ -155,7 +166,7 @@ pub(super) fn extend(
         quest: DEMONS_LULLABY.quest.into(),
         initial: 0,
         min: 0,
-        max: i64::from(DEMONS_LULLABY.rules.goal) + 2,
+        max: i64::from(DEMONS_LULLABY.rules.goal) + DATA.return_stages,
     });
     super::QuestStateCatalogue::new(
         catalogue.content_revision,

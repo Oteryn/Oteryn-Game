@@ -1,0 +1,11 @@
+{
+  "key": "oteryn:quest-callback/cwarlock/lever",
+  "quest": "oteryn:quest.the_order_of_the_stag_quest",
+  "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+  "boss": "oteryn:boss.court_warlock",
+  "exit": {
+    "x": 33842,
+    "y": 32141,
+    "floor": -3
+  }
+}

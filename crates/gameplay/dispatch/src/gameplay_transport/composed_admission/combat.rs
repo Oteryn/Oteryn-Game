@@ -280,16 +280,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn runtime_with_combat_states(
         &self,
     ) -> (
-        tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
+        RuntimeGuard<'_, ChannelRuntimeV1>,
         tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>,
         tokio::sync::MutexGuard<'_, super::attack::ChannelAttackStates>,
     ) {
         // A queued attack waiter keeps its turn if it can take the earlier
         // ATTACK-1b locks without waiting.
+        let wait = wait_runtime(RuntimeUser::Combat);
         loop {
-            let (runtime, spells) = self.runtime_with_spell_states().await;
+            let (runtime, spells) = self.lock_runtime_and_spell_states().await;
             if let Ok(attack) = self.states.attack.try_lock() {
-                return (runtime, spells, attack);
+                return (wait.held(runtime), spells, attack);
             }
             drop(spells);
             drop(runtime);
@@ -297,7 +298,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Ok(runtime) = self.runtime.try_lock()
                 && let Ok(spells) = self.states.spell_states.try_lock()
             {
-                return (runtime, spells, attack);
+                return (wait.held(runtime), spells, attack);
             }
         }
     }
@@ -421,8 +422,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         }
         self.refresh_attack_weapon(actor, game_session_id).await;
-        self.drain_auto_attacks().await;
+        self.tick_auto_attacks(actor, game_session_id).await;
         self.refresh_kill_rewards(game_session_id).await;
+        // A cooldown the busy database could not take stays for the next refresh.
+        let _ = self.settle_kill_charges(game_session_id).await;
+        self.settle_door_calls(game_session_id).await;
     }
 
     /// A fixture that drives swings and reward settlement explicitly still sends

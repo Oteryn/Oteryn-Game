@@ -140,27 +140,10 @@ fn busy(
     NpcReadRefusal::Durability(error).reply(intent, command, stage)
 }
 
+/// The facts a conversation answers from, each as of one snapshot and beside the Channel's shared
+/// holder when the root has read connections. They decide nothing: a purchase or a hand-in proves
+/// the session, the revision and the backpack again under its own locks.
 pub(super) async fn read_npc_quest_fence(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
-    command: super::connection::UseCommand,
-    budget: &super::AdmissionRetryBudget<'_>,
-) -> Result<crate::durability::character_progression::CurrentCharacterGameplayFence, NpcReadRefusal>
-{
-    budget
-        .retry_command_guard(async || {
-            admission
-                .current_quest_fence_durable(command.game_session_id)
-                .await
-        })
-        .await
-        .map_err(NpcReadRefusal::Durability)?
-        .ok_or(NpcReadRefusal::Stale)
-}
-
-/// The facts a confirmed purchase is built from, each as of one snapshot and beside the
-/// Channel's shared holder when the root has read connections. They decide nothing: the
-/// purchase proves the session, the revision and the backpack again under its own locks.
-pub(super) async fn observe_npc_quest_fence(
     admission: &super::ComposedFreshAdmission<'_, '_, '_>,
     command: super::connection::UseCommand,
     budget: &super::AdmissionRetryBudget<'_>,
@@ -186,20 +169,6 @@ pub(super) async fn observe_npc_backpack(
         admission
             .root
             .observe_character_backpack(admission.character, character)
-            .await
-    })
-    .await
-}
-
-pub(super) async fn read_npc_backpack(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
-    character: crate::domain::CharacterId,
-    budget: &super::AdmissionRetryBudget<'_>,
-) -> Result<Option<crate::durability::item_transfer::CharacterBackpack>, NpcReadRefusal> {
-    npc_backpack(budget, async || {
-        admission
-            .root
-            .read_character_backpack(admission.character, character)
             .await
     })
     .await
@@ -507,6 +476,20 @@ impl NpcConversations {
                 .and_then(|state| state.vocation.as_mut())
         {
             topic.cancel_unretained(occurrence);
+        }
+    }
+    /// An unavailable database refused nothing: the quoted vocation waits for the next `yes`.
+    pub fn ask_dawnport_choice_again(
+        &self,
+        session: GameSessionId,
+        occurrence: crate::durability::character_build::BuildOccurrence,
+    ) {
+        if let Ok(mut sessions) = self.sessions.lock()
+            && let Some(topic) = sessions
+                .get_mut(&session)
+                .and_then(|state| state.vocation.as_mut())
+        {
+            topic.ask_again_unretained(occurrence);
         }
     }
     #[allow(
@@ -1205,6 +1188,7 @@ tokio::task_local! {
         std::sync::Arc<tokio::sync::Notify>,
     );
     pub(super) static PREMIUM_PURCHASE_READS: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub(super) static PREMIUM_PURCHASE_COMMIT: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(super) static VIOLA_CONFIRMATION_FENCE: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(super) static BANK_ENQUEUE_ACK_LOST: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
@@ -2279,7 +2263,8 @@ pub(super) async fn npc_bank_talk(
         else {
             return rejected();
         };
-        match read_npc_backpack(admission, fence.character_id, &read_retry).await {
+        // The confirmed operation proves the backpack again under its own locks.
+        match observe_npc_backpack(admission, fence.character_id, &read_retry).await {
             Ok(Some(current)) => match super::item_ref_admission::generation_item_facts(
                 native,
                 &current.backpack.definition,
