@@ -732,7 +732,12 @@ async fn refuse_illusion(
 
 // A four-step, same-floor PZ corridor keeps the two speed trials on identical
 // ground without monster combat, floor transitions or path-selection differences.
-fn corridor(world: &BundleWorld, from: TilePos) -> Option<Vec<TilePos>> {
+// The first direction whose corridor also fits is taken.
+fn corridor(
+    world: &BundleWorld,
+    from: TilePos,
+    fits: impl Fn(&[TilePos]) -> bool,
+) -> Option<Vec<TilePos>> {
     for direction in [
         StepDirection::North,
         StepDirection::East,
@@ -757,7 +762,7 @@ fn corridor(world: &BundleWorld, from: TilePos) -> Option<Vec<TilePos>> {
             cells.push(next);
             at = next;
         }
-        if cells.len() == 5 {
+        if cells.len() == 5 && fits(&cells) {
             return Some(cells);
         }
     }
@@ -773,7 +778,7 @@ fn free_corridor(
     npcs: &oteryn_world_bundle::npc::Table,
     from: TilePos,
 ) -> Option<Vec<TilePos>> {
-    corridor(world, from).filter(|cells| {
+    corridor(world, from, |cells| {
         !npcs.npcs.iter().flat_map(|npc| &npc.placements).any(|place| {
             cells.iter().any(|at| {
                 at.floor == place.floor
@@ -3515,9 +3520,16 @@ async fn leave_sight(
     loop {
         let from = tile(client.world_spatial().actor_position)?;
         let occupied: Vec<_> = visible_blocking_tiles(client).into_iter().collect();
+        let late = tokio::time::Instant::now() >= deadline;
         let way = stand_off(world, from, monster, OUT_OF_SIGHT..=u16::MAX, &occupied);
         match way.as_deref() {
             Some([]) => return Ok(()),
+            _ if late => {
+                return Err(format!(
+                    "C17d did not leave the monster's sight on its floor after expiry: from={from:?} occupied={occupied:?}"
+                )
+                .into());
+            }
             Some([town_actions::TownAction::Step(direction), ..]) => {
                 let step = client.step_retrying(*direction).await?;
                 if step.disposition == StepDisposition::Moved {
@@ -3529,12 +3541,6 @@ async fn leave_sight(
                 continue;
             }
             None => {}
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!(
-                "C17d no ordinary same-floor way out of the monster's sight after expiry: from={from:?} occupied={occupied:?}"
-            )
-            .into());
         }
         client.service_liveness(Duration::from_millis(300)).await?;
     }

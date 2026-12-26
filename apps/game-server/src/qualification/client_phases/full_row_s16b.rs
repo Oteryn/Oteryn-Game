@@ -250,10 +250,20 @@ fn assert_consistent(stats: &Stats, skills: &SkillProgressSnapshot) -> TestResul
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err("logout refusal after vocation commands".into());
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+    // The fight that earned the level refuses the logout for a while.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
+    loop {
+        let reply = client.session_mut().logout().await?;
+        match reply.result {
+            Some(LogoutResult::Accepted) => return Ok(()),
+            Some(LogoutResult::InFight { .. } | LogoutResult::Busy)
+                if tokio::time::Instant::now() < deadline => {}
+            _ => return Err(format!("step logout refused: {reply:?}").into()),
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+        client.take_events();
     }
-    Ok(())
 }
 
 /// Every vocation shares these health and mana maxima at level 8 (`characters::vitals`).
@@ -310,7 +320,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .npcs
         .iter()
         .find(|npc| npc.key == "oteryn:npc.oressa")
-        .and_then(|npc| character_prep::npc_fixture_tile(&world, npc))
+        .and_then(|npc| character_prep::npc_fixture_tile(world, npc))
         .ok_or("step approach: no walkable tile near Oressa")?;
     character_prep::place_released_character(clients, 0, "S16b", oressa, "oressa").await?;
     let mut client = connect_character(clients, 0xb0, 0).await?;
@@ -366,10 +376,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("level-eight-maxima", pools);
 
+    // Away from the rats, which would train a skill after the snapshot and hold the logout.
+    let home = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| at == TOWN)
+        .ok_or("step return: no walking route from the rats to the town")?;
+    walk_town_actions(&mut client, world, &home).await?;
+    let saved = (stats(&mut client).await?, trained(&mut client).await?, pools);
     logout(&mut client).await?;
     drop(client);
     character_prep::place_released_character(clients, 0, "S16b", oressa, "oressa").await?;
     let mut client = connect_character(clients, 0xb3, 0).await?;
+    // Compared here, before the walk and the refusal take their own baseline.
+    let restored = (stats(&mut client).await?, trained(&mut client).await?, maxima(&client)?);
+    if restored != saved {
+        return Err(format!("step readmission near Oressa changed the earned state: {saved:?} -> {restored:?}").into());
+    }
     let npc = approach(&mut client, world, &metadata.npcs).await?;
     // Creatures on the way can still train a defensive skill, so the refusal has its own baseline.
     let before = stats(&mut client).await?;
