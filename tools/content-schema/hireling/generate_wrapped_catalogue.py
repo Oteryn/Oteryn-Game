@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 REVISION = "201189f871d23597b82caf88fd611454a2ddefb8"
 CAPTURE = ROOT / "tools/content-schema/native-gameplay/hireling-item-profiles.json"
-CATALOGUE = ROOT / "crates/gameplay/domain/src/domain/hireling/catalogue/generated.rs"
+CATALOGUE = ROOT / "rulesets/economy/hireling-trade.json"
 RUST = ROOT / "crates/gameplay/domain/src/domain/hireling/catalogue/wrapped.rs"
 MIGRATION = ROOT / "apps/game-server/migrations/0721_hireling_services.sql"
 RUST_BEGIN = "// BEGIN GENERATED HIRELING FURNITURE TARGETS"
@@ -33,8 +33,7 @@ def generate(document, catalogue):
     for path in ("data/items/items.xml", "data/items/appearances.dat", "src/items/items.hpp", "src/game/game.cpp"):
         if not re.fullmatch("[0-9a-f]{64}", sources.get(path, "")):
             raise ValueError("HIRELING_FURNITURE_SOURCE_PROOF")
-    rows = [tuple(map(int, row)) for row in re.findall(
-        r"TradeRow \{ category: (\d+), item_id: (\d+), buy: (\d+), sell: (\d+), sub_type: (\d+), source_line: (\d+) \}", catalogue)]
+    rows = [tuple(row.values()) for row in json.loads(catalogue)["rows"]]
     if len(rows) != 1678:
         raise ValueError("HIRELING_FURNITURE_CATALOGUE_COUNT")
     captured = document["wrapped_trade_items"]
