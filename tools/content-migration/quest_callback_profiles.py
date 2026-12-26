@@ -945,7 +945,6 @@ def admit(
         root, extra_keys, native_profile_admission=True
     )
     import container_native
-
     import lion_trial_item_profiles
 
     document = json.loads(generated[profile_path])
