@@ -573,7 +573,7 @@ pub(super) async fn control(
         let mut states = owner.states.spell_states.lock().await;
         let caster = states.get_mut(&runtime, actor, session).ok_or("player")?;
         caster.facts.level = 30;
-        let damage = super::party_xp_fixtures::fixture_fist_damage(
+        let damage = super::character_build_fixtures::fixture_fist_damage(
             &runtime,
             (actor, session),
             caster,

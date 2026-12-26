@@ -1,5 +1,6 @@
 //! Santa's permanent source flag uses the existing once-claim MINT owner.
 //! Gift, bag children, once claim, receipt and audit commit in one transaction.
+use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::*;
 
@@ -191,7 +192,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| RewardClaimMintError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

@@ -238,7 +238,7 @@ async fn play(h: &Harness) -> TestResult {
     )
     .await?;
     let (_, build) =
-        super::party_xp_fixtures::initialize_build(&owner, session, "knight", 220).await?;
+        super::character_build_fixtures::initialize_build(&owner, session, "knight", 220).await?;
     super::annihilator_combat::prepare_supplies(&owner, &admitted, &build, false).await?;
     owner.states.level_refresh.mark([fence.character_id]);
     Box::pin(owner.refresh_level_up_vitals(actor, session)).await;

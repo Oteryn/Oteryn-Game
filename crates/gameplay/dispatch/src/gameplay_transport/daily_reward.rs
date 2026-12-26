@@ -486,6 +486,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 claim_refusal(selected_capabilities, RefusalDetail::AuthorityChanged)
             }
             Err(DailyRewardClaimError::InstantAccessUnavailable) => refusal(4),
+            Err(DailyRewardClaimError::Durability(error)) => {
+                super::flag_checkout(error);
+                refusal(5)
+            }
             Err(_) => refusal(5),
         }
     }

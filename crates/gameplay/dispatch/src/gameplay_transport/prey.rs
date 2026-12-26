@@ -117,6 +117,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(Reason::Busy);
         }
+        // The slots are read and initialized by the load the entry could not finish. Until then
+        // no answer may show them, empty or old.
+        if self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .prey_is_deferred(admitted.game_session_id)
+        {
+            let budget = super::AdmissionRetryBudget::for_command(self.root);
+            match Box::pin(self.load_deferred_prey(admitted, &budget)).await {
+                Ok(()) => {}
+                Err(super::AdmissionRefusal::Unavailable) => return Err(Reason::Busy),
+                Err(_) => return Err(Reason::Unavailable),
+            }
+        }
         let permit = match self.queued_spell_lane().await {
             Ok(permit) => permit,
             Err(error) if error.is_holder_unavailable() => return Err(Reason::Busy),
@@ -369,6 +385,102 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]
     pub(super) async fn admit_prey(&self, admitted: AdmittedSession) -> bool {
         self.admit_prey_with_budget(admitted, None).await.is_ok()
+    }
+
+    /// Prey of an entering player. Prey is no condition of being in the world, so a database
+    /// that stays busy defers the load instead of refusing the login: the periodic pass and the
+    /// player's own Prey commands finish it. Any other failure still refuses.
+    pub(super) async fn admit_prey_or_defer(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Result<(), super::AdmissionRefusal> {
+        // The steps before share one window and may have used all of it, so Prey takes its own.
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        match self.admit_prey_with_budget(admitted, Some(&budget)).await {
+            Err(super::AdmissionRefusal::Unavailable) => {
+                self.states.spell_states.lock().await.defer_prey(admitted);
+                super::operator_event("event=prey_load_deferred");
+                Ok(())
+            }
+            outcome => outcome,
+        }
+    }
+
+    /// Finish a deferred load. A load that another task finished first keeps that result, which
+    /// may already hold a later command.
+    async fn load_deferred_prey(
+        &self,
+        admitted: AdmittedSession,
+        budget: &super::AdmissionRetryBudget<'_>,
+    ) -> Result<(), super::AdmissionRefusal> {
+        let Some((reply, permanent)) = self.prepare_admission_prey(admitted, Some(budget)).await?
+        else {
+            return Ok(());
+        };
+        let actor = admitted
+            .runtime_actor
+            .ok_or(super::AdmissionRefusal::Rejected)?;
+        let defense_mode = self
+            .prey_catalogue()
+            .ok_or(super::AdmissionRefusal::Rejected)?
+            .rules()
+            .defense_mode;
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if states.prey_is_deferred(admitted.game_session_id) {
+            states.load_prey(
+                &runtime,
+                actor,
+                admitted.game_session_id,
+                reply,
+                permanent,
+                defense_mode,
+            );
+        }
+        Ok(())
+    }
+
+    /// One background attempt for one deferred session, under its current fence: a resume
+    /// since the entry has raised the connection generation.
+    pub(super) async fn run_deferred_prey_load(&self) {
+        if self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .prey_deferred
+            .is_empty()
+        {
+            return;
+        }
+        let next = {
+            let runtime = self.runtime.lock().await;
+            self.states
+                .spell_states
+                .lock()
+                .await
+                .next_deferred_prey(&runtime)
+        };
+        let Some(mut admitted) = next else {
+            return;
+        };
+        self.root
+            .with_background_operation(async {
+                let budget = super::AdmissionRetryBudget::for_optional_read(self.root);
+                let Ok(Some(fence)) = super::character_gameplay_fence::current_once(
+                    self,
+                    admitted.game_session_id,
+                    true,
+                )
+                .await
+                else {
+                    return;
+                };
+                admitted.item_fence = Some(fence.item_fence());
+                // A failure keeps the entry deferred for a later tick.
+                let _ = self.load_deferred_prey(admitted, &budget).await;
+            })
+            .await;
     }
 
     pub(super) async fn admit_prey_with_budget(

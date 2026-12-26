@@ -29,12 +29,16 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 pub const MAX_CALLBACKS: usize = 512;
 /// Completes the authored Braindeath quest at the coffin whose bag the Beregar chest owns.
 pub const BRAINDEATH_COFFIN: &str = "oteryn:quest-callback/authored-braindeath-coffin";
-// The merged world, native and per-entry callbacks need six document budgets at boot.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 6 * MAX_CALLBACKS;
+// The published world, native, and restored Twenty Miles cohorts share a boot bound.
+// Standalone source documents retain the 512-callback bound above.
+// Eight documents' worth: the authored quest rows outgrew the five- and six-document bounds.
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 8 * MAX_CALLBACKS;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
 pub const MAX_EFFECTS: usize = 8;
+/// So many rows may share one selector, each for a part of what a player can bring to it.
+const MAX_SELECTOR_PEERS: usize = 16;
 pub const MAX_SELECTOR_POSITIONS: usize = 8;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -83,6 +87,10 @@ pub use creature_removal::CreatureRemoval;
 mod dense_ground;
 mod dense_step_teleport;
 mod effects;
+mod endurance;
+pub use endurance::{BEAT_SECONDS, Endurance, EnduranceArea, EnduranceMessage};
+#[cfg(test)]
+mod endurance_tests;
 pub mod escort;
 pub mod event_minigames;
 mod feaster_routes;
@@ -90,6 +98,10 @@ pub mod ground;
 pub mod ground_add;
 mod ground_stack;
 mod guarded_routes;
+mod harm;
+pub use harm::{ChanceBand, Harm, HarmElement, PlayerVitals};
+#[cfg(test)]
+mod harm_tests;
 #[cfg(test)]
 mod ice_islands_tests;
 mod imported_explore;
@@ -108,7 +120,10 @@ mod per_use_reward;
 pub mod personal_trial;
 pub mod phase;
 mod puzzle;
-pub use puzzle::{EjectPlayers, MAX_SWAP_ITEMS, MAX_SWAP_TILES, SwapTile, TimedSwap};
+pub use puzzle::{
+    BlastRoom, EjectPlayers, FUSE_ITEMS, FuseItem, Gathering, GatheringStation, MAX_SWAP_ITEMS,
+    MAX_SWAP_TILES, StagedDeath, SwapTile, TimedSwap,
+};
 #[cfg(test)]
 mod puzzle_tests;
 #[cfg(test)]
@@ -134,9 +149,13 @@ mod solid_repairs;
 pub mod stag_surface;
 mod state_operations;
 pub mod survey;
+mod target_range;
 pub mod timira_chest;
 pub mod timira_group;
 pub mod timira_water;
+pub use target_range::{TARGETS, TargetHit, TargetRange};
+#[cfg(test)]
+mod target_range_tests;
 mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
@@ -266,6 +285,7 @@ fn is_false(value: &bool) -> bool {
 }
 
 mod bindings;
+pub mod boss_room;
 #[cfg(test)]
 mod mammoth_tests;
 mod native;
@@ -1621,14 +1641,8 @@ fn load_callback_documents(
     }
     let named = |error| crate::r4_entries::name_entries(error, &owners);
     counterparts::apply(&mut callbacks, counterpart_entries).map_err(named)?;
-    let mut start = shared_count;
-    for entry in owners.chunk_by(|a, b| a.1 == b.1) {
-        let end = start + entry.len();
-        for index in start..end {
-            validate_entry_ownership(&callbacks[index], &callbacks[..index], start)
-                .map_err(named)?;
-        }
-        start = end;
+    for (index, callback) in callbacks.iter().enumerate().skip(shared_count) {
+        validate_entry_ownership(callback, callbacks[..index].iter()).map_err(named)?;
     }
     callbacks.sort_by(|left, right| left.key.cmp(&right.key));
     Ok(callbacks)
@@ -1669,17 +1683,43 @@ pub(super) fn shared_definition_target(callbacks: &[Callback]) -> Option<(&str, 
     None
 }
 
-fn validate_entry_ownership(
+/// Whether two rows of one selector never answer the same use.
+fn answer_apart(peer: &Callback, callback: &Callback) -> bool {
+    let coffin_pair = peer.vampire_coffin_fallback() == Some(callback.key.as_str())
+        || callback.vampire_coffin_fallback() == Some(peer.key.as_str());
+    let separate_mounds = spike_mound::chances(peer)
+        .zip(spike_mound::chances(callback))
+        .is_some_and(|(a, b)| a.end() < b.start() || b.end() < a.start());
+    let distinct_live_appearances = peer
+        .effects
+        .source_appearance
+        .zip(callback.effects.source_appearance)
+        .is_some_and(|(first, second)| first != second);
+    coffin_pair
+        || effects::disjoint_operands(peer, callback)
+        || separate_mounds
+        || distinct_live_appearances
+        || random_outcome::paired(peer, callback)
+        || harm::separate_bands(peer, callback)
+        || target_range::separate_targets(peer, callback)
+        || phase::exclusive(peer, callback)
+        || puzzle::distinct_forms(peer, callback)
+        || civic_alternatives(peer, callback)
+        || phase::disjoint(peer, callback)
+        || phase::hoard_reentry_pair(peer, callback)
+        || guarded_routes::disjoint(callback, peer)
+        || (selector_gates::disjoint(peer, callback)
+            && selector_partitions::disjoint(peer, callback))
+}
+
+fn validate_entry_ownership<'a>(
     callback: &Callback,
-    peers: &[Callback],
-    entry_start: usize,
+    peers: impl Iterator<Item = &'a Callback>,
 ) -> Result<(), String> {
-    for (index, peer) in peers.iter().enumerate() {
-        // Only one document can own a placement, including all its exclusive quest phases.
-        let exclusive = index >= entry_start
-            && callback.selector == peer.selector
-            && selector_partitions::disjoint(callback, peer);
-        if shares_ownership(callback, peer) || (shares_event(callback, peer) && !exclusive) {
+    for peer in peers {
+        // The runtime tells rows of one selector apart by the same rules as within one file.
+        let apart = callback.selector == peer.selector && answer_apart(peer, callback);
+        if shares_ownership(callback, peer) || (shares_event(callback, peer) && !apart) {
             return Err(format!(
                 "callback {} conflicts with {}",
                 callback.key, peer.key
@@ -1769,6 +1809,8 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
     }
     let mut keys = BTreeSet::new();
     validate_definition_targets(callbacks)?;
+    endurance::check_registry(callbacks)?;
+    target_range::check_registry(callbacks)?;
     let mut selectors = BTreeMap::<Vec<u8>, Vec<&Callback>>::new();
     let mut startup_targets = BTreeSet::new();
     for callback in callbacks {
@@ -1870,33 +1912,10 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
         ))
         .map_err(|error| error.to_string())?;
         let peers = selectors.entry(selector).or_default();
-        let rival = if peers.len() >= MAX_EFFECTS {
+        let rival = if peers.len() >= MAX_SELECTOR_PEERS {
             peers.first()
         } else {
-            peers.iter().find(|&peer| {
-                let coffin_pair = peer.vampire_coffin_fallback() == Some(callback.key.as_str())
-                    || callback.vampire_coffin_fallback() == Some(peer.key.as_str());
-                let separate_mounds = spike_mound::chances(peer)
-                    .zip(spike_mound::chances(callback))
-                    .is_some_and(|(a, b)| a.end() < b.start() || b.end() < a.start());
-                let distinct_live_appearances = peer
-                    .effects
-                    .source_appearance
-                    .zip(callback.effects.source_appearance)
-                    .is_some_and(|(first, second)| first != second);
-                !coffin_pair
-                    && !effects::disjoint_operands(peer, callback)
-                    && !separate_mounds
-                    && !distinct_live_appearances
-                    && !random_outcome::paired(peer, callback)
-                    && !phase::exclusive(peer, callback)
-                    && !civic_alternatives(peer, callback)
-                    && !phase::disjoint(peer, callback)
-                    && !phase::hoard_reentry_pair(peer, callback)
-                    && !guarded_routes::disjoint(callback, peer)
-                    && !(selector_gates::disjoint(peer, callback)
-                        && selector_partitions::disjoint(peer, callback))
-            })
+            peers.iter().find(|&&peer| !answer_apart(peer, callback))
         };
         if let Some(rival) = rival {
             return Err(format!(
@@ -2254,6 +2273,9 @@ fn validate_document(
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
+            || !endurance::valid(callback)
+            || !harm::valid(callback)
+            || !target_range::valid(callback)
             || !puzzle::valid(callback)
             || callback.effects.survey.as_ref().is_some_and(|tool| !survey::valid(callback, tool))
             || !state_operations::valid(callback)
@@ -3196,6 +3218,8 @@ mod ground_requirement_tests;
 
 #[cfg(test)]
 mod timed_tests;
+#[cfg(test)]
+mod travel_rows_tests;
 
 mod reward_draw;
 mod rewards;
@@ -4105,8 +4129,7 @@ mod tests {
         phase_one.storage[0].maximum = 1;
         validate_registry(&[phase_zero.clone(), phase_one.clone()])?;
         let peers = std::slice::from_ref(&phase_zero);
-        validate_entry_ownership(&phase_one, peers, 0)?;
-        assert!(validate_entry_ownership(&phase_one, peers, 1).is_err());
+        validate_entry_ownership(&phase_one, peers.iter())?;
         let mut repeated_zero = phase_zero.clone();
         repeated_zero.key.push_str("-repeated-zero");
         assert!(
@@ -4121,7 +4144,7 @@ mod tests {
                 3 => invalid.storage.clear(),
                 _ => invalid.actor_kind = ActorKind::Monster,
             }
-            assert!(validate_entry_ownership(&invalid, peers, 0).is_err());
+            assert!(validate_entry_ownership(&invalid, peers.iter()).is_err());
             assert!(validate_registry(&[phase_zero.clone(), invalid]).is_err());
         }
         phase_zero.storage[0].at_least = true;

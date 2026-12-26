@@ -178,7 +178,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await?
                 .map_err(|reason| refuse_permanently("namelock", reason))?
             {
-                return Err(Classified(N8::AdmissionGrantSecurityStateRevoked));
+                return Err(Classified(N8::AdmissionCharacterNameLocked));
             }
             let authorization = FreshAdmissionCommitAuthorizationV1::new(
                 &facts,
@@ -469,7 +469,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(FreshAdmissionDurableOutcomeV1::RejectedNamelock) => {
                     self.rollback_runtime_player(reservation).await?;
                     connection::join_recovery::clear_join();
-                    return Err(Classified(N8::AdmissionGrantSecurityStateRevoked));
+                    return Err(Classified(N8::AdmissionCharacterNameLocked));
                 }
                 // The commit may have landed with its acknowledgement lost: keep
                 // the exact operation and reconcile it until the outcome is proven.
@@ -687,7 +687,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             budget = budget.for_post_entry();
         }
-        // Hazard, arrival, training and prey share the post-entry recovery window.
+        // Hazard, arrival and training share the post-entry recovery window.
         if matches!(
             admitted.first_entry,
             FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
@@ -727,10 +727,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 admitted.first_entry = trained;
             }
             if writes_after_progression(positioned, admitted.first_entry)
-                && self
-                    .admit_prey_with_budget(admitted, Some(&budget))
-                    .await
-                    .is_err()
+                && self.admit_prey_or_defer(admitted).await.is_err()
             {
                 admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
             }

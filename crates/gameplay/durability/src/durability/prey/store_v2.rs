@@ -430,9 +430,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let world = world.to_owned();
         let after = after.to_owned();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
+        let generation = recovery.recovery_generation.to_string();
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
             let rows = sqlx::query_as::<_, (String, Vec<u8>, Vec<u8>)>(
                 "SELECT o.operation_id::text,o.intent,r.receipt FROM game_store_prey_operations o
                  CROSS JOIN LATERAL (
@@ -441,8 +440,7 @@ impl DurabilityRoot {
                  ) r WHERE o.world_id=$1::text::uuid AND o.operation_id>$2::text::uuid
                  AND (r.published_in_generation IS NULL OR r.published_in_generation<$3::text::numeric)
                  ORDER BY o.operation_id LIMIT 16"
-            ).bind(&world).bind(&after).bind(recovery.recovery_generation.to_string()).fetch_all(&mut *tx).await?;
-            commit_semantic_read(tx, deadline).await?;
+            ).bind(&world).bind(&after).bind(generation).fetch_all(&mut **tx).await?;
             Ok(rows.into_iter().map(|(operation, intent, receipt)| PreyStorePublication { operation, intent, receipt }).collect())
         })).await
     }

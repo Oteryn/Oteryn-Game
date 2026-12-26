@@ -1,22 +1,38 @@
-//! Native-only closed self-heals use the existing physical heal owner and replay ledger.
+//! The defences a monster casts on itself: closed self-heals use the existing physical heal owner
+//! and replay ledger, speed spells the condition owner of the creature's slot.
+use crate::ai_think::profile_schedule::ScheduleList;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::creature_auto_attack::ProfileAbilityProposal;
 use crate::foundation::{
-    CarrierError, ChannelRuntimeV1, CreatureSelfHealLedger, OwnerDamageResult,
+    ApplicationFacts, CarrierError, ChannelRuntimeV1, CreatureSelfHealLedger, ExactActorRef,
+    OwnerDamageResult,
 };
+use crate::monster_combat_lane::native_invisibility::SelfSpeedSource;
+use crate::monster_summon::CurrentSourceCreatureRole;
 use oteryn_gameplay_encounters::self_heal_qualification::QualifiedCreatureSelfHeal;
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
 
+/// What the casts of one pass read: the activated content, the map and the clock.
+pub(super) struct DefenceTurn<'a> {
+    pub(super) native: &'a NativeGameplayState,
+    pub(super) room: &'a crate::content::QualifiedNativeEntryRoom,
+    pub(super) now: u64,
+}
+
+/// Casts the defences that the thinks of this pass chose (Crystal monster.cpp:1352-1372). Only an
+/// awake creature thinks, so a sleeping one costs nothing here, and nothing is written but the
+/// creature's own slot.
 pub(super) fn execute(
     runtime: &mut ChannelRuntimeV1,
     ledger: &mut CreatureSelfHealLedger,
     content: &mut Option<[u8; 32]>,
-    native: &NativeGameplayState,
+    turn: &DefenceTurn<'_>,
     proposals: &[ProfileAbilityProposal],
 ) {
+    let native = turn.native;
     if runtime.owner_fence().is_err()
         || runtime.content_pin().server_artifact_digest() != native.source_digest()
     {
@@ -26,33 +42,248 @@ pub(super) fn execute(
         *ledger = CreatureSelfHealLedger::default();
         *content = Some(native.source_digest());
     }
-    for proposal in proposals {
-        let _ = apply(runtime, ledger, native, proposal);
+    for proposal in proposals
+        .iter()
+        .filter(|proposal| proposal.list == ScheduleList::Defence)
+    {
+        let cast = match apply(runtime, ledger, native, proposal, turn.now) {
+            Ok(result) => result.applied,
+            // Not a closed self-heal: the entry is a speed spell or has another owner.
+            Err(CarrierError::PlanConflict) => {
+                apply_speed(runtime, native, proposal, turn.now).is_some()
+            }
+            Err(_) => false,
+        };
+        if cast {
+            show_cast(runtime, turn, proposal);
+        }
     }
 }
 
+/// Whether the creature of `proposal` casts for itself: a wild monster or a monster's summon.
+/// A player's creatures have their own turn.
+fn casts_for_itself(runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> bool {
+    matches!(
+        crate::monster_summon::current_source_creature_role(runtime, actor),
+        Ok(CurrentSourceCreatureRole::Ordinary
+            | CurrentSourceCreatureRole::IntrinsicMonsterSummon(_))
+    )
+}
+
+/// The healing defence a monster chose, whatever its species.
 pub(in crate::gameplay_transport) fn apply(
     runtime: &mut ChannelRuntimeV1,
     ledger: &mut CreatureSelfHealLedger,
     native: &NativeGameplayState,
     proposal: &ProfileAbilityProposal,
+    now: u64,
 ) -> Result<OwnerDamageResult, CarrierError> {
-    use crate::ai_think::profile_schedule::ScheduleList;
+    if !casts_for_itself(runtime, proposal.issuer) {
+        return Err(CarrierError::CreatureTargetMismatch);
+    }
+    let creature = std::str::from_utf8(runtime.current_live_creature_identity(proposal.issuer)?)
+        .map_err(|_| CarrierError::CreatureTargetMismatch)?
+        .to_owned();
+    let heal = prepare(runtime, native, &creature, proposal)?;
+    if heal.removes_paralysis {
+        return runtime.commit_creature_self_heal_and_cure(
+            ledger,
+            &heal.registration,
+            proposal.issuer,
+            heal.sequence,
+            heal.draw,
+            now,
+        );
+    }
+    runtime.commit_creature_self_heal(
+        ledger,
+        &heal.registration,
+        proposal.issuer,
+        heal.sequence,
+        heal.draw,
+    )
+}
+
+/// The speed defence a monster chose. The occurrence of the think is its replay key.
+fn apply_speed(
+    runtime: &mut ChannelRuntimeV1,
+    native: &NativeGameplayState,
+    proposal: &ProfileAbilityProposal,
+    now: u64,
+) -> Option<()> {
+    if proposal.target != proposal.issuer || !casts_for_itself(runtime, proposal.issuer) {
+        return None;
+    }
+    let creature = std::str::from_utf8(
+        runtime
+            .current_live_creature_identity(proposal.issuer)
+            .ok()?,
+    )
+    .ok()?
+    .to_owned();
+    let row = native.creature_records(&creature).next()?;
+    let closure = row.attack_definitions.as_ref()?;
+    let source = SelfSpeedSource::from_native(
+        runtime,
+        &row.profile.target,
+        proposal.entry_index,
+        &closure.records,
+        &closure.profiles,
+        native.source_digest(),
+    )
+    .ok()?;
+    let digest = Sha256::digest(proposal.occurrence.id().as_str().as_bytes());
+    let mut occurrence = [0; 16];
+    occurrence.copy_from_slice(&digest[..16]);
+    runtime
+        .commit_creature_self_speed(
+            proposal.issuer,
+            &source.inner.definition,
+            ApplicationFacts {
+                now,
+                base_speed: source.base_speed(),
+                mana_shield_capacity: 0,
+                target_reentry_protected: false,
+                source_reentry_protected: false,
+                target_is_player: false,
+                decision_root: &GameplayDecisionRoot::from_bytes(native.source_digest()),
+                occurrence: DecisionOccurrenceId::from_bytes(occurrence),
+            },
+        )
+        .ok()
+}
+
+/// Shows the authored effect of a cast on the caster's tile.
+fn show_cast(
+    runtime: &mut ChannelRuntimeV1,
+    turn: &DefenceTurn<'_>,
+    proposal: &ProfileAbilityProposal,
+) {
+    use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
+    use crate::map::boot::BundleCollisionIndexExt;
+    let NativeMovementCollisionIndex::Bundle(bundle) = turn.room.movement_cells().index() else {
+        return;
+    };
+    let effect = runtime
+        .current_live_creature_identity(proposal.issuer)
+        .ok()
+        .and_then(|key| std::str::from_utf8(key).ok())
+        .and_then(|key| turn.native.creature_records(key).next())
+        .and_then(|row| row.attack_definitions.as_ref())
+        .and_then(|closure| cast_effect(&closure.profiles, &proposal.ability));
+    let Some(effect) = effect else {
+        return;
+    };
+    let Some(tile) = runtime
+        .read_actor_position(proposal.issuer)
+        .ok()
+        .and_then(|at| super::native_callbacks::visual_position(at.position()))
+    else {
+        return;
+    };
+    let Ok(stamp) = runtime.issue_owner_work() else {
+        return;
+    };
+    if let Some(cue) =
+        crate::map::facts::CreatureVisualCue::effect(runtime, stamp, proposal.issuer, tile, effect)
+    {
+        bundle.map().facts.emit_creature_visual(runtime, cue);
+    }
+}
+
+/// The magic effect an ability authors: on itself or on the one Effect it executes.
+fn cast_effect(
+    profiles: &[crate::content::ProjectV2AuthoringProfile],
+    ability: &crate::content::ProjectV2DefinitionRef,
+) -> Option<u16> {
+    use crate::content::{ProjectV2AbilityEffect, ProjectV2AuthoringProfileData as Data};
+    let data = |target: &crate::content::ProjectV2DefinitionRef| {
+        profiles
+            .iter()
+            .find(|profile| profile.target == *target)
+            .map(|profile| &profile.data)
+    };
+    let Some(Data::Ability(authored)) = data(ability) else {
+        return None;
+    };
+    let presentation =
+        authored
+            .details
+            .as_ref()?
+            .effects
+            .iter()
+            .find_map(|effect| match effect {
+                ProjectV2AbilityEffect::Inline(inline) => inline.presentation.as_ref(),
+                ProjectV2AbilityEffect::Executable(target) => match data(target) {
+                    Some(Data::Effect(effect)) => effect.presentation.as_ref(),
+                    _ => None,
+                },
+            })?;
+    match crate::spell::spell_presentations::resolve_source_cue(
+        presentation.impact_asset_binding.as_deref()?,
+    )? {
+        crate::spell::spell_presentations::Cue::Effect(effect) => Some(effect),
+        _ => None,
+    }
+}
+
+/// The healing defence a player's creature chose, whatever its species.
+pub(in crate::gameplay_transport) fn heal_companion(
+    runtime: &mut ChannelRuntimeV1,
+    ledger: &mut CreatureSelfHealLedger,
+    native: &NativeGameplayState,
+    proposal: &ProfileAbilityProposal,
+    now: u64,
+) -> Result<OwnerDamageResult, CarrierError> {
+    let creature = runtime.companion_snapshot(proposal.issuer)?;
+    if creature.state.master.is_none() {
+        return Err(CarrierError::CreatureTargetMismatch);
+    }
+    let heal = prepare(
+        runtime,
+        native,
+        &creature.state.policy.definition_key,
+        proposal,
+    )?;
+    if heal.removes_paralysis {
+        return runtime.commit_creature_self_heal_and_cure(
+            ledger,
+            &heal.registration,
+            proposal.issuer,
+            heal.sequence,
+            heal.draw,
+            now,
+        );
+    }
+    runtime.commit_creature_self_heal(
+        ledger,
+        &heal.registration,
+        proposal.issuer,
+        heal.sequence,
+        heal.draw,
+    )
+}
+
+struct PreparedHeal {
+    registration: crate::foundation::CreatureSelfHealRegistration,
+    sequence: u64,
+    draw: i64,
+    removes_paralysis: bool,
+}
+
+/// The heal of one think of `creature`, drawn from its own healing defence.
+fn prepare(
+    runtime: &ChannelRuntimeV1,
+    native: &NativeGameplayState,
+    creature: &str,
+    proposal: &ProfileAbilityProposal,
+) -> Result<PreparedHeal, CarrierError> {
     if proposal.list != ScheduleList::Defence || proposal.target != proposal.issuer {
         return Err(CarrierError::CreatureTargetMismatch);
     }
-    let issuer = runtime.current_live_creature_identity(proposal.issuer)?;
-    if !matches!(
-        issuer,
-        b"oteryn:creature.fugue" | b"oteryn:creature.koshei_the_deathless"
-    ) {
-        return Err(CarrierError::CreatureTargetMismatch);
-    }
     let row = native
-        .creature_profiles()
-        .records
-        .iter()
-        .find(|row| row.profile.target.key.as_bytes() == issuer)
+        .creature_records(creature)
+        .next()
         .ok_or(CarrierError::PlanConflict)?;
     let crate::content::ProjectV2AuthoringProfileData::Behavior(behavior) = &row
         .behavior
@@ -96,9 +327,6 @@ pub(in crate::gameplay_transport) fn apply(
         &proposal.ability.key,
     )
     .map_err(|_| CarrierError::PlanConflict)?;
-    if source.removes_paralysis() {
-        return Err(CarrierError::PlanConflict);
-    }
     let registration = source.register(runtime)?;
     let digest = Sha256::digest(id.as_bytes());
     let mut occurrence = [0; 16];
@@ -112,13 +340,12 @@ pub(in crate::gameplay_transport) fn apply(
     .map_err(|_| CarrierError::PlanConflict)?;
     let (minimum, maximum) = source.magnitude_range();
     let draw = minimum + roll % (maximum - minimum + 1);
-    runtime.commit_creature_self_heal(
-        ledger,
-        &registration,
-        proposal.issuer,
+    Ok(PreparedHeal {
+        registration,
         sequence,
-        i64::try_from(draw).map_err(|_| CarrierError::InvalidDamage)?,
-    )
+        draw: i64::try_from(draw).map_err(|_| CarrierError::InvalidDamage)?,
+        removes_paralysis: source.removes_paralysis(),
+    })
 }
 
 /// Run source think rules against current creature positions and the same
@@ -160,18 +387,13 @@ pub(in crate::gameplay_transport) async fn execute_tile_ticks(
         else {
             continue;
         };
-        let Some(profile) = native
-            .creature_profiles()
-            .records
-            .iter()
-            .find_map(|record| match &record.profile.data {
-                ProjectV2AuthoringProfileData::Creature(profile)
-                    if record.profile.target.key == rule.creature =>
-                {
-                    Some(profile)
-                }
-                _ => None,
-            })
+        let Some(profile) =
+            native
+                .creature_records(&rule.creature)
+                .find_map(|record| match &record.profile.data {
+                    ProjectV2AuthoringProfileData::Creature(profile) => Some(profile),
+                    _ => None,
+                })
         else {
             continue;
         };
@@ -247,4 +469,181 @@ pub(in crate::gameplay_transport) async fn execute_tile_ticks(
         }
     }
     next_tick
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod tests {
+    use super::{apply, apply_speed, cast_effect};
+    use crate::ai_think::profile_schedule::ScheduleList;
+    use crate::content::ProjectV2AuthoringProfileData as Data;
+    use crate::content::channel_content_pin::ChannelContentPin;
+    use crate::content::native_gameplay::NativeGameplayState;
+    use crate::creature_auto_attack::ProfileAbilityProposal;
+    use crate::foundation::{
+        CarrierError, ChannelId, ChannelRuntimeV1, CreatureSelfHealLedger, ExactActorRef,
+        GameSessionId, MovementLocalPosition, NodeId, WorldId,
+    };
+    use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+    use oteryn_simulation_determinism::SemanticTimeMicros;
+
+    const DEMON: &str = "oteryn:creature.demon";
+    type TestResult = Result<(), String>;
+
+    fn debug(error: impl std::fmt::Debug) -> String {
+        format!("{error:?}")
+    }
+
+    fn id(seed: u8) -> [u8; 16] {
+        let mut value = [seed; 16];
+        value[6] = 0x70;
+        value[8] = 0x80;
+        value
+    }
+
+    /// The defence `entry` that a Demon chose in its think `sequence`.
+    fn proposal(
+        native: &NativeGameplayState,
+        issuer: ExactActorRef,
+        entry: usize,
+        sequence: u64,
+    ) -> Result<ProfileAbilityProposal, String> {
+        let row = native.creature_records(DEMON).next().ok_or("Demon")?;
+        let Some(Data::Behavior(behavior)) = row.behavior.as_ref().map(|row| &row.data) else {
+            return Err("Demon behaviour".into());
+        };
+        let placement = issuer
+            .placement_identity()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        let revisions = crate::ability::RevisionSet::new(
+            "ruleset-1",
+            "content-1",
+            "world-1",
+            "definition-r1",
+            "sim-1",
+        )
+        .map_err(debug)?;
+        Ok(ProfileAbilityProposal {
+            issuer,
+            target: issuer,
+            ability: behavior
+                .defenses
+                .get(entry)
+                .ok_or("Demon defence")?
+                .ability
+                .clone(),
+            list: ScheduleList::Defence,
+            entry_index: entry,
+            magnitude: None,
+            range_tiles: 0,
+            occurrence: crate::ability::AbilityOccurrence::new(
+                &format!("ai-profile:{placement}:{sequence}:defence:{entry}"),
+                revisions,
+            )
+            .map_err(debug)?,
+            intent: crate::ability::AiAbilityAdapter::normalize("demon", &["demon"])
+                .map_err(debug)?,
+        })
+    }
+
+    #[test]
+    fn a_wild_demon_heals_and_hastes_itself_and_a_players_creature_does_not() -> TestResult {
+        let world = WorldId::decode(&id(1)).map_err(debug)?;
+        let (controller, activated) =
+            crate::content::native_gameplay::test_support::activated_loop_monster(world, false);
+        let generation = controller.active().ok_or("generation")?;
+        let native = generation.native_gameplay().ok_or("native")?;
+        let pin = ChannelContentPin::from_activation(
+            world,
+            1,
+            generation.identity().server_artifact_digest(),
+            generation.identity().client_artifact_digest(),
+            activated.frame_binding().digest(),
+            [4; 32],
+            (100, 100, 7),
+        );
+        let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+            world,
+            ChannelId::decode(&id(2)).map_err(debug)?,
+            NodeId::decode(&id(3)).map_err(debug)?,
+            1,
+            1,
+            1,
+            "runtime-scope-assignment:1",
+            16,
+            pin,
+        )
+        .map_err(debug)?;
+        let at = |x| MovementLocalPosition {
+            x,
+            y: 100,
+            floor: 7,
+        };
+        let demon = runtime
+            .admit_source_pinned_lab_creature(at(101), DEMON, 8200)
+            .map_err(debug)?;
+        let mut ledger = CreatureSelfHealLedger::default();
+        let now = 1_000_000;
+
+        // demon.lua: healing 180-250 and speed +320 for 5 seconds.
+        let heal = proposal(native, demon, 0, 5)?;
+        runtime
+            .set_test_creature_health(demon, 1000)
+            .map_err(debug)?;
+        let healed = apply(&mut runtime, &mut ledger, native, &heal, now).map_err(debug)?;
+        assert!(healed.applied);
+        assert!((1180..=1250).contains(&healed.health_after));
+        let replay = apply(&mut runtime, &mut ledger, native, &heal, now).map_err(debug)?;
+        assert!(!replay.applied);
+        assert_eq!(
+            runtime.live_creature_health(demon),
+            u64::try_from(healed.health_after).ok()
+        );
+
+        let haste = proposal(native, demon, 1, 6)?;
+        assert!(matches!(
+            apply(&mut runtime, &mut ledger, native, &haste, now),
+            Err(CarrierError::PlanConflict)
+        ));
+        assert!(apply_speed(&mut runtime, native, &haste, now).is_some());
+        let speed = |runtime: &ChannelRuntimeV1, now| {
+            runtime
+                .actor_active_speed_delta(demon, None, SemanticTimeMicros::from_micros(now))
+                .map_err(debug)
+        };
+        // condition.cpp getFormulaValues draws a target between 0.66 and 1.32 times the base
+        // speed above 40; the base 128 gives 98 to 156, so the haste may also slow it down.
+        assert!((98 - 128..=157 - 128).contains(&speed(&runtime, now)?));
+        assert_eq!(speed(&runtime, now + 5_000_000)?, 0);
+        assert!(apply_speed(&mut runtime, native, &haste, now).is_none());
+
+        let row = native.creature_records(DEMON).next().ok_or("Demon")?;
+        let closure = row.attack_definitions.as_ref().ok_or("closure")?;
+        // CONST_ME_MAGIC_BLUE and CONST_ME_MAGIC_RED.
+        assert_eq!(cast_effect(&closure.profiles, &heal.ability), Some(13));
+        assert_eq!(cast_effect(&closure.profiles, &haste.ability), Some(14));
+
+        // A creature that a player owns has its own turn.
+        native
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+        let session = GameSessionId::decode(&id(4)).map_err(debug)?;
+        let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let player = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(player, at(103))
+            .map_err(debug)?;
+        let owned = runtime
+            .create_companion(player, session, DEMON, at(104), None, None, 0)
+            .map_err(debug)?;
+        let heal = proposal(native, owned, 0, 5)?;
+        assert!(matches!(
+            apply(&mut runtime, &mut ledger, native, &heal, now),
+            Err(CarrierError::CreatureTargetMismatch)
+        ));
+        let haste = proposal(native, owned, 1, 6)?;
+        assert!(apply_speed(&mut runtime, native, &haste, now).is_none());
+        Ok(())
+    }
 }

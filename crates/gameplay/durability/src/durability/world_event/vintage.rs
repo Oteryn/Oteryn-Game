@@ -384,19 +384,15 @@ impl DurabilityRoot {
         world: WorldId,
         epoch: u64,
     ) -> Result<bool, DurabilityError> {
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let base = window(&mut tx, world, epoch)
-                        .await?
-                        .is_some_and(|window| !window.grace);
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(base)
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let base = window(tx, world, epoch)
+                    .await?
+                    .is_some_and(|window| !window.grace);
+                Ok(base)
             })
-            .await
+        })
+        .await
     }
 
     /// Movement has already checked the live controller; the read is scoped to
@@ -406,32 +402,28 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         epoch: u64,
     ) -> Result<bool, DurabilityError> {
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let world = fence.runtime_scope.world_id();
-                    let result = if let Some(window) = window(&mut tx, world, epoch).await? {
-                        sqlx::query_scalar(
-                            "SELECT EXISTS(SELECT 1 FROM game_world_production_actions
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let world = fence.runtime_scope.world_id();
+                let result = if let Some(window) = window(tx, world, epoch).await? {
+                    sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM game_world_production_actions
                     WHERE world_id=encode($1,'hex')::uuid AND event_key=$2 AND cycle=$3
                       AND character_id=encode($4,'hex')::uuid AND action='join')",
-                        )
-                        .bind(world.as_bytes().as_slice())
-                        .bind(EVENT)
-                        .bind(window.cycle)
-                        .bind(fence.character_id.as_bytes().as_slice())
-                        .fetch_one(&mut *tx)
-                        .await?
-                    } else {
-                        false
-                    };
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(result)
-                })
+                    )
+                    .bind(world.as_bytes().as_slice())
+                    .bind(EVENT)
+                    .bind(window.cycle)
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .fetch_one(&mut **tx)
+                    .await?
+                } else {
+                    false
+                };
+                Ok(result)
             })
-            .await
+        })
+        .await
     }
 
     pub async fn vintage_status(
@@ -439,43 +431,34 @@ impl DurabilityRoot {
         world: WorldId,
         epoch: u64,
     ) -> Result<Option<Production>, DurabilityError> {
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let result =
-                        if let Some(window) = window(&mut tx, world, epoch).await? {
-                            let state: Option<sqlx::types::Json<Production>> = sqlx::query_scalar(
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let result = if let Some(window) = window(tx, world, epoch).await? {
+                    let state: Option<sqlx::types::Json<Production>> = sqlx::query_scalar(
                     "SELECT state FROM game_world_production WHERE world_id=encode($1,'hex')::uuid
                      AND event_key=$2 AND cycle=$3")
                     .bind(world.as_bytes().as_slice()).bind(EVENT).bind(window.cycle)
-                    .fetch_optional(&mut *tx).await?;
-                            Some(state.map_or_else(Production::default, |state| {
-                                state.0.current(window.now)
-                            }))
-                        } else {
-                            None
-                        };
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(result)
-                })
+                    .fetch_optional(&mut **tx).await?;
+                    Some(
+                        state.map_or_else(Production::default, |state| state.0.current(window.now)),
+                    )
+                } else {
+                    None
+                };
+                Ok(result)
             })
-            .await
+        })
+        .await
     }
 
     pub async fn vintage_potion_bonus(&self, world: WorldId) -> Result<bool, DurabilityError> {
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let active = potion_bonus(&mut tx, world).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(active)
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let active = potion_bonus(tx, world).await?;
+                Ok(active)
             })
-            .await
+        })
+        .await
     }
 
     pub(crate) async fn commit_vintage_handover(

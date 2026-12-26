@@ -1,9 +1,10 @@
 //! The rows that the native quest mechanics read, from
 //! `content/quests/mechanic-tables/r4_<name>.json`. Each mechanic keeps its rules in its own module.
 use super::{
-    KEY_PREFIX, carried_step, elemental_arrival, elemental_spheres, fire_feathered_native,
-    koshei_amulet, lions_rock, rotten_blood, rottin_walls, shared_switches, source_world_objects,
-    threatened_dreams, valid_quest_key,
+    KEY_PREFIX, carried_step, creature_steps, elemental_arrival, elemental_spheres,
+    fire_feathered_native, koshei_amulet, lions_rock, rotten_blood, rottin_walls, shared_switches,
+    source_world_objects, step_hazards, threatened_dreams, valid_quest_key,
+    world_callbacks::ground_add,
 };
 use crate::r4_entries::{R4_MECHANIC_TABLES, parse_rows};
 use serde::{Deserialize, Deserializer};
@@ -83,7 +84,9 @@ struct KeyList {
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Row {
     CarriedStep(carried_step::Recipe),
+    CreatureStep(creature_steps::CreatureStep),
     FireFeatheredOrb(fire_feathered_native::Orb),
+    GroundAdd(Box<ground_add::GroundAdd>),
     KeyList(KeyList),
     KosheiStatue(koshei_amulet::Statue),
     LightVessel(threatened_dreams::LightVessel),
@@ -96,6 +99,8 @@ enum Row {
     RottinWall(rottin_walls::Wall),
     SharedGate(shared_switches::Gate),
     SharedSwitch(shared_switches::Recipe),
+    StepHazard(step_hazards::StepHazard),
+    TimedToggle(creature_steps::TimedToggle),
 }
 
 /// The validated rows by kind, each in the order of the files and their rows.
@@ -103,7 +108,9 @@ pub(super) struct Table {
     pub(super) altar_recipes: Vec<elemental_arrival::Recipe>,
     pub(super) altar_rules: Vec<elemental_spheres::SummonRule>,
     pub(super) carried_steps: Vec<carried_step::Recipe>,
+    pub(super) creature_steps: Vec<creature_steps::CreatureStep>,
     pub(super) fire_feathered_orbs: Vec<fire_feathered_native::Orb>,
+    pub(super) ground_adds: Vec<ground_add::GroundAdd>,
     pub(super) koshei_statues: Vec<koshei_amulet::Statue>,
     pub(super) light_vessels: Vec<threatened_dreams::LightVessel>,
     pub(super) lion_objects: Vec<source_world_objects::LionObject>,
@@ -114,6 +121,8 @@ pub(super) struct Table {
     pub(super) rottin_walls: Vec<rottin_walls::Wall>,
     pub(super) shared_gates: Vec<shared_switches::Gate>,
     pub(super) shared_switches: Vec<shared_switches::Recipe>,
+    pub(super) step_hazards: Vec<step_hazards::StepHazard>,
+    pub(super) timed_toggles: Vec<creature_steps::TimedToggle>,
     lists: Vec<(List, Vec<Key>)>,
 }
 
@@ -123,7 +132,9 @@ impl Table {
             altar_recipes: Vec::new(),
             altar_rules: Vec::new(),
             carried_steps: Vec::new(),
+            creature_steps: Vec::new(),
             fire_feathered_orbs: Vec::new(),
+            ground_adds: Vec::new(),
             koshei_statues: Vec::new(),
             light_vessels: Vec::new(),
             lion_objects: Vec::new(),
@@ -134,6 +145,8 @@ impl Table {
             rottin_walls: Vec::new(),
             shared_gates: Vec::new(),
             shared_switches: Vec::new(),
+            step_hazards: Vec::new(),
+            timed_toggles: Vec::new(),
             lists: Vec::new(),
         }
     }
@@ -150,7 +163,26 @@ impl Table {
         row.check_keys()?;
         match row {
             Row::CarriedStep(row) => self.carried_steps.push(row),
+            Row::CreatureStep(row) => {
+                row.check()?;
+                if self.creature_steps.iter().any(|known| known.key == row.key) {
+                    return Err(format!("duplicate key {}", row.key));
+                }
+                self.creature_steps.push(row);
+            }
             Row::FireFeatheredOrb(row) => self.fire_feathered_orbs.push(row),
+            Row::GroundAdd(row) => {
+                row.check()?;
+                if self.ground_adds.iter().any(|known| known.key == row.key)
+                    || self
+                        .ground_adds
+                        .iter()
+                        .any(|known| known.anchor == row.anchor)
+                {
+                    return Err(format!("duplicate key or place {}", row.key));
+                }
+                self.ground_adds.push(*row);
+            }
             Row::KeyList(row) => {
                 if self.lists.iter().any(|(list, _)| *list == row.list) {
                     return Err(format!("duplicate list {:?}", row.list));
@@ -192,12 +224,26 @@ impl Table {
             Row::RottinWall(row) => self.rottin_walls.push(row),
             Row::SharedGate(row) => self.shared_gates.push(row),
             Row::SharedSwitch(row) => self.shared_switches.push(row),
+            Row::StepHazard(row) => {
+                row.check()?;
+                if self.step_hazards.iter().any(|known| known.key == row.key) {
+                    return Err(format!("duplicate key {}", row.key));
+                }
+                self.step_hazards.push(row);
+            }
+            Row::TimedToggle(row) => {
+                row.check()?;
+                if self.timed_toggles.iter().any(|known| known.key == row.key) {
+                    return Err(format!("duplicate key {}", row.key));
+                }
+                self.timed_toggles.push(row);
+            }
         }
         Ok(())
     }
 
-    /// A mechanic that addresses its rows by number needs exactly that many, and every kind and
-    /// list needs a row.
+    /// A mechanic that addresses its rows by number needs exactly that many, and every kind but
+    /// `creature_step`, `ground_add`, `step_hazard` and `timed_toggle` and every list needs a row.
     fn check_complete(&self) -> Result<(), String> {
         for (kind, rows, wanted) in [
             (
@@ -284,10 +330,18 @@ impl Row {
         const PROGRESS: &str = "quest-progress/";
         match self {
             Self::CarriedStep(row) => check_all([(row.key, CALLBACK), (row.item, ITEM)]),
+            Self::CreatureStep(row) => check_all([
+                (row.key.as_str(), "creature-step/"),
+                (row.creature.as_str(), "creature."),
+            ]),
             Self::FireFeatheredOrb(row) => check_all([
                 (row.key, CALLBACK),
                 (row.track, PROGRESS),
                 (row.input, ITEM),
+            ]),
+            Self::GroundAdd(row) => check_all([
+                (row.key.as_str(), "quest-transition/"),
+                (row.quest.as_str(), "quest."),
             ]),
             Self::KeyList(row) => row
                 .keys
@@ -328,6 +382,8 @@ impl Row {
             Self::SharedSwitch(row) => {
                 check_all([(row.key, CALLBACK), (row.group, "world-counter/")])
             }
+            Self::StepHazard(row) => check_key(&row.key, "step-hazard/"),
+            Self::TimedToggle(row) => check_key(&row.key, "timed-toggle/"),
         }
     }
 }

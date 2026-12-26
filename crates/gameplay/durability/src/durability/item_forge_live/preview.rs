@@ -131,7 +131,8 @@ impl DurabilityRoot {
                 let quote=selection.and_then(|selection|{
                     let target=inventory.items.iter().find(|item|item.id==selection.items.first)?;
                     let source=inventory.items.iter().find(|item|item.id==selection.items.second)?;
-                    let quote=ForgeQuote::try_from(ForgeRequest {operation:selection.operation,target:target.forge(native)?,source:source.forge(native)?}).ok()?;
+                    let quote=ForgeQuote::try_from(ForgeRequest {operation:selection.operation,target:target.forge(native)?,source:source.forge(native)?}).ok()?
+                        .under_event(oteryn_gameplay_foundation::scheduled_events::current_rates().forge_chance);
                     let (cost,success_percent,target_tier)=quote.preview();
                     Some(ForgePreviewQuote {cost:Cost {gold:cost.gold,dust:cost.dust,cores:cost.cores},target_tier,success_percent,protection_percent:if matches!(selection.operation,ForgeOperation::Fusion {protect:true,..}){oteryn_gameplay_items::forge::FORGE_PROTECTION_PERCENT}else{0}})
                 });

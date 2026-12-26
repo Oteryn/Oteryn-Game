@@ -83,6 +83,10 @@ pub struct LootEntryDetails {
     /// The loot owner's Gut Charm bonus on this creature product, in hundredths of a percent;
     /// set on the kill's own copy of the table, never in content.
     pub gut_bonus_hundredths: u32,
+    /// How many extra rolls keep that bonus: those that a loot rate of whole multiples adds to
+    /// the base roll. The extra rolls of a daily boost have none (Crystal
+    /// `ondroploot_boosted.lua:27`, `gut = false`).
+    pub gut_extra_rolls: u8,
     /// The configured loot rate's uncapped chance when it exceeds the ppm scale (Crystal
     /// `functions.lua:68-71` divides the draw instead of capping), bounded at twice the scale;
     /// set on the kill's own copy, never in content.

@@ -470,7 +470,7 @@ pub(crate) mod cooldown_storage;
 #[path = "boss_encounter/court_warlock.rs"]
 mod court_warlock;
 pub use court_warlock::{
-    SourceBossAdmission, SourceBossCommit, SourceBossLever, SourceBossReservation,
+    SourceBossAdmission, SourceBossCommit, SourceBossLever, SourceBossReservation, SourceRoom,
 };
 mod elemental_arrival;
 pub(super) use elemental_arrival::{ElementalClockSource, claim_elemental_clock};
@@ -541,6 +541,67 @@ impl super::DurabilityRoot {
             .await?
     }
 
+    /// What an activation answers without a write: a boss that waits for the first reset, or that
+    /// is alive at another point of its World after this point drew its lot. `None` sends the
+    /// caller to the activation, which proves everything again.
+    async fn look_at_blocked_boss(
+        &self,
+        recovery: CharacterRecoveryFenceV1,
+        node: &NodeIncarnationProof,
+        key: &BossClockKey,
+        boss: &str,
+        generation: ScopeOwnershipGeneration,
+        policy: oteryn_gameplay_content::content::BossPolicy,
+    ) -> Result<Option<BossClockClaim>> {
+        let (node, key, boss) = (node.clone(), key.clone(), boss.to_owned());
+        let at_reset = matches!(
+            policy,
+            oteryn_gameplay_content::content::BossPolicy::AtReset { .. }
+        );
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                let scope = crate::foundation::RuntimeScopeRefV1::channel(key.world, key.channel);
+                if !super::character_progression::observe_runtime_scope_fence(
+                    tx, scope, generation, &node,
+                )
+                .await?
+                {
+                    return Ok(Ok(None));
+                }
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT CASE WHEN $5 AND r.reset_epoch IS NULL THEN TRUE \
+                       ELSE EXISTS(SELECT 1 FROM game_boss_world_spawns s \
+                         WHERE s.world_id=w.id AND s.boss_key=$2 AND s.active \
+                           AND (s.channel_id<>encode($3,'hex')::uuid OR s.spawn_key<>$4)) \
+                         AND (NOT $5 OR EXISTS(SELECT 1 FROM game_boss_spawn_rolls d \
+                           WHERE d.world_id=w.id AND d.reset_epoch=r.reset_epoch \
+                             AND d.spawn_key=$4 AND d.boss_key=$2)) END \
+                     FROM (SELECT encode($1,'hex')::uuid AS id) w \
+                     LEFT JOIN game_world_reset_active r ON r.world_id=w.id",
+                )
+                .bind(key.world.as_bytes().as_slice())
+                .bind(&boss)
+                .bind(key.channel.as_bytes().as_slice())
+                .bind(&key.spawn)
+                .bind(at_reset)
+                .fetch_one(&mut **tx)
+                .await?;
+                if !blocked {
+                    return Ok(Ok(None));
+                }
+                Ok(read_clock(tx, &key).await.map(|clock| {
+                    Some(match clock {
+                        Some(clock) if clock.state != BossClockState::Alive => {
+                            BossClockClaim::Waiting(clock)
+                        }
+                        _ => BossClockClaim::Unchanged,
+                    })
+                }))
+            })
+        })
+        .await?
+    }
+
     /// One activation/timer pass. The current reset pointer and ownership are read under
     /// their database locks, never supplied by content or an old process snapshot.
     pub async fn activate_boss_clock(
@@ -559,6 +620,12 @@ impl super::DurabilityRoot {
             .record_for(self)
             .map_err(|_| BossClockError::AuthorityRejected)?;
         let node = node.clone();
+        if let Some(claim) = self
+            .look_at_blocked_boss(recovery.clone(), &node, &key, &boss, generation, policy)
+            .await?
+        {
+            return Ok(claim);
+        }
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             use super::db::{begin_semantic_transaction, commit_semantic_transaction};
             let mut tx = begin_semantic_transaction(holder, deadline).await?;

@@ -174,7 +174,10 @@ fn uncredited_source_corpse_has_one_sealed_pin_independent_of_all_ordinary_pins(
             .is_err(),
         "another completed source task cannot clear the retained owner"
     );
-    for _ in 0..2 * MAX_RETAINED_CORPSE_PROJECTIONS {
+    // The product's own limit takes far too many deaths to fill.
+    const UNPINNED: usize = 64;
+    runtime.carrier.corpse_projections.limit_to(UNPINNED);
+    for _ in 0..2 * UNPINNED {
         kill_rat(&mut runtime);
     }
     assert!(runtime.retains_corpse_projection(source));
@@ -185,7 +188,7 @@ fn uncredited_source_corpse_has_one_sealed_pin_independent_of_all_ordinary_pins(
     );
     assert_eq!(
         runtime.carrier.corpse_projections.len(),
-        MAX_PINNED_CORPSE_PROJECTIONS + MAX_RETAINED_CORPSE_PROJECTIONS + 1,
+        MAX_PINNED_CORPSE_PROJECTIONS + UNPINNED + 1,
         "64 ordinary pins, one source pin and the unchanged 64 unpinned FIFO"
     );
     runtime
@@ -219,6 +222,8 @@ fn uncredited_source_corpse_has_one_sealed_pin_independent_of_all_ordinary_pins(
             .is_err(),
         "a completed old BEGIN cannot acquire a fresh source pin"
     );
+    // Its body lies on the Ground, so it goes after every death without one.
+    runtime.carrier.corpse_projections.limit_to(1);
     kill_rat(&mut runtime);
     assert!(!runtime.retains_corpse_projection(source));
     assert!(
@@ -538,6 +543,8 @@ fn srx3_source_registered_death_phase_includes_zero_health_before_completion_and
         key
     );
 
+    // The product's own limit takes far too many deaths to fill.
+    runtime.carrier.corpse_projections.limit_to(128);
     for _ in 0..129 {
         let rat = "oteryn:creature.rat";
         let policy = runtime.companion_policy(rat).unwrap();

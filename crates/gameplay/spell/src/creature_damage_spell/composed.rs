@@ -48,9 +48,7 @@ impl ComposedSource {
             return Err(AttackError::ContentChanged);
         }
         let record = native
-            .creature_profiles()
-            .records
-            .iter()
+            .creature_records(&entry.creature.key)
             .find(|record| record.profile.target == entry.creature)
             .ok_or(AttackError::InvalidSource)?;
         let Data::Creature(creature) = &record.profile.data else {

@@ -473,6 +473,9 @@ async fn write_delivery(
     }
     if hireling.is_none() {
         super::hireling_reservation::lock_character(tx, plan.character_id).await?;
+        // The reservation of a purchase with further units stays. It still counts this unit,
+        // whose receipt follows below, beside the entry the mint just wrote.
+        let mut counted_twice = 0;
         if let Some(request) = plan.purchase_request_id {
             let authorized: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM store_purchase_requests p
@@ -484,19 +487,40 @@ async fn write_delivery(
             if !authorized {
                 return Err(StoreDurabilityError::AuthorityRejected);
             }
-            sqlx::query(
-                "DELETE FROM game_store_item_reservations WHERE purchase_request_id=encode($1,'hex')::uuid
-                   AND character_id=encode($2,'hex')::uuid",
-            ).bind(request.as_slice()).bind(plan.character_id.as_slice()).execute(&mut **tx).await?;
+            let kept: bool = sqlx::query_scalar(
+                "WITH answered AS (
+                     SELECT COALESCE(game_store_open_operations(answer),1)>1 AS further
+                     FROM store_purchase_requests WHERE purchase_request_id=encode($1,'hex')::uuid
+                 ), released AS (
+                     DELETE FROM game_store_item_reservations
+                     WHERE purchase_request_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid
+                       AND NOT (SELECT further FROM answered)
+                 )
+                 SELECT (SELECT further FROM answered) AND EXISTS(
+                     SELECT 1 FROM game_store_item_reservations
+                     WHERE purchase_request_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid)",
+            ).bind(request.as_slice()).bind(plan.character_id.as_slice()).fetch_one(&mut **tx).await?;
+            counted_twice = i64::from(kept);
             sqlx::query(
                 "INSERT INTO game_item_bindings (item_instance_id,world_id,character_id,cause)
                  VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,'STORE_PURCHASE')",
             ).bind(plan.item_instance_id.as_slice()).bind(plan.world_id.as_slice()).bind(plan.character_id.as_slice())
                 .execute(&mut **tx).await?;
         }
-        if super::hireling_capacity::inbox_occupancy(tx, &plan.character_id).await? > 20 {
+        if super::hireling_capacity::inbox_occupancy(tx, &plan.character_id).await? - counted_twice > 20 {
             return Err(StoreDurabilityError::AuthorityRejected);
         }
+    }
+    if let Some(furniture) = &plan.furniture {
+        sqlx::query(
+            "INSERT INTO game_house_store_kits (item_instance_id,operation_id,target_key)
+             VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3)",
+        )
+        .bind(plan.item_instance_id.as_slice())
+        .bind(operation_id.as_slice())
+        .bind(furniture)
+        .execute(&mut **tx)
+        .await?;
     }
     let native_transaction = Some(store_attempt_id(operation_id, plan.command));
     write_receipt(

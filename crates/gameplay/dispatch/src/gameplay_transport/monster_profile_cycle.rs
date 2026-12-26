@@ -72,11 +72,10 @@ fn accepts_source_overlay(
     let Ok(key) = runtime.current_live_creature_identity(actor) else {
         return false;
     };
-    let mut records = native
-        .creature_profiles()
-        .records
-        .iter()
-        .filter(|record| record.profile.target.key.as_bytes() == key);
+    let Ok(key) = std::str::from_utf8(key) else {
+        return false;
+    };
+    let mut records = native.creature_records(key);
     let Some(record) = records.next() else {
         return false;
     };

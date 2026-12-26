@@ -112,6 +112,7 @@ fn fuzz_entity_snapshot_and_delta_decoders() {
                 actor_motion: false,
                 display_names: false,
                 guild_emblems: false,
+                health_hidden: false,
                 inventory_capacity: false,
                 item_handles,
                 light,

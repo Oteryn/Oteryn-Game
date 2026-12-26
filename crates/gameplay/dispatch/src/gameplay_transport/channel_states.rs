@@ -313,6 +313,18 @@ impl ChannelSessionStates {
         self.corpse_write(corpses)
     }
 
+    /// Before a command reads the rows of `corpse`: whether the store has them as players see them.
+    /// A corpse that lay in memory alone is saved now. The caller holds no lane, lock or slot.
+    pub(super) async fn corpse_is_stored(&self, corpse: [u8; 16]) -> bool {
+        let Some(journal) = self.journal.get() else {
+            return true;
+        };
+        let deadline = tokio::time::Instant::now() + SAVED_BEFORE_COMMAND;
+        journal
+            .loot_saved(Corpses::These(&[corpse]), deadline)
+            .await
+    }
+
     pub(super) fn note_rune_cast(&self, session: GameSessionId) {
         if let Ok(mut casts) = self.rune_casts.lock() {
             casts.insert(session);

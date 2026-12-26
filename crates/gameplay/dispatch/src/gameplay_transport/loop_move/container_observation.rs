@@ -256,6 +256,7 @@ mod tests {
 
         let pin = runtime.content_pin();
         let projection = Arc::new(LoopGroundOverlay {
+            rows: Arc::default(),
             seal_reset_at: None,
             drops_lost: 0,
             overlay: ChannelOverlay::for_scope(base.clone(), scope),
@@ -436,9 +437,9 @@ mod tests {
         );
         let cache = LoopGroundCache::default();
         cache.store(cache.cached().0, &moved_view);
-        cache.reconcile_ground_corpses(scope, &[id(3)]);
+        cache.reconcile_ground_corpses(scope, &std::collections::BTreeSet::from([id(3)]));
         assert!(cache.cached().1.is_some());
-        cache.reconcile_ground_corpses(scope, &[]);
+        cache.reconcile_ground_corpses(scope, &std::collections::BTreeSet::new());
         assert!(
             cache.cached().1.is_none(),
             "the timer removes a stale relocated corpse"

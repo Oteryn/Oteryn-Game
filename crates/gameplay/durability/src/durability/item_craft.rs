@@ -1258,6 +1258,7 @@ async fn write<C: ItemLoopContent>(
             // Crystal data-crystal/scripts/lib/register_actions.lua:418-444
             // counts successful scythe and sickle harvests. The Global sickle
             // operates on 5463, per data/scripts/actions/tools/sickle.lua:4-7.
+            (_, 231, Some(231), Some(3042)) => (None, Some(achievement_granters::GOLD_DIGGER)),
             (_, 3653, Some(3651), Some(3605)) => (None, Some(achievement_granters::HAPPY_FARMER)),
             (_, 5463, Some(5462), Some(5466)) | (_, 5464, Some(5463), Some(5466)) => {
                 (None, Some(achievement_granters::NATURAL_SWEETENER))
