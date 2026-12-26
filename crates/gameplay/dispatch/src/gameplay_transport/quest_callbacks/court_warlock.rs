@@ -17,6 +17,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+/// How many players without a turn one pass of the Channel settles.
+const DEBTORS_PER_PASS: usize = 16;
+
 type SourceBossMember = (
     ExactActorRef,
     MovementPositionSnapshot,
@@ -875,6 +878,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: Option<GameSessionId>,
     ) -> bool {
+        // The Channel's own pass also ends the item uses that nobody repeats.
+        // It also writes the cooldowns that players without a turn owe.
+        let paid_up = if session.is_none() {
+            self.settle_lost_uses().await;
+            self.settle_kill_debtors().await
+        } else {
+            true
+        };
         let admission = || {
             self.states
                 .quest_callbacks
@@ -890,7 +901,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(|p| (p.admission.clone(), p.wire_command, p.active.clone()))
         };
         if admission().is_none() {
-            return true;
+            return paid_up;
         }
         if session.is_some() {
             return retry_source_boss_reconcile(self.root, async || {
@@ -926,7 +937,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         };
         let Some((admission, wire_command, active)) = admission() else {
-            return true;
+            return paid_up;
         };
         // The active dispatcher must see its pending original before the owner sweep can settle it.
         if active.strong_count() != 0
@@ -937,14 +948,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let read_receipt =
             || self.source_boss_admission(&admission, SourceBossAdmission::Reconcile);
         let paid = read_receipt().await;
-        match paid {
+        let settled = match paid {
             Ok(true) => match self.bundle_map() {
                 Some(map) => self.publish_paid_source_boss(map, admission.id).await,
                 None => false,
             },
             Ok(false) => self.clear_source_boss(admission.id),
             Err(_) => false,
-        }
+        };
+        settled && paid_up
     }
 
     async fn publish_paid_source_boss(&self, map: &BundleMap, id: [u8; 16]) -> bool {
@@ -1092,19 +1104,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Write the cooldowns this player owes for bosses that died. `false` keeps the
-    /// player's release waiting, because the database was too busy for one of them.
+    /// player's release waiting, because the database was too busy for one of them. A charge
+    /// stays owed until its answer is known; the receipt of the death writes it once.
     pub(in crate::gameplay_transport) async fn settle_kill_charges(
         &self,
         session: GameSessionId,
     ) -> bool {
         let charges = {
             let states = self.states.spell_states.lock().await;
-            states.encounter_phases.take_kill_charges(session)
+            states.encounter_phases.kill_charges_of(session)
         };
         let mut settled = true;
         for charge in charges {
-            let written = match self.source_boss_fence(session).await {
-                Ok(fence) => {
+            let written = match self.debt_fence(session).await {
+                Ok(Some(fence)) => {
                     let admission = SourceBossReservation {
                         id: super::super::npc_trade_command::derived(
                             format!("boss-room-kill:{}", charge.boss).as_bytes(),
@@ -1120,7 +1133,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             max_party: 1,
                             gate: None,
                         }),
-                        party: vec![fence.item_fence()],
+                        party: vec![fence],
                     };
                     super::super::AdmissionRetryBudget::for_command(self.root)
                         .retry_durability("boss_kill_cooldown", || {
@@ -1128,9 +1141,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         })
                         .await
                 }
-                Err(UseDisposition::Exhausted) => Err(DurabilityError::RootNotReady),
                 // The session no longer owns its character; nothing can be charged to it.
-                Err(_) => continue,
+                Ok(None) => Ok(false),
+                Err(_) => {
+                    settled = false;
+                    continue;
+                }
             };
             match written {
                 // `false` is an already written receipt of this same death.
@@ -1142,113 +1158,210 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(_) => {
                     settled = false;
-                    let states = self.states.spell_states.lock().await;
-                    states.encounter_phases.keep_kill_charge(charge);
+                    continue;
                 }
             }
+            let states = self.states.spell_states.lock().await;
+            states.encounter_phases.settle_kill_charge(&charge);
         }
         settled
+    }
+
+    /// Write what players without a turn owe: one whose connection is lost still pays for a
+    /// boss that dies during his grace. `false` while a charge is left.
+    async fn settle_kill_debtors(&self) -> bool {
+        let debtors = {
+            let states = self.states.spell_states.lock().await;
+            states.encounter_phases.kill_debtors(DEBTORS_PER_PASS)
+        };
+        for session in debtors {
+            if !self.settle_kill_charges(session).await {
+                return false;
+            }
+        }
+        let states = self.states.spell_states.lock().await;
+        states.encounter_phases.kill_debtors(1).is_empty()
+    }
+
+    /// The fence that writes a debt of this session. `None`: it no longer owns its character,
+    /// so nothing can be written for it any more.
+    async fn debt_fence(
+        &self,
+        session: GameSessionId,
+    ) -> Result<Option<CurrentCharacterItemFence>, DurabilityError> {
+        let read = super::super::AdmissionRetryBudget::for_command(self.root)
+            .retry_preflight("boss_debt_fence", || {
+                self.current_quest_fence_durable(session)
+            })
+            .await;
+        match read {
+            Ok(fence) => Ok(fence.map(|fence| fence.item_fence())),
+            Err(DurabilityError::CommitRejected | DurabilityError::InvalidStoredState) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// Answer the steps of this player on the doors of open boss rooms: a player without a
     /// running cooldown pays the entry and goes in, everyone else goes back.
     pub(in crate::gameplay_transport) async fn settle_door_calls(&self, session: GameSessionId) {
-        let calls = {
-            let states = self.states.spell_states.lock().await;
-            states.encounter_phases.take_door_calls(session)
-        };
-        for call in calls {
-            let fence = match self.source_boss_fence(session).await {
-                Ok(fence) => fence,
-                Err(UseDisposition::Exhausted) => {
-                    self.keep_door_call(call).await;
-                    continue;
-                }
-                // The session no longer owns its character.
-                Err(_) => continue,
+        self.settle_doors(session, false).await;
+    }
+
+    /// End the calls of a session that ends or loses its control: nobody goes in any more, and
+    /// an entry that may be paid gives its cooldown back. `false` keeps the end waiting.
+    pub(in crate::gameplay_transport) async fn end_door_calls(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        self.settle_doors(session, true).await
+    }
+
+    async fn settle_doors(&self, session: GameSessionId, ending: bool) -> bool {
+        loop {
+            let leased = {
+                let states = self.states.spell_states.lock().await;
+                states.encounter_phases.lease_door_call(session)
             };
-            let admission = SourceBossReservation {
-                id: super::super::npc_trade_command::derived(
-                    format!("boss-room-door:{}", call.boss).as_bytes(),
-                    session,
-                    call.at_us,
-                ),
-                lever: SourceBossLever::Room(SourceRoom {
-                    boss: call.boss,
-                    creature: call.creature,
-                    cooldown_s: call.cooldown_s,
-                    replaces: false,
-                    at_kill: false,
-                    max_party: 1,
-                    gate: None,
-                }),
-                party: vec![fence.item_fence()],
+            let Some((call, payer)) = leased else {
+                return true;
             };
-            let budget = super::super::AdmissionRetryBudget::for_command(self.root);
-            let mut admitted = budget
-                .retry_durability("boss_door_entry", || {
-                    self.source_boss_admission(&admission, SourceBossAdmission::Commit)
-                })
-                .await;
-            if matches!(admitted, Ok(false)) {
-                // A repeated call may have paid already, with its answer lost.
-                admitted = budget
-                    .retry_durability("boss_door_receipt", || {
-                        self.source_boss_admission(&admission, SourceBossAdmission::Reconcile)
-                    })
-                    .await;
+            // One settlement at a time decides about a payment. A failed one stays open.
+            let Some(_payer) = payer else {
+                return false;
+            };
+            if !self.settle_door(&call, ending).await {
+                return false;
             }
-            let words = match admitted {
-                Ok(true) => self
-                    .answer_door(&call, true)
-                    .await
-                    .flatten()
-                    .map(str::to_owned),
-                Ok(false) => {
-                    let left = self
-                        .root
-                        .read_boss_cooldown_left(
-                            self.character,
-                            self.holder,
-                            fence.item_fence(),
-                            call.boss,
-                        )
-                        .await;
-                    let Ok(left) = left else {
-                        self.keep_door_call(call).await;
-                        continue;
-                    };
-                    self.answer_door(&call, false).await;
-                    // Without a cooldown another rule refused; the next step asks again.
-                    left.filter(|left| *left > 0)
-                        .map(|left| call.waiting.replace("{time}", &time_in_words(left)))
-                }
-                Err(DurabilityError::InvalidStoredState) => {
-                    super::super::operator_event(
-                        "source_boss_admission_deferred reason=door_cooldown_invalid",
-                    );
-                    None
-                }
-                Err(_) => {
-                    self.keep_door_call(call).await;
-                    continue;
-                }
-            };
-            if let Some(words) = words {
-                self.states.chat.push_quest_feedback(session, &words);
-            }
+            self.close_door_call(&call).await;
         }
     }
 
-    async fn keep_door_call(&self, call: DoorCall) {
-        let states = self.states.spell_states.lock().await;
-        states.encounter_phases.keep_door_call(call);
+    /// Answer one call; `false` leaves it open for the next turn.
+    async fn settle_door(&self, call: &DoorCall, ending: bool) -> bool {
+        let session = call.session;
+        let fence = match self.debt_fence(session).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return true,
+            Err(_) => return false,
+        };
+        let admission = SourceBossReservation {
+            id: super::super::npc_trade_command::derived(
+                format!("boss-room-door:{}", call.boss).as_bytes(),
+                session,
+                call.at_us,
+            ),
+            lever: SourceBossLever::Room(SourceRoom {
+                boss: call.boss,
+                creature: call.creature,
+                cooldown_s: call.cooldown_s,
+                replaces: false,
+                at_kill: false,
+                max_party: 1,
+                gate: None,
+            }),
+            party: vec![fence],
+        };
+        // Nobody pays for a door that he left before his turn came.
+        let waits = !ending && {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            Registry::waits_at_door(&states, &runtime, call, self.owner_now().get())
+                && states.encounter_phases.try_door_call(call)
+        };
+        if !waits {
+            // An earlier try may have paid, with its answer lost.
+            return !call.tried || self.refund_door(call, &admission).await;
+        }
+        let budget = super::super::AdmissionRetryBudget::for_command(self.root);
+        let mut admitted = budget
+            .retry_durability("boss_door_entry", || {
+                self.source_boss_admission(&admission, SourceBossAdmission::Commit)
+            })
+            .await;
+        if matches!(admitted, Ok(false)) {
+            // A repeated call may have paid already, with its answer lost.
+            admitted = budget
+                .retry_durability("boss_door_receipt", || {
+                    self.source_boss_admission(&admission, SourceBossAdmission::Reconcile)
+                })
+                .await;
+        }
+        let words = match admitted {
+            Ok(true) => match self.answer_door(call, true).await {
+                Some(welcome) => welcome.map(str::to_owned),
+                // The player or the fight was gone when the payment came back.
+                None => return self.refund_door(call, &admission).await,
+            },
+            Ok(false) => {
+                let left = self
+                    .root
+                    .read_boss_cooldown_left(self.character, self.holder, fence, call.boss)
+                    .await;
+                let Ok(left) = left else {
+                    return false;
+                };
+                self.answer_door(call, false).await;
+                // Without a cooldown another rule refused; the next step asks again.
+                left.filter(|left| *left > 0)
+                    .map(|left| call.waiting.replace("{time}", &time_in_words(left)))
+            }
+            Err(DurabilityError::InvalidStoredState) => {
+                super::super::operator_event(
+                    "source_boss_admission_deferred reason=door_cooldown_invalid",
+                );
+                None
+            }
+            Err(_) => return false,
+        };
+        if let Some(words) = words {
+            self.states.chat.push_quest_feedback(session, &words);
+        }
+        true
     }
 
+    /// Give the cooldown of this entry back; `false` asks for another try.
+    async fn refund_door(&self, call: &DoorCall, admission: &SourceBossReservation) -> bool {
+        {
+            let states = self.states.spell_states.lock().await;
+            states.encounter_phases.refund_door_call(call);
+        }
+        let refunded = super::super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("boss_door_refund", || {
+                self.root.refund_source_boss_admission(
+                    self.character,
+                    self.holder,
+                    admission.clone(),
+                )
+            })
+            .await;
+        match refunded {
+            Ok(()) => true,
+            // The session no longer owns its character, so nobody can be paid back here.
+            Err(DurabilityError::CommitRejected | DurabilityError::InvalidStoredState) => {
+                super::super::operator_event(
+                    "source_boss_admission_deferred reason=door_refund_refused",
+                );
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    async fn close_door_call(&self, call: &DoorCall) {
+        let states = self.states.spell_states.lock().await;
+        states.encounter_phases.close_door_call(call);
+    }
+
+    /// Bring the player in or back. A player who went in owes nothing more, so the same turn
+    /// closes the call: a later look at it must not give the cooldown back.
     async fn answer_door(&self, call: &DoorCall, admitted: bool) -> Option<Option<&'static str>> {
         let mut runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
-        Registry::answer_door(&states, &mut runtime, call, admitted)
+        let answer = Registry::answer_door(&states, &mut runtime, call, admitted);
+        if answer.is_some() {
+            states.encounter_phases.close_door_call(call);
+        }
+        answer
     }
 }
 

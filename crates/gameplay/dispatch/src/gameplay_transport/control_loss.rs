@@ -244,7 +244,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(_paid_close) = paid_close else {
             return ControlLossResult::Unknown;
         };
-        if !self.settle_paid_quest_callbacks(game_session_id).await {
+        if !self.settle_paid_quest_callbacks(game_session_id).await
+            || !self.end_door_calls(game_session_id).await
+        {
             return ControlLossResult::Unknown;
         }
         // This controller may have resumed a lost session: its loss opens the next epoch

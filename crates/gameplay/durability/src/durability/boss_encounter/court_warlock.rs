@@ -378,7 +378,7 @@ impl DurabilityRoot {
     }
 }
 
-fn cooldown_error(error: BossRewardStateError) -> DurabilityError {
+pub(super) fn cooldown_error(error: BossRewardStateError) -> DurabilityError {
     match error {
         BossRewardStateError::Unavailable(error) => error,
         _ => DurabilityError::InvalidStoredState,
