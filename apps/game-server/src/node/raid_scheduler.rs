@@ -36,6 +36,14 @@ struct RaidProjection<'a> {
     voice: [&'a str; 4],
     tower: (u16, u16, i8),
     tower_stage: u8,
+    mage_stage: u8,
+    servant_stage: u8,
+    snow_stage: u8,
+    claim_stage: u8,
+    destruction_stage: u8,
+    path_stage: u8,
+    deepling_boss_stage: u8,
+    serpent_stage: u8,
 }
 
 // Invalid embedded content is a build defect. Never use a partial catalogue.

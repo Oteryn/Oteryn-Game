@@ -1,16 +1,38 @@
 {
   "floor": -7,
-  "horses": ["oteryn:creature.horse", "oteryn:creature.grey_horse", "oteryn:creature.brown_horse"],
-  "stables": [
-    {
-      "from": [32438, 32231],
-      "to": [32442, 32238],
-      "counts": [3, 1, 2]
-    },
-    {
-      "from": [32846, 32114],
-      "to": [32850, 32120],
-      "counts": [1, 1, 1]
-    }
+  "horses": [
+    "oteryn:creature.horse",
+    "oteryn:creature.grey_horse",
+    "oteryn:creature.brown_horse"
+  ],
+  "west": [
+    [
+      32438,
+      32231
+    ],
+    [
+      32442,
+      32238
+    ],
+    [
+      3,
+      1,
+      2
+    ]
+  ],
+  "east": [
+    [
+      32846,
+      32114
+    ],
+    [
+      32850,
+      32120
+    ],
+    [
+      1,
+      1,
+      1
+    ]
   ]
 }

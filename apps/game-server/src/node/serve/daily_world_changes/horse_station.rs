@@ -4,8 +4,6 @@ use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use crate::map::{boot::BundleWorld, overlay::TilePos};
 use sha2::{Digest, Sha256};
 
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct Stable {
     from: (u16, u16),
     to: (u16, u16),
@@ -16,43 +14,34 @@ pub(crate) struct Stable {
 // zimbadev/crystalserver@201189f, data-global/scripts/globalevents/spawn/
 // horse_station_world_change.lua:1-9,18-22,39-43.
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct HorseStation<'a> {
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/world-changes/horse-station.json"),
     floor: i8,
-    #[serde(borrow)]
-    horses: [&'a str; 3],
-    stables: [Stable; 2],
-}
-
-// Invalid embedded content is a build defect. Never use a partial catalogue.
-#[allow(clippy::expect_used)]
-static HORSE_STATION: std::sync::LazyLock<HorseStation<'static>> = std::sync::LazyLock::new(|| {
-    let data: HorseStation = serde_json::from_str(include_str!(
-        "../../../../../../content/encounters/world-changes/horse-station.json"
-    ))
-    .expect("invalid horse-station content");
-    assert!(
-        (-15..=0).contains(&data.floor)
-            && data
-                .stables
-                .iter()
-                .all(|s| s.from.0 <= s.to.0 && s.from.1 <= s.to.1)
-            && data
-                .horses
-                .iter()
-                .all(|key| key.starts_with("oteryn:creature."))
-    );
-    data
-});
+    horses: [Key;3],
+    west: ((u16,u16),(u16,u16),[usize;3]),
+    east: ((u16,u16),(u16,u16),[usize;3]),
+);
 
 #[test]
-fn loads_horse_station() {
-    std::sync::LazyLock::force(&HORSE_STATION);
+fn loads_horse_station() -> Result<(), serde_json::Error> {
+    let source: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/world-changes/horse-station.json"
+    ))?;
+    assert_eq!(
+        source,
+        serde_json::json!({
+            "floor":PROFILE.floor, "horses":PROFILE.horses,
+            "west":PROFILE.west,"east":PROFILE.east
+        })
+    );
+    Ok(())
 }
 
-pub(crate) static STABLES: std::sync::LazyLock<[Stable; 2]> =
-    std::sync::LazyLock::new(|| HORSE_STATION.stables);
+const fn stable((from, to, counts): ((u16, u16), (u16, u16), [usize; 3])) -> Stable {
+    assert!(from.0 <= to.0 && from.1 <= to.1 && PROFILE.floor >= -15 && PROFILE.floor <= 0);
+    Stable { from, to, counts }
+}
+
+pub(crate) const STABLES: [Stable; 2] = [stable(PROFILE.west), stable(PROFILE.east)];
 
 impl Stable {
     #[cfg(test)]
@@ -61,7 +50,7 @@ impl Stable {
     }
 
     pub(crate) fn cohort(&self) -> impl Iterator<Item = (&'static str, usize)> {
-        HORSE_STATION.horses.into_iter().zip(self.counts)
+        PROFILE.horses.into_iter().zip(self.counts)
     }
 
     fn cells(&self) -> impl Iterator<Item = TilePos> {
@@ -69,7 +58,7 @@ impl Stable {
             (self.from.0..=self.to.0).map(move |x| TilePos {
                 x,
                 y,
-                floor: HORSE_STATION.floor,
+                floor: PROFILE.floor,
             })
         })
     }
@@ -108,7 +97,7 @@ pub(crate) async fn project_boot(
     seed.update(world.as_bytes());
     seed.update(epoch.to_be_bytes());
     let mut placed = 0;
-    for stable in STABLES.iter() {
+    for stable in &STABLES {
         let mut cells: Vec<_> = stable
             .cells()
             .filter(|pos| {
