@@ -5,8 +5,6 @@ use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::memory_cast_fixtures::{Owner, prove};
 use super::owner_swing_fixtures::{Fight, swing};
 use super::worn_gear_fixtures::remember;
-use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_timed_state::TimedExpiryTarget;
 use crate::gameplay_transport::channel_journal::{ChannelJournal, RunEnd, Timing};
 use crate::gameplay_transport::item_move::{ItemMoveStep, item_move, observe_inventory};
 use crate::gameplay_transport::item_use::from_memory::StoredItems;
@@ -279,8 +277,10 @@ async fn fight_on(
         }
     }
     assert!(is_known(owner, session), "the clock read the row");
-    if matches!(case, Case::Empty | Case::Unequipped) {
-        turns_into_plain(owner, session);
+    // The content names the plain form of this sword.
+    if matches!(case, Case::LastCharge) {
+        let charges = &owner.states.timed_items.weapon_charges;
+        charges.turns_into_nothing(session, id(SWORD));
     }
     let unsaved = |owner: &Owner<'_, '_, '_>| {
         let charges = &owner.states.timed_items.weapon_charges;
@@ -355,23 +355,6 @@ fn is_known(owner: &Owner<'_, '_, '_>, session: GameSessionId) -> bool {
     charges.is_known(session, id(SWORD))
 }
 
-/// The target that the content does not name yet.
-fn turns_into_plain(owner: &Owner<'_, '_, '_>, session: GameSessionId) {
-    owner.states.timed_items.weapon_charges.turns_into(
-        session,
-        id(SWORD),
-        TimedExpiryTarget {
-            definition: TypedDefinitionRef {
-                family: "Item".into(),
-                production_key: PLAIN.into(),
-                revision_ref: "definition-r1".into(),
-            },
-            full: None,
-            lit_continuous: false,
-        },
-    );
-}
-
 /// The row of an empty sword keeps one charge. No command may take the sword away with it, and
 /// after the next pass of the clock the sword is the plain one and moves.
 async fn wait_for_the_plain_form(
@@ -406,7 +389,6 @@ async fn empty_before_the_read(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> T
         .await
         .ok_or("the worn items")?;
     swing(owner, fight).await?;
-    turns_into_plain(owner, fight.session);
     let charges = &owner.states.timed_items.weapon_charges;
     while charges.unsaved(fight.session, id(SWORD)) < 2 {
         assert!(

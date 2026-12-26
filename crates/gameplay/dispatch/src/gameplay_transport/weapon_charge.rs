@@ -503,15 +503,10 @@ impl WeaponCharges {
         self.with(session, item, Lane::spend);
     }
 
-    /// What the content would say with a target for this weapon.
+    /// The weapon as a content without a target for it has it.
     #[cfg(test)]
-    pub(super) fn turns_into(
-        &self,
-        session: GameSessionId,
-        item: [u8; 16],
-        target: TimedExpiryTarget,
-    ) {
-        self.with(session, item, |lane| lane.weapon.turns_into = Some(target));
+    pub(super) fn turns_into_nothing(&self, session: GameSessionId, item: [u8; 16]) {
+        self.with(session, item, |lane| lane.weapon.turns_into = None);
     }
 }
 
