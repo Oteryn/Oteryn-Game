@@ -1,5 +1,17 @@
 [
   {
+    "offer_key": "store:mount:djinntaur",
+    "title": "Djinntaur",
+    "cosmetic_key": "oteryn:content.mount.djinntaur",
+    "looks": [
+      1978
+    ],
+    "price": 870,
+    "addons": 0,
+    "archive_url": "https://tibia.fandom.com/wiki/Djinntaur",
+    "archive_revision": "2026-07-22T21:29:15Z"
+  },
+  {
     "offer_key": "store:mount:flame-bear",
     "title": "Flame Bear",
     "cosmetic_key": "oteryn:content.mount.flame_bear",

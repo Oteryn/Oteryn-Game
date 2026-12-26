@@ -73,7 +73,7 @@ class RuntimeCatalogueTests(unittest.TestCase):
         self.assertEqual((offer["price"], offer["unlock_key"]), (870, lion))
         self.assertEqual(added["source"]["mount_looks"][lion], 1935)
         self.assertIn(offer["key"], [row["offer_key"] for row in retained])
-        self.assertEqual(missing, ["store:mount:flame-bear"])
+        self.assertEqual(missing, ["store:mount:djinntaur", "store:mount:flame-bear"])
         again = runtime.with_mount_offers(added, retained, {lion: 1935})
         self.assertEqual(again, (added, retained, missing))
         # A native mount with another look is another mount.
