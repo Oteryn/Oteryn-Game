@@ -255,7 +255,7 @@
     },
     {
       "path": "content/items/definitions/items-17000-17499.json",
-      "sha256": "b522fde13caa032df9fcea1f215a60b651e94cacaf73b244ec21dbddbfdf7979"
+      "sha256": "8558e8296338f9aa3cded74c89a0ea81f8ceaa18eb0554eea433a06d1f931b2d"
     },
     {
       "path": "content/items/definitions/items-17500-17999.json",
@@ -267,7 +267,7 @@
     },
     {
       "path": "content/items/definitions/items-18500-18999.json",
-      "sha256": "640a46956f3f1302612f4a88b1a42b0af4c7b2b104ed07790afea01ffd56ed48"
+      "sha256": "8c8cfe4be13245b1b220687581a018dcf3dbace9e73bfcbc1796390d4c512e55"
     },
     {
       "path": "content/items/definitions/items-20500-20999.json",
@@ -315,7 +315,7 @@
     },
     {
       "path": "content/items/definitions/items-29000-29499.json",
-      "sha256": "5d7107c35ce304293631dc514a99c93b83b51f41483c23ea2c25bb8d36b4170c"
+      "sha256": "07bdbbcd36996122abf0b0a92468da25ad29e41d42addf5623edc26414fc5f97"
     },
     {
       "path": "content/items/definitions/items-29500-29999.json",
