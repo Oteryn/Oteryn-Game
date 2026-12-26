@@ -136,22 +136,6 @@ fn occurrence() -> Option<BuildOccurrence> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn has_exercise_run(
-        &self,
-        session: GameSessionId,
-        actor: ExactActorRef,
-    ) -> bool {
-        let Some(exercise) = self.states.training.exercise_session(session).await else {
-            return false;
-        };
-        exercise
-            .lock()
-            .await
-            .run
-            .as_ref()
-            .is_some_and(|run| run.actor == actor)
-    }
-
     /// Cadence and every actor-end save share the same pending checkpoint/reconciliation owner.
     pub(in crate::gameplay_transport) async fn training_before_save(
         &self,

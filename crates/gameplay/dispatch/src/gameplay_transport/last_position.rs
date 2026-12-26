@@ -71,13 +71,17 @@ use super::{ComposedFreshAdmission, operator_event, respawn_cell, respawn_cell_a
 #[allow(unused_imports)]
 use crate::domain::CharacterRevision;
 use crate::durability::DB_PASS_DEADLINE;
-use crate::durability::bed_regen::BedPremiumGate;
 use crate::durability::character_build::BuildOccurrence;
+#[cfg(test)]
+#[allow(unused_imports)]
 use crate::durability::character_death::ConsumedRespawn;
+#[cfg(test)]
+#[allow(unused_imports)]
+use crate::durability::character_last_position::StoredLastPosition;
 use crate::durability::character_last_position::{
     FinalLastPosition, HouseLastPosition, LAST_POSITION_WRITE_BATCH, LastPositionCell,
     LastPositionRecord, LastPositionWrite, LastVitals, PeriodicLastPosition,
-    ScopedPeriodicLastPosition, StoredLastPosition,
+    ScopedPeriodicLastPosition,
 };
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -100,6 +104,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::NEXT_DUE;
 use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::{
     Saved, Track, WRITE_PASS_SLACK,
 };
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::AdmissionPosition;
+use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::cell_of;
 
 /// The batches of a pass in which every tracked session of a Channel is due.
 const MAX_WRITE_BATCHES: usize = MAX_TRACKED_SESSIONS.div_ceil(LAST_POSITION_WRITE_BATCH);
@@ -335,14 +342,6 @@ struct Capture {
     pending_vocation_refill: Option<BuildOccurrence>,
 }
 
-const fn cell_of(position: MovementLocalPosition) -> LastPositionCell {
-    LastPositionCell {
-        x: position.x,
-        y: position.y,
-        floor: position.floor,
-    }
-}
-
 const fn position_of(cell: LastPositionCell) -> MovementLocalPosition {
     MovementLocalPosition {
         x: cell.x,
@@ -358,37 +357,5 @@ include!("last_position/admission.rs");
 include!("last_position/capture.rs");
 
 include!("last_position/periodic.rs");
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn transfer_activity_position(
-        &self,
-        destination: &Self,
-        old: GameSessionId,
-        new: GameSessionId,
-        actor: ExactActorRef,
-        character: crate::domain::CharacterId,
-    ) -> Result<(), ()> {
-        if !self.states.last_positions.transfer_activity(
-            &destination.states.last_positions,
-            old,
-            new,
-            actor,
-        )? {
-            // A concurrent source pass may already have forgotten a moved actor.
-            // The handoff has committed the new placement before this fallback runs.
-            let revision = destination
-                .root
-                .read_current_character(destination.character, character)
-                .await
-                .map_err(|_| ())?
-                .revision;
-            destination
-                .states
-                .last_positions
-                .track(new, actor, None, revision);
-        }
-        Ok(())
-    }
-}
 
 include!("last_position/tests.rs");

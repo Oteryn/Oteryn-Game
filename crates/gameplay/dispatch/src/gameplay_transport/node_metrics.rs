@@ -17,7 +17,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::node_metrics::{
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::node_metrics::{LOAD, Window};
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::node_metrics::{
-    RuntimeGuard, RuntimeUser, wait_runtime,
+    RuntimeUser, wait_runtime,
 };
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};

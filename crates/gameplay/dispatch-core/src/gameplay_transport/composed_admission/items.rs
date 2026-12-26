@@ -1,7 +1,10 @@
+//! Core part of `gameplay_transport::composed_admission::items`, moved unchanged from `oteryn-gameplay-dispatch`.
+
+use super::super::ConnectionIdentifiers;
 use super::*;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn read_committed_item_move(
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn read_committed_item_move(
         &self,
         _actor: ExactActorRef,
         command: connection::UseCommand,

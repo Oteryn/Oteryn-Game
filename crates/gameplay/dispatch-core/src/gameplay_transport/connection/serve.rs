@@ -3,6 +3,7 @@
 pub mod house_transfer;
 pub mod integrity;
 pub mod result;
+pub mod step_clock_trace;
 pub mod wake_exit;
 
 use super::*;

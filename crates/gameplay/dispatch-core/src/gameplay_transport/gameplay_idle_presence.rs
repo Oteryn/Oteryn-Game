@@ -1,9 +1,11 @@
 //! Core part of `gameplay_transport::gameplay_idle_presence`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use super::AdmissionOwners;
 use super::connection::AdmittedSession;
 use super::connection::GameplayIdleState;
 use crate::durability::raid_schedule::MAX_RAID_ACTIVITY_PLAYERS;
 use crate::durability::raid_schedule::RaidActivityPlayer;
+use crate::durability::raid_schedule::RaidActivitySnapshot;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
@@ -177,4 +179,47 @@ pub fn active_until(since: Instant, now: Instant, now_ms: i64) -> Result<Option<
             .checked_add(i64::try_from(remaining).map_err(|_| ())?)
             .ok_or(())?,
     ))
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// Publish only a changed source/roster or the next source check window.
+    /// SQL proves the node, physical scope generation and active World reset again.
+    pub async fn publish_raid_activity(&self, now_ms: i64) -> Result<(), ()> {
+        let pending = {
+            let runtime = self.runtime.lock().await;
+            if runtime.binding().world_id() != self.world_id {
+                return Err(());
+            }
+            self.states.gameplay_idle_presence.pending(
+                &runtime,
+                self.reset_epoch,
+                Instant::now(),
+                now_ms,
+            )?
+        };
+        let Some(PendingPublication {
+            publication,
+            players,
+        }) = pending
+        else {
+            return Ok(());
+        };
+        let snapshot = RaidActivitySnapshot {
+            world: self.world_id,
+            scope: publication.scope,
+            generation: publication.generation,
+            reset_epoch: self.reset_epoch,
+            observed_at_ms: now_ms,
+            players,
+        };
+        if !self
+            .root
+            .publish_raid_activity_snapshot(self.holder, snapshot)
+            .await
+            .map_err(|_| ())?
+        {
+            return Err(());
+        }
+        self.states.gameplay_idle_presence.acknowledge(publication)
+    }
 }

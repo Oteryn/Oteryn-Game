@@ -1,11 +1,11 @@
 //! Translate the admitted command into one stable native intent for APP-1 reconciliation.
-use super::*;
-use sha2::{Digest, Sha256};
 
-pub(super) fn request(
-    command: UseCommand,
-    change: &wire::Change,
-) -> Option<AppearanceChangeRequest> {
+use super::super::ConnectionIdentifiers;
+use super::*;
+use sha2::Digest;
+use sha2::Sha256;
+
+pub fn request(command: UseCommand, change: &wire::Change) -> Option<AppearanceChangeRequest> {
     let command_ref = crate::foundation::CommandRef::new(
         command.game_session_id,
         crate::foundation::CommandId::new(command.command_id).ok()?,

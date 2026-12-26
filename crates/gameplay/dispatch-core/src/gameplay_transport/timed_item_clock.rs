@@ -4,9 +4,12 @@ use super::timed_item::*;
 use crate::durability::CheckoutOutcome;
 use crate::durability::DurabilityError;
 use crate::durability::character_equipment::EquipmentError;
+use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::item_timed_runtime::TimedRequest;
 use crate::durability::item_timed_state::TimedWriteError;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::foundation::GameSessionId;
 use crate::spell::cast::EquippedWear;
 use oteryn_gameplay_domain::domain::timed_item::TIMEDITEM0B_RL_02_AMBIGUOUS_BOUND_MS;
 use sha2::Digest;
@@ -128,5 +131,48 @@ impl ItemClock {
             self.deadline_ms?,
             self.pending_until_ms.clone(),
         ))
+    }
+}
+
+impl super::AdmissionOwners<'_, '_, '_> {
+    pub async fn transfer_activity_equipment_clocks(
+        &self,
+        destination: &Self,
+        old: GameSessionId,
+        new: GameSessionId,
+    ) {
+        let mut source_items = self.states.timed_items.sessions.lock().await;
+        let mut destination_items = destination.states.timed_items.sessions.lock().await;
+        if let Some(clock) = source_items.remove(&old) {
+            destination_items.insert(new, clock);
+        }
+        drop(destination_items);
+        drop(source_items);
+        let weapons = &self.states.timed_items.weapon_charges;
+        weapons.follow(old, &destination.states.timed_items.weapon_charges, new);
+        let clock = self.states.timed_items.imbuement_clocks().remove(&old);
+        if let Some(mut clock) = clock {
+            let destination = &destination.states.timed_items;
+            let mut clocks = destination.imbuement_clocks();
+            clock.revision = destination.next_imbuement_revision();
+            clocks.insert(new, clock);
+        }
+    }
+
+    pub async fn read_clock_channel_equipment(
+        &self,
+        fence: CurrentCharacterItemFence,
+        digest: [u8; 32],
+    ) -> Result<EquipmentSnapshot, ClockCheckpointError> {
+        let read = self
+            .root
+            .read_movement_equipment(self.character, self.holder, &fence, digest)
+            .await?;
+        (read.fence() == &fence && read.equipment().content_digest == digest)
+            .then(|| {
+                let worn = &self.states.owner_copies;
+                worn.wears(fence.game_session_id, read.equipment().clone())
+            })
+            .ok_or_else(|| ClockCheckpointError::rejected("equipment fence changed"))
     }
 }

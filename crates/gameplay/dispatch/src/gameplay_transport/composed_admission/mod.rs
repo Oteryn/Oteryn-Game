@@ -1,6 +1,6 @@
 //! Mechanic-specific composition for `ComposedFreshAdmission`.
 
-use super::node_metrics::{RuntimeGuard, RuntimeUser, wait_runtime};
+use super::node_metrics::{RuntimeUser, wait_runtime};
 use super::*;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::{
@@ -66,7 +66,7 @@ pub(super) mod death_handover;
 mod familiar;
 mod first_entry;
 mod grace_expiry;
-mod items;
+use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::items;
 mod npc;
 mod objects;
 #[cfg(test)]

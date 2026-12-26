@@ -1,6 +1,9 @@
 //! Core part of `gameplay_transport::list_training`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use super::AdmissionOwners;
 use super::actor_spell::ChannelSpellStates;
+use super::channel_journal::ChannelJournal;
+use crate::durability::channel_batch::SaveSession;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 
@@ -37,5 +40,38 @@ impl ChannelSpellStates {
                 state.bank(minutes);
             }
         }
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// Whether an entry with training of `session` is unsaved. A writer outside the list asks this
+    /// under the lock of the spell states, and writes nothing then.
+    pub fn owes_training(&self, session: GameSessionId) -> bool {
+        self.states
+            .journal
+            .get()
+            .is_some_and(|journal| journal.owes_training(session))
+    }
+
+    /// Whether the next round of the saver takes the hunting stamina of `session` along with the
+    /// tries and the mana that wait.
+    pub async fn next_round_trains(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        self.training_list(session).is_some()
+            && self
+                .states
+                .spell_states
+                .lock()
+                .await
+                .waits_to_train(actor, session)
+    }
+
+    pub fn training_list(&self, session: GameSessionId) -> Option<(&ChannelJournal, SaveSession)> {
+        let journal: &ChannelJournal = self.states.journal.get()?;
+        let owner = self
+            .states
+            .last_positions
+            .listed(session)
+            .or_else(|| journal.session_of(session))?;
+        Some((journal, owner))
     }
 }

@@ -187,30 +187,6 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    pub(super) async fn transfer_activity_equipment_clocks(
-        &self,
-        destination: &Self,
-        old: GameSessionId,
-        new: GameSessionId,
-    ) {
-        let mut source_items = self.states.timed_items.sessions.lock().await;
-        let mut destination_items = destination.states.timed_items.sessions.lock().await;
-        if let Some(clock) = source_items.remove(&old) {
-            destination_items.insert(new, clock);
-        }
-        drop(destination_items);
-        drop(source_items);
-        let weapons = &self.states.timed_items.weapon_charges;
-        weapons.follow(old, &destination.states.timed_items.weapon_charges, new);
-        let clock = self.states.timed_items.imbuement_clocks().remove(&old);
-        if let Some(mut clock) = clock {
-            let destination = &destination.states.timed_items;
-            let mut clocks = destination.imbuement_clocks();
-            clock.revision = destination.next_imbuement_revision();
-            clocks.insert(new, clock);
-        }
-    }
-
     pub(super) async fn tick_timed_items(&self) {
         let now = clock_ms(self);
         use std::sync::atomic::Ordering;
@@ -881,23 +857,6 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             .map_err(ClockCheckpointError::from);
         }
         self.read_clock_channel_equipment(fence, digest).await
-    }
-
-    pub(super) async fn read_clock_channel_equipment(
-        &self,
-        fence: CurrentCharacterItemFence,
-        digest: [u8; 32],
-    ) -> Result<EquipmentSnapshot, ClockCheckpointError> {
-        let read = self
-            .root
-            .read_movement_equipment(self.character, self.holder, &fence, digest)
-            .await?;
-        (read.fence() == &fence && read.equipment().content_digest == digest)
-            .then(|| {
-                let worn = &self.states.owner_copies;
-                worn.wears(fence.game_session_id, read.equipment().clone())
-            })
-            .ok_or_else(|| ClockCheckpointError::rejected("equipment fence changed"))
     }
 
     pub(super) async fn refresh_clock_equipment_effects(

@@ -351,7 +351,7 @@ use crate::durability::fresh_admission::{
 };
 use crate::durability::fresh_admission_composition::FreshAdmissionSubject;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::durability::runtime_scope_assignment::{AssignmentState, NodeIncarnationProof};
+use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 #[cfg(test)]
 use crate::foundation::CharacterWorldEligibilityClaimV1;
 use crate::foundation::FoundationProtocolError;
@@ -573,9 +573,6 @@ impl std::ops::DerefMut for ComposedFreshAdmission<'_, '_, '_> {
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn movement_cells(&self) -> &NativeEntryMovementCells {
         &self.movement_cells
-    }
-    pub(super) fn rooms(&self) -> &SeamRooms<'_> {
-        &self.rooms
     }
 }
 

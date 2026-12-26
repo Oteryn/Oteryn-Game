@@ -7,13 +7,17 @@
 //! names all these places.
 //!
 //! The caller holds no lane, no `RevisionSlot` and no guard of the runtime: the save needs them.
-use super::channel_journal::{ChannelJournal, CommitFirst, Ended, Play};
+use super::channel_journal::{CommitFirst, Ended};
 use super::connection::AdmittedSession;
 use super::{ComposedFreshAdmission, GraceExpiryResult, TerminalRelease};
 use crate::durability::channel_batch::SaveSession;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use std::time::Duration;
 use tokio::time::Instant;
+
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::list_end::{holds, lets_in};
 
 /// How long the end of a session waits for the save. A logout has five seconds for all of its
 /// steps, and one that is refused here is tried again.
@@ -31,16 +35,6 @@ impl Leaving<'_> {
             ready.released(session);
         }
     }
-}
-
-/// A Channel without a list never holds.
-pub(super) fn holds(journal: Option<&ChannelJournal>) -> bool {
-    journal.is_some_and(|journal| matches!(journal.play(), Play::Held | Play::HeldTooLong))
-}
-
-/// A Channel without a list takes every session.
-pub(super) fn lets_in(journal: Option<&ChannelJournal>) -> bool {
-    journal.is_none_or(ChannelJournal::accepts_sessions)
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -70,17 +64,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             left.push((journal.leave(session, deadline).await.ok()?, session));
         }
         Some(Leaving(left))
-    }
-
-    /// Unsaved play is too old, so nobody moves, hurts or is hurt. Every loop that does any of it
-    /// asks this first, and every input of a player.
-    pub(super) fn stands_still(&self) -> bool {
-        holds(self.states.journal.get().map(|journal| &**journal))
-    }
-
-    /// Whether a new session may enter this Channel. A resumed one always may.
-    pub(super) fn accepts_sessions(&self) -> bool {
-        lets_in(self.states.journal.get().map(|journal| &**journal))
     }
 
     /// Whether the list wants this connection closed. A session whose unsaved play went back is

@@ -1,8 +1,15 @@
 //! What an observer sees of the requested players.
+pub mod command_replay;
+
+use super::ConnectionIdentifiers;
+use super::connection::UseCommand;
 use super::*;
 use crate::content::native_gameplay::NativeCosmeticsView;
+use crate::domain::appearance::AppearanceSelection;
 use crate::domain::appearance::Sex;
+use crate::durability::character_appearance::AppearanceChangeOccurrence;
 use crate::durability::character_appearance::AppearanceChangeRequest;
+use crate::durability::character_appearance::DurableAppearanceSelection;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use oteryn_protocol_oteryn::appearance as wire;
 use std::collections::BTreeMap;
@@ -72,5 +79,54 @@ impl AppearanceCommands {
         {
             commands.remove(&session);
         }
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn recover_appearance_command(
+        &self,
+        reference: crate::foundation::CommandRef,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        payload: &[u8],
+    ) -> Option<()> {
+        let change = wire::Change::decode(payload).ok()?;
+        let command = UseCommand {
+            game_session_id: reference.game_session_id(),
+            command_id: reference.command_id().get(),
+            item_fence: Some(fence),
+        };
+        let request = command_replay::request(command, &change)?;
+        let result = self
+            .root
+            .reconcile_character_appearance_request(
+                self.character,
+                fence.character_id,
+                crate::domain::CharacterRevision::new(change.expected_root_revision).ok()?,
+                request,
+            )
+            .await
+            .ok()?;
+        let result = result.map_or(wire::ChangeResult::Rejected, |receipt| {
+            wire::ChangeResult::Committed(receipt.committed_character_revision.get())
+        });
+        let commands = &self.states.appearance_commands;
+        if matches!(result, wire::ChangeResult::Committed(_)) {
+            commands.remember_projection(command.game_session_id, command.command_id);
+        }
+        commands.settle(command.game_session_id, command.command_id);
+        self.states.command_ingress.complete_reconciled(
+            reference,
+            result == wire::ChangeResult::Rejected,
+            &result.encode().ok()?,
+        )
+    }
+}
+
+pub fn selection(selection: &wire::Selection) -> AppearanceSelection<String> {
+    AppearanceSelection {
+        outfit_key: selection.outfit_key.clone(),
+        colours: selection.colours,
+        addons: selection.addons,
+        mount_key: selection.mount_key.clone(),
     }
 }

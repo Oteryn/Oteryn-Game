@@ -4,46 +4,14 @@ use crate::foundation::{MovementLocalPosition, MovementPositionSnapshot};
 use crate::map::overlay::TilePos;
 use crate::map::view::{MapFacts, placement_key};
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::character_home_town::{
+    FREE_ACCOUNT_DEFAULT_TOWN, HomeTownFailure,
+};
+
 /// Crystal 201189f8 `data-global/scripts/movements/teleport/adventurers_guild.lua:3-20`.
 const ADVENTURERS_GUILD_RETURN_ACTION: u16 = 4253;
 // Crystal src/utils/utils_definitions.hpp:66, CONST_ME_TELEPORT.
 pub(super) const TELEPORT_EFFECT: u16 = 11;
-
-/// A home town that was not committed. `busy` means the durability holder was not
-/// available, so nothing was decided and the caller may run the same commit again.
-struct HomeTownFailure {
-    cause: String,
-    busy: Option<super::HolderBusy>,
-}
-
-impl HomeTownFailure {
-    fn durable(
-        cause: &impl std::fmt::Debug,
-        error: Option<&crate::durability::DurabilityError>,
-    ) -> Self {
-        Self {
-            cause: format!("{cause:?}"),
-            busy: error.and_then(|error| {
-                super::checkout_outcome(error).or_else(|| {
-                    matches!(
-                        error,
-                        crate::durability::DurabilityError::RootPassDeadlineExceeded
-                    )
-                    .then(super::HolderBusy::deadline)
-                })
-            }),
-        }
-    }
-}
-
-impl From<&str> for HomeTownFailure {
-    fn from(cause: &str) -> Self {
-        Self {
-            cause: cause.into(),
-            busy: None,
-        }
-    }
-}
 
 /// Crystal/Canary citizen.lua: these are placement unique ids, not appearance ids.
 fn citizen_town(unique: u16) -> Option<u32> {
@@ -81,8 +49,6 @@ const FREE_ACCOUNT_TOWNS: [u32; 8] = [2, 3, 5, 6, 7, 8, 9, 17];
 /// Rookgaard Premium bridge, while `oramond/teleport.lua:1-29` makes each Oramond destination's
 /// Premium flag explicit. Non-hometown engine towns and unknown ids are intentionally unclassified.
 const PREMIUM_ACCOUNT_TOWNS: [u32; 11] = [10, 11, 12, 13, 14, 15, 16, 18, 20, 21, 22];
-/// The same file, :5 (`defaultTown = "Thais"`): where a home town in the premium area moves.
-const FREE_ACCOUNT_DEFAULT_TOWN: u32 = 8;
 
 /// P20 (the same file, :8): a home town outside the free-account area.
 fn premium_area_town(town: u32) -> Option<bool> {
@@ -91,14 +57,6 @@ fn premium_area_town(town: u32) -> Option<bool> {
         .then_some(false)
         .or_else(|| PREMIUM_ACCOUNT_TOWNS.contains(&town).then_some(true))
 }
-
-/// Crystal `login.lua:15`.
-const PREMIUM_EXPIRED_TEXT: &str = "Your premium time has expired!";
-const PREMIUM_TILE_EXPIRED_TEXT: &str =
-    "Your premium has expired. You are being teleported to a free town.";
-
-/// Crystal gamestore/init.lua `processTempleTeleportPurchase`.
-const STORE_TELEPORT_TEXT: &str = "You have been teleported to your hometown.";
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Crystal 201189f8, `data/XML/specialtiles.xml`: one tile and an inclusive rectangle.
@@ -189,50 +147,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
     }
 
-    /// Persist the actual P20 placement and consume its obligation before changing citizenship.
-    pub(super) async fn commit_premium_ended_relocation(
-        &self,
-        session: GameSessionId,
-        actor: ExactActorRef,
-        decided: &last_position::AdmissionPosition,
-        placed: crate::durability::character_last_position::FinalLastPosition,
-        on_premium_tile: bool,
-    ) -> Result<(), String> {
-        use last_position::AdmissionPosition;
-        let relocation = crate::durability::character_home_town::HomeTownRelocation {
-            placed,
-            respawn: match decided {
-                AdmissionPosition::Respawn(pending) => Some(pending.occurrence),
-                _ => None,
-            },
-            arrival: match decided {
-                AdmissionPosition::Arrival(pending, _, _) => Some(pending.occurrence),
-                _ => None,
-            },
-            temple_teleport: None,
-        };
-        let town = self
-            .commit_home_town(
-                session,
-                Some(actor),
-                Some(FREE_ACCOUNT_DEFAULT_TOWN),
-                Some(relocation),
-                self,
-            )
-            .await
-            .map_err(|failure| failure.cause)?;
-        if town != FREE_ACCOUNT_DEFAULT_TOWN {
-            return Err("premium_relocation_town_mismatch".into());
-        }
-        let text = if on_premium_tile {
-            PREMIUM_TILE_EXPIRED_TEXT
-        } else {
-            PREMIUM_EXPIRED_TEXT
-        };
-        self.states.chat.stage_relocation_notice(session, text);
-        Ok(())
-    }
-
     /// The temple a waiting Store Temple Teleport enters at, with the unchanged home town.
     /// Only a login that would return to its saved cell uses one; a respawn or an arrival
     /// already decides the cell and leaves the purchase for the next login.
@@ -250,30 +164,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let town = self.home_town(session, None).await?;
         let temple = self.home_temple_in_world(session, self).await?;
         Some((town, temple))
-    }
-
-    /// Save the temple as the position and burn the purchase that led there.
-    pub(super) async fn commit_store_teleport(
-        &self,
-        session: GameSessionId,
-        actor: ExactActorRef,
-        placed: crate::durability::character_last_position::FinalLastPosition,
-        town: u32,
-        purchase: [u8; 16],
-    ) -> Result<(), String> {
-        let relocation = crate::durability::character_home_town::HomeTownRelocation {
-            placed,
-            respawn: None,
-            arrival: None,
-            temple_teleport: Some(purchase),
-        };
-        self.commit_home_town(session, Some(actor), Some(town), Some(relocation), self)
-            .await
-            .map_err(|failure| failure.cause)?;
-        self.states
-            .chat
-            .stage_relocation_notice(session, STORE_TELEPORT_TEXT);
-        Ok(())
     }
 
     pub(super) async fn home_temple(
@@ -377,134 +267,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             x: i32::from(temple.x),
             y: i32::from(temple.y),
             floor: i16::from(-temple.floor),
-        })
-    }
-
-    pub(super) async fn home_town(
-        &self,
-        session: GameSessionId,
-        citizenship: Option<(ExactActorRef, u32)>,
-    ) -> Option<u32> {
-        self.home_town_in_world(session, citizenship, self).await
-    }
-
-    async fn home_town_in_world(
-        &self,
-        session: GameSessionId,
-        citizenship: Option<(ExactActorRef, u32)>,
-        world: &Self,
-    ) -> Option<u32> {
-        self.commit_home_town(
-            session,
-            citizenship.map(|(actor, _)| actor),
-            citizenship.map(|(_, town)| town),
-            None,
-            world,
-        )
-        .await
-        .ok()
-    }
-
-    pub(super) async fn initialize_entry_home_town(
-        &self,
-        session: GameSessionId,
-    ) -> Result<(), String> {
-        self.commit_home_town(session, None, None, None, self)
-            .await
-            .map(|_| ())
-            .map_err(|failure| failure.cause)
-    }
-
-    /// [`Self::home_town`]; a citizenship chosen by an actor's step also proves that actor's
-    /// bound lease. P20 commits only after the first-entry step binds the lease and places it.
-    async fn commit_home_town(
-        &self,
-        session: GameSessionId,
-        actor: Option<ExactActorRef>,
-        citizenship: Option<u32>,
-        relocation: Option<crate::durability::character_home_town::HomeTownRelocation>,
-        world: &Self,
-    ) -> Result<u32, HomeTownFailure> {
-        let map = world.bundle_map().ok_or("home_town_map_missing")?;
-        let table = &map.overlay.base().subareas;
-        let default = table.default_town.ok_or("default_town_missing")?;
-        if citizenship.is_some_and(|id| table.town(id).is_none()) {
-            return Err("citizenship_town_missing".into());
-        }
-        let fence = if citizenship.is_some() {
-            // The step's own unused field pass may still be returning here; a busy
-            // holder must not throw the new citizen back to the origin tile.
-            super::AdmissionRetryBudget::for_command(self.root)
-                .retry_command_guard(async || self.current_quest_fence_durable(session).await)
-                .await
-        } else {
-            self.current_quest_fence_durable(session).await
-        };
-        let mut fence = fence
-            .map_err(|error| HomeTownFailure::durable(&error, Some(&error)))?
-            .ok_or("home_town_fence_missing")?;
-        // A Channel must match this composed owner. An activity may read its
-        // existing World citizenship, but cannot claim a private citizen tile.
-        if fence.runtime_scope.world_id() != self.world_id
-            || match fence.runtime_scope {
-                crate::foundation::RuntimeScopeRefV1::Channel { channel_id, .. } => {
-                    channel_id != self.channel_id
-                }
-                crate::foundation::RuntimeScopeRefV1::Instance { .. } => citizenship.is_some(),
-            }
-        {
-            return Err("home_town_scope_mismatch".into());
-        }
-        {
-            let runtime = self.runtime.lock().await;
-            if runtime.binding().runtime_scope() != fence.runtime_scope
-                || runtime.binding().scope_generation() != fence.scope_ownership_generation
-                || runtime.owner_fence().is_err()
-            {
-                return Err("home_town_runtime_fence_mismatch".into());
-            }
-            if let Some(actor) = actor {
-                let lease = runtime
-                    .bound_attacker_lease(actor, session)
-                    .map_err(|_| "home_town_lease_missing")?;
-                if lease.character_id().as_bytes() != fence.character_id.as_bytes()
-                    || lease.generation() != fence.character_lease_generation
-                {
-                    return Err("home_town_lease_mismatch".into());
-                }
-            }
-        }
-        let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-        fence.expected_character_revision = slot
-            .write_cursor(self.root, self.character)
-            .await
-            .map_err(|error| {
-                use crate::durability::character_authority::CharacterAuthorityError;
-                let durable = match &error {
-                    CharacterAuthorityError::Unavailable(durable) => Some(durable),
-                    _ => None,
-                };
-                HomeTownFailure::durable(&error, durable)
-            })?;
-        let outcome = self
-            .root
-            .character_home_town(
-                self.character,
-                self.holder,
-                fence,
-                default,
-                citizenship,
-                relocation,
-            )
-            .await;
-        slot.observe_home_town();
-        outcome.map_err(|error| {
-            use crate::durability::character_progression::CharacterProgressionError;
-            let durable = match &error {
-                CharacterProgressionError::Unavailable(durable) => Some(durable),
-                _ => None,
-            };
-            HomeTownFailure::durable(&error, durable)
         })
     }
 

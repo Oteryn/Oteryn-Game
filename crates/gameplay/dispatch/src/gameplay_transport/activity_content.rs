@@ -7,22 +7,14 @@ use crate::durability::content_activation::ContentActivationRecord;
 use crate::durability::runtime_scope_assignment::{AssignmentError, RuntimeScopeAssignment};
 use crate::foundation::{ChannelId, ChannelRuntimeV1, RuntimeScopeRefV1, WorldId};
 use tokio::sync::MutexGuard;
+
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::activity_content::{
+    ASSIGNMENT_READ_FAILURES, ASSIGNMENT_READ_PAUSE, AssignmentReadFault,
+};
+
 mod capacity;
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static ASSIGNMENT_READ_FAILURES: (AssignmentReadFault, std::cell::Cell<usize>);
-    pub(super) static ASSIGNMENT_READ_PAUSE: std::sync::Arc<tokio::sync::Barrier>;
-}
-
-#[cfg(test)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum AssignmentReadFault {
-    UnavailableOnce,
-    UnavailableOnceThenActivation,
-    Unavailable,
-    InvalidStoredState,
-}
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     async fn wait_activity_assignment_retry<'t>(
@@ -85,42 +77,6 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 }
                 _ => ActivityRefusal::AuthorityRejected,
             })
-    }
-
-    pub(super) async fn read_activity_assignment(
-        &self,
-        scope: RuntimeScopeRefV1,
-    ) -> Result<Option<RuntimeScopeAssignment>, AssignmentError> {
-        #[cfg(test)]
-        if let Ok(Some(error)) = ASSIGNMENT_READ_FAILURES.try_with(|(fault, failures)| {
-            use crate::durability::DurabilityError;
-            if matches!(
-                fault,
-                AssignmentReadFault::UnavailableOnce
-                    | AssignmentReadFault::UnavailableOnceThenActivation
-            ) && failures.get() != 0
-            {
-                return None;
-            }
-            failures.set(failures.get() + 1);
-            Some(match fault {
-                AssignmentReadFault::UnavailableOnce
-                | AssignmentReadFault::UnavailableOnceThenActivation
-                | AssignmentReadFault::Unavailable => DurabilityError::RootNotReady,
-                AssignmentReadFault::InvalidStoredState => DurabilityError::InvalidStoredState,
-            })
-        }) {
-            return Err(AssignmentError::Unavailable(error));
-        }
-        let assignment = self.root.read_runtime_scope_assignment(scope).await?;
-        #[cfg(test)]
-        if assignment.is_some()
-            && let Ok(pause) = ASSIGNMENT_READ_PAUSE.try_with(std::sync::Arc::clone)
-        {
-            pause.wait().await;
-            pause.wait().await;
-        }
-        Ok(assignment)
     }
 
     async fn read_activity_activation(

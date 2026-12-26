@@ -7,8 +7,6 @@ use super::super::*;
 use crate::durability::item_use::concoction::kooldown_aid::KOOLDOWN_AID_KEY;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 
-const RESET_TEXT: &str = "Your spells are no longer on cooldown.";
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]
     pub(in crate::gameplay_transport) fn lose_next_kooldown_ack() {
@@ -550,13 +548,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         states.owner_wake.notify_one();
         Ok(true)
-    }
-
-    pub(in crate::gameplay_transport) fn kooldown_aid_notice(&self, session: GameSessionId) {
-        self.states.tutorial_sessions.notice(
-            session,
-            oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(RESET_TEXT.into()),
-        );
     }
 }
 
