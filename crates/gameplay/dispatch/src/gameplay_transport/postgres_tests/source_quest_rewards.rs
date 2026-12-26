@@ -3,7 +3,9 @@
 use super::source_quest_rewards_fixtures::{OUTFOX_CLAIM, accept_outfox_mission, admit_reward_character, legacy_world_owned, reward_premium};
 
 use super::fixture::{Harness, debug, id, run};
-use super::quest_callbacks_fixtures::{source_world_positions, wire_use_targets_retained};
+use super::quest_callbacks_fixtures::{
+    source_world_positions, wire_use_targets_retained,
+};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::item_mint::TypedDefinitionRef;
@@ -156,7 +158,8 @@ fn scenario(chest: &Chest, cohort: &[Chest]) -> TestResult {
             )?;
         let generation = controller.active().ok_or("generation")?;
         let native = generation.native_gameplay().ok_or("native")?;
-        let world = source_world_positions(chest.position, &choices, chest.appearance)?;
+        let world =
+            source_world_positions(chest.position, &choices, chest.appearance)?;
         let bound = crate::content::world_reward_claims::bind_embedded_reward_claims(
             world.base().as_ref(),
             &|_| true,
@@ -354,10 +357,25 @@ fn scenario(chest: &Chest, cohort: &[Chest]) -> TestResult {
                 COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition,
                 decode_step_result, encode_step_intent,
             };
-            for (command, direction, x) in [
-                (1, StepDirection::West, at.x - 1),
-                (2, StepDirection::East, at.x),
-            ] {
+            // Leave the chest and come back. Its west neighbour may be a chest
+            // as well; the row to the south is always open.
+            let west_is_chest = choices
+                .iter()
+                .any(|(x, y, _)| (i32::from(*x), i32::from(*y)) == (at.x - 1, at.y));
+            let (away, back, aside) = if west_is_chest {
+                (
+                    StepDirection::South,
+                    StepDirection::North,
+                    MovementLocalPosition { y: at.y + 1, ..at },
+                )
+            } else {
+                (
+                    StepDirection::West,
+                    StepDirection::East,
+                    MovementLocalPosition { x: at.x - 1, ..at },
+                )
+            };
+            for (command, direction, expected) in [(1, away, aside), (2, back, at)] {
                 let reply = super::quest_world_callbacks_fixtures::wire(
                     &owner,
                     &mut stream,
@@ -377,7 +395,7 @@ fn scenario(chest: &Chest, cohort: &[Chest]) -> TestResult {
                         .read_actor_position(deps.actor)
                         .map_err(debug)?
                         .position(),
-                    MovementLocalPosition { x, ..at }
+                    expected
                 );
             }
             if !cold && outfox {

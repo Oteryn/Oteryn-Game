@@ -1071,6 +1071,7 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
         assert_eq!(rewards, 1);
         let items:i64=sqlx::query_scalar("SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i7392' AND lifecycle=1").fetch_one(&harness.pool).await?;
         assert_eq!(items, 1);
+        scrapper_prize_chests(&deps, &owner, &mut admitted).await?;
         use crate::gameplay_transport::spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture};
         let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
         harness.root.latch_premium_activation(&activation.activation_id, activation.switch_over_us,
@@ -1204,5 +1205,58 @@ async fn finish_barbarian_test(owner: &ComposedFreshAdmission<'_, '_, '_>, sessi
     let result = slot.commit_quest_transition(owner.root, owner.character, owner.holder, fence,
         QuestTransitionRequest { transition_key: key.into(), cause }, catalogue).await.map_err(debug)?;
     assert!(matches!(result, QuestTransitionOutcome::Committed(_)));
+    Ok(())
+}
+
+/// The won difficulty opens one of its chests by USE; its other chest is then empty.
+async fn scrapper_prize_chests(
+    deps: &Dependencies,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::CommandStatus;
+    use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+    let digest = owner.bundle_map().ok_or("arena map")?.overlay.base().digest().to_vec();
+    let room = deps.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position();
+    for (y, expected) in [
+        (31061, UseDisposition::Committed),
+        (31058, UseDisposition::NothingToUse),
+    ] {
+        {
+            let mut runtime = deps.runtime.lock().await;
+            let before = runtime.read_actor_position(deps.actor).map_err(debug)?;
+            runtime
+                .relocate_arena_player(
+                    deps.actor,
+                    admitted.game_session_id,
+                    before,
+                    crate::foundation::MovementLocalPosition { x: 32232, y: i32::from(y), floor: 7 },
+                )
+                .map_err(debug)?;
+        }
+        let key = oteryn_world_bundle::bundle::placement_key(-7, 32231, y, 1).ok_or("prize chest")?;
+        let mut placement = digest.clone();
+        placement.extend_from_slice(&key.to_be_bytes());
+        let chest = WorldObjectTarget { placement, expected_revision: 0 };
+        let command = admitted.continuity.next_command_id;
+        let used = super::quest_callbacks_fixtures::wire_use_targets_retained(
+            owner,
+            admitted,
+            &[(command, &chest), (command, &chest)],
+        )
+        .await?;
+        assert_eq!(
+            used,
+            [(CommandStatus::Accepted, expected), (CommandStatus::DuplicateReplay, expected)],
+            "arena chest at y {y}"
+        );
+    }
+    let status = command(owner, admitted, A::Status).await?;
+    assert_eq!(status.state.claimed_masks[1], 2, "one prize of the second difficulty");
+    let mut runtime = deps.runtime.lock().await;
+    let before = runtime.read_actor_position(deps.actor).map_err(debug)?;
+    runtime
+        .relocate_arena_player(deps.actor, admitted.game_session_id, before, room)
+        .map_err(debug)?;
     Ok(())
 }
