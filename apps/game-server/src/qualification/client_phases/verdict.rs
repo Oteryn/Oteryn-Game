@@ -804,7 +804,8 @@ impl Row {
 /// prerequisites or included rows. Each row owns its admissions and cleanup.
 const GROUPS: &[(&str, &[&str])] = &[
     ("c19a", &[]),
-    ("core", &[]),
+    ("core", &["corerows"]),
+    ("corerows", &[]),
     ("creature_sweep", &[]),
     ("f4", &[]),
     ("f5", &[]),
@@ -1294,6 +1295,9 @@ mod verdict_tests {
         let starter = Groups::parse(Some("c19a"), GROUPS)?;
         assert!(starter.runs("c19a") && !starter.runs("f6") && !starter.runs("core"));
         assert!(!some.runs("core") && !some.runs("f7clock"));
+        assert!(Groups::parse(Some("core"), GROUPS)?.runs("corerows"));
+        let items = Groups::parse(Some("corerows"), GROUPS)?;
+        assert!(items.runs("corerows") && !items.runs("core"));
         assert!(Groups::parse(Some("f6,nope"), GROUPS).is_err());
         let rows = Groups::parse(Some("rows"), GROUPS)?;
         assert!(rows.runs("rows") && !rows.runs("core") && !rows.runs("f6"));

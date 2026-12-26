@@ -4,7 +4,6 @@ import json
 import pathlib
 import unittest
 
-
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 BUILDER = ROOT / "tools/content-schema/quest-authoring/samples/server-completion/chosen-source-progress/builder.py"
 SOURCE_STATE = ROOT / "content/quests/missions/quest-state.json"
@@ -111,6 +110,7 @@ class ChosenSourceProgressTest(unittest.TestCase):
             {
                 "CHOSEN_SOURCE_TYPED_PROGRESS_ONLY": 146,
                 "LOWERED": 6,
+                "NOT_LOWERED_NO_MISSIONS": 1,
                 "SOURCE_PLUS_CHOSEN_TYPED_PROGRESS_ONLY": 90,
                 "standalone_source_claim": 5,
             },

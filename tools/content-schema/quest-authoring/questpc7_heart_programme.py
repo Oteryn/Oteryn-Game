@@ -3,6 +3,7 @@ import hashlib
 import json
 
 from quest_native_witness import source_shard_digest
+
 QUEST='oteryn:quest.heart_of_destruction_quest'
 TRACK='oteryn:quest-progress/questpc7/heart/programme'
 PASSAGES='oteryn:quest-progress/questpc7/heart/passages'

@@ -17,8 +17,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-const RELATION_LOCKS: usize = 411;
-const RELATION_LOCKS_NOWAIT: usize = 14;
+// One of them is `write_spent_charges`: the charges of a session without a list have no save
+// that could carry them.
+const RELATION_LOCKS: usize = 412;
+// One of them is `refund_source_boss_admission`: it gives an entry back after the pass that
+// paid it has ended, and it changes the cooldowns of a whole party.
+const RELATION_LOCKS_NOWAIT: usize = 15;
 const ITEM_WRITES_WITHOUT_COMPARE: usize = 40;
 
 const RAW_CHECKOUTS: &[(&str, usize)] = &[

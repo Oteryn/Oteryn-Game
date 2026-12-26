@@ -7,7 +7,7 @@ use oteryn_protocol_oteryn::{
     logout::LogoutResult,
     quick_loot::{self as loot, QuickLootAction as Action, QuickLootFilterMode as Filter},
     world_object::UseDisposition,
-    world_spatial_entities::WorldSpatialEntity,
+    world_spatial_entities::{EntityRef, WorldSpatialEntity},
 };
 use std::collections::BTreeSet;
 use tokio::time::Instant;
@@ -353,6 +353,13 @@ impl Hunt<'_> {
         let mut removed = false;
         let mut corpses = Vec::new();
         client.take_events();
+        // The target can have moved since it was chosen, and the cleared events held that move.
+        if let Some(entity) = client
+            .world_entities()
+            .and_then(|entities| entities.get(&target.entity))
+        {
+            position = entity.position;
+        }
         let attack = client
             .session_mut()
             .attack_target(Some(&target.entity))
@@ -421,7 +428,7 @@ impl Hunt<'_> {
                 } else {
                     "target-removal"
                 };
-                return Err(format!("attack deadline;missing={missing};sources={sources:?};target={:?};position={position:?};corpses={corpses:?};stop={stop:?};restore={restore:?}", target.entity).into());
+                return Err(format!("attack deadline;missing={missing};sources={sources:?};target={:?};position={position:?};corpses={corpses:?};own={:?};vitals={:?};stop={stop:?};restore={restore:?}", target.entity, client.world_spatial().actor_position, client.actor_vitals()).into());
             }
             client.service_liveness(Duration::from_millis(100)).await?;
         }
@@ -440,7 +447,7 @@ impl Hunt<'_> {
             *step = kill_step;
             let killed = self.kill(client, deadline, &BTreeSet::from([RAT])).await?;
             *step = open_step;
-            let corpse = Self::open(client, killed).await?;
+            let corpse = self.open(client, killed).await?;
             if !corpse.entries.is_empty() {
                 return Ok(corpse);
             }
@@ -454,14 +461,21 @@ impl Hunt<'_> {
         sources: &BTreeSet<&str>,
     ) -> TestResult<Corpse> {
         let killed = self.kill(client, deadline, sources).await?;
-        Self::open(client, killed).await
+        self.open(client, killed).await
     }
 
     async fn open(
+        &self,
         client: &mut DevClientSession,
         (entity, handle): (WorldSpatialEntity, ItemHandle),
     ) -> TestResult<Corpse> {
-        let used = client.use_item(handle).await?;
+        let mut used = client.use_item(handle).await?;
+        if used.disposition == UseDisposition::TooFar {
+            // The target can die a tile away from the chasing player: step beside its corpse.
+            let at = tile(entity.position)?;
+            travel(client, self.world, move |cell| nearby(cell, at)).await?;
+            used = client.use_item(handle).await?;
+        }
         if used.status != CommandStatus::Accepted || used.disposition != UseDisposition::Committed {
             return Err(format!("corpse USE reply={used:?};corpse={entity:?}").into());
         }
@@ -524,13 +538,141 @@ fn loot_deadline() -> Instant {
     deadline
 }
 
+/// A rat corpse without a decay chain of its own lies this long (1357_instance_corpse_mint.sql:164).
+const CORPSE_LIFETIME_MS: i64 = 60_000;
+/// The server looks for due corpses once a second and hides them in that round; the rest is the
+/// push to this client and its own 100 ms poll. The same grace as the Energy Ring's retirement.
+const CORPSE_LEAVE_GRACE_MS: i64 = 5_000;
+
+/// Database-clock milliseconds of one corpse. The spatial deltas carry no server time.
+#[derive(Debug, Clone, Copy)]
+struct CorpseTiming {
+    materialized_at: i64,
+    /// Read right after the leave delta.
+    left_at: i64,
+    /// `(deadline, committed_at)` of the corpse's own retirement receipt.
+    retired: Option<(i64, i64)>,
+}
+
 fn verify_corpse_retirement_timing(
     step: &mut &'static str,
     leave_sequence: u64,
     stale_use: UseDisposition,
+    timing: Option<CorpseTiming>,
 ) -> TestResult {
     *step = "verify-server-corpse-retirement-timing";
-    Err(format!("SERVER-GAP missing server timestamps for rat corpse materialization and retirement; leave-sequence={leave_sequence}; stale-use={stale_use:?}; 60s fallback at 1357_instance_corpse_mint.sql:164; enter/leave projection at world_spatial_entities.rs:188").into())
+    let context = format!("leave-sequence={leave_sequence}; stale-use={stale_use:?}");
+    let Some(timing) = timing else {
+        return Err(format!("missing server timestamps for rat corpse materialization; {context}; 60s fallback at 1357_instance_corpse_mint.sql:164").into());
+    };
+    let deadline = timing.materialized_at + CORPSE_LIFETIME_MS;
+    if !(deadline..=deadline + CORPSE_LEAVE_GRACE_MS).contains(&timing.left_at) {
+        return Err(format!(
+            "rat corpse left {}ms after its {CORPSE_LIFETIME_MS}ms lifetime; {timing:?}; {context}",
+            timing.left_at - deadline
+        )
+        .into());
+    }
+    if timing
+        .retired
+        .is_none_or(|(receipt, committed_at)| receipt != deadline || committed_at < deadline)
+    {
+        return Err(format!(
+            "rat corpse has no retirement receipt for deadline={deadline}; {timing:?}; {context}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// The newest corpse Item on `at`, with its materialization time. Its handle is served only
+/// after the commit that binds this Item, so the row exists once the corpse was opened.
+async fn committed_corpse(
+    clients: &SeamClients<'_>,
+    at: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+) -> TestResult<Option<(Vec<u8>, i64)>> {
+    use sqlx::Connection as _;
+    let mut cell = at.x.to_be_bytes().to_vec();
+    cell.extend_from_slice(&at.y.to_be_bytes());
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let corpse = sqlx::query_as(
+        "SELECT decode(replace(m.item_instance_id::text,'-',''),'hex'), m.materialized_at
+         FROM game_item_mint_receipts m JOIN game_item_ground_locations g USING (item_instance_id)
+         WHERE m.death_world_id=encode($1,'hex')::uuid AND m.death_channel_id=encode($2,'hex')::uuid
+         AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0
+         AND m.materialized_at IS NOT NULL AND substring(g.spatial_position FROM 1 FOR 8)=$3
+         ORDER BY m.materialized_at DESC LIMIT 1",
+    )
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
+    .bind(cell)
+    .fetch_optional(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(corpse)
+}
+
+async fn database_time_ms(clients: &SeamClients<'_>) -> TestResult<i64> {
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let now =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint")
+            .fetch_one(&mut database)
+            .await?;
+    database.close().await?;
+    Ok(now)
+}
+
+async fn corpse_retirement(
+    clients: &SeamClients<'_>,
+    corpse: &[u8],
+) -> TestResult<Option<(i64, i64)>> {
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let receipt = sqlx::query_as(
+        "SELECT deadline, committed_at FROM game_item_decay_retire_receipts
+         WHERE item_instance_id=encode($1,'hex')::uuid
+         AND corpse_item_instance_id=item_instance_id",
+    )
+    .bind(corpse)
+    .fetch_optional(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(receipt)
+}
+
+/// Fights the rats next to the standing player, who otherwise dies beside the watched corpse.
+/// The prior fight mode is Stand, so an attack never moves the player. A refused attack is
+/// tried again on the next call.
+async fn fight_back(client: &mut DevClientSession, foe: &mut Option<EntityRef>) -> TestResult {
+    let here = tile(client.world_spatial().actor_position)?;
+    let adjacent: Vec<_> = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| entities.others())
+        .filter(|entity| {
+            entity.kind == EntityKind::Creature
+                && entity.display_name.is_some_and(|name| {
+                    name.as_str()
+                        .is_ok_and(|name| name.eq_ignore_ascii_case("rat"))
+                })
+                && tile(entity.position).is_ok_and(|at| nearby(here, at))
+        })
+        .map(|entity| entity.entity)
+        .collect();
+    if foe.is_some_and(|current| adjacent.contains(&current)) {
+        return Ok(());
+    }
+    *foe = None;
+    if let Some(next) = adjacent.first() {
+        let reply = client.session_mut().attack_target(Some(next)).await?;
+        if reply.status == CommandStatus::Accepted
+            && reply.disposition == AttackIntentDisposition::Ok
+        {
+            *foe = Some(*next);
+        }
+    }
+    Ok(())
 }
 
 async fn decay(
@@ -547,9 +689,11 @@ async fn decay(
     let before = quantities(live)?;
     let at = tile(corpse.entity.position)?;
     let stationary = live.world_spatial().actor_position;
+    let committed = committed_corpse(clients, corpse.entity.position).await?;
     *step = "observe-decay";
     let deadline = Instant::now() + Duration::from_secs(75);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+    let mut foe = None;
     let leave_sequence = loop {
         let position = live.world_spatial().actor_position;
         if position != stationary {
@@ -570,14 +714,25 @@ async fn decay(
             break sequence;
         }
         if Instant::now() >= deadline {
+            let visible = live
+                .world_entities()
+                .is_some_and(|entities| entities.get(&corpse.entity.entity).is_some());
             return Err(format!(
-                "no leave delta at {at:?};corpse={:?};loot={:?}",
-                corpse.entity.entity, corpse.entries
+                "no leave delta at {at:?};corpse={:?};loot={:?};still-visible={visible};created={:?};now={}",
+                corpse.entity.entity,
+                corpse.entries,
+                committed.as_ref().map(|(_, created)| created),
+                database_time_ms(clients).await?
             )
             .into());
         }
+        fight_back(live, &mut foe).await?;
         live.service_liveness(Duration::from_millis(100)).await?;
     };
+    let left_at = database_time_ms(clients).await?;
+    if foe.is_some() {
+        live.session_mut().attack_target(None).await?;
+    }
     *step = "retired-loot-unavailable";
     let stale_use = live.use_item(corpse.handle).await?;
     if stale_use.status != CommandStatus::Accepted
@@ -624,7 +779,15 @@ async fn decay(
         )
         .into());
     }
-    verify_corpse_retirement_timing(step, leave_sequence, stale_use.disposition)
+    let timing = match committed {
+        Some((instance, materialized_at)) => Some(CorpseTiming {
+            materialized_at,
+            left_at,
+            retired: corpse_retirement(clients, &instance).await?,
+        }),
+        None => None,
+    };
+    verify_corpse_retirement_timing(step, leave_sequence, stale_use.disposition, timing)
 }
 
 fn request(action: Action) -> loot::QuickLootRequest {
@@ -706,8 +869,10 @@ async fn loot_all(
         .iter()
         .map(|entry| entry.item)
         .collect::<std::collections::BTreeSet<_>>();
+    // LootAll also reports the corpses of other rats killed beside this one. Their items count
+    // as refused here: the number of picked items and the backpack below must match exactly.
     if status != CommandStatus::Accepted
-        || result.items.len() != corpse.entries.len()
+        || result.items.len() < corpse.entries.len()
         || unique.len() != result.items.len()
         || result.items.iter().filter(|entry| entry.accepted).count() != taking
     {
@@ -909,6 +1074,8 @@ async fn loot_policy(
     town: TilePos,
 ) -> TestResult {
     let live = client.as_mut().ok_or("connection closed")?;
+    // I06 stands among the rats for up to 75 seconds.
+    creature_sweep::restore_fixture_health(live).await?;
     let deadline = loot_deadline();
     let mut corpse = hunt
         .lootable(live, step, "loot-all", "loot-all", deadline)
@@ -1266,6 +1433,33 @@ fn setup_failure(started: Instant, error: &(dyn std::error::Error + 'static)) {
     }
 }
 
+/// A failed I06 can leave the character in a fight, dead or at its home temple. Its verdict is
+/// already recorded, so I07 starts from the entry tile again (as `restage_lost_primary` does in
+/// full_e2ef4.rs).
+async fn restage_after_failure(
+    client: &mut Option<DevClientSession>,
+    clients: &SeamClients<'_>,
+) -> TestResult {
+    let Some(active) = client.as_mut() else {
+        *client = Some(connect_world(clients, 0xc9).await?);
+        return Ok(());
+    };
+    evidence(&format!(
+        "E2EF3_OBSERVATION {I07} restage=entry-tile from={:?} vitals={:?}",
+        active.world_spatial().actor_position,
+        active.actor_vitals()
+    ));
+    let entry = spatial_basis::current(active)?.position(TOWN);
+    // The server can refuse a dead character's logout; closing the connection releases it too.
+    if let Err(error) = fixture_logout_retrying_busy(active).await {
+        evidence(&format!("E2EF3_OBSERVATION {I07} restage-logout: {error}"));
+    }
+    *client = None;
+    reset_core_fixture_position(clients, entry).await?;
+    *client = Some(connect_world(clients, 0xc9).await?);
+    Ok(())
+}
+
 pub(super) async fn run(
     starter: TestResult<DevClientSession>,
     clients: &SeamClients<'_>,
@@ -1308,13 +1502,16 @@ pub(super) async fn run(
     };
     let mut client = Some(live);
     let mut step = "kill";
-    match decay(&mut client, clients, &hunt, &mut step, town).await {
-        Ok(()) => result(
-            I06,
-            started,
-            "rat-kill-untouched-loot-decay-stale-use-move-fresh-absence",
-            None,
-        ),
+    let restage = match decay(&mut client, clients, &hunt, &mut step, town).await {
+        Ok(()) => {
+            result(
+                I06,
+                started,
+                "rat-kill-untouched-loot-decay-stale-use-move-fresh-absence",
+                None,
+            );
+            false
+        }
         Err(error) => {
             result(
                 I06,
@@ -1322,12 +1519,23 @@ pub(super) async fn run(
                 "",
                 Some((step, &error.to_string(), &verdict::classify(error.as_ref()))),
             );
+            true
         }
-    }
+    };
 
     let started = Instant::now();
     let mut step = "loot-all";
-    let policy = loot_policy(&mut client, clients, &hunt, &mut step, town).await;
+    let restaged: TestResult = if restage {
+        restage_after_failure(&mut client, clients)
+            .await
+            .map_err(|error| format!("restage after {I06}: {error}").into())
+    } else {
+        Ok(())
+    };
+    let policy = match restaged {
+        Ok(()) => loot_policy(&mut client, clients, &hunt, &mut step, town).await,
+        Err(error) => Err(error),
+    };
     let (phase, cause, policy) = match policy {
         Err(error) => (
             step,
@@ -1407,7 +1615,7 @@ fn manual_click_addresses_the_selected_corpse_item_handle() -> TestResult {
 #[test]
 fn rat_retirement_requires_server_timestamps() {
     let mut step = "relogin-retirement";
-    let result = verify_corpse_retirement_timing(&mut step, 17, UseDisposition::StaleState);
+    let result = verify_corpse_retirement_timing(&mut step, 17, UseDisposition::StaleState, None);
     assert_eq!(step, "verify-server-corpse-retirement-timing");
     assert!(result.is_err_and(|error| {
         let error = error.to_string();
@@ -1416,6 +1624,34 @@ fn rat_retirement_requires_server_timestamps() {
             && error.contains("stale-use=StaleState")
             && error.contains("60s fallback")
     }));
+}
+
+#[test]
+fn rat_retirement_requires_the_60_second_lifetime_and_its_receipt() -> TestResult {
+    let mut step = "relogin-retirement";
+    let mut check = |left_at, retired| {
+        verify_corpse_retirement_timing(
+            &mut step,
+            17,
+            UseDisposition::StaleState,
+            Some(CorpseTiming {
+                materialized_at: 1_000,
+                left_at,
+                retired,
+            }),
+        )
+    };
+    check(61_000, Some((61_000, 61_040)))?;
+    check(66_000, Some((61_000, 70_000)))?;
+    for (left_at, retired) in [
+        (60_999, Some((61_000, 61_040))),
+        (66_001, Some((61_000, 61_040))),
+        (61_500, None),
+        (61_500, Some((71_000, 71_040))),
+    ] {
+        assert!(check(left_at, retired).is_err());
+    }
+    Ok(())
 }
 
 #[test]

@@ -30,7 +30,7 @@
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/imbuement-bindings.json",
-      "sha256": "27f0bd2d9fcd7c9da74d2806456749aa75ee0488a3ced311270891f76450b70e"
+      "sha256": "aacca3c9ebe50cac60c87b9afdb547701dd5293b822f8e20b744c4ea6c2fae67"
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/imbuement-combat.json",
@@ -38,7 +38,7 @@
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/imbuement-eligibility.json",
-      "sha256": "f5f431b715ee112fb9ff66505e951651acbdb59ff317bb06be6d12182731a0c7"
+      "sha256": "fe501347aeda545613d1b5c50c7a9cdd694e36515c78c5221eecddb52da7bafa"
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/imbuement-sources-2026-10-01.json",
@@ -46,11 +46,11 @@
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/imbuements-candidate.json",
-      "sha256": "cfe8b8644b69fd43e7c66760307c50e8d76c395f89d18d7447b641f20ce065ba"
+      "sha256": "d5c1e5105a6a9894b7bbe308193b93894690e7c90b921f94d111275c22731f8c"
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/missing-item-definitions.json",
-      "sha256": "df1156c0df62353527d9c3bba94bba537c39929e85831273f40826946715b113"
+      "sha256": "a330509270088383d3e63f707600eb03cb5be8d95fa5b40f114376f9a1903521"
     },
     {
       "path": "tools/content-schema/imbuement-authoring/samples/missing-item-source-facts.json",
@@ -63,11 +63,11 @@
   ],
   "contract": "docs/architecture/OTERYN_FULL_GAME_CONTENT_AND_RULESET_TREE_V1.md",
   "counts": {
-    "bound_equipment_profiles": 628,
+    "bound_equipment_profiles": 629,
     "families": 24,
-    "held_equipment_observations": 35,
+    "held_equipment_observations": 34,
     "tiers": 72,
-    "unregistered_equipment_items": 1
+    "unregistered_equipment_items": 0
   },
   "kind": "ruleset",
   "notes": "Static data imported; runtime, quest state and Item projection separately qualified.",
@@ -80,11 +80,11 @@
     },
     {
       "path": "rulesets/items/imbuements/catalogue.json",
-      "sha256": "373b79402408de14df36f291ab405a567cf0f5be4f1b5d79ad6614712dc947f3"
+      "sha256": "4b093f3157bd0584ec5d5993d2e4af24f2ebad36170f47fcbfbf443927dd409b"
     },
     {
       "path": "rulesets/items/imbuements/equipment.json",
-      "sha256": "88b9e8ad6ac9c2ca5f7ed7aef38dbcf8f0d4a5bf5b0f798900326486135684ab"
+      "sha256": "212fe60c0b893a6732489e1c65eafb9a8ac4e1e0e29acaac9506f48c8e87ccad"
     },
     {
       "path": "rulesets/items/imbuements/owner-policy.json",

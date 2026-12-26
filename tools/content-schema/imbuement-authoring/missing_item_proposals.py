@@ -1,17 +1,21 @@
-#!/usr/bin/env python3
 """Build validated portable Item proposals without admitting canonical identities."""
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
 import hashlib
 import json
-from pathlib import Path
 import re
 import sys
+from datetime import UTC, date, datetime
+from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from binding_evidence import APPEARANCES, APPEARANCES_SHA256, canonical_items, client_objects
+from binding_evidence import (
+    APPEARANCES,
+    APPEARANCES_SHA256,
+    canonical_items,
+    client_objects,
+)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -30,8 +34,8 @@ def digest(value: object) -> str:
 
 def qualify_current_target(introduced_on: str, target_date: str) -> str:
     """Qualify dated current proposals without admitting future releases."""
-    introduced = datetime.strptime(introduced_on, "%Y-%m-%d").date()
-    target = datetime.strptime(target_date, "%Y-%m-%d").date()
+    introduced = date.fromisoformat(introduced_on)
+    target = date.fromisoformat(target_date)
     if introduced.isoformat() != introduced_on or target.isoformat() != target_date:
         raise ValueError("introduction/target dates must be exact ISO calendar dates")
     if introduced > target:
@@ -57,7 +61,7 @@ def validate_source_provenance(source: dict) -> None:
         expected_path = ("/wiki/" if provider == "wiki_br" else "/items/") + title
         if provider == "tibiopedia_update":
             expected_path = "/updates/" + source["facts"]["introduced_version"]
-            observed_date = datetime.strptime(evidence["observed_publication_date"], "%d.%m.%Y").date().isoformat()
+            observed_date = datetime.strptime(evidence["observed_publication_date"], "%d.%m.%Y").replace(tzinfo=UTC).date().isoformat()
             if (evidence["published_on"] != source["facts"]["introduced_on"]
                     or observed_date != evidence["published_on"]):
                 raise ValueError("update: introduction date disagrees with source")
@@ -110,7 +114,7 @@ def validate_source_provenance(source: dict) -> None:
             }:
                 raise ValueError(f"{path}: missing or unsupported public excerpt")
     introduced = source["facts"]["introduced_on"]
-    if not isinstance(introduced, str) or datetime.strptime(introduced, "%Y-%m-%d").date().isoformat() != introduced:
+    if not isinstance(introduced, str) or date.fromisoformat(introduced).isoformat() != introduced:
         raise ValueError("introduced_on: missing exact dated introduction evidence")
 
 
@@ -173,6 +177,18 @@ def build() -> dict:
                 "item_ref": {"family": "Item", **admitted[key]["definition"]["identity"]},
                 "identity_state": "RETIRED_CANONICAL_IDENTITY",
                 "reason": "E06 admitted the identity only; proposal gameplay facts remain unadmitted.",
+            })
+            continue
+        if item_id == 53192 and key in admitted:
+            definition = admitted[key].get("definition", {})
+            identity = {"family": "Item", "key": key, "revision": "definition-r1"}
+            if definition.get("identity") != identity:
+                raise ValueError(f"{key}: conflicting Item already admitted")
+            retired.append({
+                "source_client_id": item_id,
+                "item_ref": identity,
+                "identity_state": "RETIRED_CANONICAL_IDENTITY",
+                "reason": "Client Item admission registered the sailor's backpack independently of this proposal.",
             })
             continue
         if key in admitted:

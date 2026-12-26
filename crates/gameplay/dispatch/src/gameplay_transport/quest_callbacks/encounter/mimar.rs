@@ -1,10 +1,8 @@
 //! Source-bound cannon use and recurring vulnerability in the excavation room.
 use super::cannon_window::{Battery, Charge};
 use super::*;
-use crate::durability::{
-    DurabilityError,
-    consume_transform::{ConsumeTransformFences, ConsumeTransformRequest},
-};
+use crate::durability::consume_transform::{ConsumeTransformFences, ConsumeTransformRequest};
+use crate::gameplay_transport::encounter_phases::{PaidEffect, PaidUse};
 use crate::gameplay_transport::{item_ref_admission::NativeItemWeights, item_view::ItemKey};
 use oteryn_gameplay_encounters::bosses::phase_controller::gates;
 use oteryn_gameplay_quests::quest::make_believe;
@@ -31,6 +29,8 @@ pub(super) struct Attempt {
     boss: ExactActorRef,
     battery: Battery,
     roster_clock: u64,
+    /// The time of the visit is over; it only waits for the loads that are still open.
+    closing: bool,
     miners: Vec<ExactActorRef>,
     souls: super::mimar_souls::Roster,
 }
@@ -58,9 +58,31 @@ impl Attempt {
             boss,
             battery: Battery::new([left, right]),
             roster_clock: now,
+            closing: false,
             miners: Vec::new(),
             souls: super::mimar_souls::Roster::new([first_soul, second_soul], now),
         })
+    }
+
+    /// A battery without the checks of [`Self::arm`]: the boss, both cannons, both souls.
+    #[cfg(test)]
+    pub(super) fn unarmed(actors: [ExactActorRef; 5]) -> Self {
+        let [boss, left, right, first_soul, second_soul] = actors;
+        Self {
+            boss,
+            battery: Battery::new([left, right]),
+            roster_clock: 0,
+            closing: false,
+            miners: Vec::new(),
+            souls: super::mimar_souls::Roster::new([first_soul, second_soul], 0),
+        }
+    }
+
+    /// Whether the visit of this battery must stay for a load whose answer is missing. After
+    /// the first call nobody starts a new load.
+    pub(super) fn waits_for_loads(&mut self, owes_load: impl Fn(ExactActorRef) -> bool) -> bool {
+        self.closing = true;
+        self.battery.cannons().into_iter().any(owes_load)
     }
 
     pub(super) fn next_due_us(&self) -> Option<u64> {
@@ -170,6 +192,16 @@ impl Attempt {
     }
 }
 
+/// What became of a taken Crystal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Load {
+    Done,
+    /// The cannon stands but takes no load now.
+    Refused,
+    /// The fight ended, so nothing is left to load.
+    Gone,
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_mimar_crystal(
         &self,
@@ -211,6 +243,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if in_arena(&*self.runtime.lock().await).is_none() {
             return Ok(None);
         }
+        // A load whose answer got lost keeps its place in the cannon, so it comes first.
+        self.settle_lost_uses().await;
         let Some(permit) = self.optional_spell_lane_permit().await else {
             return Err(());
         };
@@ -290,18 +324,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .map(|item| item.item_instance_id);
         // The runtime lock is held across the durable write, so no other load
-        // interleaves. A lost outcome keeps no in-memory state: its retry
-        // replays the command durably, or settles from the receipt when the
-        // last selected Crystal is already spent.
+        // interleaves. A lost outcome stays an open paid use: its retry or the
+        // Channel's own pass settles the load from the durable receipt.
         let recovered = wanted.is_none();
+        let mut writer = None;
         let result = if let Some(source) = wanted {
+            let waiting = {
+                let states = self.states.spell_states.lock().await;
+                states
+                    .encounter_phases
+                    .paid_uses
+                    .cannon_loads(cannon, cause)
+            };
             if !self
                 .states
                 .player_trades
                 .physical(command.game_session_id, Some(source))
                 || read_attempt(&mut |attempt| {
                     attempt.tick(&mut runtime, self.owner_now().get());
-                    (attempt.battery.can_load(cannon)
+                    (!attempt.closing
+                        && attempt.battery.can_load(cannon, waiting)
                         && runtime.contains_live_creature(attempt.boss))
                     .then_some(())
                 })
@@ -309,33 +351,51 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return reject(UseDisposition::Rejected);
             }
-            let result = self
-                .root
-                .charge_mimar_cannon(
-                    ConsumeTransformFences {
-                        permit: &permit,
-                        recovery: self.character,
-                        node: self.holder,
-                        item: item_fence,
-                    },
-                    ConsumeTransformRequest {
-                        command: cause,
-                        source,
-                        target: None,
-                        intent: wire,
-                    },
-                    target,
-                    native,
-                    &NativeItemWeights(native).for_admission(self),
-                )
-                .await;
-            match result {
-                Ok(Some(result)) => result,
-                Err(DurabilityError::CommitOutcomeUnknown) => return Err(()),
-                result => {
-                    return result
-                        .map_err(|_| ())
-                        .and_then(|_| reject(UseDisposition::Rejected));
+            writer = {
+                let states = self.states.spell_states.lock().await;
+                let uses = &states.encounter_phases.paid_uses;
+                uses.open(cause, &wire, item_fence, PaidEffect::Cannon(cannon))
+            };
+            let Some(repeated) = writer.as_ref().map(|writer| writer.repeated) else {
+                return reject(UseDisposition::Rejected);
+            };
+            let weights = NativeItemWeights(native).for_admission(self);
+            let write = self.root.charge_mimar_cannon(
+                ConsumeTransformFences {
+                    permit: &permit,
+                    recovery: self.character,
+                    node: self.holder,
+                    item: item_fence,
+                },
+                ConsumeTransformRequest {
+                    command: cause,
+                    source,
+                    target: None,
+                    intent: wire,
+                },
+                target,
+                native,
+                &weights,
+            );
+            #[cfg(test)]
+            let write = crate::gameplay_transport::command_write::test_use_writer(write);
+            match write.await {
+                Ok(Some(result)) if result.disposition == UseDisposition::Committed => result,
+                Ok(result) => {
+                    // An earlier attempt of this command may still have taken the Crystal.
+                    if !repeated {
+                        self.close_paid_use(cause).await;
+                    }
+                    return reject(
+                        result.map_or(UseDisposition::Rejected, |result| result.disposition),
+                    );
+                }
+                // Only a pass that never started proves that the Crystal is still there.
+                Err(error) => {
+                    if error.is_holder_unavailable() && !repeated {
+                        self.close_paid_use(cause).await;
+                    }
+                    return Err(());
                 }
             }
         } else {
@@ -359,26 +419,78 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ => return Ok(None),
             }
         };
-        let mut fired = false;
-        let completed = read_attempt(&mut |attempt| {
-            if result.disposition == UseDisposition::Committed {
-                let charge = attempt
-                    .load(&mut runtime, cannon, cause, self.owner_now().get())
-                    .ok()?;
-                fired = charge == Charge::Firing;
-            }
-            Some(())
-        });
+        let loaded = self.load_cannon(&mut runtime, cannon, cause);
+        if loaded != Load::Refused {
+            self.close_paid_use(cause).await;
+        }
+        drop(writer);
         // A settled receipt reports its durable spend even when the encounter moved on.
-        if completed.is_none() && !recovered {
+        if loaded != Load::Done && !recovered {
             return Err(());
         }
-        if fired {
+        reject(result.disposition)
+    }
+
+    /// Load the cannon with a taken Crystal, once per command.
+    fn load_cannon(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        cannon: ExactActorRef,
+        command: CommandRef,
+    ) -> Load {
+        let charge = {
+            let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
+                return Load::Gone;
+            };
+            let Some(attempt) = visits
+                .returns
+                .iter_mut()
+                .filter_map(|pending| pending.visit.mimar.as_mut())
+                .find(|attempt| attempt.battery.cannons().contains(&cannon))
+            else {
+                return Load::Gone;
+            };
+            if attempt.battery.has_loaded(command) {
+                return Load::Done;
+            }
+            attempt.load(runtime, cannon, command, self.owner_now().get())
+        };
+        if matches!(charge, Ok(Charge::Firing)) {
             self.states.chat.push_quest_feedback(
-                command.game_session_id,
+                command.game_session_id(),
                 "Both Energy Cannons fired. Mimar Haffar's shield is down.",
             );
         }
-        reject(result.disposition)
+        match charge {
+            Ok(_) => Load::Done,
+            Err(_) if runtime.contains_live_creature(cannon) => Load::Refused,
+            Err(_) => Load::Gone,
+        }
+    }
+
+    async fn close_paid_use(&self, command: CommandRef) {
+        let states = self.states.spell_states.lock().await;
+        states.encounter_phases.paid_uses.close(command);
+    }
+
+    /// Settle a load whose durable answer got lost: a taken Crystal still charges the cannon,
+    /// also after its player left the fight. While the cannon stands but takes nothing (the
+    /// battery just fired), the load waits for the next pass.
+    pub(super) async fn settle_lost_load(
+        &self,
+        lost: &PaidUse,
+        cannon: ExactActorRef,
+        taken: bool,
+    ) {
+        let mut runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        let uses = &states.encounter_phases.paid_uses;
+        if taken && self.load_cannon(&mut runtime, cannon, lost.command) == Load::Refused {
+            uses.defer(lost.command);
+            return;
+        }
+        if taken || uses.is_lost(lost) {
+            uses.close(lost.command);
+        }
     }
 }

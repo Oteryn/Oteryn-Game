@@ -2574,6 +2574,438 @@
       "clear_topic_on_refusal": true
     },
     {
+      "key": "oteryn:quest-reward/jorge-exchange-51314",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "magic hat"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51314",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You just swapped 20 silver raid tokens for 1 magic hat."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-136:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5975"
+      ],
+      "failure_reply": [
+        "I need at least 20 silver raid tokens for that."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true
+    },
+    {
+      "key": "oteryn:quest-reward/jorge-exchange-51315",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "banor doll"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51315",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You just swapped 20 silver raid tokens for 1 banor doll."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-136:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5976"
+      ],
+      "failure_reply": [
+        "I need at least 20 silver raid tokens for that."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true
+    },
+    {
+      "key": "oteryn:quest-reward/jorge-exchange-51316",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "bard doll"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51316",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You just swapped 20 silver raid tokens for 1 bard doll."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-136:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5977"
+      ],
+      "failure_reply": [
+        "I need at least 20 silver raid tokens for that."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true
+    },
+    {
+      "key": "oteryn:quest-reward/jorge-exchange-51317",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "aylie"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51317",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You just swapped 20 silver raid tokens for 1 aylie."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-136:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5978"
+      ],
+      "failure_reply": [
+        "I need at least 20 silver raid tokens for that."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true
+    },
+    {
+      "key": "oteryn:quest-reward/jorge-exchange-51318",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "aurora's collection"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51318",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You just swapped 20 silver raid tokens for 1 aurora's collection."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-136:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5979"
+      ],
+      "failure_reply": [
+        "I need at least 20 silver raid tokens for that."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true
+    },
+    {
+      "key": "oteryn:quest-reward/jorge-exchange-51319",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "the dragon spirit"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51319",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You just swapped 20 silver raid tokens for 1 the dragon spirit."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-136:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5980"
+      ],
+      "failure_reply": [
+        "I need at least 20 silver raid tokens for that."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true
+    },
+    {
+      "key": "oteryn:quest-reward/jorge-exchange-51468",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "dread doll"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51468",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You just swapped 20 silver raid tokens for 1 dread doll."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-136:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6025"
+      ],
+      "failure_reply": [
+        "I need at least 20 silver raid tokens for that."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true
+    },
+    {
+      "key": "oteryn:quest-reward/jorge-exchange-53633",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "beaver of wisdom"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53633",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You just swapped 20 silver raid tokens for 1 beaver of wisdom."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-136:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6297"
+      ],
+      "failure_reply": [
+        "I need at least 20 silver raid tokens for that."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true
+    },
+    {
+      "key": "oteryn:quest-reward/jorge-exchange-53634",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "war backpack"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53634",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You just swapped 20 silver raid tokens for 1 war backpack."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-136:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6298"
+      ],
+      "failure_reply": [
+        "I need at least 20 silver raid tokens for that."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true
+    },
+    {
+      "key": "oteryn:quest-reward/jorge-exchange-53635",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "bonelord tome"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53635",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You just swapped 20 silver raid tokens for 1 bonelord tome."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-136:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6299"
+      ],
+      "failure_reply": [
+        "I need at least 20 silver raid tokens for that."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true
+    },
+    {
+      "key": "oteryn:quest-reward/jorge-exchange-53636",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "wicked witch"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53636",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You just swapped 20 silver raid tokens for 1 wicked witch."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-136:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6300"
+      ],
+      "failure_reply": [
+        "I need at least 20 silver raid tokens for that."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true
+    },
+    {
+      "key": "oteryn:quest-reward/jorge-exchange-53637",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "tibiapedia"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53637",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You just swapped 20 silver raid tokens for 1 tibiapedia."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-136:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6301"
+      ],
+      "failure_reply": [
+        "I need at least 20 silver raid tokens for that."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true
+    },
+    {
       "key": "oteryn:quest-reward/ruprecht-exchange-10338",
       "quest": "oteryn:quest.present_quest",
       "npc": "oteryn:npc.ruprecht",
@@ -2668,41 +3100,6 @@
       "achievement": null,
       "reply": [
         "Thank you, here is your santa backpack."
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ruprecht.lua:54-129:sha256:6788ae0c3290515135d30609ec56dba504713884822b82312e7dea84055cbb6f"
-      ],
-      "failure_reply": [
-        "You don't have enough Christmas tokens."
-      ],
-      "msg_contains": true,
-      "clear_topic_on_refusal": true
-    },
-    {
-      "key": "oteryn:quest-reward/ruprecht-exchange-174",
-      "quest": "oteryn:quest.present_quest",
-      "npc": "oteryn:npc.ruprecht",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 103,
-      "next_topic": 0,
-      "storage": [],
-      "take": [
-        {
-          "item": "oteryn:item.tibia.i6526",
-          "count": 10
-        }
-      ],
-      "give": {
-        "item": "oteryn:item.tibia.i174",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Thank you, here is your gingerbread recipe."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ruprecht.lua:54-129:sha256:6788ae0c3290515135d30609ec56dba504713884822b82312e7dea84055cbb6f"
@@ -3317,6 +3714,42 @@
       "clear_topic_on_refusal": true
     },
     {
+      "key": "oteryn:quest-reward/ruprecht-exchange-6104",
+      "quest": "oteryn:quest.present_quest",
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 104,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i6526",
+          "count": 25
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i6104",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you, here is your jewel case."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ruprecht.lua:54-129:sha256:6788ae0c3290515135d30609ec56dba504713884822b82312e7dea84055cbb6f",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:1116"
+      ],
+      "failure_reply": [
+        "You don't have enough Christmas tokens."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true
+    },
+    {
       "key": "oteryn:quest-reward/ruprecht-exchange-6500",
       "quest": "oteryn:quest.present_quest",
       "npc": "oteryn:npc.ruprecht",
@@ -3387,6 +3820,42 @@
       "clear_topic_on_refusal": true
     },
     {
+      "key": "oteryn:quest-reward/ruprecht-exchange-6522",
+      "quest": "oteryn:quest.present_quest",
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 103,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i6526",
+          "count": 10
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i6522",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you, here is your gingerbread recipe."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ruprecht.lua:54-129:sha256:6788ae0c3290515135d30609ec56dba504713884822b82312e7dea84055cbb6f",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:1162"
+      ],
+      "failure_reply": [
+        "You don't have enough Christmas tokens."
+      ],
+      "msg_contains": true,
+      "clear_topic_on_refusal": true
+    },
+    {
       "key": "oteryn:quest-reward/ruprecht-exchange-6526",
       "quest": "oteryn:quest.present_quest",
       "npc": "oteryn:npc.ruprecht",
@@ -3446,41 +3915,6 @@
       "achievement": null,
       "reply": [
         "Thank you, here is your santa hat."
-      ],
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ruprecht.lua:54-129:sha256:6788ae0c3290515135d30609ec56dba504713884822b82312e7dea84055cbb6f"
-      ],
-      "failure_reply": [
-        "You don't have enough Christmas tokens."
-      ],
-      "msg_contains": true,
-      "clear_topic_on_refusal": true
-    },
-    {
-      "key": "oteryn:quest-reward/ruprecht-exchange-7527",
-      "quest": "oteryn:quest.present_quest",
-      "npc": "oteryn:npc.ruprecht",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 104,
-      "next_topic": 0,
-      "storage": [],
-      "take": [
-        {
-          "item": "oteryn:item.tibia.i6526",
-          "count": 25
-        }
-      ],
-      "give": {
-        "item": "oteryn:item.tibia.i7527",
-        "count": 1,
-        "contents": []
-      },
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Thank you, here is your jewel case."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ruprecht.lua:54-129:sha256:6788ae0c3290515135d30609ec56dba504713884822b82312e7dea84055cbb6f"

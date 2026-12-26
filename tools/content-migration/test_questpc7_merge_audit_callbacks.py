@@ -1,9 +1,9 @@
 """The historical merge audit must keep the current two-owner callback contract."""
 import copy
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 import questpc7_merge_audit_inventories as audit
 

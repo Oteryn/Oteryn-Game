@@ -107,6 +107,20 @@ fn deathstrike_waits_behind_the_charged_crystals() -> Result<(), CarrierError> {
     assert!(fight.calls().is_empty(), "one step asks once");
     assert!(fight.waits(&calls[0], 202)?);
     assert!(!fight.waits(&calls[0], 100_000)?, "the fight is over");
+    fight.objects.remove(&(door, TELEPORT));
+    assert!(!fight.waits(&calls[0], 202)?, "the door closed again");
+    fight.objects.insert((door, TELEPORT));
+    let mut other = calls[0].clone();
+    other.session = fight.party[1].1;
+    assert!(
+        !fight.waits(&other, 202)?,
+        "another session never stood here"
+    );
+    fight.step(0, tile(33103, 31908, 10))?;
+    assert!(!fight.waits(&calls[0], 202)?, "he left the door");
+    fight.step(0, door)?;
+    assert!(fight.waits(&calls[0], 202)?);
+    assert!(!fight.waits(&calls[0], 100_000)?, "the fight is over");
     let mut other = calls[0].clone();
     other.session = fight.party[1].1;
     assert!(
@@ -138,6 +152,22 @@ fn deathstrike_waits_behind_the_charged_crystals() -> Result<(), CarrierError> {
     let owed = fight.fight.kill_charges(boss, &[], &fight.party[..1]);
     assert_eq!(owed.len(), 1);
     assert_eq!(owed[0].cooldown_s, 72_000);
+    // A full Channel in the room pays in full.
+    let crowd = (0..500_u16)
+        .map(|index| {
+            let [high, low] = index.to_be_bytes();
+            GameSessionId::decode(&[1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, high, low])
+                .map(|session| (fight.party[0].0, session))
+                .map_err(|_| CarrierError::PlanConflict)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let charged: BTreeSet<_> = fight
+        .fight
+        .kill_charges(boss, &[], &crowd)
+        .into_iter()
+        .map(|charge| charge.session)
+        .collect();
+    assert_eq!(charged.len(), crowd.len());
     assert!(fight.tick(282)?);
     assert!(!fight.told("You have one minute to loot the boss and leave the room."));
     assert!(fight.tick(1_799)?, "the half hour goes on");
@@ -469,5 +499,51 @@ fn five_hearts_empower_the_duke() -> Result<(), CarrierError> {
     fight.run(83..=84)?;
     assert_eq!(fight.actors(duke), [boss]);
     assert!(fight.kill(duke, 85));
+    Ok(())
+}
+
+#[test]
+fn a_door_call_that_may_be_paid_stays_until_it_is_answered() -> Result<(), CarrierError> {
+    let creatures = [
+        ("deathstrike", 200_000),
+        ("humongous_fungus", 3_400),
+        ("hideous_fungus", 4_600),
+    ];
+    let player = enter("warzone-deathstrike", &creatures)?.party[0];
+    let call = &DoorCall::after_the_fight(player, "oteryn:boss.deathstrike", 72_000);
+    let registry = Registry::default();
+    registry.queue_door_calls(vec![call.clone()], SECOND);
+    let Some((first, Some(payer))) = registry.lease_door_call(call.session) else {
+        return Err(CarrierError::PlanConflict);
+    };
+    assert!(!first.tried);
+    assert!(
+        matches!(registry.lease_door_call(call.session), Some((_, None))),
+        "one settlement at a time"
+    );
+    assert_eq!(registry.open_debts(), 0, "nothing is paid yet");
+    assert!(registry.try_door_call(call));
+    assert_eq!(registry.open_debts(), 1);
+    assert_eq!(registry.door_callers(), [call.session]);
+    // The turn ends without an answer. The call stays, however late the next turn comes.
+    drop(payer);
+    registry.queue_door_calls(Vec::new(), 900 * SECOND);
+    let Some((again, Some(_payer))) = registry.lease_door_call(call.session) else {
+        return Err(CarrierError::PlanConflict);
+    };
+    assert!(again.tried);
+    registry.refund_door_call(call);
+    assert!(
+        !registry.try_door_call(call),
+        "what goes back is not paid again"
+    );
+    registry.close_door_call(call);
+    assert_eq!(registry.open_debts(), 0);
+    assert!(registry.lease_door_call(call.session).is_none());
+
+    // A call that never tried to pay ends with its time.
+    registry.queue_door_calls(vec![call.clone()], SECOND);
+    registry.queue_door_calls(Vec::new(), 900 * SECOND);
+    assert!(registry.lease_door_call(call.session).is_none());
     Ok(())
 }

@@ -73,7 +73,7 @@ fn follows(previous: Option<ServerSaveCountdown>, notice: ServerSaveCountdown) -
         })
 }
 
-fn closed_transport(error: &DevClientError) -> bool {
+pub(super) fn closed_transport(error: &DevClientError) -> bool {
     match error {
         DevClientError::Context { source, .. } => closed_transport(source),
         DevClientError::Session(oteryn_dev_client::SessionError::Io(error)) => {

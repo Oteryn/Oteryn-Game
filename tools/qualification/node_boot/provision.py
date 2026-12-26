@@ -20,7 +20,7 @@ CREATURE_KEY = re.compile(r"[A-Za-z0-9:._/-]{1,128}")
 SPAWNED = re.compile(rb"spawned [0-9a-f]{32} [0-9]+\n")
 FORGE_SPAWN = re.compile(
     r"[A-Za-z0-9:._/-]{1,128} -?[0-9]{1,10} -?[0-9]{1,10} -?[0-9]{1,5}"
-    r" (?:influenced [1-5]|fiendish)"
+    r" (?:influenced [1-5]|fiendish|ordinary)"
 )
 
 
@@ -100,7 +100,7 @@ def spawn(socket_path, session, creature_key):
 
 
 def spawn_forge(socket_path, session, arguments):
-    """Place a classified creature at the requested local x, y, floor."""
+    """Place a creature at the requested local x, y, floor; `ordinary` gives it no Forge class."""
     if not FORGE_SPAWN.fullmatch(arguments):
         raise ValueError("invalid qualification Forge spawn request")
     _, x, y, floor, *_ = arguments.split(" ")
@@ -173,7 +173,7 @@ if __name__ == "__main__":
     group.add_argument("--profile", type=profile_value)
     group.add_argument("--items", metavar="ID:COUNT[,ID:COUNT...]")
     group.add_argument("--spawn", metavar="CREATURE_KEY")
-    group.add_argument("--spawn-forge", metavar='"KEY X Y FLOOR {influenced STACKS|fiendish}"')
+    group.add_argument("--spawn-forge", metavar='"KEY X Y FLOOR {influenced STACKS|fiendish|ordinary}"')
     group.add_argument("--taming-draw", type=int, metavar="COMMAND_ID")
     group.add_argument("--inspect-damage", metavar="TARGET")
     group.add_argument("--inspect-forge", action="store_true")

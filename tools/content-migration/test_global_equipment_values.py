@@ -3,6 +3,7 @@
 import json
 import unittest
 
+import equipped_combat_forge_profiles as combat
 import item_detail_source_facts as details
 import ranged_item_profiles as ranged
 from import_cyclopedia_global import item_id, load_capture
@@ -41,3 +42,14 @@ class GlobalEquipmentValues(unittest.TestCase):
             if item_id(row["item"]) in details.GLOBAL_WEAPON_RANGES
         }
         self.assertEqual(actual, details.GLOBAL_WEAPON_RANGES)
+
+    def test_combat_overlay_preserves_global_weapon_ranges(self):
+        capture = load_capture(ranged.ROOT)
+        facts = combat.load_facts(ranged.ROOT)["combat"]
+        for fact in facts:
+            if fact["id"] in details.GLOBAL_WEAPON_RANGES:
+                with self.subTest(item=fact["id"]):
+                    self.assertEqual(
+                        combat.global_combat(fact, capture)["range"],
+                        details.GLOBAL_WEAPON_RANGES[fact["id"]],
+                    )

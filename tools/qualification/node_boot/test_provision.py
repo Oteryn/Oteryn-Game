@@ -155,6 +155,42 @@ class SpawnTests(unittest.TestCase):
                 PROVISION.spawn("/nonexistent.sock", session, key)
 
 
+class ForgeSpawnTests(unittest.TestCase):
+    PLACE = "oteryn:creature.rat 1 2 -7"
+    REPLY = b"spawned 0123456789abcdef0123456789abcdef 7\n"
+
+    def test_each_classification_is_sent_with_its_exact_tile(self):
+        for classification in ("influenced 1", "influenced 5", "fiendish", "ordinary"):
+            with self.subTest(classification), patch.object(
+                PROVISION, "_request", return_value=self.REPLY
+            ) as exchange:
+                arguments = f"{self.PLACE} {classification}"
+                self.assertEqual(
+                    PROVISION.spawn_forge("/control.sock", SESSION, arguments),
+                    self.REPLY.decode().rstrip("\n"),
+                )
+                exchange.assert_called_once_with(
+                    "/control.sock", f"spawn-forge {SESSION} {arguments}\n", 128
+                )
+
+    def test_invalid_requests_never_reach_the_socket(self):
+        with patch.object(PROVISION, "_request") as exchange:
+            for arguments in (
+                self.PLACE,
+                *(
+                    f"{self.PLACE} {classification}"
+                    for classification in (
+                        "influenced", "influenced 0", "influenced 6", "fiendish 3",
+                        "ordinary 1", "ordinary\n", "other",
+                    )
+                ),
+                "oteryn:creature.rat 1 2 -32769 ordinary",
+            ):
+                with self.subTest(arguments), self.assertRaises(ValueError):
+                    PROVISION.spawn_forge("/control.sock", SESSION, arguments)
+            exchange.assert_not_called()
+
+
 class DamageInspectionTests(unittest.TestCase):
     TARGET = "0123456789abcdef0123456789abcdef 7"
     CORPSE = "fedcba9876543210fedcba9876543210"

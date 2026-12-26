@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import boss_conditional_item_reference as conditional
+import forgotten_knowledge_reference as forgotten_knowledge
 import fourth_quarter_corpses as fourth_quarter
 import galthen_door_reference as galthen
 import item_tree_index
@@ -332,6 +333,17 @@ def input_helpers(root, *, real_conditional=False):
 
 
 class ItemBootstrapTests(unittest.TestCase):
+    def test_forgotten_knowledge_map_reference_replay(self):
+        rows = []
+        forgotten_knowledge.extend_records(rows)
+        forgotten_knowledge.extend_records(rows)
+        self.assertEqual(rows, [conditional.definition(identity(11108)["key"])])
+        rows[0]["materializable"] = True
+        with self.assertRaisesRegex(
+            ValueError, "Forgotten Knowledge reference changed"
+        ):
+            forgotten_knowledge.extend_records(rows)
+
     def test_exact_native_inventory_policy_materializes_through_item_writer(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -380,9 +392,11 @@ class ItemBootstrapTests(unittest.TestCase):
                 self.assertEqual(converter.cli(["--items-only"]), 0)
                 ranged_call.assert_called_once_with(root)
             index = json.loads((root / "content/items/index.json").read_bytes())
-            expected_identities = [row["identity"] for row in reference["records"]] + [
+            map_appearances = (*galthen.APPEARANCES, 11108)
+            reference_ids = [row["identity"] for row in reference["records"]]
+            expected_identities = reference_ids + [
                 *(identity(number) for number in (35136, 35686, 48109, 49120)),
-                *(identity(appearance) for appearance in galthen.APPEARANCES),
+                *(identity(appearance) for appearance in map_appearances),
                 *(identity(number) for number in (8748, 48340, 48401, 48396)),
             ]
             market = [
@@ -428,11 +442,12 @@ class ItemBootstrapTests(unittest.TestCase):
                 if row["definition"]["materializable"]
             ]
             self.assertEqual(
-                materializable, expected_identities[3:-10] + [identity(8748)] + market
+                materializable, reference_ids[3:] + [identity(8748)] + market
             )
+            start = expected_identities.index(identity(map_appearances[0]))
             for row, appearance in zip(
-                rows[: len(expected_identities)][-6:-4],
-                galthen.APPEARANCES,
+                rows[start : start + len(map_appearances)],
+                map_appearances,
                 strict=True,
             ):
                 self.assertEqual(
