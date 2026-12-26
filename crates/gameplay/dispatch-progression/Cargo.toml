@@ -32,6 +32,7 @@ oteryn-simulation-determinism = { version = "=0.1.0", path = "../../simulation-d
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
+sqlx.workspace = true
 tokio.workspace = true
 
 [lints]

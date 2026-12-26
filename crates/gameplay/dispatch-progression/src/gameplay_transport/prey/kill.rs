@@ -1,17 +1,17 @@
 //! PREY-DIFF: one receipt-fenced measurement descendant of the existing kill queue.
-use super::super::task_board::host::PendingKillSettlement;
 use super::*;
 use crate::combat::{CombatDeathRewardLootError, CommittedCorpseLoot};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::durability::prey::loot_value;
+use crate::gameplay_transport::host::PendingKillSettlement;
 use sha2::{Digest, Sha256};
 
-impl ComposedFreshAdmission<'_, '_, '_> {
+impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
     /// Called while the kill owner still holds its spell lane and Character revision
     /// slot. Every Prey selection drains that queue first, so a delayed receipt
     /// cannot be charged to a successor selection.
-    pub(in crate::gameplay_transport) async fn credit_prey_kill(
+    pub async fn credit_prey_kill(
         &self,
         entry: &PendingKillSettlement,
         loot: Option<&Result<Option<CommittedCorpseLoot>, CombatDeathRewardLootError>>,
@@ -87,7 +87,7 @@ fn kill_occurrence(death: [u8; 16]) -> [u8; 16] {
     occurrence
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     #[test]
     fn prey_kill_measurement_has_stable_separate_receipt_identity() {
