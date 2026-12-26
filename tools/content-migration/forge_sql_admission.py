@@ -9,7 +9,6 @@ projection in its own migration before that policy can mutate durable value.
 import argparse
 import hashlib
 import json
-import re
 from pathlib import Path
 
 from forge_item_profiles import owners
@@ -97,18 +96,8 @@ def policy():
     if len(materials) != 2:
         raise ValueError("FORGE_SQL_MATERIAL_SET")
 
-    text = (ROOT / "crates/gameplay/items/src/forge/prices.rs").read_text()
-    prices = []
-    for kind, values in re.findall(
-        r"^    (row|convergence)\(([\d_, ]+)\),$", text, re.MULTILINE
-    ):
-        values = [int(value.replace("_", "")) for value in values.split(",")]
-        if kind == "row":
-            classification, tier, gold, cores = values
-            prices.append((classification, tier, gold, cores, 0, 0))
-        else:
-            tier, gold, cores, fusion, transfer = values
-            prices.append((4, tier, gold, cores, fusion, transfer))
+    source = json.loads((ROOT / "content/items/forge-prices.json").read_text())
+    prices = [tuple(row) for row in source["prices"]]
     if len(prices) != 16 or len({row[:2] for row in prices}) != 16:
         raise ValueError("FORGE_SQL_PRICE_SET")
     return profiles, prices, materials
