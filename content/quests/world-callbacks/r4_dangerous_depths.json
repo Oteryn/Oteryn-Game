@@ -1,0 +1,856 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/warzone-iv-enter",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33827,
+          "y": 32172,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33827,
+            "y": 32172,
+            "floor": -14
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33534,
+        "y": 32184,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_iv",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_warzone_entrance.lua:1-64",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:295-302",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/timer_warzone_iv",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 28800
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "success_message": "Entering the warzone (you can enter freely for 8 hours from now).",
+      "failure_message": "You cannot enter this warzone. The enemy still pumps lava into this area. Find a way to stop the pumps!"
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/warzone-iv-return",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33827,
+          "y": 32172,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33827,
+            "y": 32172,
+            "floor": -14
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33534,
+        "y": 32184,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_iv",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_warzone_entrance.lua:1-64",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:295-302",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/timer_warzone_iv",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 28800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "success_message": "Entering the warzone.",
+      "failure_message": "You cannot enter this warzone. The enemy still pumps lava into this area. Find a way to stop the pumps!"
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/warzone-v-enter",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33777,
+          "y": 32192,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33777,
+            "y": 32192,
+            "floor": -14
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33208,
+        "y": 32119,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_v",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_warzone_entrance.lua:1-64",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:295-302",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/timer_warzone_v",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 28800
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "success_message": "Entering the warzone (you can enter freely for 8 hours from now).",
+      "failure_message": "You cannot enter this warzone.The enemy still pumps lava into this area. Find a way to stop the pumps!"
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/warzone-v-return",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33777,
+          "y": 32192,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33777,
+            "y": 32192,
+            "floor": -14
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33208,
+        "y": 32119,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_v",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_warzone_entrance.lua:1-64",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:295-302",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/timer_warzone_v",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 28800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "success_message": "Entering the warzone.",
+      "failure_message": "You cannot enter this warzone.The enemy still pumps lava into this area. Find a way to stop the pumps!"
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/warzone-vi-enter",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33829,
+          "y": 32128,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33829,
+            "y": 32128,
+            "floor": -14
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33367,
+        "y": 32307,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_vi",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_warzone_entrance.lua:1-64",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:295-302",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/timer_warzone_vi",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 28800
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "success_message": "Entering the warzone (you can enter freely for 8 hours from now).",
+      "failure_message": "You cannot enter this warzone. The enemy still pumps lava into this area. Find a way to stop the pumps!"
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/warzone-vi-return",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33829,
+          "y": 32128,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33829,
+            "y": 32128,
+            "floor": -14
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33367,
+        "y": 32307,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_vi",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_warzone_entrance.lua:1-64",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:295-302",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/timer_warzone_vi",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 28800
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "success_message": "Entering the warzone.",
+      "failure_message": "You cannot enter this warzone. The enemy still pumps lava into this area. Find a way to stop the pumps!"
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/pump-vi-34033-32000",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 34033,
+          "y": 32000,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 34033,
+            "y": 32000,
+            "floor": -14
+          },
+          "appearance": 27500,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_vi",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3552-3559",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "transform": 27502,
+        "reset_after_ms": 600000,
+        "reset_to": 30735,
+        "player_speech": "With the pump destroyed, the lava stream has been stopped. Zone VI is acessible now!"
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/pump-vi-33982-31982",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33982,
+          "y": 31982,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33982,
+            "y": 31982,
+            "floor": -14
+          },
+          "appearance": 27500,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_vi",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3552-3559",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "transform": 27502,
+        "reset_after_ms": 600000,
+        "reset_to": 30735,
+        "player_speech": "With the pump destroyed, the lava stream has been stopped. Zone VI is acessible now!"
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/pump-vi-34002-31986",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 34002,
+          "y": 31986,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 34002,
+            "y": 31986,
+            "floor": -14
+          },
+          "appearance": 27500,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_vi",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3552-3559",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "transform": 27502,
+        "reset_after_ms": 600000,
+        "reset_to": 30735,
+        "player_speech": "With the pump destroyed, the lava stream has been stopped. Zone VI is acessible now!"
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/pump-iv-33993-32264",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33993,
+          "y": 32264,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33993,
+            "y": 32264,
+            "floor": -14
+          },
+          "appearance": 27500,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_iv",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3560-3567",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "transform": 27502,
+        "reset_after_ms": 600000,
+        "reset_to": 30735,
+        "player_speech": "With the pump destroyed, the lava stream has been stopped. Zone IV is acessible now!"
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/pump-iv-33947-32258",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33947,
+          "y": 32258,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33947,
+            "y": 32258,
+            "floor": -14
+          },
+          "appearance": 27500,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_iv",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3560-3567",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "transform": 27502,
+        "reset_after_ms": 600000,
+        "reset_to": 30735,
+        "player_speech": "With the pump destroyed, the lava stream has been stopped. Zone IV is acessible now!"
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/pump-iv-34027-32245",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 34027,
+          "y": 32245,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 34027,
+            "y": 32245,
+            "floor": -14
+          },
+          "appearance": 27500,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_iv",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3560-3567",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "transform": 27502,
+        "reset_after_ms": 600000,
+        "reset_to": 30735,
+        "player_speech": "With the pump destroyed, the lava stream has been stopped. Zone IV is acessible now!"
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/pump-v-33927-32338",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33927,
+          "y": 32338,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33927,
+            "y": 32338,
+            "floor": -14
+          },
+          "appearance": 27500,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_v",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3568-3575",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "transform": 27502,
+        "reset_after_ms": 600000,
+        "reset_to": 30735,
+        "player_speech": "With the pump destroyed, the lava stream has been stopped. Zone V is acessible now!"
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/pump-v-33898-32338",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33898,
+          "y": 32338,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33898,
+            "y": 32338,
+            "floor": -14
+          },
+          "appearance": 27500,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_v",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3568-3575",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "transform": 27502,
+        "reset_after_ms": 600000,
+        "reset_to": 30735,
+        "player_speech": "With the pump destroyed, the lava stream has been stopped. Zone V is acessible now!"
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/pump-v-33958-32338",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33958,
+          "y": 32338,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33958,
+            "y": 32338,
+            "floor": -14
+          },
+          "appearance": 27500,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/access/lava_pump_warzone_v",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:1-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3568-3575",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "transform": 27502,
+        "reset_after_ms": 600000,
+        "reset_to": 30735,
+        "player_speech": "With the pump destroyed, the lava stream has been stopped. Zone V is acessible now!"
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/gnomish-chest",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33841,
+          "y": 32124,
+          "floor": -14
+        },
+        "native": {
+          "position": {
+            "x": 33841,
+            "y": 32124,
+            "floor": -14
+          },
+          "appearance": 2472,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/scouts/gnomish_chest",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/actions_gnomish_chest.lua:1-15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:5104-5107"
+      ],
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i27498",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found gnomish pesticides.",
+      "failure_message": "It is empty."
+    }
+  ]
+}

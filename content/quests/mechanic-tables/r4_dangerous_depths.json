@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/dangerous-depths/lava",
+      "appearance": 22675,
+      "harm": {
+        "element": "fire",
+        "minimum": 500,
+        "maximum": 500,
+        "effect": 16
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_lava_damage.lua:1-12",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
+    }
+  ]
+}
