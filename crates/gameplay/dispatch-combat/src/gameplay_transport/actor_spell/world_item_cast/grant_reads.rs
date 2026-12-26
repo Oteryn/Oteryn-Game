@@ -1,20 +1,26 @@
 //! Where a cast that makes items finds the tile of its caster and the carried stacks: the rows
 //! of its transaction, or the copies that the Channel keeps in memory.
-use super::*;
+use crate::content::QualifiedNativeEntryRoom;
 use crate::durability::item_mint::GroundPlacement;
 use crate::durability::item_use::ItemUseInventory;
 use crate::durability::monster_turn_facts::MonsterTurnFacts;
 use crate::durability::native_world_read::PreparedProjectileMap;
+use crate::durability::spell_item_transaction as items;
+use crate::durability::spell_items_abi::{
+    DurableInventoryConsumption, DurableInventoryGrantReservation, QualifiedItemDefinition,
+};
+use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::MovementLocalPosition;
 use crate::world_runtime::LocalObjectRuntime;
+use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
 use sqlx::{Postgres, Transaction};
 
-pub(super) enum GrantReads<'a, 'c> {
+pub enum GrantReads<'a, 'c> {
     Stored(&'a mut Transaction<'c, Postgres>),
     Kept(Box<KeptGrant<'a>>),
 }
 
-pub(super) struct KeptGrant<'a> {
+pub struct KeptGrant<'a> {
     facts: &'a MonsterTurnFacts,
     map: PreparedProjectileMap,
     carried: &'a ItemUseInventory,
@@ -24,7 +30,7 @@ pub(super) struct KeptGrant<'a> {
 }
 
 impl<'a> GrantReads<'a, '_> {
-    pub(super) fn kept(
+    pub fn kept(
         (facts, map): (&'a MonsterTurnFacts, PreparedProjectileMap),
         carried: &'a ItemUseInventory,
         reserved: Vec<[u8; 16]>,
@@ -40,12 +46,12 @@ impl<'a> GrantReads<'a, '_> {
 
     /// Whether what does not fit may fall on the tile of the caster. Memory leaves such a cast to
     /// its transaction.
-    pub(super) const fn reaches_the_ground(&self) -> bool {
+    pub const fn reaches_the_ground(&self) -> bool {
         matches!(self, Self::Stored(_))
     }
 
     /// What was planned from the carried copy.
-    pub(super) fn into_grant(self) -> Option<items::CarriedGrant> {
+    pub fn into_grant(self) -> Option<items::CarriedGrant> {
         match self {
             Self::Stored(_) => None,
             Self::Kept(kept) => kept.grant,
@@ -53,7 +59,7 @@ impl<'a> GrantReads<'a, '_> {
     }
 
     /// Whether the caster stands in a protection zone. Refused where no ground is.
-    pub(super) async fn in_protection_zone(
+    pub async fn in_protection_zone(
         &mut self,
         authority: &items::SpellItemAuthority,
         room: &QualifiedNativeEntryRoom,
@@ -88,7 +94,7 @@ impl<'a> GrantReads<'a, '_> {
     }
 
     /// Before the first item of the cast.
-    pub(super) fn open(
+    pub fn open(
         &mut self,
         backpack: &QualifiedItemDefinition,
         placement: &GroundPlacement,
@@ -102,7 +108,7 @@ impl<'a> GrantReads<'a, '_> {
     }
 
     /// One unit of the reagent.
-    pub(super) async fn reagent(
+    pub async fn reagent(
         &mut self,
         authority: &items::SpellItemAuthority,
         reagent: &QualifiedItemDefinition,
@@ -127,7 +133,7 @@ impl<'a> GrantReads<'a, '_> {
     }
 
     /// The stacks that take a part of the made items, and how many are left to make.
-    pub(super) async fn merges(
+    pub async fn merges(
         &mut self,
         authority: &items::SpellItemAuthority,
         definition: &QualifiedItemDefinition,
@@ -150,7 +156,7 @@ impl<'a> GrantReads<'a, '_> {
     }
 
     /// A new item. The writer of a stored cast finds its place itself.
-    pub(super) fn mint(
+    pub fn mint(
         &mut self,
         item: [u8; 16],
         definition: &QualifiedItemDefinition,

@@ -19,8 +19,8 @@
 //! route and chase re-paths at its next 1,000 ms check. `STAND` never moves the player. `secure`
 //! has no creature-target effect; its PvP refusal waits for player targets (PVP-RT-1).
 
-mod activity_transfer;
 pub(super) use activity_transfer::PreparedActivityAttackStates;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::activity_transfer;
 
 pub(super) mod charm_combat;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::creature_blow;
@@ -31,15 +31,13 @@ pub(in crate::gameplay_transport) use drain::CLEAR_RANGED_TARGET_AFTER_PAYMENT;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::entries;
 pub(super) mod equipped_offence;
 pub(super) use equipped_offence::HitModifiers;
-#[path = "attack/house_transfer.rs"]
-mod house_transfer;
-pub(super) mod momentum;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::momentum;
 mod monk_shrines;
 mod perfect_shot;
 pub(super) mod player_block;
 pub(super) use player_block::PvpBlock;
 pub(in crate::gameplay_transport) mod ranged;
-mod shared_experience;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::shared_experience;
 pub(super) mod skill_training;
 mod swing_inputs;
 

@@ -1,7 +1,7 @@
 //! Vocationless admission uses the same accepted maxima and owned build as every class.
 use super::*;
 
-pub(super) fn load(
+pub fn load(
     build: &DurableBuildState,
     progression: Option<&CharacterProgressionState>,
     character_revision: CharacterRevision,
@@ -16,7 +16,7 @@ pub(super) fn load(
     }
 }
 
-pub(super) fn facts(build: &DurableBuildState, level: u32) -> Option<CharacterCastFacts> {
+pub fn facts(build: &DurableBuildState, level: u32) -> Option<CharacterCastFacts> {
     let (max_health, max_mana, max_soul) = maxima(NO_VOCATION, level)?;
     Some(CharacterCastFacts {
         vocation: Vocation::None,

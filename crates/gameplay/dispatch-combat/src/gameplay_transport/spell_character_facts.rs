@@ -47,7 +47,7 @@ pub async fn load_character_cast_facts(
         })
 }
 
-pub(super) fn cast_facts(character_id: CharacterId, inputs: &CharacterCastInputs) -> CastFactsLoad {
+pub fn cast_facts(character_id: CharacterId, inputs: &CharacterCastInputs) -> CastFactsLoad {
     facts_from_owned_state(
         character_id,
         &inputs.before,
@@ -123,7 +123,7 @@ fn maxima(vocation: &str, level: u32) -> Option<(u32, u32, u32)> {
 }
 
 /// The stored key of a vocation.
-pub(super) const fn vocation_key(vocation: Vocation) -> &'static str {
+pub const fn vocation_key(vocation: Vocation) -> &'static str {
     match vocation {
         Vocation::None => NO_VOCATION,
         Vocation::Druid => "druid",
@@ -139,12 +139,12 @@ pub(super) const fn vocation_key(vocation: Vocation) -> &'static str {
     }
 }
 
-pub(super) fn level_maxima(vocation: Vocation, level: u32) -> Option<(u32, u32)> {
+pub fn level_maxima(vocation: Vocation, level: u32) -> Option<(u32, u32)> {
     let (health, mana, _) = maxima(vocation_key(vocation), level)?;
     Some((health, mana))
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
     mod vocationless_vitals_tests;
@@ -340,4 +340,4 @@ mod tests {
     }
 }
 
-mod vocationless_vitals;
+pub mod vocationless_vitals;

@@ -1,8 +1,8 @@
-use super::SwingWeapon;
 use crate::content::ProjectV2RangedElement;
+use oteryn_gameplay_combat_rules::resolution::SwingWeapon;
 
 /// Crystal 201189f8 weapons.cpp:348-370 applies cleave to each truncated weapon component.
-pub(super) fn split(
+pub fn split(
     weapon: SwingWeapon,
     damage: i64,
     cleave_bps: Option<u64>,
@@ -17,7 +17,7 @@ pub(super) fn split(
     Some((scale(physical), scale(secondary), element))
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use oteryn_gameplay_combat_rules::resolution::MeleeSkill;
