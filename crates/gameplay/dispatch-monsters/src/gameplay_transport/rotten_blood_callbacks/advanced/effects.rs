@@ -85,7 +85,7 @@ pub(super) async fn drain_through(
                         .source_creature_is_registered(boss)
                         .map_err(|_| ())?
                 {
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "test-support"))]
                     let before = states
                         .get(runtime, actor, session)
                         .ok_or(())?
@@ -101,7 +101,7 @@ pub(super) async fn drain_through(
                             crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now),
                         )
                         .ok_or(())?;
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "test-support"))]
                     {
                         let commits = &mut states.rotten_blood_callbacks.advanced.commits;
                         if commits.len() >= 64 {
@@ -114,7 +114,7 @@ pub(super) async fn drain_through(
                             amount,
                         });
                     }
-                    #[cfg(not(test))]
+                    #[cfg(not(any(test, feature = "test-support")))]
                     let _ = hit;
                 }
             }

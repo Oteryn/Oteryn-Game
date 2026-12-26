@@ -6,7 +6,7 @@ use crate::creature_damage_spell::native_event::{
 use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_encounters::bosses::rotten_blood::{RoomTarget, mushroom_think as rule};
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::mushroom::{
+use crate::gameplay_transport::host::rotten_blood_callbacks::mushroom::{
     Hit, PreparedExplosion, Tracked,
 };
 
@@ -24,7 +24,7 @@ fn cue(
         runtime,
         stamp,
         actor,
-        crate::gameplay_transport::soul_war_scene::wire_position(at)?,
+        crate::gameplay_transport::host::wire_position(at)?,
         effect,
     )
 }
@@ -68,7 +68,7 @@ fn remove(
 pub(super) async fn drive_one_due(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
-    attack: &mut super::super::attack::ChannelAttackStates,
+    attack: &mut ChannelAttackStates,
     room: &QualifiedNativeEntryRoom,
     native: &NativeGameplayState,
     map: &mut CurrentMonsterMap<'_, '_>,
@@ -107,7 +107,7 @@ pub(super) async fn drive_one_due(
 pub(super) async fn drive(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
-    attack: &mut super::super::attack::ChannelAttackStates,
+    attack: &mut ChannelAttackStates,
     room: &QualifiedNativeEntryRoom,
     native: &NativeGameplayState,
     map: &mut CurrentMonsterMap<'_, '_>,
@@ -131,8 +131,12 @@ pub(super) async fn drive(
         drive_fuse(runtime, states, attack, room, native, map, actor, now).await?;
     }
     for occurrence in occurrences {
-        if super::super::soul_war_callbacks::source_actor(runtime, native, occurrence.actor)
-            .as_deref()
+        if crate::gameplay_transport::host::soul_war::source_actor(
+            runtime,
+            native,
+            occurrence.actor,
+        )
+        .as_deref()
             != Some(rule::MUSHROOM_KEY)
             || !runtime.contains_live_creature(occurrence.actor)
         {
@@ -190,7 +194,7 @@ pub(super) async fn drive(
                 }
             } else if runtime.contains_live_creature(*actor)
                 && let Some(key) =
-                    super::super::soul_war_callbacks::source_actor(runtime, native, *actor)
+                    crate::gameplay_transport::host::soul_war::source_actor(runtime, native, *actor)
             {
                 monsters.push((key, pos(at)));
             }
@@ -250,7 +254,7 @@ pub(super) async fn drive(
 async fn drive_fuse(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
-    attack: &mut super::super::attack::ChannelAttackStates,
+    attack: &mut ChannelAttackStates,
     room: &QualifiedNativeEntryRoom,
     native: &NativeGameplayState,
     map: &mut CurrentMonsterMap<'_, '_>,
@@ -311,7 +315,7 @@ async fn drive_fuse(
 async fn prepare_explosion(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
-    attack: &mut super::super::attack::ChannelAttackStates,
+    attack: &mut ChannelAttackStates,
     room: &QualifiedNativeEntryRoom,
     native: &NativeGameplayState,
     map: &mut CurrentMonsterMap<'_, '_>,
@@ -540,7 +544,7 @@ async fn prepare_explosion(
 fn finish_explosion(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
-    attack: &mut super::super::attack::ChannelAttackStates,
+    attack: &mut ChannelAttackStates,
     room: &QualifiedNativeEntryRoom,
     native: &NativeGameplayState,
     source: &MushroomThinkSource,
@@ -577,7 +581,7 @@ fn finish_explosion(
                     .commit_retained(runtime, states, semantic)
                     .map_err(|_| ())?;
                 if let Some(hit) = receipt {
-                    crate::gameplay_transport::monster_profile_cycle::physical_spell::record_native_player_hit(
+                    crate::gameplay_transport::host::record_native_player_hit(
                         runtime,
                         states,
                         attack,
@@ -588,7 +592,7 @@ fn finish_explosion(
                     );
                 }
                 pending.cursor += 1;
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 if receipt.is_some()
                     && states
                         .rotten_blood_callbacks
