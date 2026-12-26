@@ -15,8 +15,12 @@ pub struct RashidDestination {
     pub placement: NpcPlacement,
 }
 
-const fn destination(index: usize) -> RashidDestination {
+const fn weekday_destination(index: usize) -> RashidDestination {
     let (city, x, y, z) = oteryn_gameplay_content::content::npc_catalogue::weekday::RASHID[index];
+    destination(city, x, y, z)
+}
+
+const fn destination(city: &'static str, x: u16, y: u16, z: i8) -> RashidDestination {
     RashidDestination {
         city,
         placement: NpcPlacement {
@@ -30,13 +34,13 @@ const fn destination(index: usize) -> RashidDestination {
 
 /// The authored placements in Monday-through-Sunday order.
 pub const RASHID_DESTINATIONS: [RashidDestination; 7] = [
-    destination(0),
-    destination(1),
-    destination(2),
-    destination(3),
-    destination(4),
-    destination(5),
-    destination(6),
+    weekday_destination(0),
+    weekday_destination(1),
+    weekday_destination(2),
+    weekday_destination(3),
+    weekday_destination(4),
+    weekday_destination(5),
+    weekday_destination(6),
 ];
 
 /// Monday-zero weekday of the most recent 10:00 CET/CEST Server Save, the start of a Tibia day.
