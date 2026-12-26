@@ -1,19 +1,19 @@
 //! Uzgod trades one draconian steel and one obsidian lance for a knife every twenty hours.
+use super::EXCHANGES;
 use super::*;
 
-pub(super) const NPC: &str = "oteryn:npc.uzgod";
 
 pub(super) fn steel() -> &'static TypedDefinitionRef {
     static VALUE: std::sync::OnceLock<TypedDefinitionRef> = std::sync::OnceLock::new();
-    VALUE.get_or_init(|| definition("oteryn:item.tibia.i5889"))
+    VALUE.get_or_init(|| definition(EXCHANGES.steel))
 }
 pub(super) fn lance() -> &'static TypedDefinitionRef {
     static VALUE: std::sync::OnceLock<TypedDefinitionRef> = std::sync::OnceLock::new();
-    VALUE.get_or_init(|| definition("oteryn:item.tibia.i3313"))
+    VALUE.get_or_init(|| definition(EXCHANGES.lance))
 }
 pub(super) fn knife() -> &'static TypedDefinitionRef {
     static VALUE: std::sync::OnceLock<TypedDefinitionRef> = std::sync::OnceLock::new();
-    VALUE.get_or_init(|| definition("oteryn:item.tibia.i5908"))
+    VALUE.get_or_init(|| definition(EXCHANGES.knife))
 }
 fn definition(key: &str) -> TypedDefinitionRef {
     TypedDefinitionRef {
@@ -25,7 +25,7 @@ fn definition(key: &str) -> TypedDefinitionRef {
 
 pub(super) fn validate(request: &NpcTradeRequest, sell_all: bool) -> Result<()> {
     if sell_all
-        || request.cause.npc_key != NPC
+        || request.cause.npc_key != EXCHANGES.uzgod
         || request.cause.catalogue_revision == 0
         || request.cause.offer_index != 0
         || request.quantity != 1
@@ -48,7 +48,7 @@ pub(super) async fn ready(
         "SELECT EXISTS(SELECT 1 FROM game_npc_trades WHERE character_id=encode($1,'hex')::uuid AND side=3 AND npc_key=$2 AND committed_at>floor(extract(epoch FROM statement_timestamp())*1000)::bigint-72000000)",
     )
     .bind(character.as_bytes().as_slice())
-    .bind(NPC)
+    .bind(EXCHANGES.uzgod)
     .fetch_one(&mut ***tx)
     .await?;
     Ok(!cooling)

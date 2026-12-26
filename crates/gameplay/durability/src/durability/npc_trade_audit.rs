@@ -20,6 +20,7 @@
 //! 4 / 9, SELL_ALL 23 / 66); every bound is checked before encode allocation and oversize input is
 //! rejected, never truncated.
 
+use crate::durability::npc_trade::EXCHANGES;
 use super::item_mint_audit::{
     self as mint, AuditError, EventEnvelopeV1, ITEM_LIFECYCLE_LIVE, OneItemOperationV1,
     OneItemStateV1, OneItemTransactionV1, OneItemTypedDefinitionRevisionV1, TransactionEventRefV1,
@@ -506,16 +507,16 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
     }
     let side = cause.side;
     if side == SIDE_EXCHANGE {
-        if cause.npc_key == "oteryn:npc.uzgod" {
+        if cause.npc_key == EXCHANGES.uzgod {
             obsidian_knife::check(value)?;
         } else if cause.npc_key == super::npc_trade::sinatuki_exchange::NPC {
             super::npc_trade::sinatuki_exchange::audit(value)?;
-        } else if cause.npc_key == "oteryn:npc.seymour" {
+        } else if cause.npc_key == EXCHANGES.seymour {
             pick_exchange::check_recipe(
                 value,
-                "oteryn:npc.seymour",
-                "oteryn:item.tibia.i2856",
-                "oteryn:item.tibia.i3374",
+                EXCHANGES.seymour,
+                EXCHANGES.present,
+                EXCHANGES.present_reward,
             )?;
         } else {
             pick_exchange::check(value)?;

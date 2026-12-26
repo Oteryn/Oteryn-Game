@@ -1,9 +1,9 @@
 //! Crystal 201189f8, data-global/npc/sinatuki.lua:54-75.
+use super::EXCHANGES;
 use super::*;
 
 pub const NPC: &str = "oteryn:npc.sinatuki";
 pub const SHARD: &str = "oteryn:item.tibia.i7290";
-const FISH: [&str; 2] = ["oteryn:item.tibia.i7158", "oteryn:item.tibia.i7159"];
 pub const REWARD: u32 = 5;
 // The fixed NPC exchange contract allows three input burn lines.
 const MAX_INPUT_STACKS: usize = 3;
@@ -49,7 +49,7 @@ pub(super) fn plan(
     entries: &[Entry],
 ) -> Result<(Plan, TypedDefinitionRef, u32)> {
     // The donor tries rainbow trout first, including its 99-fish fallback.
-    let (fish, count, stacks) = FISH
+    let (fish, count, stacks) = EXCHANGES.fish
         .into_iter()
         .map(definition)
         .find_map(|fish| {
@@ -63,7 +63,7 @@ pub(super) fn plan(
                 .iter()
                 .map(|entry| entry.quantity.min(100))
                 .sum();
-            (available >= 99).then_some((fish, available.min(100), stacks))
+            (available >= EXCHANGES.min_fish).then_some((fish, available.min(EXCHANGES.max_fish), stacks))
         })
         .ok_or(NpcTradeError::ItemNotFound)?;
     let mut remaining = count;
@@ -166,7 +166,7 @@ pub(in crate::durability) fn audit(
     for line in burns {
         let before = line.before.as_ref().ok_or(AuditError::InvalidInput)?;
         let after = line.after.as_ref().ok_or(AuditError::InvalidInput)?;
-        let key = FISH
+        let key = EXCHANGES.fish
             .into_iter()
             .find(|key| matches(before, key))
             .ok_or(AuditError::InvalidInput)?;
@@ -195,7 +195,7 @@ pub(in crate::durability) fn audit(
         || value.fluid_subtype.is_some()
         || value.full_charges.is_some()
         || burns.len() > MAX_INPUT_STACKS
-        || !matches!(count, 99 | 100)
+        || ![EXCHANGES.min_fish, EXCHANGES.max_fish].contains(&count)
         || give.kind != LINE_ITEM_MINT
         || output.quantity != REWARD
         || !matches(output, SHARD)

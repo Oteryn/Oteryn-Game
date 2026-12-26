@@ -1,15 +1,15 @@
 //! Seymour's present box exchange, CRAFT-1 C8 on the existing NPC trade writer.
 //! TIBIAWIKI_STRUCTURED: Present Quest/Spoiler transcript; captured items.xml
 //! lines 5953 and 9797 join the present and legion helmet identities.
+use super::EXCHANGES;
 use super::*;
 
-pub(super) const NPC: &str = "oteryn:npc.seymour";
 
 pub(super) fn input() -> &'static TypedDefinitionRef {
     static VALUE: std::sync::OnceLock<TypedDefinitionRef> = std::sync::OnceLock::new();
     VALUE.get_or_init(|| TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i2856".into(),
+        production_key: EXCHANGES.present.into(),
         revision_ref: "definition-r1".into(),
     })
 }
@@ -18,14 +18,14 @@ pub(super) fn output() -> &'static TypedDefinitionRef {
     static VALUE: std::sync::OnceLock<TypedDefinitionRef> = std::sync::OnceLock::new();
     VALUE.get_or_init(|| TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i3374".into(),
+        production_key: EXCHANGES.present_reward.into(),
         revision_ref: "definition-r1".into(),
     })
 }
 
 pub(super) fn validate(request: &NpcTradeRequest, sell_all: bool) -> Result<()> {
     if sell_all
-        || request.cause.npc_key != NPC
+        || request.cause.npc_key != EXCHANGES.seymour
         || request.cause.catalogue_revision == 0
         || request.cause.offer_index != 0
         || request.quantity != 1
