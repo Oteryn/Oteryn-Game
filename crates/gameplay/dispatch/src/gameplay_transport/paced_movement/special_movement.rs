@@ -7,41 +7,23 @@
 #[allow(unused_imports)]
 use crate::content::ReferenceResistanceKind;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
+#[cfg(test)]
+#[allow(unused_imports)]
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::gameplay_transport::{
     AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome, CheckoutResult, HolderBusy,
 };
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
-use crate::map::view::{EntryFacts, MapFacts, placement_key};
+#[cfg(test)]
+#[allow(unused_imports)]
+use crate::map::view::MapFacts;
+use crate::map::view::{EntryFacts, placement_key};
 use sha2::{Digest, Sha256};
 
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static SPECIAL_MOVEMENT_POLICY_CHECKOUT: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-}
-
-fn movement_policy_outcome(policy: CheckoutResult<bool>) -> Result<Option<bool>, HolderBusy> {
-    match policy.checkout_outcome() {
-        CheckoutOutcome::Acquired(value) => Ok(Some(value)),
-        CheckoutOutcome::Busy(busy) => Err(busy),
-        CheckoutOutcome::Failed(error) => {
-            crate::gameplay_transport::report_checkout_failure(&error);
-            Ok(None)
-        }
-    }
-}
-
-pub(in crate::gameplay_transport) fn command_movement_policy<T>(
-    policy: Result<Option<T>, HolderBusy>,
-) -> Option<T> {
-    match policy {
-        Ok(policy) => policy,
-        Err(busy) => {
-            crate::gameplay_transport::park_command(busy);
-            None
-        }
-    }
 }
 
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
@@ -436,130 +418,6 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-pub(in crate::gameplay_transport) fn snow_at(
-    map: &BundleMap,
-    position: MovementLocalPosition,
-) -> bool {
-    tile_entries(map, position).is_some_and(|tile| {
-        tile.entries
-            .iter()
-            .any(|(_, entry)| snow_transform(entry.appearance_id, true, false).is_some())
-    })
-}
-
-/// A footprint changes one concrete placement at a concrete step-out. Position
-/// revisions distinguish successive steps without relying on clock resolution.
-pub(in crate::gameplay_transport) struct SnowDeparture {
-    key: u64,
-    before: EntryFacts,
-    after: u16,
-    placement_revision: u64,
-    event: [u8; 16],
-}
-
-impl SnowDeparture {
-    pub(in crate::gameplay_transport) fn event(&self) -> [u8; 16] {
-        self.event
-    }
-
-    pub(in crate::gameplay_transport) fn publish(&self, map: &BundleMap, now: u64) -> bool {
-        map.facts.object_revision(self.key) == self.placement_revision
-            && map
-                .facts
-                .start_movement_decay(self.key, self.before, self.after, now, SNOW_DECAY_US)
-    }
-}
-
-fn snow_footprint_event(
-    actor: [u8; 16],
-    session: GameSessionId,
-    origin_revision: u64,
-    key: u64,
-    placement_revision: u64,
-) -> [u8; 16] {
-    let digest = Sha256::new()
-        .chain_update(b"oteryn:snow-footprint")
-        .chain_update(actor)
-        .chain_update(session.as_bytes())
-        .chain_update(origin_revision.to_be_bytes())
-        .chain_update(key.to_be_bytes())
-        .chain_update(placement_revision.to_be_bytes())
-        .finalize();
-    let mut event = [0; 16];
-    event.copy_from_slice(&digest[..16]);
-    event
-}
-
-pub(in crate::gameplay_transport) fn snow_departures(
-    map: &BundleMap,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    origin: crate::foundation::MovementPositionSnapshot,
-    now: u64,
-) -> Result<Vec<SnowDeparture>, crate::movement::MovementError> {
-    let Some(tile) = tile_entries(map, origin.position()) else {
-        return Ok(Vec::new());
-    };
-    tile.entries
-        .into_iter()
-        .filter_map(|(key, before)| {
-            let after = snow_transform(before.appearance_id, true, false)?;
-            map.facts.movement_item_facts(after)?;
-            let revision = map.facts.object_revision(key);
-            if now.checked_add(SNOW_DECAY_US).is_none()
-                || !map.facts.quest_callback_capacity(key, revision, 2)
-            {
-                return Some(Err(crate::movement::MovementError::NotQualified));
-            }
-            let event = snow_footprint_event(
-                actor.placement_identity(),
-                session,
-                origin.revision(),
-                key,
-                revision,
-            );
-            Some(Ok(SnowDeparture {
-                key,
-                before,
-                after,
-                placement_revision: revision,
-                event,
-            }))
-        })
-        .collect()
-}
-
-pub(in crate::gameplay_transport) fn publish_snow_departures(
-    states: &ChannelSpellStates,
-    map: &BundleMap,
-    now: u64,
-    departures: &[SnowDeparture],
-) {
-    for departure in departures {
-        if departure.publish(map, now) {
-            states.owner_wake.notify_one();
-        } else {
-            crate::gameplay_transport::operator_event("snowbunny_footprint_projection_refused");
-        }
-    }
-}
-
-pub(super) fn swimming_at(map: &BundleMap, position: MovementLocalPosition) -> bool {
-    tile_entries(map, position).is_some_and(|tile| has_swimming_ground(&tile.entries))
-}
-
-pub(in crate::gameplay_transport) fn ghost_swimming_blocked(
-    runtime: &ChannelRuntimeV1,
-    map: &BundleMap,
-    actor: ExactActorRef,
-    destination: MovementLocalPosition,
-) -> bool {
-    runtime
-        .actor_staff_visibility(actor)
-        .is_ok_and(|(ghost, _, _)| ghost)
-        && swimming_at(map, destination)
-}
-
 mod door;
 #[cfg(test)]
 mod tests;
@@ -569,9 +427,9 @@ pub(in crate::gameplay_transport) use door::{
     DepartedDoorway, DoorClose, door_step_out_destination,
 };
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{SNOW_DECAY_US, has_swimming_ground, snow_transform};
+use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::movement_policy_outcome;
 #[cfg(test)]
 #[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{pillow_speech, swimming_definition};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{SWIMMING_LOOK_TYPE, TileEntries, Trap, swimming_selection, tile_entries, trap};
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{tile_position, transform, transform_trap};
+use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{pillow_speech, snow_footprint_event, snow_transform, swimming_definition};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{SWIMMING_LOOK_TYPE, SnowDeparture, TileEntries, Trap, command_movement_policy, ghost_swimming_blocked, publish_snow_departures, snow_at, snow_departures, swimming_selection, tile_entries, trap};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{swimming_at, tile_position, transform, transform_trap};

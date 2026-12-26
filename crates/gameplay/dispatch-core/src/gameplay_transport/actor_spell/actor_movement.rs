@@ -603,3 +603,269 @@ fn baseline_step(
         MovementTurnOutcome::Deferred => Err(MovementError::NotQualified),
     }
 }
+
+/// Read-only forecast using the same destination proof and speed calculation as
+/// the step owner. Special destinations are deliberately left to that owner.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "forecast binds the same independently owned inputs as movement"
+)]
+pub fn prewalk_forecast(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    cells: &NativeEntryMovementCells,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    now_us: u64,
+    equipment_delta: Option<i32>,
+    blocking: &dyn crate::map::floor::CellBlocker,
+) -> [u32; 8] {
+    use CardinalStep::*;
+    let Some(expected) = runtime.read_actor_position(actor).ok() else {
+        return [0; 8];
+    };
+    let forced = runtime.forced_player_step_current(actor, session);
+    // Drunk steering can redirect the next owner turn. The client must wait
+    // for the server's actual translation while either Drunk owner applies.
+    if states.is_dead(actor)
+        || states.has_pending_spell_commit(actor, session)
+        || (!forced
+            && (states.native_drunk_steers(runtime, actor, session, now_us)
+                || states
+                    .drome_step_state(runtime, actor, session)
+                    .is_some_and(|state| drome_drunk(state, now_us))))
+        || (states.get(runtime, actor, session).is_some()
+            && !states.native_condition_movement_allowed(
+                runtime,
+                actor,
+                session,
+                SemanticTimeMicros::from_micros(now_us),
+            ))
+    {
+        return [0; 8];
+    }
+    let source = crate::movement::source_floor_change::is_source_profile(cells);
+    let speed = states.get(runtime, actor, session).map_or_else(
+        || baseline_speed(runtime, actor, session, now_us),
+        |state| {
+            spell_state_speed(
+                runtime,
+                state,
+                actor,
+                session,
+                now_us,
+                equipment_delta,
+                source,
+            )
+        },
+    );
+    let bundle = crate::map::floor::table_of(cells).is_some();
+    [
+        North, East, South, West, NorthEast, SouthEast, SouthWest, NorthWest,
+    ]
+    .map(|direction| {
+        if !forced
+            && states.drome_step_direction(runtime, actor, session, now_us, direction)
+                != Ok(direction)
+        {
+            return 0;
+        }
+        if !runtime.player_step_allowed(actor, session, direction.delta()) {
+            return 0;
+        }
+        let from = expected.position();
+        let (dx, dy) = direction.delta();
+        let Some(x) = from.x.checked_add(dx) else {
+            return 0;
+        };
+        let Some(y) = from.y.checked_add(dy) else {
+            return 0;
+        };
+        let onto = MovementLocalPosition {
+            x,
+            y,
+            floor: from.floor,
+        };
+        if blocking.blocks(cell(onto))
+            || crate::map::floor::is_teleport(cells, cell(onto))
+            || (!bundle && runtime.position_occupied_by_other(actor, onto) != Ok(false))
+        {
+            return 0;
+        }
+        let duration = if bundle {
+            let Ok(proof) = crate::map::floor::prepare_bundle_step(
+                runtime, cells, actor, session, expected, direction, false, blocking,
+            ) else {
+                return 0;
+            };
+            if proof.destination() != onto {
+                return 0;
+            }
+            bundle_duration_onto(proof.ground_speed(cell(onto)), speed, direction)
+        } else if source {
+            let Ok(proof) = crate::movement::source_floor_change::prepare_source_step(
+                runtime, cells, actor, session, expected, direction,
+            ) else {
+                return 0;
+            };
+            if proof.destination() != onto {
+                return 0;
+            }
+            duration_onto(&proof, onto, speed, direction)
+        } else {
+            if cells.index().lookup(cells.scope(), cell(onto))
+                != Ok(crate::content::CollisionClass::Walkable)
+            {
+                return 0;
+            }
+            duration_onto(&EngineeringGroundSpeed, onto, speed, direction)
+        };
+        duration
+            .ok()
+            .and_then(|duration| u32::try_from(duration.as_millis()).ok())
+            .unwrap_or(0)
+    })
+}
+
+/// Prepare a bundle step before a durable movement consequence. The prepared
+/// carrier remains private until the consequence has committed.
+pub struct PreparedBundlePlayerStep<'a> {
+    proof: crate::map::floor::BundleStepProof<'a>,
+    duration: Duration,
+    stairhop: Option<SemanticTimeMicros>,
+    walk: bool,
+}
+
+impl PreparedBundlePlayerStep<'_> {
+    pub fn duration(&self) -> Duration {
+        self.duration
+    }
+
+    pub fn proof(&self) -> &crate::map::floor::BundleStepProof<'_> {
+        &self.proof
+    }
+
+    pub fn stage<'a>(
+        self,
+        runtime: &'a mut ChannelRuntimeV1,
+    ) -> Result<StagedBundlePlayerStep<'a>, MovementError> {
+        let staged = runtime
+            .stage_quest_encounter_with_phase(vec![self.proof], &[], |_, _| Ok(()))
+            .map_err(MovementError::Actor)?;
+        Ok(StagedBundlePlayerStep {
+            staged,
+            duration: self.duration,
+            stairhop: self.stairhop,
+            walk: self.walk,
+        })
+    }
+}
+
+pub struct StagedBundlePlayerStep<'a> {
+    staged: oteryn_gameplay_entities::carrier::encounter_access::StagedQuestEncounter<'a, ()>,
+    duration: Duration,
+    stairhop: Option<SemanticTimeMicros>,
+    walk: bool,
+}
+
+impl<'a> StagedBundlePlayerStep<'a> {
+    pub fn publish(
+        self,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> (
+        &'a mut ChannelRuntimeV1,
+        (MovementPositionSnapshot, Duration),
+    ) {
+        let (runtime, (positions, ())) = self.staged.publish();
+        // The staging call supplied exactly one proof.
+        let snapshot = positions[0];
+        if let Some(until) = self.stairhop
+            && let Some(state) = states.get_mut(runtime, actor, session)
+        {
+            use oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY;
+            state
+                .cooldowns
+                .groups
+                .insert(STAIRHOP_COOLDOWN_KEY.into(), until);
+        }
+        if self.walk {
+            runtime.record_walk(actor, snapshot, self.duration);
+        }
+        (runtime, (snapshot, self.duration))
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "uses the normal step owner's inputs"
+)]
+pub fn prepare_bundle_player_step<'a>(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    cells: &'a NativeEntryMovementCells,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    now_us: u64,
+    direction: CardinalStep,
+    blocking: &'a dyn crate::map::floor::CellBlocker,
+    equipment_delta: Option<i32>,
+    commit_now: &dyn Fn() -> u64,
+) -> Result<PreparedBundlePlayerStep<'a>, MovementError> {
+    if states.has_pending_spell_commit(actor, session) || states.is_dead(actor) {
+        return Err(MovementError::NotQualified);
+    }
+    let direction = if runtime.forced_player_step_current(actor, session) {
+        direction
+    } else {
+        states.drome_step_direction(runtime, actor, session, now_us, direction)?
+    };
+    let expected = runtime
+        .read_actor_position(actor)
+        .map_err(MovementError::Actor)?;
+    if !runtime.player_step_allowed(actor, session, direction.delta()) {
+        return Err(MovementError::NotQualified);
+    }
+    let state = states.get(runtime, actor, session);
+    let speed = match state {
+        Some(state) => spell_state_speed(
+            runtime,
+            state,
+            actor,
+            session,
+            now_us,
+            equipment_delta,
+            false,
+        ),
+        None => baseline_speed(runtime, actor, session, now_us),
+    };
+    let (proof, duration) = prepare_paced_bundle_step(
+        runtime, cells, actor, session, direction, blocking, speed, expected,
+    )?;
+    let from = expected.position();
+    let to = proof.destination();
+    let stairhop = if state.is_some() {
+        movement_exhaust_deadline(
+            runtime,
+            cells,
+            from,
+            to,
+            proof.starts_stairhop(),
+            commit_now,
+        )?
+    } else {
+        None
+    };
+    let (dx, dy) = direction.delta();
+    let walk = to.floor == from.floor
+        && from.x.checked_add(dx) == Some(to.x)
+        && from.y.checked_add(dy) == Some(to.y)
+        && !crate::map::floor::is_teleport(cells, cell(to));
+    Ok(PreparedBundlePlayerStep {
+        proof,
+        duration,
+        stairhop,
+        walk,
+    })
+}
