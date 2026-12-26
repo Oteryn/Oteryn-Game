@@ -1185,9 +1185,9 @@ impl ChannelActorCarrier {
                         now_ms.ok_or(CarrierError::InvalidCommitBinding)?,
                     )? {
                         let heal = if policy.kind() == K::HirintrorHeal {
-                            1000
+                            super::runtime_actor_conditions::ACTOR_CONDITIONS.hirintror_heal
                         } else {
-                            400
+                            super::runtime_actor_conditions::ACTOR_CONDITIONS.white_pale_heal
                         };
                         damage_phase_health = original_health
                             .checked_add(heal)
