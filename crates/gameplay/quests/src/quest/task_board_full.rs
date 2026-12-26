@@ -335,10 +335,10 @@ pub struct TaskBoardEffects {
 #[must_use]
 pub const fn minimum_level(difficulty: u8) -> Option<u32> {
     match difficulty {
-        0 => Some(1), // Beginner has no level requirement above the starting level.
-        1 => Some(30),
-        2 => Some(150),
-        3 => Some(400),
+        0 => Some(super::DATA.levels[0]), // Beginner has no level requirement above the starting level.
+        1 => Some(super::DATA.levels[1]),
+        2 => Some(super::DATA.levels[2]),
+        3 => Some(super::DATA.levels[3]),
         _ => None,
     }
 }
@@ -346,9 +346,9 @@ pub const fn minimum_level(difficulty: u8) -> Option<u32> {
 /// Crystal ioweeklytasks.cpp:989-1029, with exact positive rounding in the middle band.
 pub fn weekly_experience(level: u32, difficulty: u8) -> Result<u64, TaskBoardRefusal> {
     let cap = match difficulty {
-        0 => 200_000,
-        1 => 800_000,
-        2 => 3_000_000,
+        0 => super::DATA.caps[0],
+        1 => super::DATA.caps[1],
+        2 => super::DATA.caps[2],
         3 => u64::MAX,
         _ => return Err(TaskBoardRefusal::InvalidInput),
     };

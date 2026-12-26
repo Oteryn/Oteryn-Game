@@ -36,6 +36,8 @@ crate::quest::const_facts::facts!(include_str!("../../../../../content/quests/ta
     soulseals: Key,
     board_revision: Key,
     tasks: [(Key,i64);5],
+    levels: [u32;4],
+    caps: [u64;3],
 );
 
 #[test]
@@ -43,6 +45,8 @@ fn loads_board_tracks() -> Result<(), serde_json::Error> {
     let source: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../content/quests/task-board-tracks.json"
     ))?;
+    assert_eq!(source["levels"], serde_json::json!(DATA.levels));
+    assert_eq!(source["caps"], serde_json::json!(DATA.caps));
     assert_eq!(source["tasks"], serde_json::json!(DATA.tasks));
     assert!(
         DATA.tasks
