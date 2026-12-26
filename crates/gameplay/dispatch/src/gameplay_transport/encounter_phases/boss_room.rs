@@ -225,7 +225,10 @@ pub(super) struct RoomFight {
     deadline: u64,
     empty_since: Option<u64>,
     won: bool,
-    portal_open: bool,
+    /// The tile of the open portal.
+    portal_open: Option<MovementLocalPosition>,
+    /// Where the creature fell whose death won the fight.
+    won_at: Option<MovementLocalPosition>,
     swapped: Vec<(Position, u16, u16)>,
     placed: BTreeSet<(Position, u16)>,
     sequence: u64,
@@ -296,7 +299,8 @@ impl RoomFight {
             deadline: now_us.saturating_add(u64::from(room.limit_ms) * 1_000),
             empty_since: None,
             won: false,
-            portal_open: false,
+            portal_open: None,
+            won_at: None,
             swapped: Vec::new(),
             placed: BTreeSet::new(),
             sequence: now_us,
@@ -365,6 +369,7 @@ impl RoomFight {
         });
         if done && !self.won {
             self.won = true;
+            self.won_at = Some(at);
             // Nothing planned before the victory still happens; the last death may
             // start its own rules.
             self.due.clear();
@@ -1020,11 +1025,11 @@ impl RoomFight {
                 remove: true,
             });
         }
-        if std::mem::take(&mut self.portal_open)
+        if let Some(at) = self.portal_open.take()
             && let Some(portal) = self.room.current().and_then(|fight| fight.portal)
         {
             self.cues.push(Cue::Item {
-                at: super::opposed_forces::local(portal.at),
+                at,
                 appearance: portal.item,
                 remove: true,
             });
@@ -1144,9 +1149,12 @@ impl RoomFight {
         if !self.won {
             return Ok(());
         }
-        let at = super::opposed_forces::local(portal.at);
-        if !self.portal_open {
-            self.portal_open = true;
+        let at = self
+            .won_at
+            .filter(|_| portal.at_death)
+            .unwrap_or_else(|| super::opposed_forces::local(portal.at));
+        if self.portal_open.is_none() {
+            self.portal_open = Some(at);
             self.cues.push(Cue::Item {
                 at,
                 appearance: portal.item,

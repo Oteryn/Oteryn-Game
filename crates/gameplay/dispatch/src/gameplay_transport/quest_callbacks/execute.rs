@@ -1191,6 +1191,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let p = tile(passage.position);
             if (close || passage_definition.replacement_passable == Some(false))
                 && !tree_reset
+                // Whoever stands there is moved off by `puzzle::publish`.
+                && callback
+                    .effects
+                    .eject_players
+                    .as_ref()
+                    .is_none_or(|eject| !eject.contains(passage.position))
                 && super::super::map_door::doorway_occupied(
                     runtime,
                     actor,
