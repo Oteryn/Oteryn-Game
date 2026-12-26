@@ -3,7 +3,7 @@
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::CheckoutResult;
 use crate::durability::character_equipment::{EquipmentSnapshot, MovementEquipmentSnapshot};
-use crate::durability::character_gameplay_state::CurrentCharacterGameplayFence;
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
@@ -12,7 +12,6 @@ use crate::map::boot::BundleMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::logout::LogoutZones;
 use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::OwnerCopies;
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_admission::QuestSession;
 use oteryn_gameplay_dispatch_core::gameplay_transport::wire_position::WirePositionFrame;
 use oteryn_gameplay_quests::tutorial::TutorialEvent;
 use oteryn_protocol_oteryn::channel_switch::SwitchLock;
@@ -96,7 +95,7 @@ pub trait MovementHost: Sync {
     fn grant_tutorial_kit(
         &self,
         session: GameSessionId,
-        fence: QuestSession,
+        fence: CurrentCharacterGameplayFence,
     ) -> impl Future<Output = ()>;
     fn logout_in_fight(
         &self,

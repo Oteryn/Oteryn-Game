@@ -14,7 +14,7 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
 use oteryn_protocol_oteryn::creature_push::CreaturePushDisposition;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use oteryn_protocol_oteryn::creature_push::CreaturePushIntent;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::sync::Arc;
@@ -425,7 +425,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         use CreaturePushDisposition::{Moved, NotEnoughRoom};
         let (none, bundle_doors, legacy);
         let blocking: &dyn crate::map::floor::CellBlocker = if self
-            .rooms()
+            .rooms
             .gate_source_world()
             .is_some_and(|room| room.source_world().is_some())
         {

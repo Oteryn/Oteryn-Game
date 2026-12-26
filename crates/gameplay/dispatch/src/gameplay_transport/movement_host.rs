@@ -8,13 +8,12 @@ use super::equipment_move::equipment_effects_owner::WornEquipmentSpeed;
 use super::logout::{LogoutReply, LogoutZones};
 use super::owner_copy::OwnerCopies;
 use super::paced_movement::MovementWitness;
-use super::quest_admission::QuestSession;
 use super::wire_position::WirePositionFrame;
 use super::world_spatial::StepDirection;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::CheckoutResult;
 use crate::durability::character_equipment::{EquipmentSnapshot, MovementEquipmentSnapshot};
-use crate::durability::character_gameplay_state::CurrentCharacterGameplayFence;
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
@@ -116,7 +115,7 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::equipment_delta(self, read, source)
     }
 
-    async fn grant_tutorial_kit(&self, session: GameSessionId, fence: QuestSession) {
+    async fn grant_tutorial_kit(&self, session: GameSessionId, fence: CurrentCharacterGameplayFence) {
         ComposedFreshAdmission::grant_tutorial_kit(self, session, fence).await;
     }
 

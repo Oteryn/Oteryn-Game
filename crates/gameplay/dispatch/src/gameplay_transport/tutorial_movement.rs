@@ -2,8 +2,8 @@
 use super::ComposedFreshAdmission;
 use super::connection::StepOutcome;
 use super::paced_movement::MovementWitness;
-use super::quest_admission::QuestSession;
 use super::world_spatial::StepDirection;
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::foundation::{ExactActorRef, GameSessionId};
 use std::time::Duration;
 
@@ -32,7 +32,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    pub(super) async fn grant_tutorial_kit(&self, session: GameSessionId, fence: QuestSession) {
+    pub(super) async fn grant_tutorial_kit(&self, session: GameSessionId, fence: CurrentCharacterGameplayFence) {
         // Ordinary movement released its lane. The kit helper takes that same lane
         // for its equipment mutation; admission retries a temporarily refused grant.
         // A step writes worn items only here, so the command's own drop does not cover it.
