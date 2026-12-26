@@ -129,7 +129,9 @@ pub(super) fn project(
                         item.appearance = artwork_digest.and_then(|catalogue_digest| {
                             Some(wire_details::Artwork {
                                 catalogue_digest,
-                                object_appearance_id: native_item_appearance(native, key, revision)?,
+                                object_appearance_id: native_item_appearance(
+                                    native, key, revision,
+                                )?,
                             })
                         });
                         items.push(item);
