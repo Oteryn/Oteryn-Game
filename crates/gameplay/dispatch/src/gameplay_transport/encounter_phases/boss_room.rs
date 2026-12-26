@@ -82,6 +82,8 @@ struct Member {
     at: MovementLocalPosition,
     health: i64,
     leaves_at: Option<u64>,
+    /// An action of the fight healed it to its full health since the last look.
+    filled: bool,
     /// It came by itself (a summon), so its own master may already hold or free it.
     joined: bool,
 }
@@ -274,6 +276,7 @@ impl RoomFight {
                     at: super::opposed_forces::local(monster.position),
                     health: runtime.companion_snapshot(actor)?.health,
                     leaves_at: None,
+                    filled: false,
                     joined: false,
                 })
             })
@@ -1186,8 +1189,8 @@ impl RoomFight {
                 member.creature = interned(&snapshot.state.policy.definition_key);
                 member.health = snapshot.health;
             }
-            let healed =
-                member.health < snapshot.health && snapshot.health == snapshot.maximum_health;
+            let healed = std::mem::take(&mut member.filled)
+                || member.health < snapshot.health && snapshot.health == snapshot.maximum_health;
             let lost = (member.health - snapshot.health).max(0);
             member.health = snapshot.health;
             self.events.push(Event::Health {
@@ -1818,7 +1821,7 @@ impl RoomFight {
                 for actor in self.actors(creature) {
                     let healed = i64::from(self.roll(*amount));
                     let health = turn.runtime.companion_snapshot(actor)?.health;
-                    self.set_health(turn.runtime, actor, health + healed, turn.now_us)?;
+                    self.heal(turn, actor, health + healed)?;
                 }
             }
             BossAction::Lower { creature, amount } => {
@@ -1834,7 +1837,7 @@ impl RoomFight {
                 };
                 let health = turn.runtime.companion_snapshot(other)?.health;
                 for actor in self.actors(creature) {
-                    self.set_health(turn.runtime, actor, health, turn.now_us)?;
+                    self.heal(turn, actor, health)?;
                 }
             }
             BossAction::Mark { mark, for_ms } => {
@@ -2093,6 +2096,7 @@ impl RoomFight {
             at,
             health: start,
             leaves_at,
+            filled: false,
             joined: false,
         });
         Ok(Arrival::Here)
@@ -2163,7 +2167,7 @@ impl RoomFight {
                 continue;
             };
             let healed = health + i64::from(self.roll(*amount));
-            self.set_health(turn.runtime, actor, healed, turn.now_us)?;
+            self.heal(turn, actor, healed)?;
             if *effect > 0 {
                 self.cues.push(Cue::Effect(at, *effect));
             }
@@ -2215,6 +2219,25 @@ impl RoomFight {
         }
         let member = self.members.remove(index);
         self.saved.insert(member.creature, health);
+    }
+
+    /// Set the health and remember when that filled it up. A new form or a new creature that
+    /// starts with full health was not healed.
+    fn heal(
+        &mut self,
+        turn: &mut Turn<'_, '_>,
+        actor: ExactActorRef,
+        health: i64,
+    ) -> Result<(), CarrierError> {
+        let before = turn.runtime.companion_snapshot(actor)?;
+        self.set_health(turn.runtime, actor, health, turn.now_us)?;
+        if before.health < before.maximum_health
+            && health >= before.maximum_health
+            && let Some(member) = self.members.iter_mut().find(|member| member.actor == actor)
+        {
+            member.filled = true;
+        }
+        Ok(())
     }
 
     /// Set the health without a kill and without credit for anyone.
@@ -2432,6 +2455,7 @@ fn enlist(
             at: snapshot.position,
             health: snapshot.health,
             leaves_at: None,
+            filled: false,
             joined,
         });
     }

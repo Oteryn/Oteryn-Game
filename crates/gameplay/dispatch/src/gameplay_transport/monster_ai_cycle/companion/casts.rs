@@ -24,14 +24,13 @@ impl CompanionTurn<'_> {
         (catalogue, proposal): (&TurnCatalogue, &ProfileAbilityProposal),
     ) {
         if proposal.list == ScheduleList::Defence {
-            // Only the healing defences have an owner for creatures.
-            let _ = crate::gameplay_transport::monster_profile_cycle::source_heals::heal_companion(
-                runtime,
-                &mut states.native_self_heals,
-                self.content,
-                proposal,
-                self.now.get(),
-            );
+            use crate::gameplay_transport::monster_profile_cycle::source_heals;
+            let turn = source_heals::DefenceTurn {
+                native: self.content,
+                room: self.room,
+                now: self.now.get(),
+            };
+            source_heals::defend_companion(runtime, &mut states.native_self_heals, &turn, proposal);
             return;
         }
         // It hits every creature that no player owns.

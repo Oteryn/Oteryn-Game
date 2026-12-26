@@ -1123,10 +1123,10 @@ impl ChannelRuntimeV1 {
         Ok(result)
     }
 
-    /// A creature's own speed spell (Crystal monster.cpp:1352-1372). The cast bypasses the
-    /// caster's own immunity. Haste ends paralysis (creature.cpp `onAddCondition`), which may
+    /// A condition that a creature casts on itself (Crystal monster.cpp:1352-1372): its speed, its
+    /// invisibility or another look. The cast bypasses the caster's own immunity. Haste ends paralysis (creature.cpp `onAddCondition`), which may
     /// stand in either condition store of the creature. One think's occurrence applies once.
-    pub fn commit_creature_self_speed(
+    pub fn commit_creature_self_condition(
         &mut self,
         actor: ExactActorRef,
         definition: &ConditionDefinition,

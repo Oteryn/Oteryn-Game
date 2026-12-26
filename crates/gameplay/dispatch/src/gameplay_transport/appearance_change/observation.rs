@@ -577,6 +577,21 @@ async fn observe_once(
                 };
                 wire::Look::Item { definition_ref: definition_ref.get() }
             };
+            // A look that a spell gave the creature for a while; one that this content cannot
+            // show leaves the usual look.
+            let look = runtime
+                .actor_conditions_at(*actor, None, now)
+                .ok()
+                .and_then(|owned| {
+                    temporary(
+                        owned.displayed_temporary_appearance_at(now),
+                        owned.outfit_at(now),
+                        &content,
+                        admission.active_generation?,
+                    )
+                })
+                .flatten()
+                .unwrap_or(look);
             bindings.push(wire::Binding {
                 context,
                 appearance_ref: 1,

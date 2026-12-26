@@ -237,6 +237,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .then(|| self.states.quest_sessions.lock().ok())
             .flatten();
         let unix_seconds = super::super::npc_trade_command::unix_ms_now() / 1_000;
+        let sees_invisible = self.states.staff_world.group(actor) >= 4;
         let mut entities = (visible
             .players
             .iter()
@@ -255,6 +256,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .chain(visible.npcs.iter().map(|entry| (VisibleKind::Npc, entry)))
         .filter(|(_, entry)| in_view(entry.position))
         .filter(|(_, entry)| !states.player_hidden_from(&runtime, actor, entry.actor, now))
+        // Crystal player.cpp canSeeCreature: nobody but staff sees an invisible creature.
+        .filter(|(kind, entry)| {
+            sees_invisible
+                || *kind != VisibleKind::Creature
+                || states.native_actor_invisible(&runtime, entry.actor, None, now) != Some(true)
+        })
         .map(|(kind, entry)| {
             let creature = runtime.companion_snapshot(entry.actor).ok();
             let player_state = if kind == VisibleKind::Player {

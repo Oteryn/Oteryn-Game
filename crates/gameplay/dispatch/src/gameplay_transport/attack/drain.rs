@@ -702,8 +702,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             }
             if entry.state.target().is_some_and(|target| {
-                !runtime.contains_live_creature(target)
-                    && states.player_hidden_from(&runtime, entry.actor, target, now)
+                if runtime.contains_live_creature(target) {
+                    // Crystal creature.cpp onThink drops a target that its attacker cannot see.
+                    self.states.staff_world.group(entry.actor) < 4
+                        && states.native_actor_invisible(&runtime, target, None, now) == Some(true)
+                } else {
+                    states.player_hidden_from(&runtime, entry.actor, target, now)
+                }
             }) {
                 // The clear has its own line.
                 entry.clear_target_for(AttackTargetReason::Invisible);

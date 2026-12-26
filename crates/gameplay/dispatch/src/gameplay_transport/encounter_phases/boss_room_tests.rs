@@ -184,6 +184,35 @@ fn lost_health_counts_steps_and_a_guard_returns_after_a_heal() -> Result<(), Car
 }
 
 #[test]
+fn a_heal_of_the_fight_to_full_health_counts_as_back_at_full_health() -> Result<(), CarrierError> {
+    let mut fight = start(
+        json!([{"when": {"full": {"creature": BOSS}}, "actions": [wave(FORM, 1)]},
+            {"when": {"death": {"creature": ADD}}, "actions": [
+                {"heal": {"creature": BOSS, "amount": [6000, 6000]}}, wave(ADD, 1)]},
+            {"when": {"lost": {"creature": BOSS, "percent": 10}}, "actions": [wave(ADD, 1)]}]),
+        json!({}),
+    )?;
+    let boss = fight.boss;
+    assert!(fight.tick(SECOND)?);
+    damage(&mut fight.runtime, boss, 10_000, 1)?;
+    assert!(fight.tick(2 * SECOND)?);
+    assert_eq!(fight.count(ADD), 1);
+    fight.kill(ADD, 3 * SECOND);
+    assert!(fight.tick(3 * SECOND)?);
+    assert!(fight.tick(4 * SECOND)?);
+    assert_eq!(health(&fight.runtime, boss), 96_000);
+    assert_eq!(fight.count(FORM), 0, "not full yet");
+    fight.kill(ADD, 5 * SECOND);
+    assert!(fight.tick(5 * SECOND)?);
+    assert!(fight.tick(6 * SECOND)?);
+    assert_eq!(health(&fight.runtime, boss), 100_000);
+    assert_eq!(fight.count(FORM), 1);
+    assert!(fight.tick(7 * SECOND)?);
+    assert_eq!(fight.count(FORM), 1, "once for one heal");
+    Ok(())
+}
+
+#[test]
 fn a_linked_death_opens_the_next_form_and_only_the_last_one_wins() -> Result<(), CarrierError> {
     let mut fight = start(
         json!([{"when": {"death": {"creature": BOSS}}, "delay_ms": 1000, "actions": [
