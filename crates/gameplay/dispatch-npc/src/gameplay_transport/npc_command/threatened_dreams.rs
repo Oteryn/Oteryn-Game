@@ -7,8 +7,7 @@ use crate::foundation::{CommandId, CommandRef};
 use oteryn_gameplay_quests::quest::threatened_dreams as quest;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::threatened_dreams::Context;
-#[cfg(test)]
-#[allow(unused_imports)]
+#[cfg(any(test, feature = "test-support"))]
 use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::threatened_dreams::INTERRUPT_AFTER_COMMIT;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::threatened_dreams::{Conversation, Pending};
 

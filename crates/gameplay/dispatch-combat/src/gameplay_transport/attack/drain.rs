@@ -20,8 +20,9 @@ use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
 use oteryn_gameplay_combat_rules::resolution::{SwingWeapon, swing_mitigated};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::{
-    CompanionHit, PvpSwing, SelectedSwing,
+    CompanionHit, PvpSwing,
 };
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::SelectedSwing;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::player_block::PvpBlock;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::shared_experience::aggressive_monster;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{

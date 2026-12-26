@@ -3,7 +3,7 @@
 use crate::foundation::GameSessionId;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
-use oteryn_gameplay_dispatch_core::gameplay_transport::attack::charm_combat::{effect, evaluate};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::charm_combat::{effect, evaluate};
 use oteryn_gameplay_progression::charm_effects::CharmHitSource;
 use oteryn_gameplay_progression::charm_effects::{
     CharmCatalogueRead, CharmEffectOutcome, CharmHookEvent, CharmOutcome,
