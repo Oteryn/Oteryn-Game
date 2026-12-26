@@ -1,6 +1,51 @@
 //! Bounded world effects. The Quest writer owns durable outfit grants; Channel owns projections.
 use super::*;
 
+crate::quest::native_facts::objects::facts!("world-callbacks-effects.json",
+    tide_veil: &'static str => text,
+    whisper_reed: &'static str => text,
+    veil_sample: &'static str => text,
+    reed_sample: &'static str => text,
+    shards_quest: &'static str => text,
+    sample_knife: &'static str => text,
+    alternative_knives: [&'static str; 2] => texts,
+    veil_appearance: u16 => u16,
+    reed_appearance: u16 => u16,
+    sample_count: u16 => u16,
+    knife_count: u16 => u16,
+    merchant_count: usize => usize,
+    coin_count: u16 => u16,
+    net_count: u16 => u16,
+    garlic_offerings: usize => usize,
+    garlic: &'static str => text,
+    garlic_count: u16 => u16,
+    technomancer_count: usize => usize,
+    placed_net: u16 => u16,
+    merchant_reset_ms: u32 => u32,
+    merchant: &'static str => text,
+    technomancer_lever: &'static str => text,
+    quest_prefix: &'static str => text,
+    charge_prefix: &'static str => text,
+    charge_tool: &'static str => text,
+    keeper_prefix: &'static str => text,
+    merchant_mission: &'static str => text,
+    corpse_track: &'static str => text,
+    coin: &'static str => text,
+    trap_track: &'static str => text,
+    net: &'static str => text,
+    secret_service: &'static str => text,
+    corpse_appearance: u16 => u16,
+    trap_target: u16 => u16,
+    mission_stage: i64 => i64,
+    corpse_bounds: [i64; 3] => stages,
+    corpse_increment: i64 => i64,
+    wave_bounds: [i64; 3] => stages,
+    trap_bounds: [i64; 3] => stages,
+    trap_increment: i64 => i64,
+    technomancer_position: Position => position,
+    lever_appearances: [u16; 2] => ids,
+);
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Facing {
@@ -153,15 +198,11 @@ fn retains_marapur_knife(
     reward: &super::super::reward_callbacks::ItemReward,
 ) -> bool {
     let (appearance, sample) = match callback.key.as_str() {
-        "oteryn:quest-callback/authored-shards/cut-tide-veil" => {
-            (53542, "oteryn:item.tibia.i53692")
-        }
-        "oteryn:quest-callback/authored-shards/cut-whisper-reed" => {
-            (53532, "oteryn:item.tibia.i53693")
-        }
+        key if key == FACTS.tide_veil => (FACTS.veil_appearance, FACTS.veil_sample),
+        key if key == FACTS.whisper_reed => (FACTS.reed_appearance, FACTS.reed_sample),
         _ => return false,
     };
-    callback.quest == "oteryn:quest.authored.shards_of_a_broken_moon_quest"
+    callback.quest == FACTS.shards_quest
         && callback.requires_world_admission
         && callback
             .selector
@@ -169,11 +210,11 @@ fn retains_marapur_knife(
             .as_ref()
             .is_some_and(|target| target.appearance == appearance)
         && reward.item == sample
-        && reward.count == 1
+        && reward.count == FACTS.sample_count
         && reward.additional.is_empty()
         && callback.item_on_target.as_ref().is_some_and(|tool| {
-            tool.item == "oteryn:item.tibia.i9594"
-                && tool.count == 1
+            tool.item == FACTS.sample_knife
+                && tool.count == FACTS.knife_count
                 && tool.selected_instance
                 && tool.reusable
                 && !tool.target_remove
@@ -182,7 +223,7 @@ fn retains_marapur_knife(
                     .alternatives
                     .iter()
                     .map(String::as_str)
-                    .eq(["oteryn:item.tibia.i9596", "oteryn:item.tibia.i9598"])
+                    .eq(FACTS.alternative_knives)
         })
 }
 
@@ -1635,19 +1676,19 @@ fn valid_party_transfer(callback: &Callback, party: &PartyTransfer) -> bool {
 impl Callback {
     /// The final net USE starts the timed merchant wave on the shared encounter owner.
     pub fn starts_merchant_wave(&self) -> bool {
-        self.effects.place_item == Some(12187)
+        self.effects.place_item == Some(FACTS.placed_net)
             && self.trigger == Trigger::Use
             && self.teleport.is_some()
             && self.effects.merchant_entrance.is_some()
             && self.effects.encounter.as_ref().is_some_and(|encounter| {
-                encounter.monsters.len() == 7
+                encounter.monsters.len() == FACTS.merchant_count
                     && encounter
                         .timing
-                        .is_some_and(|timing| timing.reset_after_ms == 300_000)
+                        .is_some_and(|timing| timing.reset_after_ms == FACTS.merchant_reset_ms)
                     && encounter
                         .monsters
                         .iter()
-                        .all(|monster| monster.creature == "oteryn:creature.travelling_merchant")
+                        .all(|monster| monster.creature == FACTS.merchant)
             })
     }
 }
@@ -1741,8 +1782,7 @@ pub struct EncounterRecovery {
 }
 
 /// The Secret Service lever attempts each spawn in order when opened.
-pub const TBI_TECHNOMANCER_LEVER: &str =
-    "oteryn:quest-callback/secret-service-tbi-technomancer-lever";
+pub const TBI_TECHNOMANCER_LEVER: &str = FACTS.technomancer_lever;
 
 pub(super) fn valid(callback: &Callback) -> bool {
     if callback
@@ -2349,7 +2389,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
         .and_then(QuestCompletion::child_quest)
         .is_some_and(|quest| {
             !super::super::valid_quest_key(quest)
-                || !quest.starts_with("oteryn:quest.")
+                || !quest.starts_with(FACTS.quest_prefix)
                 || quest == callback.quest
                 || callback.trigger != Trigger::Use
                 || callback.reversible
@@ -2455,9 +2495,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     })
         })
         || effects.random_relocation.is_some_and(|rule| {
-            !callback
-                .key
-                .starts_with("oteryn:quest-callback/spike-daily/middle-charge-")
+            !callback.key.starts_with(FACTS.charge_prefix)
                 || callback.trigger != Trigger::Use
                 || callback.actor_kind != ActorKind::Player
                 || !callback.requires_world_admission
@@ -2465,8 +2503,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 || callback.remote_teleport.is_some()
                 || !callback.item_on_target.as_ref().is_some_and(|tool| {
                     tool.selected_instance
-                        && (tool.replacement.as_deref() == Some("oteryn:item.tibia.i19216")
-                            || (tool.reusable && tool.item == "oteryn:item.tibia.i19216"))
+                        && (tool.replacement.as_deref() == Some(FACTS.charge_tool)
+                            || (tool.reusable && tool.item == FACTS.charge_tool))
                 })
                 || rule.minimum.x > rule.maximum.x
                 || rule.minimum.y > rule.maximum.y
@@ -2477,9 +2515,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 || !(1..=20).contains(&rule.attempts)
         })
         || effects.random_reset_seconds.is_some_and(|[min, max]| {
-            !callback
-                .key
-                .starts_with("oteryn:quest-callback/bigfoot-daily/crystal-keeper-")
+            !callback.key.starts_with(FACTS.keeper_prefix)
                 || min == 0
                 || min >= max
                 || max > 3600
@@ -2637,16 +2673,18 @@ pub(super) fn valid(callback: &Callback) -> bool {
     }
     let mission_active = || {
         callback.storage.iter().any(|track| {
-        track.track == "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/mission03"
-            && track.minimum == 1 && track.maximum == 1 && track.preserve
-    })
+            track.track == FACTS.merchant_mission
+                && track.minimum == FACTS.mission_stage
+                && track.maximum == FACTS.mission_stage
+                && track.preserve
+        })
     };
     if effects.loot_merchant
         && (callback.trigger != Trigger::Use
             || callback.actor_kind != ActorKind::Player
             || !callback.requires_world_admission
             || !mission_active()
-            || callback.selector.appearance != Some(12189)
+            || callback.selector.appearance != Some(FACTS.corpse_appearance)
             || callback.selector.native.is_some()
             || callback.selector.ordinal.is_some()
             || callback.selector.unique.is_some()
@@ -2658,15 +2696,13 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || callback.reversible
             || effects.place_item.is_some()
             || !callback.storage.iter().any(|track| {
-                track.track == "oteryn:quest-progress/crystalserver/kv/rottinwood-corpsecount"
-                    && track.minimum == 0
-                    && track.maximum == 4
-                    && track.add == Some(1)
-                    && track.set == 5
+                track.track == FACTS.corpse_track
+                    && [track.minimum, track.maximum, track.set] == FACTS.corpse_bounds
+                    && track.add == Some(FACTS.corpse_increment)
             })
             || callback.item_reward().as_ref().is_none_or(|reward| {
-                reward.item != "oteryn:item.tibia.i3035"
-                    || reward.count != 1
+                reward.item != FACTS.coin
+                    || reward.count != FACTS.coin_count
                     || !reward.contents.is_empty()
                     || !reward.additional.is_empty()
                     || !reward.backpack_outputs.is_empty()
@@ -2677,25 +2713,29 @@ pub(super) fn valid(callback: &Callback) -> bool {
     let merchant_wave = callback.starts_merchant_wave();
     if effects.direct_use_area.is_none()
         && effects.place_item.is_some_and(|appearance| {
-            appearance != 12187
-                || callback.selector.appearance != Some(10480)
+            appearance != FACTS.placed_net
+                || callback.selector.appearance != Some(FACTS.trap_target)
                 || callback.trigger != Trigger::Use
                 || callback.actor_kind != ActorKind::Player
                 || !callback.requires_world_admission
                 || !mission_active()
                 || !callback.storage.iter().any(|track| {
-                    let bounds = if merchant_wave { (4, 4, 5) } else { (0, 3, 4) };
-                    track.track == "oteryn:quest-progress/crystalserver/kv/rottinwood-trap-count"
-                        && (track.minimum, track.maximum, track.set) == bounds
-                        && track.add == Some(1)
+                    let bounds = if merchant_wave {
+                        FACTS.wave_bounds
+                    } else {
+                        FACTS.trap_bounds
+                    };
+                    track.track == FACTS.trap_track
+                        && [track.minimum, track.maximum, track.set] == bounds
+                        && track.add == Some(FACTS.trap_increment)
                 })
                 || callback.reversible
                 || callback.opening_only
                 || callback.item_on_target.as_ref().is_none_or(|item| {
-                    item.item != "oteryn:item.tibia.i12186"
+                    item.item != FACTS.net
                         || !item.selected_instance
                         || item.reusable
-                        || item.count != 1
+                        || item.count != FACTS.net_count
                         || item.replacement.is_some()
                         || item.target_replacement.is_some()
                         || item.target_remove
@@ -2769,9 +2809,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
             && !callback.reversible
             && (callback.offerings.is_empty()
                 || (callback.vampire_coffin_fallback().is_some()
-                    && callback.offerings.len() == 3
+                    && callback.offerings.len() == FACTS.garlic_offerings
                     && callback.offerings.iter().all(|offering| {
-                        offering.item == "oteryn:item.tibia.i3083" && offering.count == 1
+                        offering.item == FACTS.garlic && offering.count == FACTS.garlic_count
                     })))
             && (callback.item_on_target.is_none() || deployment.is_some())
             && (encounter.players.len() == 1
@@ -3298,10 +3338,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
                         && encounter.room_min.y <= group.staging_max.y)
             } else if tbi_lever {
                 !encounter.players.is_empty()
-                    || callback.quest != "oteryn:quest.secret_service_quest"
-                    || callback.selector.position != Some(Position { x: 32576, y: 31862, floor: -14 })
+                    || callback.quest != FACTS.secret_service
+                    || callback.selector.position != Some(FACTS.technomancer_position)
                     || callback.has_state()
-                    || callback.lever != Some([2772, 2773])
+                    || callback.lever != Some(FACTS.lever_appearances)
                     || !callback.reversible
                     || callback.trigger != Trigger::Use
                     || callback.actor_kind != ActorKind::Player
@@ -3310,7 +3350,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     || !callback.offerings.is_empty()
                     || deployment.is_some()
                     || source_party
-                    || encounter.monsters.len() != 19
+                    || encounter.monsters.len() != FACTS.technomancer_count
             } else {
                 deployment.is_none()
                     && !open

@@ -21,6 +21,95 @@ mod wave;
 mod witness;
 pub use wave::Wave;
 
+crate::quest::native_facts::objects::facts!("world-callbacks.json",
+    braindeath_coffin: &'static str => text,
+    skinning_knife: &'static str => text,
+    realm_trial: &'static str => text,
+    realm_quest: &'static str => text,
+    ordinary_coffin: &'static str => text,
+    ordinary_side: &'static str => text,
+    weakened_coffin: &'static str => text,
+    weakened_side: &'static str => text,
+    coffin_questline: &'static str => text,
+    realm_action: u16 => u16,
+    skinning_count: u16 => u16,
+    horn_targets: [&'static str; 2] => texts,
+    battle_passages: [&'static str; 2] => texts,
+    children_quest: &'static str => text,
+    teleport_access: &'static str => text,
+    access_bounds: [i64; 3] => stages,
+    library_quest: &'static str => text,
+    library_prefix: &'static str => text,
+    hive: &'static str => text,
+    tinder_entries: [&'static str; 3] => texts,
+    tinder_event: &'static str => text,
+    creep_exits: [&'static str; 2] => texts,
+    creep_prefix: &'static str => text,
+    creep_event: &'static str => text,
+    serpent_entries: [&'static str; 3] => texts,
+    serpent_event: &'static str => text,
+    serpent_stage: u8 => u8,
+    grimvale_entry: &'static str => text,
+    grimvale_event: &'static str => text,
+    roshamuul_entry: &'static str => text,
+    roshamuul_event: &'static str => text,
+    tower_entry: &'static str => text,
+    tower_event: &'static str => text,
+    poacher_entry: &'static str => text,
+    poacher_event: &'static str => text,
+    traverse_stage: u8 => u8,
+    upper_entries: [&'static str; 2] => texts,
+    upper_stage: u8 => u8,
+    observe_game: &'static str => text,
+    observe_stage: u8 => u8,
+    deepling_bosses: [&'static str; 6] => texts,
+    deepling_event: &'static str => text,
+    deepling_stage: u8 => u8,
+    mortar: &'static str => text,
+    mortar_stage: u8 => u8,
+    resonance: &'static str => text,
+    resonance_stage: u8 => u8,
+    mammoth: &'static str => text,
+    vengoth_entries: [&'static str; 2] => texts,
+    vengoth_positions: [Position; 2] => positions,
+    vengoth_appearances: [u16; 2] => ids,
+    vengoth_lines: [u16; 2] => ids,
+    feaster_quest: &'static str => text,
+    vengoth_destination: Position => position,
+    vengoth_level: u32 => u32,
+    depths_quest: &'static str => text,
+    depths_prefix: &'static str => text,
+    cartography_quest: &'static str => text,
+    cartography_prefix: &'static str => text,
+    survey_tool: &'static str => text,
+    mound_prefix: &'static str => text,
+    charts: [&'static str; 2] => texts,
+    feaster_entries: [&'static str; 2] => texts,
+    empty_tools: [&'static str; 2] => texts,
+    forest_gates: [&'static str; 2] => texts,
+    monk_items: [u64; 7] => numbers,
+    monk_spells: [&'static str; 3] => texts,
+    m01b_prefix: &'static str => text,
+    anniversary_prefix: &'static str => text,
+    anniversary_return: &'static str => text,
+    time_machine_prefix: &'static str => text,
+    pits_entry: &'static str => text,
+    journal_prefix: &'static str => text,
+    bewitched_quest: &'static str => text,
+    bewitched_contribution: &'static str => text,
+    pits_quest: &'static str => text,
+    pits_prefix: &'static str => text,
+    pits_added_tracks: [&'static str; 3] => texts,
+    tinder_quest: &'static str => text,
+    tinder_cooldown: &'static str => text,
+    tinder_obedience: &'static str => text,
+    summit_maximum: i64 => i64,
+    tinder_prefix: &'static str => text,
+    brotherhood_rank: &'static str => text,
+    tower_cells: [&'static str; 3] => texts,
+    nightmare_rank: &'static str => text,
+);
+
 pub(super) const INQUISITION_WARDS: &str =
     include_str!("../../../../../content/quests/world-callbacks/inquisition-wards.json");
 
@@ -28,7 +117,7 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 // Each source document retains its closed admission bound.
 pub const MAX_CALLBACKS: usize = 512;
 /// Completes the authored Braindeath quest at the coffin whose bag the Beregar chest owns.
-pub const BRAINDEATH_COFFIN: &str = "oteryn:quest-callback/authored-braindeath-coffin";
+pub const BRAINDEATH_COFFIN: &str = FACTS.braindeath_coffin;
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
 // Eight documents' worth: the authored quest rows outgrew the five- and six-document bounds.
@@ -839,8 +928,8 @@ impl Callback {
             || !self.has_personal_state()
             || !tool.selected_instance
             || !tool.reusable
-            || tool.count != 1
-            || tool.item != "oteryn:item.tibia.i5908"
+            || tool.count != FACTS.skinning_count
+            || tool.item != FACTS.skinning_knife
             || !tool.alternatives.is_empty()
             || tool.target_remove
         {
@@ -858,9 +947,9 @@ impl Callback {
 
     /// Crystal's return use changes only the switch; its opening timers keep running.
     pub fn chayenne_timed_lever(&self) -> bool {
-        self.key == "oteryn:quest-callback/m07/realm-trial"
-            && self.quest == "oteryn:quest.chayenne_realm"
-            && self.selector.action == Some(55021)
+        self.key == FACTS.realm_trial
+            && self.quest == FACTS.realm_quest
+            && self.selector.action == Some(FACTS.realm_action)
             && self.trigger == Trigger::Use
             && self.reversible
             && self.lever.is_some()
@@ -905,13 +994,12 @@ fn is_default_use_range(value: &u8) -> bool {
     *value == 1
 }
 
-const ORDINARY_COFFIN: &str = "oteryn:quest-callback/inquisition-vampire-hunt-coffin";
-const ORDINARY_COFFIN_SIDE: &str = "oteryn:quest-callback/inquisition-vampire-hunt-coffin-side";
-const WEAKENED_COFFIN: &str = "oteryn:quest-callback/inquisition-weakened-coffin";
-const WEAKENED_COFFIN_SIDE: &str = "oteryn:quest-callback/inquisition-weakened-coffin-side";
+const ORDINARY_COFFIN: &str = FACTS.ordinary_coffin;
+const ORDINARY_COFFIN_SIDE: &str = FACTS.ordinary_side;
+const WEAKENED_COFFIN: &str = FACTS.weakened_coffin;
+const WEAKENED_COFFIN_SIDE: &str = FACTS.weakened_side;
 
-pub const VAMPIRE_COFFIN_QUESTLINE: &str =
-    "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline";
+pub const VAMPIRE_COFFIN_QUESTLINE: &str = FACTS.coffin_questline;
 
 /// The encounter variant frozen by the quest transition at either coffin piece.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -988,11 +1076,7 @@ impl Callback {
     }
 
     pub fn fixed_horn_target(&self) -> bool {
-        matches!(
-            self.key.as_str(),
-            "oteryn:quest-callback/barbarian-test/fill-horn"
-                | "oteryn:quest-callback/barbarian-test/stun-bear"
-        )
+        FACTS.horn_targets.contains(&self.key.as_str())
     }
 
     /// A guarded native door delegates its transform and entry to the door owner.
@@ -1023,15 +1107,12 @@ impl Callback {
     // Crystal movements_teleport.lua:8-25 only reads the access flag. Main-era
     // content encoded the equality check as a write back to the same value.
     fn legacy_phantom_army_passage(&self) -> bool {
-        matches!(
-            self.key.as_str(),
-            "oteryn:quest-callback/children-of-the-revolution-battle-passage-1"
-                | "oteryn:quest-callback/children-of-the-revolution-battle-passage-2"
-        ) && self.quest == "oteryn:quest.children_of_the_revolution_quest"
+        FACTS.battle_passages.contains(&self.key.as_str())
+            && self.quest == FACTS.children_quest
             && self.trigger == Trigger::StepIn
             && matches!(self.storage.as_slice(), [storage]
-                if storage.track == "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/teleport_access"
-                    && (storage.minimum, storage.maximum, storage.set) == (1, 1, 1)
+                if storage.track == FACTS.teleport_access
+                    && [storage.minimum, storage.maximum, storage.set] == FACTS.access_bounds
                     && !storage.read_only
                     && !storage.preserve
                     && !storage.increment
@@ -1075,10 +1156,8 @@ const SECRET_LIBRARY_CALLBACKS: &str =
 
 fn exact_library_phase(callback: &Callback) -> bool {
     static LIBRARY: OnceLock<Vec<Callback>> = OnceLock::new();
-    callback.quest == "oteryn:quest.the_secret_library_quest"
-        && callback
-            .key
-            .starts_with("oteryn:quest-callback/secret-library/")
+    callback.quest == FACTS.library_quest
+        && callback.key.starts_with(FACTS.library_prefix)
         && LIBRARY
             .get_or_init(|| {
                 serde_json::from_str::<Document>(SECRET_LIBRARY_CALLBACKS)
@@ -1092,37 +1171,28 @@ fn exact_library_phase(callback: &Callback) -> bool {
 /// travel and exits remain independent of these event-only predicates.
 pub fn world_change_requirement(key: &str) -> Option<(&'static str, Option<u8>)> {
     if super::hive_access::gate(key).is_some() {
-        return Some(("hive_born", None));
+        return Some((FACTS.hive, None));
     }
     match key {
-        "oteryn:quest-callback/authored-tinder-box"
-        | "oteryn:quest-callback/authored-tinder-box-bones"
-        | "oteryn:quest-callback/tinder-box-summit-entry" => Some(("tinder_box", None)),
-        "oteryn:quest-callback/last-creep-native-return"
-        | "oteryn:quest-callback/last-creep-native-exit" => None,
-        key if key.starts_with("oteryn:quest-callback/last-creep-native-") => {
-            Some(("last_creep_standing", None))
+        _ if FACTS.tinder_entries.contains(&key) => Some((FACTS.tinder_event, None)),
+        _ if FACTS.creep_exits.contains(&key) => None,
+        _ if key.starts_with(FACTS.creep_prefix) => Some((FACTS.creep_event, None)),
+        _ if FACTS.serpent_entries.contains(&key) => {
+            Some((FACTS.serpent_event, Some(FACTS.serpent_stage)))
         }
-        "oteryn:quest-callback/fire-feathered-native-darkness"
-        | "oteryn:quest-callback/fire-feathered-native-life"
-        | "oteryn:quest-callback/fire-feathered-native-light" => {
-            Some(("the_fire_feathered_serpent", Some(3)))
+        _ if key == FACTS.grimvale_entry => Some((FACTS.grimvale_event, None)),
+        _ if key == FACTS.roshamuul_entry => {
+            Some((FACTS.roshamuul_event, Some(FACTS.traverse_stage)))
         }
-        "oteryn:quest-callback/grimvale-full-moon-entry" => Some(("grimvale", None)),
-        "oteryn:quest-callback/roshamuul-cross-traverse" => Some(("roshamuul", Some(2))),
-        "oteryn:quest-callback/roshamuul-cross-wall"
-        | "oteryn:quest-callback/roshamuul-upper-passage" => Some(("roshamuul", Some(3))),
-        "oteryn:quest-callback/mages-tower-entry" => Some(("the_mage_s_tower", None)),
-        "oteryn:quest-callback/worldchg-m31/poacher_caves/survey" => Some(("poacher_caves", None)),
-        "oteryn:quest-callback/worldchg-m31/poacher_caves/observe-game" => {
-            Some(("poacher_caves", Some(2)))
+        _ if FACTS.upper_entries.contains(&key) => {
+            Some((FACTS.roshamuul_event, Some(FACTS.upper_stage)))
         }
-        "oteryn:quest-callback/deeplings-native-boss-28574"
-        | "oteryn:quest-callback/deeplings-native-boss-28575"
-        | "oteryn:quest-callback/deeplings-native-boss-28576"
-        | "oteryn:quest-callback/deeplings-boss-28574"
-        | "oteryn:quest-callback/deeplings-boss-28575"
-        | "oteryn:quest-callback/deeplings-boss-28576" => Some(("deeplings", Some(3))),
+        _ if key == FACTS.tower_entry => Some((FACTS.tower_event, None)),
+        _ if key == FACTS.poacher_entry => Some((FACTS.poacher_event, None)),
+        _ if key == FACTS.observe_game => Some((FACTS.poacher_event, Some(FACTS.observe_stage))),
+        _ if FACTS.deepling_bosses.contains(&key) => {
+            Some((FACTS.deepling_event, Some(FACTS.deepling_stage)))
+        }
         _ => None,
     }
 }
@@ -1144,8 +1214,8 @@ pub fn civic_alternatives(left: &Callback, right: &Callback) -> bool {
 /// Only these admitted map USE receipts contribute to the cooperative campaign.
 pub fn cooperative_contribution(key: &str) -> Option<(&'static str, u8)> {
     match key {
-        "oteryn:quest-callback/roshamuul-handover-mortar" => Some(("roshamuul", 0)),
-        "oteryn:quest-callback/roshamuul-resonance-chamber" => Some(("roshamuul", 1)),
+        _ if key == FACTS.mortar => Some((FACTS.roshamuul_event, FACTS.mortar_stage)),
+        _ if key == FACTS.resonance => Some((FACTS.roshamuul_event, FACTS.resonance_stage)),
         _ => None,
     }
 }
@@ -1184,7 +1254,7 @@ impl Callback {
     /// Canary action_horn.lua:38-50: mammoth progress requires a currently active
     /// Drunk condition, never the historical mead counters or a cached quest flag.
     pub fn requires_live_drunk(&self) -> bool {
-        self.key == "oteryn:quest-callback/qm48/mammoth"
+        self.key == FACTS.mammoth
     }
 }
 
@@ -1564,7 +1634,7 @@ fn load_callback_documents(
     bindings::apply(&mut callbacks)?;
     let tinder_entry = callbacks
         .iter()
-        .find(|callback| callback.key == "oteryn:quest-callback/authored-tinder-box")
+        .find(|callback| callback.key == FACTS.tinder_entries[0])
         .map(seasonal::tinder_box_entry);
     callbacks.extend(tinder_entry);
     let mut native_callbacks = vec![
@@ -1932,31 +2002,35 @@ pub(super) fn parse(text: &str) -> Result<Vec<Callback>, String> {
     parse_with_provenance(text, false)
 }
 
-fn vengoth_entrance(key: &str) -> Option<(u16, u32, u32)> {
-    match key {
-        "oteryn:quest-callback/q115-feaster-zarganash-32962" => Some((32962, 977, 2)),
-        "oteryn:quest-callback/q115-feaster-zarganash-32963" => Some((32963, 976, 3)),
-        _ => None,
-    }
+fn vengoth_entrance(key: &str) -> Option<(Position, u16, u16)> {
+    let index = FACTS
+        .vengoth_entries
+        .iter()
+        .position(|entry| *entry == key)?;
+    Some((
+        FACTS.vengoth_positions[index],
+        FACTS.vengoth_appearances[index],
+        FACTS.vengoth_lines[index],
+    ))
 }
 
 fn validate_feaster_vengoth(callback: &Callback) -> Result<(), String> {
-    let Some((x, appearance, line)) = vengoth_entrance(&callback.key) else {
+    let Some((position, appearance, line)) = vengoth_entrance(&callback.key) else {
         return Ok(());
     };
     // Compare the entire typed record so added predicates, effects, and state fail closed.
     let expected = serde_json::from_value::<Callback>(serde_json::json!({
         "key": callback.key,
-        "quest": "oteryn:quest.feaster_of_souls_quest",
+        "quest": FACTS.feaster_quest,
         "trigger": "step_in",
         "actor_kind": "player",
-        "selector": {"position": Position { x, y: 31497, floor: -7 }, "appearance": appearance},
+        "selector": {"position": position, "appearance": appearance},
         "lever": null,
         "reversible": false,
         "passages": [],
-        "teleport": Position { x: 33647, y: 31438, floor: -10 },
+        "teleport": FACTS.vengoth_destination,
         "storage": [],
-        "minimum_level": 250,
+        "minimum_level": FACTS.vengoth_level,
         "offerings": [],
         "return_on_failure": true,
         "sources": [
@@ -2039,19 +2113,12 @@ fn validate_document(
                     .as_ref()
                     .filter(|tool| tool.reusable && tool.selected_instance)
                     .map(|tool| tool.item.as_str());
-                let gnome_chart = callback.quest == "oteryn:quest.dangerous_depths_quest"
-                    && callback
-                        .key
-                        .starts_with("oteryn:quest-callback/dangerous-depths-daily/")
-                    && matches!(
-                        survey_tool,
-                        Some("oteryn:item.tibia.i27307" | "oteryn:item.tibia.i27308")
-                    );
-                let cartography = callback.quest == "oteryn:quest.authored.cartography_101_quest"
-                    && callback
-                        .key
-                        .starts_with("oteryn:quest-callback/cartography-101/")
-                    && survey_tool == Some("oteryn:item.tibia.i22107");
+                let gnome_chart = callback.quest == FACTS.depths_quest
+                    && callback.key.starts_with(FACTS.depths_prefix)
+                    && survey_tool.is_some_and(|tool| FACTS.charts.contains(&tool));
+                let cartography = callback.quest == FACTS.cartography_quest
+                    && callback.key.starts_with(FACTS.cartography_prefix)
+                    && survey_tool == Some(FACTS.survey_tool);
                 let dangerous_depths = gnome_chart
                     || cartography
                     || super::threatened_dreams::retains_panpipes(callback)
@@ -2146,7 +2213,7 @@ fn validate_document(
         }
         if (callback.trigger == Trigger::RemoveItem && (authored || !remove_item::admitted(callback)))
             || !effects::valid_ground_item_triggers(callback)
-            || (callback.key.starts_with("oteryn:quest-callback/spike/mound-")
+            || (callback.key.starts_with(FACTS.mound_prefix)
             && spike_mound::chances(callback).is_none())
             || callback.effects.tool_refusal.as_ref().is_some_and(|refusal| {
             !callback.item_on_target.as_ref().is_some_and(|tool| tool.selected_instance)
@@ -2155,11 +2222,7 @@ fn validate_document(
         }) || !completed_quests::valid(callback)
             || (callback.key == super::dreamer_fire_bug::IGNITE
                 && !super::dreamer_fire_bug::callbacks().contains(callback))
-            || (matches!(
-                callback.key.as_str(),
-                "oteryn:quest-callback/questpc7-feaster-entry"
-                    | "oteryn:quest-callback/questpc7-feaster-purification-entry"
-            ) && !feaster_routes::admitted(callback))
+            || (FACTS.feaster_entries.contains(&callback.key.as_str()) && !feaster_routes::admitted(callback))
             || (matches!(callback.key.as_str(),
                 super::dreamer_death_ring::RESET | super::dreamer_death_ring::JOURNEY_RESET)
                 && !super::dreamer_death_ring::shared_reset(callback))
@@ -2484,9 +2547,7 @@ fn validate_document(
                         && !(callback.trigger == Trigger::Use
                             && callback.effects.is_empty()
                             && callback.success_message.is_some()
-                            && matches!(callback.key.as_str(),
-                                "oteryn:quest-callback/dangerous-depths-daily/charting-tool-empty"
-                                | "oteryn:quest-callback/dangerous-depths-daily/measurements-tool-empty")))
+                            && FACTS.empty_tools.contains(&callback.key.as_str())))
                     || (callback.trigger == Trigger::StepIn && !callback.return_on_failure)
                     || callback.lever.is_some()
                     || !callback.passages.is_empty()
@@ -2581,7 +2642,7 @@ fn validate_document(
                 .minimum_level
                 .is_some_and(|level| level == 0 || (!callback.has_personal_state()
                     && callback.level_only_step().is_none()
-                    && !(matches!(callback.key.as_str(), "oteryn:quest-callback/galthen-forest-entry" | "oteryn:quest-callback/galthen-forest-return")
+                    && !(FACTS.forest_gates.contains(&callback.key.as_str())
                         && callback.trigger == Trigger::StepIn && callback.teleport.is_some() && callback.return_on_failure)))
             || callback.admission.as_ref().is_some_and(|a| {
                 (!a.regular_blessings && !a.promotion && !a.premium && a.head_equipment.is_none())
@@ -2646,15 +2707,10 @@ fn validate_document(
                     || callback.trigger != Trigger::Use
                     || !callback.has_state()
                     || reward.item_source_id.is_some_and(|id| {
-                        ![50267, 50271, 50269, 50273, 50274, 50272, 50268].contains(&id)
+                        !FACTS.monk_items.contains(&u64::from(id))
                     })
                     || reward.learn_spell.as_deref().is_some_and(|key| {
-                        ![
-                            "candidate:spell/mystic_repulse",
-                            "candidate:spell/forceful_uppercut",
-                            "candidate:spell/focus_harmony",
-                        ]
-                        .contains(&key)
+                        !FACTS.monk_spells.contains(&key)
                     })
             })
             || callback.effects.pour_fluid.is_some_and(|subtype| {
@@ -2668,18 +2724,18 @@ fn validate_document(
                     })
             })
             || (!callback.offerings.is_empty() && !callback.has_personal_state())
-            || (callback.key.starts_with("oteryn:quest-callback/m01b/")
+            || (callback.key.starts_with(FACTS.m01b_prefix)
                 && !imported_explore::admitted(callback))
             || (((callback
                 .key
-                .starts_with("oteryn:quest-callback/qm03/anniversary")
+                .starts_with(FACTS.anniversary_prefix)
                 && !callback
                     .key
-                    .starts_with("oteryn:quest-callback/qm03/anniversary-return-"))
+                    .starts_with(FACTS.anniversary_return))
                 || callback
                     .key
-                    .starts_with("oteryn:quest-callback/m03/time-machine-entry-")
-                || callback.key == "oteryn:quest-callback/m03/pits-of-inferno-entry")
+                    .starts_with(FACTS.time_machine_prefix)
+                || callback.key == FACTS.pits_entry)
                 && !character_requirements::entry_admitted(callback))
             || callback.sources.is_empty()
             || (authored
@@ -2702,10 +2758,10 @@ fn validate_document(
                     (source == "oteryn-native:world-change-journal:v1"
                         && callback
                             .key
-                            .starts_with("oteryn:quest-callback/worldchg-m31/")
+                            .starts_with(FACTS.journal_prefix)
                         && callback.requires_world_admission
                         && callback.world_change.as_ref().is_none_or(|gate| {
-                            callback.key.strip_prefix("oteryn:quest-callback/worldchg-m31/")
+                            callback.key.strip_prefix(FACTS.journal_prefix)
                                 .and_then(|key| key.split_once('/'))
                                 .is_some_and(|(program, _)| program == gate)
                         }))
@@ -2715,9 +2771,9 @@ fn validate_document(
                             && callback.quest == super::bewitched::QUEST
                             && super::bewitched::contribution(&callback.key))
                         || (source == "oteryn:authored:bewitched/s4"
-                            && callback.quest == "oteryn:quest.authored.bewitched"
+                            && callback.quest == FACTS.bewitched_quest
                             && callback.key
-                                == "oteryn:quest-callback/qready1-bewitched-contribution")
+                                == FACTS.bewitched_contribution)
                         || source.starts_with("canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:")
                         || source.starts_with("crystal:201189f871d23597b82caf88fd611454a2ddefb8:")
                         || (callback.effects.outfit_reward.is_some()
@@ -2842,13 +2898,9 @@ fn validate_document(
 
 /// Characters who entered before the throne circuit keep their original Quest pin.
 pub(super) fn retain_pits_predecessor(catalogue: &mut QuestStateCatalogue) {
-    let quest = "oteryn:quest.the_pits_of_inferno_quest";
-    let prefix = "oteryn:quest-progress/crystalserver/pits-of-inferno/";
-    let added = [
-        "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2",
-        "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_hub_door",
-        "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_lever_door",
-    ];
+    let quest = FACTS.pits_quest;
+    let prefix = FACTS.pits_prefix;
+    let added = FACTS.pits_added_tracks;
     let tracks: BTreeMap<_, _> = catalogue
         .tracks
         .iter()
@@ -3018,15 +3070,15 @@ fn extend_callbacks(
 pub(super) fn retain_tinder_box_predecessor(
     catalogue: &mut QuestStateCatalogue,
 ) -> Result<(), String> {
-    const QUEST: &str = "oteryn:quest.tinder_box_quest_chyllfroest";
-    const CLAIM: &str = "oteryn:quest-callback/authored-tinder-box-bones";
-    const COOLDOWN: &str = "oteryn:quest-progress/chosen/tinder-box/claimed-at";
-    const OBEDIENCE: &str = "oteryn:quest-progress/chosen/tinder-box/obedience";
+    const QUEST: &str = FACTS.tinder_quest;
+    const CLAIM: &str = FACTS.tinder_entries[1];
+    const COOLDOWN: &str = FACTS.tinder_cooldown;
+    const OBEDIENCE: &str = FACTS.tinder_obedience;
     let Some(mut claim) = load()?.into_iter().find(|row| row.key == CLAIM) else {
         return Err("missing Tinder Box summit callback".into());
     };
     let current_marker = published_markers::key(&claim)?;
-    claim.storage[0].maximum = 1;
+    claim.storage[0].maximum = FACTS.summit_maximum;
     claim.state_ops.clear();
     claim.effects.annual_window = None;
     claim.effects.item_reward_cycle = None;
@@ -3041,7 +3093,7 @@ pub(super) fn retain_tinder_box_predecessor(
         .ok_or("missing summit marker")?;
     marker.key = published_markers::key(&claim)?;
     transitions.insert(marker.key.clone(), marker);
-    transitions.retain(|key, _| !key.starts_with("oteryn:quest-callback/tinder-box/"));
+    transitions.retain(|key, _| !key.starts_with(FACTS.tinder_prefix));
     transitions.insert(CLAIM.into(), primary_transition(&claim)?);
     tracks.remove(COOLDOWN);
     tracks.remove(OBEDIENCE);
@@ -3061,18 +3113,14 @@ pub(super) fn value_marker_key(callback: &Callback) -> Result<String, String> {
     published_markers::key(callback)
 }
 
-pub(super) const TOWER_BROTHERHOOD_RANK: &str =
-    "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits";
+pub(super) const TOWER_BROTHERHOOD_RANK: &str = FACTS.brotherhood_rank;
 
 /// Crystal movement_tower.lua admits rank four from either order on these three cells.
 pub fn tower_nightmare_rank(key: &str) -> Option<&'static str> {
-    matches!(
-        key,
-        "oteryn:quest-callback/dreamer-dread-lord-tower-3054"
-            | "oteryn:quest-callback/dreamer-dread-lord-tower-3055"
-            | "oteryn:quest-callback/dreamer-dread-lord-tower-3056"
-    )
-    .then_some("oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits")
+    FACTS
+        .tower_cells
+        .contains(&key)
+        .then_some(FACTS.nightmare_rank)
 }
 
 /// Exact canonical state operation used by both lowering and the mutation boundary.
@@ -3170,10 +3218,7 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
     use sha2::{Digest, Sha256};
     let mut value = serde_json::to_value(callback).map_err(|error| error.to_string())?;
     let fields = value.as_object_mut().ok_or("world callback object")?;
-    if callback
-        .key
-        .starts_with("oteryn:quest-callback/worldchg-m31/")
-    {
+    if callback.key.starts_with(FACTS.journal_prefix) {
         fields.insert(
             "journal_premium".into(),
             super::world_change_journals::requires_premium(&callback.key).into(),

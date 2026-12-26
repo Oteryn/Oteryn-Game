@@ -1,0 +1,6 @@
+{
+  "progress_prefix": "oteryn:quest-progress/",
+  "transition_prefix": "oteryn:quest-transition/",
+  "movement_suffix": "/movement_1",
+  "increment": 1
+}
