@@ -39,6 +39,8 @@ use std::time::{Duration, Instant};
 
 /// The least time between two writes of a player's count without a list, as the list is saved.
 const UNLISTED_EVERY: Duration = Duration::from_secs(5);
+/// The pause before the end of a session looks at its weapon again.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 /// How often a command without a list writes the count again because a swing came after the write.
 const WRITES_BEFORE_COMMAND: usize = 3;
@@ -246,6 +248,16 @@ enum Due {
     End(Box<TimedRequest>),
 }
 
+/// What a look at the rows of used weapons brought.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UsedWeapons {
+    Read,
+    /// The store is busy or behind the list: try again.
+    Later,
+    /// The store has no such row for this session, and another try changes nothing.
+    Refused,
+}
+
 type Lanes = HashMap<[u8; 16], Lane>;
 
 /// Leaf locks, never held across an await. Under `lanes` only `commands` and the list of the
@@ -255,6 +267,9 @@ pub(super) struct WeaponCharges {
     lanes: Mutex<HashMap<GameSessionId, Lanes>>,
     /// Sessions whose command may move their weapon, where no list knows of the command.
     commands: Mutex<HashSet<GameSessionId>>,
+    /// How many of the next looks at the rows of used weapons fail.
+    #[cfg(test)]
+    pub(super) failing_reads: std::sync::atomic::AtomicU32,
 }
 
 impl WeaponCharges {
@@ -594,12 +609,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Before the end of a session writes its count: learn whether its weapon is empty, as a
-    /// command does, so the last clock of the session can end it. A read that fails costs only
-    /// that, because the count is written in any case.
+    /// command does, so the last clock of the session can end it. The written count would leave an
+    /// empty weapon one charge that nobody knows of, so the end waits for a read that failed. The
+    /// caller bounds the wait.
     pub(super) async fn learn_before_the_end(&self, fence: &CurrentCharacterItemFence) {
         let charges = &self.states.timed_items.weapon_charges;
-        if charges.may_be_empty(fence.game_session_id) {
-            let _ = self.read_used_weapons(fence).await;
+        while charges.may_be_empty(fence.game_session_id)
+            && self.look_at_used_weapons(fence).await == UsedWeapons::Later
+        {
+            tokio::time::sleep(LOOK_AGAIN).await;
         }
     }
 
@@ -680,26 +698,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// the clock asked for its row. The row would keep one charge and nobody would know that the
     /// weapon is empty. False: try again.
     pub(super) async fn read_used_weapons(&self, fence: &CurrentCharacterItemFence) -> bool {
+        self.look_at_used_weapons(fence).await == UsedWeapons::Read
+    }
+
+    async fn look_at_used_weapons(&self, fence: &CurrentCharacterItemFence) -> UsedWeapons {
         if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
-            return true;
+            return UsedWeapons::Read;
         }
         let session = fence.game_session_id;
         let charges = &self.states.timed_items.weapon_charges;
         let unread = charges.unread(session);
         if unread.is_empty() {
-            return true;
+            return UsedWeapons::Read;
+        }
+        #[cfg(test)]
+        if charges
+            .failing_reads
+            .fetch_update(
+                std::sync::atomic::Ordering::Relaxed,
+                std::sync::atomic::Ordering::Relaxed,
+                |left| left.checked_sub(1),
+            )
+            .is_ok()
+        {
+            return UsedWeapons::Later;
         }
         if let Some(journal) = self.states.journal.get() {
             let unsaved = journal.unsaved_items();
             if unread.iter().any(|(item, _)| unsaved.contains(item)) {
                 journal.save_early();
-                return false;
+                return UsedWeapons::Later;
             }
         }
         // The saver may hold the write connection right now. The command waits for it in turn.
         let budget = super::AdmissionRetryBudget::for_command(self.root);
-        let Ok(Some(fence)) = self.current_quest_fence_within(&budget, session).await else {
-            return false;
+        let fence = match self.current_quest_fence_within(&budget, session).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return UsedWeapons::Refused,
+            Err(()) => return UsedWeapons::Later,
         };
         for (item, marks) in unread {
             let row = budget
@@ -713,8 +749,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         })
                 })
                 .await;
-            let Ok(row) = row else {
-                return false;
+            let row = match row {
+                Ok(row) => row,
+                Err(AdmissionRefusal::Unavailable) => return UsedWeapons::Later,
+                Err(_) => return UsedWeapons::Refused,
             };
             charges.with(session, item, |lane| {
                 let stored = row
@@ -726,7 +764,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             });
         }
-        true
+        UsedWeapons::Read
     }
 
     /// Whether a weapon of this session is empty and the clock has not ended it yet. Nothing may

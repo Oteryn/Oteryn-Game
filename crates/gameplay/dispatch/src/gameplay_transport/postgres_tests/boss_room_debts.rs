@@ -190,6 +190,46 @@ async fn grace_debt(
     Ok(())
 }
 
+#[test]
+fn a_reconnect_before_the_write_leaves_the_cooldown_owed_postgres() -> TestResult {
+    with_player("boss-room-moved-debt", "boss_moved_debt", moved_debt)
+}
+
+/// The fence was read, and then the player came back with another connection.
+async fn moved_debt(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+) -> TestResult {
+    use crate::foundation::ConnectionGeneration;
+    let session = deps.admitted.game_session_id;
+    owe(owner, deps, PAID, 7).await;
+    let current = super::death_ml_loss_composed_fixtures::current_fence(owner, session)
+        .await?
+        .item_fence();
+    let mut other = current;
+    other.connection_generation =
+        ConnectionGeneration::new(current.connection_generation.get() + 1).map_err(debug)?;
+    let charge = {
+        let states = owner.states.spell_states.lock().await;
+        let mut charges = states.encounter_phases.kill_charges_of(session);
+        charges.pop().ok_or("the player owes a cooldown")?
+    };
+    assert!(owner.write_kill_charge(&charge, other).await.is_err());
+    assert_eq!(rows(h, PAID).await?, 0);
+    let debtors = async || {
+        let states = owner.states.spell_states.lock().await;
+        states.encounter_phases.kill_debtors(1).len()
+    };
+    assert_eq!(debtors().await, 1, "a refused fence has paid nothing");
+    // The answer of a write is lost: the receipt closes the debt.
+    owner.write_kill_charge(&charge, current).await?;
+    owe(owner, deps, PAID, 7).await;
+    owner.write_kill_charge(&charge, current).await?;
+    assert_eq!((rows(h, PAID).await?, debtors().await), (1, 0));
+    Ok(())
+}
+
 /// The player loses his connection, and then the boss that he fought dies.
 async fn owe_in_grace(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
