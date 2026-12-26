@@ -4856,8 +4856,7 @@ mod tests {
                         .key
                         .starts_with("oteryn:quest-callback/authored-ferumbras-well/")
                     {
-                        assert_eq!(callback.quest, "oteryn:quest.ferumbras_ascension_quest");
-                        "oteryn:quest-progress/fa/well/"
+                        bounded_tests::blood_well_namespace(callback)
                     } else {
                         "oteryn:quest-progress/chosen/"
                     };
