@@ -33,92 +33,110 @@ pub fn world_change_item_source(key: u64) -> Option<(u16, u16, u16, u8)> {
     ))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DecayStep {
     pub target: u32,
     pub after_ms: i64,
 }
 
-/// Exact source durations, never caller-selected. Delays are from the previous deadline.
-pub fn decay_steps(item: u32) -> &'static [DecayStep] {
-    match item {
-        // data/items/items.xml:18237-18242; party_trumpet.lua:3-6.
-        6573 => &[DecayStep {
-            target: 6572,
-            after_ms: 4_000,
-        }],
-        // data/items/items.xml:11687-11691.
-        3700 => &[DecayStep {
-            target: 3699,
-            after_ms: 300_000,
-        }],
-        // data/items/items.xml:31744-31747.
-        13_843 => &[DecayStep {
-            target: 13_842,
-            after_ms: 14_400_000,
-        }],
-        // data/items/items.xml:32372-32384.
-        14_031 => &[
-            DecayStep {
-                target: 14_032,
-                after_ms: 72_000_000,
-            },
-            DecayStep {
-                target: 306,
-                after_ms: 72_000_000,
-            },
-        ],
-        14_032 => &[DecayStep {
-            target: 306,
-            after_ms: 72_000_000,
-        }],
-        // data/items/items.xml:573-578, 613-618.
-        324 => &[
-            DecayStep {
-                target: 330,
-                after_ms: 72_000_000,
-            },
-            DecayStep {
-                target: 306,
-                after_ms: 72_000_000,
-            },
-        ],
-        330 => &[DecayStep {
-            target: 306,
-            after_ms: 72_000_000,
-        }],
-        _ => &[],
-    }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Planting<'a> {
+    decay: Vec<(u32, Vec<DecayStep>)>,
+    pots: Vec<(u32, DecayStep)>,
+    ordinary_seed: u32,
+    ordinary_plant: u32,
+    ice_plant: u16,
+    preserve: u16,
+    preservationist: &'a str,
+    shell: u16,
+    even_pearl: u16,
+    odd_pearl: u16,
+    bubbles: u16,
+    bush: u16,
+    picked_bush: u16,
+    berry: u16,
+    berries: u16,
+    flower: u16,
+    picked_flower: u16,
+    pinch: u32,
+    pearl: u32,
+    damage: u32,
+    shell_total: u32,
+    berry_total: u32,
+    flower_total: u32,
+    seed_chance: u32,
+    rest_ms: i64,
+    ouch: &'a str,
+    found: &'a str,
+    empty: &'a str,
+    shell_key: &'a str,
+    rest: &'a str,
+    berry_key: &'a str,
+    flower_key: &'a str,
 }
 
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static PLANTING: std::sync::LazyLock<Planting<'static>> = std::sync::LazyLock::new(|| {
+    let mut data: Planting =
+        serde_json::from_str(include_str!("../../../../content/items/planting.json"))
+            .expect("invalid planting content");
+    data.decay.sort_unstable_by_key(|row| row.0);
+    data.pots.sort_unstable_by_key(|row| row.0);
+    assert!(
+        data.pinch <= data.pearl
+            && data.pearl <= 100_000
+            && data.seed_chance <= 100_000
+            && data.rest_ms > 0
+            && data
+                .decay
+                .iter()
+                .all(|(_, steps)| !steps.is_empty() && steps.iter().all(|s| s.after_ms > 0))
+            && data.pots.iter().all(|(_, step)| step.after_ms > 0)
+            && data.decay.windows(2).all(|rows| rows[0].0 < rows[1].0)
+            && data.pots.windows(2).all(|rows| rows[0].0 < rows[1].0)
+    );
+    // A cycle would make the dry-pot iterator unbounded.
+    for (start, _) in &data.pots {
+        let mut item = *start;
+        for _ in 0..data.pots.len() {
+            let Ok(index) = data.pots.binary_search_by_key(&item, |row| row.0) else {
+                break;
+            };
+            item = data.pots[index].1.target;
+        }
+        assert!(data.pots.binary_search_by_key(&item, |row| row.0).is_err());
+    }
+    for item in [data.picked_bush, data.picked_flower] {
+        assert!(data.decay.iter().any(|row| row.0 == u32::from(item)));
+    }
+    data
+});
+
+#[test]
+fn loads_planting() {
+    std::sync::LazyLock::force(&PLANTING);
+}
+
+/// Exact source durations, measured from the previous deadline.
+pub fn decay_steps(item: u32) -> &'static [DecayStep] {
+    let rows = &PLANTING.decay;
+    rows.binary_search_by_key(&item, |row| row.0)
+        .map(|i| rows[i].1.as_slice())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
 const WITHER_MS: i64 = 72_000_000;
-/// The thirsty second stage of the four older plants.
+#[cfg(test)]
 const LATE_WITHER_MS: i64 = 259_200_000;
 
-/// The next form of a flower pot without water, data/items/items.xml of the source.
-/// Target 0 removes the pot: the source gives a withered plant `decayTo` 0.
+/// Target zero removes a withered plant.
 fn pot_decay(item: u32) -> Option<DecayStep> {
-    let (target, after_ms) = match item {
-        316 => (324, WITHER_MS),
-        321 => (329, WITHER_MS),
-        324 => (330, WITHER_MS),
-        329 | 330 | 14_032 => (306, WITHER_MS),
-        325..=328 | 9071 | 9072 => (0, WITHER_MS),
-        331 | 333 | 335 | 337 | 339 | 341 | 343 | 345 | 9069 | 9073 | 9075 | 9077 | 14_030
-        | 14_031 => (item + 1, WITHER_MS),
-        332 => (325, WITHER_MS),
-        334 => (326, WITHER_MS),
-        336 => (327, WITHER_MS),
-        338 => (328, WITHER_MS),
-        340 => (325, LATE_WITHER_MS),
-        342 => (326, LATE_WITHER_MS),
-        344 => (327, LATE_WITHER_MS),
-        346 => (328, LATE_WITHER_MS),
-        9070 | 9078 => (9071, WITHER_MS),
-        9074 | 9076 => (9072, WITHER_MS),
-        _ => return None,
-    };
-    Some(DecayStep { target, after_ms })
+    let rows = &PLANTING.pots;
+    Some(rows[rows.binary_search_by_key(&item, |row| row.0).ok()?].1)
 }
 
 /// Every later form of a flower pot that nobody waters. Empty for a pot that lasts.
@@ -142,9 +160,17 @@ pub enum SeedAction {
 /// Ordinary seeds only trigger on addition to the pot; they have no USE action.
 pub fn seed_action(seed: u32, target: u32, trigger: SeedTrigger) -> Option<SeedAction> {
     match (seed, target, trigger) {
-        (ICE_FLOWER_SEEDS, EMPTY_POT, _) => Some(SeedAction::Plant { target: 14_031 }),
-        (ICE_FLOWER_SEEDS, 14_029, SeedTrigger::Use) => Some(SeedAction::Preserve),
-        (647, EMPTY_POT, SeedTrigger::AddedToPot) => Some(SeedAction::Plant { target: 324 }),
+        (ICE_FLOWER_SEEDS, EMPTY_POT, _) => Some(SeedAction::Plant {
+            target: u32::from(PLANTING.ice_plant),
+        }),
+        (ICE_FLOWER_SEEDS, id, SeedTrigger::Use) if id == u32::from(PLANTING.preserve) => {
+            Some(SeedAction::Preserve)
+        }
+        (id, EMPTY_POT, SeedTrigger::AddedToPot) if id == PLANTING.ordinary_seed => {
+            Some(SeedAction::Plant {
+                target: PLANTING.ordinary_plant,
+            })
+        }
         _ => None,
     }
 }
@@ -192,10 +218,9 @@ pub fn seed_conversion(
 /// Target14029 consumes the seed and awards Preservationist without changing its appearance.
 /// Ordinary seed647 is a DROP callback (movements/seeds.lua), so USE never admits it here.
 pub fn planting_attempt(seed: u16, target: u16) -> Option<crate::fishing::GatheringAttempt> {
-    let after = match (seed, target) {
-        (13844, 14029) => 14029,
-        (13844, 306) => 14031,
-        _ => return None,
+    let after = match seed_action(u32::from(seed), u32::from(target), SeedTrigger::Use)? {
+        SeedAction::Preserve => target,
+        SeedAction::Plant { target } => u16::try_from(target).ok()?,
     };
     Some(crate::fishing::GatheringAttempt {
         after: Some(after),
@@ -229,31 +254,35 @@ pub struct HarvestOpening {
 
 /// The empty form of the large seashell 197.
 pub const OPENED_SEASHELL: u16 = 198;
-const SEASHELL_REST_MS: i64 = 72_000_000;
 
 /// data/scripts/actions/objects/large_seashell.lua: 16 percent pinch the fingers and 48 percent
 /// hold one of two pearls, which falls on the tile of the player.
 fn seashell(roll: u32) -> MapHarvest {
-    let (text, damage, yield_item) = match roll {
-        ..=16_000 => ("Ouch! You squeezed your fingers.", 200, None),
-        16_001..=64_000 => {
-            let pearl = if roll.is_multiple_of(2) { 281 } else { 282 };
-            ("You found a beautiful pearl.", 0, Some((pearl, 1)))
-        }
-        _ => ("Nothing is inside.", 0, None),
+    let data = &*PLANTING;
+    let (text, damage, yield_item) = if roll <= data.pinch {
+        (data.ouch, data.damage, None)
+    } else if roll <= data.pearl {
+        let pearl = if roll.is_multiple_of(2) {
+            data.even_pearl
+        } else {
+            data.odd_pearl
+        };
+        (data.found, 0, Some((pearl, 1)))
+    } else {
+        (data.empty, 0, None)
     };
     MapHarvest {
         after: OPENED_SEASHELL,
         yield_item,
         source_ground: false,
-        decay: Some((197, SEASHELL_REST_MS)),
-        achievement: ("oteryn:achievement/shell_seeker", 100),
+        decay: Some((u32::from(data.shell), data.rest_ms)),
+        achievement: (data.shell_key, data.shell_total),
         opening: Some(HarvestOpening {
             text,
             damage,
             // CONST_ME_BUBBLES
-            effect: 26,
-            rest: (SEASHELL_REST_MS, "You have already opened a shell today."),
+            effect: data.bubbles,
+            rest: (data.rest_ms, data.rest),
         }),
     }
 }
@@ -263,27 +292,35 @@ pub fn map_harvest(source: u16, roll: u32) -> Option<MapHarvest> {
     if !(1..=100_000).contains(&roll) {
         return None;
     }
-    Some(match source {
-        3699 => MapHarvest {
-            after: 3700,
-            yield_item: Some((3588, 3)),
-            source_ground: true,
-            decay: Some((3699, 300_000)),
-            achievement: ("oteryn:achievement/bluebarian", 500),
-            opening: None,
-        },
-        197 => seashell(roll),
-        13842 => MapHarvest {
-            after: 13843,
-            yield_item: (roll <= 25_000).then_some((13844, 1)),
-            // Game::transformItem starts decay at game.cpp:3144 even without item:decay().
-            // The pinned items.xml defines harvested ice flower as 14,400s -> 13842.
-            source_ground: false,
-            decay: Some((13842, 14_400_000)),
-            achievement: ("oteryn:achievement/ice_harvester", 10),
-            opening: None,
-        },
-        _ => return None,
+    let data = &*PLANTING;
+    if source == data.shell {
+        return Some(seashell(roll));
+    }
+    let (after, yield_item, source_ground, achievement) = if source == data.bush {
+        (
+            data.picked_bush,
+            Some((data.berry, data.berries)),
+            true,
+            (data.berry_key, data.berry_total),
+        )
+    } else if source == data.flower {
+        (
+            data.picked_flower,
+            (roll <= data.seed_chance).then_some((u16::try_from(ICE_FLOWER_SEEDS).ok()?, 1)),
+            false,
+            (data.flower_key, data.flower_total),
+        )
+    } else {
+        return None;
+    };
+    let step = decay_steps(u32::from(after)).first()?;
+    Some(MapHarvest {
+        after,
+        yield_item,
+        source_ground,
+        decay: Some((step.target, step.after_ms)),
+        achievement,
+        opening: None,
     })
 }
 
@@ -355,7 +392,7 @@ pub fn preservation_effects(
     ground: Option<crate::novelty_items::GroundEffect>,
 ) -> serde_json::Value {
     let mut effects = seed_effects(ground);
-    effects["achievement"] = serde_json::json!("oteryn:achievement/preservationist");
+    effects["achievement"] = serde_json::json!(PLANTING.preservationist);
     effects
 }
 
