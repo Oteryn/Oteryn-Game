@@ -1,15 +1,15 @@
-use super::super::task_board::host::{checkout_outcome, operator_event, park_command};
 use super::*;
 use crate::durability::daily_reward_delivery::ReturnerOutcome;
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn daily_returner(
+use crate::gameplay_transport::host::{checkout_outcome, operator_event, park_command};
+impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
+    pub async fn daily_returner(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
         kind: u32,
         payload: &[u8],
     ) -> Option<Vec<u8>> {
-        self.daily_content()?;
+        daily_content(self)?;
         let fail = |code| {
             if kind == wire::returner::CLAIM {
                 refusal(code)
@@ -17,7 +17,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None
             }
         };
-        let _permit = self.optional_spell_lane_permit().await?;
+        let _permit = self.host.optional_spell_lane_permit().await?;
         {
             let runtime = self.runtime.lock().await;
             if runtime
@@ -34,9 +34,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if claim.is_some()
             && !self
-                .states
-                .player_trades
-                .physical(command.game_session_id, None)
+                .host
+                .player_trade_physical(command.game_session_id, None)
         {
             return fail(7);
         }
