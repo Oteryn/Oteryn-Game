@@ -2,8 +2,6 @@
 use super::*;
 
 pub(super) const FIRE: &str = "oteryn:quest-callback/authored-cook/fire-catapult";
-const ISLAND: &str = "oteryn:quest-callback/authored-cook/fryclops-island";
-const FRYCLOPS: &str = "oteryn:creature.fryclops";
 
 pub(super) fn rival_for(
     cohorts: &personal_encounter::Cohorts,
@@ -13,16 +11,18 @@ pub(super) fn rival_for(
     session: GameSessionId,
 ) -> Option<ExactActorRef> {
     let removal = callback.effects.creature_removal.as_ref()?;
-    if removal.creatures.as_slice() != [FRYCLOPS] {
+    if removal.creatures.as_slice() != [COOK_ENCOUNTERS.fryclops] {
         return None;
     }
     cohorts.one_owned_live_creature(
         runtime,
         *fence.character_id.as_bytes(),
         session,
-        ISLAND,
+        COOK_ENCOUNTERS.island,
         |actor| {
-            runtime.check_mount_taming_subject(actor, FRYCLOPS).is_ok()
+            runtime
+                .check_mount_taming_subject(actor, COOK_ENCOUNTERS.fryclops)
+                .is_ok()
                 && runtime
                     .read_actor_position(actor)
                     .ok()
@@ -47,19 +47,26 @@ fn launch(
         .map_err(|_| UseDisposition::StaleState)?;
     let content = runtime.content_pin().server_artifact_digest();
     runtime
-        .remove_current_native_encounter_subject(stamp, exact_rival, FRYCLOPS, content)
+        .remove_current_native_encounter_subject(
+            stamp,
+            exact_rival,
+            COOK_ENCOUNTERS.fryclops,
+            content,
+        )
         .map_err(|_| UseDisposition::StaleState)
 }
 
 pub(super) const LURE_RATHA: &str = "oteryn:quest-callback/authored-cook/lure-ratha";
 pub(super) const FILL_RATHA_CONTAINER: &str =
     "oteryn:quest-callback/authored-cook/fill-ratha-container";
-const FIND_RATHA: &str = "oteryn:quest-callback/authored-cook/find-ratha";
-const RETURN_TO_RATHA: &str = "oteryn:quest-callback/authored-cook/return-to-ratha";
-const RATHA: &str = "oteryn:creature.the_rest_of_ratha";
 
 pub(super) fn recycles_visit(callback: &str) -> bool {
-    matches!(callback, FIND_RATHA | RETURN_TO_RATHA | ISLAND)
+    [
+        COOK_ENCOUNTERS.find_ratha,
+        COOK_ENCOUNTERS.return_to_ratha,
+        COOK_ENCOUNTERS.island,
+    ]
+    .contains(&callback)
 }
 
 pub(super) fn left_ratha_apartment(
@@ -67,14 +74,14 @@ pub(super) fn left_ratha_apartment(
     after: MovementLocalPosition,
 ) -> bool {
     // The native Kazordoon exit returns from the apartment to the approach portal.
-    before.floor == 15
-        && (33387..=33394).contains(&before.x)
-        && (31452..=31454).contains(&before.y)
+    before.floor == COOK_ENCOUNTERS.apartment_floor
+        && (COOK_ENCOUNTERS.apartment_x.0..=COOK_ENCOUNTERS.apartment_x.1).contains(&before.x)
+        && (COOK_ENCOUNTERS.apartment_y.0..=COOK_ENCOUNTERS.apartment_y.1).contains(&before.y)
         && after
             == (MovementLocalPosition {
-                x: 32592,
-                y: 31938,
-                floor: 5,
+                x: COOK_ENCOUNTERS.exit.0,
+                y: COOK_ENCOUNTERS.exit.1,
+                floor: COOK_ENCOUNTERS.exit.2,
             })
 }
 
@@ -89,8 +96,8 @@ pub(super) fn ratha_present(
             runtime,
             *fence.character_id.as_bytes(),
             session,
-            RETURN_TO_RATHA,
-            |actor| runtime.matches_live_creature_identity(actor, RATHA.as_bytes()),
+            COOK_ENCOUNTERS.return_to_ratha,
+            |actor| runtime.matches_live_creature_identity(actor, COOK_ENCOUNTERS.ratha.as_bytes()),
         )
         .is_some()
 }
@@ -113,4 +120,33 @@ pub(super) fn settle(
     }
     runtime.retire_owner_cycle();
     false
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CookEncounters<'a> {
+    island: &'a str,
+    fryclops: &'a str,
+    find_ratha: &'a str,
+    return_to_ratha: &'a str,
+    ratha: &'a str,
+    apartment_x: (i32, i32),
+    apartment_y: (i32, i32),
+    exit: (i32, i32, i16),
+    apartment_floor: i16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static COOK_ENCOUNTERS: std::sync::LazyLock<CookEncounters<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/cook-encounters.json"
+        ))
+        .expect("invalid cook-encounters content")
+    });
+
+#[test]
+fn loads_cook_encounters() {
+    assert!(COOK_ENCOUNTERS.find_ratha != COOK_ENCOUNTERS.return_to_ratha);
 }

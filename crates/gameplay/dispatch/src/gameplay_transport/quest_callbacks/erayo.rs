@@ -6,28 +6,27 @@ pub(in crate::gameplay_transport) const STAIRS: MovementLocalPosition = Movement
     y: 32910,
     floor: 8,
 };
-const EJECTION: MovementLocalPosition = MovementLocalPosition {
-    x: 32519,
-    y: 32914,
-    floor: 7,
-};
+fn ejection() -> MovementLocalPosition {
+    let (x, y, floor) = ERAYO_HUT.ejection;
+    MovementLocalPosition { x, y, floor }
+}
 
 pub(in crate::gameplay_transport) fn is_hut_approach(
     map: &BundleMap,
     origin: MovementLocalPosition,
 ) -> bool {
     origin.floor == 7
-        && origin.x.abs_diff(32517) <= 1
-        && origin.y.abs_diff(32909) <= 1
+        && origin.x.abs_diff(i32::from(ERAYO_HUT.x)) <= 1
+        && origin.y.abs_diff(i32::from(ERAYO_HUT.y)) <= 1
         && map
             .overlay
             .base()
-            .tile(32517, 32909, -7)
+            .tile(ERAYO_HUT.x, ERAYO_HUT.y, -7)
             .is_some_and(|tile| {
                 (0..tile.depths().len()).any(|index| {
                     u8::try_from(index)
                         .ok()
-                        .is_some_and(|i| tile.appearance(i) == Some(485))
+                        .is_some_and(|i| tile.appearance(i) == Some(ERAYO_HUT.hut))
                 })
             })
 }
@@ -53,7 +52,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item)),
             )
             .chain(items.nested.iter().map(|(_, entry)| &entry.item))
-            .any(|item| item.definition.production_key == "oteryn:item.tibia.i3086"))
+            .any(|item| item.definition.production_key == ERAYO_HUT.ring))
     }
 
     /// Commit only the outside landing. A failed ejection leaves the visitor at
@@ -77,20 +76,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             actor,
             session,
             origin,
-            EJECTION,
+            ejection(),
             false,
             blocker,
         )?;
         let snapshot = runtime
             .commit_source_step(proof)
             .map_err(crate::movement::MovementError::Actor)?;
-        self.states.chat.push_quest_feedback(
-            session,
-            "Why are you sneaking around to my house? Think I don't see you?",
-        );
+        self.states
+            .chat
+            .push_quest_feedback(session, ERAYO_HUT.warning);
         if let Some(at) = native(snapshot.position()) {
             let _ = map.facts.emit_movement_effect(at, 3);
         }
         Ok(snapshot)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ErayoHut<'a> {
+    ejection: (i32, i32, i16),
+    ring: &'a str,
+    warning: &'a str,
+    x: u16,
+    y: u16,
+    hut: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ERAYO_HUT: std::sync::LazyLock<ErayoHut<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/erayo-hut.json"
+    ))
+    .expect("invalid erayo-hut content")
+});
+
+#[test]
+fn loads_erayo_hut() {
+    assert!(!ERAYO_HUT.warning.is_empty());
 }

@@ -5,20 +5,14 @@ use crate::map::floor::{self, BundleDoors};
 pub(in crate::gameplay_transport) const CARGO_CRATE_DISGUISE: &str =
     "oteryn:quest-callback/authored-make-believe/storehouse-crate";
 
-const SHIP_HOLD: MovementLocalPosition = MovementLocalPosition {
-    x: 34011,
-    y: 32475,
-    floor: 6,
-};
-const SALGADORA: MovementLocalPosition = MovementLocalPosition {
-    x: 34010,
-    y: 32476,
-    floor: 6,
-};
-const STORY: &str = "oteryn:quest-progress/make-believe/story";
-const STOREHOUSE: &str = "oteryn:quest-progress/make-believe/storehouse";
-const DEPARTED_AT: &str = "oteryn:quest-progress/make-believe/departed-at";
-const VOYAGE_SECONDS: i64 = 6;
+fn ship_hold() -> MovementLocalPosition {
+    let (x, y, floor) = VOYAGE.ship_hold;
+    MovementLocalPosition { x, y, floor }
+}
+fn salgadora() -> MovementLocalPosition {
+    let (x, y, floor) = VOYAGE.salgadora;
+    MovementLocalPosition { x, y, floor }
+}
 const ARRIVALS_PER_TURN: usize = 4;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -26,10 +20,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let sessions = self.states.quest_sessions.lock().ok()?;
         let state = sessions.get(&session)?.copy.as_ref()?;
         let tracks = state.tracks();
-        if tracks.get(STORY) != Some(&2) || tracks.get(STOREHOUSE) != Some(&1) {
+        if tracks.get(VOYAGE.story) != Some(&VOYAGE.story_stage)
+            || tracks.get(VOYAGE.storehouse) != Some(&VOYAGE.storehouse_stage)
+        {
             return None;
         }
-        tracks.get(DEPARTED_AT).copied().filter(|&stamp| stamp > 0)
+        tracks
+            .get(VOYAGE.departed_at)
+            .copied()
+            .filter(|&stamp| stamp > 0)
     }
 
     pub(in crate::gameplay_transport) fn make_believe_awaits_arrival(
@@ -37,7 +36,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         at: MovementLocalPosition,
     ) -> bool {
-        at == SHIP_HOLD && self.make_believe_departure(session).is_some()
+        at == ship_hold() && self.make_believe_departure(session).is_some()
     }
 
     pub(in crate::gameplay_transport) async fn drain_make_believe_arrivals(&self) {
@@ -50,7 +49,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             census
                 .into_iter()
                 .filter_map(|(actor, at, session)| {
-                    if at.position() != SHIP_HOLD {
+                    if at.position() != ship_hold() {
                         return None;
                     }
                     let departed = self.make_believe_departure(session)?;
@@ -66,7 +65,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         for (actor, session, departed) in sailors
             .into_iter()
-            .filter(|&(_, _, stamp)| now.saturating_sub(stamp) >= VOYAGE_SECONDS)
+            .filter(|&(_, _, stamp)| now.saturating_sub(stamp) >= VOYAGE.voyage_seconds)
             .take(ARRIVALS_PER_TURN)
         {
             let Some((permit, optional_pvp)) = self
@@ -79,7 +78,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(before) = runtime.read_actor_position(actor) else {
                 continue;
             };
-            if before.position() != SHIP_HOLD
+            if before.position() != ship_hold()
                 || self.make_believe_departure(session) != Some(departed)
                 || states.is_dead(actor)
                 || !states.spell_idle(&runtime, actor, session)
@@ -98,7 +97,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
                 session,
                 before,
-                SALGADORA,
+                salgadora(),
                 pz_blocked,
                 &doors,
             ) else {
@@ -163,7 +162,9 @@ impl GongPulses {
                 || states.is_dead(active.actor)
                 || !runtime.read_actor_position(active.actor).is_ok_and(|at| {
                     let at = at.position();
-                    at.floor == 8 && at.x.abs_diff(34091) <= 7 && at.y.abs_diff(32367) <= 7
+                    at.floor == VOYAGE.gong_floor
+                        && at.x.abs_diff(VOYAGE.gong_x) <= VOYAGE.gong_radius
+                        && at.y.abs_diff(VOYAGE.gong_y) <= VOYAGE.gong_radius
                 })
             {
                 return false;
@@ -223,4 +224,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             pulses.show_due(&runtime, &mut states, self.owner_now().get());
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Voyage<'a> {
+    story: &'a str,
+    storehouse: &'a str,
+    departed_at: &'a str,
+    voyage_seconds: i64,
+    ship_hold: (i32, i32, i16),
+    salgadora: (i32, i32, i16),
+    story_stage: i64,
+    storehouse_stage: i64,
+    gong_x: i32,
+    gong_y: i32,
+    gong_floor: i16,
+    gong_radius: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static VOYAGE: std::sync::LazyLock<Voyage<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/make-believe-voyage.json"
+    ))
+    .expect("invalid make-believe-voyage content")
+});
+
+#[test]
+fn loads_voyage() {
+    assert!(VOYAGE.ship_hold != VOYAGE.salgadora);
 }

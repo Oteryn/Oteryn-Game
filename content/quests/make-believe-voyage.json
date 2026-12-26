@@ -1,0 +1,22 @@
+{
+  "story": "oteryn:quest-progress/make-believe/story",
+  "storehouse": "oteryn:quest-progress/make-believe/storehouse",
+  "departed_at": "oteryn:quest-progress/make-believe/departed-at",
+  "voyage_seconds": 6,
+  "ship_hold": [
+    34011,
+    32475,
+    6
+  ],
+  "salgadora": [
+    34010,
+    32476,
+    6
+  ],
+  "story_stage": 2,
+  "storehouse_stage": 1,
+  "gong_x": 34091,
+  "gong_y": 32367,
+  "gong_floor": 8,
+  "gong_radius": 7
+}

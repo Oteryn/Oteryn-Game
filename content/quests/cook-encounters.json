@@ -1,0 +1,21 @@
+{
+  "island": "oteryn:quest-callback/authored-cook/fryclops-island",
+  "fryclops": "oteryn:creature.fryclops",
+  "find_ratha": "oteryn:quest-callback/authored-cook/find-ratha",
+  "return_to_ratha": "oteryn:quest-callback/authored-cook/return-to-ratha",
+  "ratha": "oteryn:creature.the_rest_of_ratha",
+  "apartment_x": [
+    33387,
+    33394
+  ],
+  "apartment_y": [
+    31452,
+    31454
+  ],
+  "exit": [
+    32592,
+    31938,
+    5
+  ],
+  "apartment_floor": 15
+}

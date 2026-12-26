@@ -26,7 +26,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .filter(|(_, depth)| **depth == 0)
             .nth(usize::from(target.ordinal))?
             .0;
-        if map.facts.base_entry(at, target.ordinal, *id)?.appearance_id != 7818 {
+        if map.facts.base_entry(at, target.ordinal, *id)?.appearance_id != CELLAR_GATES.mould {
             return None;
         }
         // A character outside this year's world event may still work the mould for the quest.
@@ -93,7 +93,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return entered;
         };
         let to = match (at.x, at.y, at.floor) {
-            (32359, 32183, -7) => {
+            gate if gate == CELLAR_GATES.entrance => {
                 let budget = super::super::AdmissionRetryBudget::for_command(self.root);
                 let Ok(Some(fence)) = self.current_quest_fence_within(&budget, session).await
                 else {
@@ -109,15 +109,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return entered;
                 }
                 TilePos {
-                    x: 32569,
-                    y: 31582,
-                    floor: -8,
+                    x: CELLAR_GATES.inside.0,
+                    y: CELLAR_GATES.inside.1,
+                    floor: CELLAR_GATES.inside.2,
                 }
             }
-            (32568, 31583, -8) => TilePos {
-                x: 32358,
-                y: 32184,
-                floor: -7,
+            gate if gate == CELLAR_GATES.exit => TilePos {
+                x: CELLAR_GATES.outside.0,
+                y: CELLAR_GATES.outside.1,
+                floor: CELLAR_GATES.outside.2,
             },
             _ => return entered,
         };
@@ -239,4 +239,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         committed
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CellarGates {
+    entrance: (u16, u16, i8),
+    exit: (u16, u16, i8),
+    inside: (u16, u16, i8),
+    outside: (u16, u16, i8),
+    mould: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CELLAR_GATES: std::sync::LazyLock<CellarGates> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/vintage-cellar.json"
+    ))
+    .expect("invalid vintage-cellar content")
+});
+
+#[test]
+fn loads_cellar_gates() {
+    assert!(CELLAR_GATES.inside != CELLAR_GATES.outside);
 }
