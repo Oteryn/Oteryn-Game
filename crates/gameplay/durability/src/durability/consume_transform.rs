@@ -49,11 +49,44 @@ pub use house::{HouseActionContext, HouseDecorationBaseItem, HouseReceiptContext
 pub const CRYSTAL_PACKAGE: &str = "oteryn:item.tibia.i15802";
 const UNPACK_CRYSTAL: &str = "oteryn:bigfoot.unpack-crystal";
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TransformRewards {
+    unpacked_crystal: u32,
+    barkeeper: &'static str,
+    blood_uses: u32,
+    bad_timing: &'static str,
+    jam_uses: u32,
+    full_cage: u64,
+    empty_cage: &'static str,
+    oops: &'static str,
+    rockstar: &'static str,
+    music_uses: u32,
+    vanity: &'static str,
+    mirror_uses: u32,
+    beast: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TRANSFORM_REWARDS: std::sync::LazyLock<TransformRewards> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/items/transform-rewards.json"))
+        .expect("invalid items/transform-rewards.json")
+});
+
+#[test]
+fn loads_transform_rewards() {
+    assert!(TRANSFORM_REWARDS.unpacked_crystal != 0
+        && TRANSFORM_REWARDS.full_cage != 0
+        && TRANSFORM_REWARDS.music_uses > 0
+        && TRANSFORM_REWARDS.mirror_uses > 0);
+}
+
 fn crystal_plan(
     native: &NativeGameplayState,
     definition: &TypedDefinitionRef,
 ) -> Option<ActionPlan> {
-    let output = native.item_policy_for_source_id(15801)?.record();
+    let output = native.item_policy_for_source_id(TRANSFORM_REWARDS.unpacked_crystal)?.record();
     if definition.family != "Item"
         || definition.production_key != CRYSTAL_PACKAGE
         || !output.admission.materializable
@@ -66,7 +99,7 @@ fn crystal_plan(
         outputs: Vec::new(),
         consume_source: false,
         source_count: 0,
-        effects: json!({"kind": "transform", "after": "oteryn:item.tibia.i15801"}),
+        effects: json!({"kind": "transform", "after": format!("oteryn:item.tibia.i{}", TRANSFORM_REWARDS.unpacked_crystal)}),
         extra_inputs: Vec::new(),
     })
 }
@@ -1418,8 +1451,8 @@ async fn persist_action(
         super::account_achievement::add_progress(
             tx,
             fence.character_id,
-            "oteryn:achievement/demonic_barkeeper",
-            250,
+            TRANSFORM_REWARDS.barkeeper,
+            TRANSFORM_REWARDS.blood_uses,
             oteryn_gameplay_progression::achievement_granters::TRANSFORM_SOURCE_KIND,
             event.as_bytes(),
         )
@@ -1428,8 +1461,8 @@ async fn persist_action(
         super::account_achievement::add_progress(
             tx,
             fence.character_id,
-            "oteryn:achievement/bad_timing",
-            10,
+            TRANSFORM_REWARDS.bad_timing,
+            TRANSFORM_REWARDS.jam_uses,
             oteryn_gameplay_progression::achievement_granters::TRANSFORM_SOURCE_KIND,
             &super::item_mint::uuid_text(&event)?,
         )
@@ -1773,13 +1806,13 @@ async fn apply_achievements(
         // Crystal birdcage.lua:3-9 transforms a full cage to 2975 on the rare roll.
         // TibiaWiki awards Oops on the use that leaves the cage empty.
         if family == Some("birdcage")
-            && effects.get("source_item_id").and_then(Value::as_u64) == Some(2976)
-            && effects["house_after"]["key"].as_str() == Some("oteryn:item.tibia.i2975")
+            && effects.get("source_item_id").and_then(Value::as_u64) == Some(TRANSFORM_REWARDS.full_cage)
+            && effects["house_after"]["key"].as_str() == Some(TRANSFORM_REWARDS.empty_cage)
         {
             super::account_achievement::grant_missing(
                 tx,
                 fence.character_id,
-                &["oteryn:achievement/oops"],
+                &[TRANSFORM_REWARDS.oops],
                 oteryn_gameplay_progression::item_use_achievement::SOURCE_KIND,
                 &event,
             )
@@ -1791,14 +1824,14 @@ async fn apply_achievements(
             .ok_or(DurabilityError::InvalidStoredState)?;
         let rule = match family {
             // Crystal data-global/scripts/actions/other/music.lua:65-66.
-            Some("music") => Some(("oteryn:achievement/rockstar", 10000)),
+            Some("music") => Some((TRANSFORM_REWARDS.rockstar, TRANSFORM_REWARDS.music_uses)),
             // TibiaWiki page 62811, revision 844405 excludes exhausted mirror uses.
             Some("mirror")
                 if effects
                     .get("decoration_cooldown")
                     .is_some_and(Value::is_object) =>
             {
-                Some(("oteryn:achievement/vanity", 300))
+                Some((TRANSFORM_REWARDS.vanity, TRANSFORM_REWARDS.mirror_uses))
             }
             _ => None,
         };
@@ -1856,7 +1889,7 @@ async fn apply_achievements(
             super::account_achievement::grant_missing(
                 tx,
                 fence.character_id,
-                &["oteryn:achievement/number_of_the_beast"],
+                &[TRANSFORM_REWARDS.beast],
                 kind,
                 &event,
             )

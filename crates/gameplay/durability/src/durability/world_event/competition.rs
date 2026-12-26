@@ -188,11 +188,30 @@ const FEIZ_CREATURES: &[&str] = &[
     "oteryn:creature.witch",
 ];
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ColoursBonuses {
+    furb_percent: i64,
+    feiz_percent: i64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static COLOURS_BONUSES: std::sync::LazyLock<ColoursBonuses> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/encounters/world-changes/colours-bonuses.json"))
+        .expect("invalid encounters/world-changes/colours-bonuses.json")
+});
+
+#[test]
+fn loads_colours_bonuses() {
+    assert!(COLOURS_BONUSES.furb_percent > 0 && COLOURS_BONUSES.feiz_percent > 0);
+}
+
 pub(crate) fn colours_xp_percent(winner: Option<i16>, shared: bool, creature: &str) -> i64 {
     match winner {
-        Some(entrant) if entrant == ColoursFaction::Furb as i16 && shared => 30,
+        Some(entrant) if entrant == ColoursFaction::Furb as i16 && shared => COLOURS_BONUSES.furb_percent,
         Some(entrant) if entrant == ColoursFaction::Feiz as i16
-            && FEIZ_CREATURES.binary_search(&creature).is_ok() => 25,
+            && FEIZ_CREATURES.binary_search(&creature).is_ok() => COLOURS_BONUSES.feiz_percent,
         _ => 0,
     }
 }

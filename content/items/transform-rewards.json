@@ -1,0 +1,15 @@
+{
+  "unpacked_crystal": 15801,
+  "barkeeper": "oteryn:achievement/demonic_barkeeper",
+  "blood_uses": 250,
+  "bad_timing": "oteryn:achievement/bad_timing",
+  "jam_uses": 10,
+  "full_cage": 2976,
+  "empty_cage": "oteryn:item.tibia.i2975",
+  "oops": "oteryn:achievement/oops",
+  "rockstar": "oteryn:achievement/rockstar",
+  "music_uses": 10000,
+  "vanity": "oteryn:achievement/vanity",
+  "mirror_uses": 300,
+  "beast": "oteryn:achievement/number_of_the_beast"
+}
