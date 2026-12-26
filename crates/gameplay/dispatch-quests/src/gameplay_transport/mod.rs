@@ -5,6 +5,7 @@ pub mod boss_difficulty;
 pub mod boss_encounter;
 pub mod connection;
 pub mod host;
+pub mod mount_taming;
 pub mod primal_menace;
 pub mod quest_admission;
 pub mod quest_batch3_c;

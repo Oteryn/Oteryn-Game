@@ -47,7 +47,6 @@ mod harm_wards;
 mod live_targets;
 pub(super) mod maior;
 mod make_believe;
-pub(super) use make_believe::CARGO_CRATE_DISGUISE;
 mod mead;
 pub(super) mod monsters;
 mod mummy;
@@ -139,6 +138,12 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callback
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::CorpseExpiryProbe;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::Pending;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::PendingCallbacks;
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{
+    QuestToolUse, step_command,
+};
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::{
+    changes_carried_items, hex, stage_quest_step_stairhop,
+};
 
 type CallbackGuards<'a> = (
     tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
@@ -186,27 +191,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
             })
     }
-}
-
-#[derive(Default)]
-pub(super) struct QuestToolUse<'a> {
-    pub(super) direct: bool,
-    pub(super) explicit_target: bool,
-    pub(super) tool_definition: Option<&'a str>,
-    pub(super) selected_tool: Option<([u8; 16], Vec<u8>)>,
-    /// The selected weapon's attack for a rolled weapon-destruction source.
-    pub(super) weapon_attack: Option<i32>,
-    /// The row for a tool that no other row takes, put on the used object.
-    pub(super) unmatched: Option<&'a Callback>,
-}
-
-fn changes_carried_items(callback: &Callback) -> bool {
-    may_debit(callback)
-        || callback.item_reward().is_some()
-        || callback
-            .monk_reward
-            .as_ref()
-            .is_some_and(|reward| reward.item_source_id.is_some())
 }
 
 /// Whether a step on this callback works on stored items.
@@ -444,28 +428,6 @@ pub(super) fn claims_use(
             .callback_content()
             .iter()
             .any(|callback| callback.trigger == Trigger::Use && matches(map, callback, key))
-}
-
-pub(super) fn step_command(
-    actor: ExactActorRef,
-    session: GameSessionId,
-    revision: u64,
-    epoch: u64,
-) -> Option<CommandRef> {
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::new()
-        .chain_update(b"oteryn:quest-world-step:v1")
-        .chain_update(actor.placement_identity())
-        .chain_update(epoch.to_be_bytes())
-        .chain_update(revision.to_be_bytes())
-        .finalize();
-    let mut id = [0; 8];
-    id.copy_from_slice(&digest[..8]);
-    // The full actor, movement revision and epoch also enter the durable binding:
-    // a compact-id collision refuses, rather than replaying another step's reward.
-    CommandId::new(u64::from_be_bytes(id).max(1))
-        .ok()
-        .map(|id| CommandRef::new(session, id))
 }
 
 #[cfg(test)]
@@ -3823,26 +3785,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-fn stage_quest_step_stairhop(
-    runtime: &ChannelRuntimeV1,
-    states: &mut ChannelSpellStates,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    now: u64,
-) {
-    use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
-    // Crystal player.cpp:11698 applies pacification on teleport or a floor change.
-    if let Some(state) = states.get_mut(runtime, actor, session) {
-        let until = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(
-            now.saturating_add(STAIRHOP_MICROS),
-        );
-        state
-            .cooldowns
-            .groups
-            .insert(STAIRHOP_COOLDOWN_KEY.into(), until);
-    }
-}
-
 #[allow(
     clippy::too_many_arguments,
     reason = "the relocation keeps the exact movement snapshot, actor and landing policy"
@@ -3909,10 +3851,6 @@ fn commit_quest_step_refusal(
     )
     .ok()?;
     runtime.commit_source_step(proof).ok()
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// A source callback owns the native route only when its binding is unambiguous.

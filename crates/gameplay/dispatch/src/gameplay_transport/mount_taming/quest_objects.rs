@@ -1,7 +1,10 @@
 //! Closed carried-tool callbacks routed through the existing World receipt owner.
+pub(crate) use oteryn_gameplay_dispatch_quests::gameplay_transport::mount_taming::quest_objects::{
+    is_required_tool, matches_source,
+};
+use oteryn_gameplay_quests::quest::world_callbacks::{Callback, timira_water};
 use oteryn_gameplay_quests::quest::{
     live_targets, rottin_walls, shards_laboratory, targuna_ram, threatened_dreams,
-    world_callbacks::{Callback, ItemOnTarget, timira_water},
     world_contributions,
 };
 
@@ -89,33 +92,6 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                 callback.native_rule,
                 Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::IceSealPaint { .. })
             ))
-}
-
-/// Match the exact production key of the required tool or an authored alternative.
-pub(crate) fn is_required_tool(required: &ItemOnTarget, production_key: &str) -> bool {
-    production_key == required.item
-        || required
-            .alternatives
-            .iter()
-            .any(|item| item == production_key)
-}
-
-/// Select only the wire subject observed in the fenced inventory snapshot.
-/// This read does not grant mutation authority; the World writer locks custody.
-pub(crate) fn matches_source(
-    subject: &oteryn_protocol_oteryn::world_object::UseTarget,
-    resolved: Option<[u8; 16]>,
-    candidate: [u8; 16],
-    current_definition: Option<std::num::NonZeroU32>,
-) -> bool {
-    use oteryn_protocol_oteryn::world_object::UseTarget;
-    match subject {
-        UseTarget::Item(_) => resolved == Some(candidate),
-        UseTarget::ItemByDefinition(definition) => {
-            resolved.is_none() && current_definition == Some(*definition)
-        }
-        UseTarget::WorldObject(_) => false,
-    }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

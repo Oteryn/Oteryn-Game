@@ -3,33 +3,24 @@
 use super::script_actors::roll;
 use super::scripts::{Turn, place_of};
 use super::*;
-use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
-use oteryn_gameplay_quests::quest::{staggers, use_starts};
-
-/// The number that decides about the fall, and the one that decides about the gasp.
-const FALL_DIE: u8 = 0;
-const GASP_DIE: u8 = 1;
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::plain_uses::{
+    FALL_DIE, GASP_DIE,
+};
+use oteryn_gameplay_quests::quest::staggers;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// `None` when no row names the object, which leaves the USE to the other mechanics.
     pub(super) async fn start_unowned_use(
         &self,
         actor: ExactActorRef,
         command: &UseCommand,
         map: &BundleMap,
-        (at, key): (Position, u64),
+        arg4: (Position, u64),
     ) -> Option<UseOutcome> {
-        let shown = tile_entries(map, local(at))?
-            .entries
-            .into_iter()
-            .find(|(entry, _)| *entry == key)?
-            .1
-            .appearance_id;
-        let starts = use_starts::of_object(shown)?;
-        Some(self.start_use(actor, command, at, starts).await)
+        self.quests()
+            .start_unowned_use(actor, command, map, arg4)
+            .await
     }
 
-    /// The stored values of the player fit none of the rows of this object.
     pub(super) async fn start_missed_use(
         &self,
         actor: ExactActorRef,
@@ -37,13 +28,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         at: Position,
         rows: &[&Callback],
     ) -> UseOutcome {
-        match use_starts::of_missed(rows.iter().map(|row| row.key.as_str())) {
-            Some(starts) => self.start_use(actor, command, at, starts).await,
-            None => UseOutcome::rejected(),
-        }
+        self.quests()
+            .start_missed_use(actor, command, at, rows)
+            .await
     }
 
-    async fn start_use(
+    pub(in crate::gameplay_transport) async fn start_use(
         &self,
         actor: ExactActorRef,
         command: &UseCommand,

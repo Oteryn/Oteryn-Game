@@ -132,7 +132,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         pending.session,
                         damage,
                         crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
-                            self.host.owner_now().get(),
+                            self.owner_now().get(),
                         ),
                     );
                     if hit.is_none() && !states.is_dead(pending.actor) {

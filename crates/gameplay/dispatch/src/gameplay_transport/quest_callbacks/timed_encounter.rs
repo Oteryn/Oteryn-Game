@@ -13,8 +13,8 @@ use std::collections::VecDeque;
 use world_callbacks::{EncounterMonster, SharedRitual};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timed_encounter::TimedEncounter;
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::timed_encounter::{MAX_TIMED_ENCOUNTERS};
 
-pub(super) const MAX_TIMED_ENCOUNTERS: usize = 64;
 const CLEANUP_RETRY_US: u64 = 100_000;
 
 impl ComposedFreshAdmission<'_, '_, '_> {

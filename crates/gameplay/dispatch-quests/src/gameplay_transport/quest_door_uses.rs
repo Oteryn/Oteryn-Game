@@ -19,7 +19,7 @@ pub fn settle(
     owner: &QuestOwner<'_, '_, '_, '_, impl QuestHost>,
     committed: bool,
 ) -> Option<()> {
-    let map = owner.host.bundle_map()?;
+    let map = owner.bundle_map()?;
     if &receipt.durable.placement[..32] == map.overlay.base().digest().as_slice() {
         map.facts
             .doors()
@@ -76,7 +76,7 @@ pub fn prepare(
         opening,
     });
     owner
-        .host.bind_use_receipt_owner(
+        .bind_use_receipt_owner(
             command,
             Some(oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::UseReceipt::QuestDoor(
                 fence.item_fence(),
