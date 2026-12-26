@@ -1066,13 +1066,20 @@ impl Callback {
         }
     }
 
-    /// Uses the same-floor Chebyshev rule; legacy callbacks retain one-cell reach.
+    /// Uses the same-floor Chebyshev rule; legacy callbacks retain one-cell reach. A far use
+    /// ends at the edge of the screen: never more than 5 rows (Crystal Actions::canUseFar).
     #[must_use]
     pub fn reaches(&self, actor: Position, target: Position) -> bool {
         (self.fixed_horn_target() && self.selector.position == Some(target))
             || actor.floor == target.floor
                 && actor.x.abs_diff(target.x) <= u16::from(self.use_range)
-                && actor.y.abs_diff(target.y) <= u16::from(self.use_range)
+                && actor.y.abs_diff(target.y) <= u16::from(self.use_range.min(5))
+    }
+
+    /// Whether the use also needs a free line to its target.
+    #[must_use]
+    pub fn far_use(&self) -> bool {
+        self.use_range > 2
     }
 
     pub fn fixed_horn_target(&self) -> bool {
@@ -2260,7 +2267,8 @@ fn validate_document(
             || !super::valid_quest_key(&callback.key)
             || !super::valid_quest_key(&callback.quest)
             || !keys.insert(&callback.key)
-            || callback.use_range > 2
+            || callback.use_range > 7
+            || (callback.far_use() && callback.item_on_target.is_none())
             || (callback.use_range == 0
                 && (callback.direct_native_tool_anchor().is_none()
                     || callback.effects.direct_use_area.is_some()))

@@ -80,6 +80,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         states.owner_wake.notify_one();
     }
 
+    /// Gives one player another look for so many milliseconds, or ends the temporary look.
+    pub(super) fn disguise(
+        &self,
+        (runtime, states): (&ChannelRuntimeV1, &mut ChannelSpellStates),
+        (actor, session): (ExactActorRef, GameSessionId),
+        look: Option<(u16, u32)>,
+    ) {
+        use crate::spell::actor_conditions::{stage_item_costume, stage_outfit_end};
+        if states.is_dead(actor) {
+            return;
+        }
+        let now_ms = self.owner_now().get() / 1_000;
+        let next = states
+            .get(runtime, actor, session)
+            .and_then(|state| match look {
+                Some((look, for_ms)) => stage_item_costume(state, look.into(), for_ms, now_ms).ok(),
+                None => stage_outfit_end(state).ok().flatten(),
+            });
+        if let Some(next) = next
+            && states.commit(runtime, actor, session, next)
+        {
+            states.owner_wake.notify_one();
+        }
+    }
+
+    /// The scripts of a tool that missed, at once and under the guards of its use.
+    pub(super) fn run_missed_scripts(
+        &self,
+        (runtime, states): Guards<'_, '_>,
+        map: &BundleMap,
+        (turn, callback): (&Turn, &str),
+    ) {
+        let waits = BossWaits::new();
+        for script in quest_scripts::after_miss(callback) {
+            if self.admits(map, (&mut *runtime, &mut *states), turn, script, &waits) {
+                self.start_script((&mut *runtime, &mut *states), map, script, turn.clone());
+            }
+        }
+    }
+
     /// Ends every condition and gives the player the look of the body. Without a look for this
     /// item the conditions still end.
     fn lay_down(

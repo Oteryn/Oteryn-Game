@@ -385,7 +385,7 @@ pub(super) fn send_back(runtime: &mut ChannelRuntimeV1, turn: &Turn, from: Posit
 /// The words of a refusal. A retry time that could not be read tells nothing false.
 fn refusal_words(condition: &Condition, waits: &BossWaits) -> Option<String> {
     let message = condition.message.as_deref()?;
-    let Check::BossReady { boss } = &condition.check else {
+    let Check::BossReady { boss, .. } = &condition.check else {
         return Some(message.to_owned());
     };
     let left = *waits.get(boss.as_str())?;
@@ -466,7 +466,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Read before the Channel guards are taken, and only for a script that asks.
     pub(super) async fn boss_waits(&self, turn: &Turn, scripts: &[&'static Script]) -> BossWaits {
         let mut waits = BossWaits::new();
-        let bosses: Vec<&'static str> = scripts
+        let bosses: Vec<(&'static str, &'static [u8])> = scripts
             .iter()
             .copied()
             .flat_map(|script: &'static Script| script.bosses())
@@ -477,7 +477,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(Some(fence)) = self.current_quest_fence_durable(session).await else {
             return waits;
         };
-        for boss in bosses {
+        for (boss, days) in bosses {
+            if !days.is_empty() {
+                // Without a clock the boss stays unread, and its condition fails.
+                let Some(now) = self.states.npc_conversations.schedule_now() else {
+                    continue;
+                };
+                let today =
+                    oteryn_gameplay_entities::rashid_schedule::server_save_weekday_index(now);
+                if !days.iter().any(|day| usize::from(*day) == today) {
+                    waits.entry(boss).or_insert(0);
+                    continue;
+                }
+            }
             let left = self
                 .root
                 .read_boss_cooldown_left(self.character, self.holder, fence.item_fence(), boss)

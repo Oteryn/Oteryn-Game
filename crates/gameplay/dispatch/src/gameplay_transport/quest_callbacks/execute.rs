@@ -628,6 +628,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(message) = &callback.failure_message {
                 self.states.chat.push_quest_feedback(session, message);
             }
+            if let QuestCause::Use(command) = cause {
+                let at = Position {
+                    x: pos.x,
+                    y: pos.y,
+                    floor: pos.floor,
+                };
+                let turn = super::scripts::Turn::of_player(actor, command, at);
+                self.run_missed_scripts((runtime, states), map, (&turn, &callback.key));
+            }
             return UseDisposition::NothingToUse;
         }
         if let Some(door) = &callback.effects.reward_door {

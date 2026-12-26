@@ -191,6 +191,9 @@ pub enum Check {
     /// The player may fight this boss again. Only in `require`.
     BossReady {
         boss: String,
+        /// Asked only on these server-save weekdays, Monday is 0. Empty means every day.
+        #[serde(default)]
+        days: Vec<u8>,
     },
     /// At least one of these holds.
     Any(#[serde(deserialize_with = "all_named")] Vec<Check>),
@@ -424,6 +427,11 @@ pub enum Action {
         /// How long the body on the tile stays.
         for_ms: u32,
     },
+    /// The player looks like this creature look for a while, as a costume does. An earlier
+    /// temporary look is replaced.
+    Disguise { look: u16, for_ms: u32 },
+    /// Ends the temporary look of the player.
+    Undisguise {},
 }
 
 /// Which players a death credits.
@@ -622,6 +630,9 @@ pub enum On {
     Use(UsedItem),
     /// This callback row was just credited to a player by a script.
     Credited(String),
+    /// The tool of this callback row missed: its `success_percent` was not met. The tile of the
+    /// trigger is the object's.
+    Missed(String),
     Exchanged(Exchange),
     /// A step that belongs to no callback row.
     Step(StepOn),
@@ -774,7 +785,12 @@ impl Check {
             }
             Self::Facing(_) | Self::ProtectionZone {} => true,
             Self::Outfit { looks } => (1..=MAX_NAMES).contains(&looks.len()) && !looks.contains(&0),
-            Self::BossReady { boss } => name(boss, "oteryn:boss."),
+            Self::BossReady { boss, days } => {
+                name(boss, "oteryn:boss.")
+                    && days.len() < 7
+                    && days.is_sorted_by(|day, next| day < next)
+                    && days.iter().all(|day| *day < 7)
+            }
             Self::Any(checks) => {
                 (2..=MAX_CONDITIONS).contains(&checks.len())
                     && checks.iter().all(|check| {
@@ -994,6 +1010,8 @@ impl Action {
                 female,
                 for_ms,
             } => *male != 0 && *female != 0 && (1..=MAX_LOCK_MS).contains(for_ms),
+            Self::Disguise { look, for_ms } => *look != 0 && (1..=MAX_LOCK_MS).contains(for_ms),
+            Self::Undisguise {} => true,
         }
     }
 
@@ -1015,7 +1033,10 @@ impl Action {
                 area.is_none() && killers.is_none()
             }
             Self::Lock { scope, .. } => *scope == LockScope::Player,
-            Self::FeignDeath { .. } | Self::DropWorn { .. } => true,
+            Self::FeignDeath { .. }
+            | Self::DropWorn { .. }
+            | Self::Disguise { .. }
+            | Self::Undisguise {} => true,
             _ => false,
         }
     }
@@ -1086,7 +1107,7 @@ impl On {
             Self::Step(step) => tiles_of(&step.positions, &step.area, step.appearance),
             Self::Reward(key) => name(key, "oteryn:quest-reward/"),
             Self::Use(on) => !on.items.is_empty() && item_names(&on.items),
-            Self::Credited(key) => name(key, "oteryn:quest-callback/"),
+            Self::Credited(key) | Self::Missed(key) => name(key, "oteryn:quest-callback/"),
             Self::Exchanged(on) => exchange(&on.from, &on.to),
             Self::CreatureStep(on) => {
                 creature_names(&on.creatures) && tiles_of(&on.positions, &on.area, on.appearance)
@@ -1169,7 +1190,10 @@ impl Script {
         }
         // The bags are read before the trigger, which nobody waits for here.
         if self.asks_carried()
-            && matches!(self.on, On::Worn(_) | On::Credited(_) | On::Exchanged(_))
+            && matches!(
+                self.on,
+                On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_)
+            )
         {
             return false;
         }
@@ -1193,7 +1217,7 @@ impl Script {
                     && (!matches!(self.on, On::Every(_)) || !self.uses_trigger_tile())
             }
             // The retry times are read before the trigger, and nobody waits for them here.
-            On::Worn(_) | On::Credited(_) | On::Exchanged(_) => {
+            On::Worn(_) | On::Credited(_) | On::Missed(_) | On::Exchanged(_) => {
                 !behind && self.bosses().next().is_none()
             }
             _ => !behind,
@@ -1246,12 +1270,12 @@ impl Script {
         self.checks().any(Check::asks_carried)
     }
 
-    /// The bosses whose retry time the conditions of the trigger ask for.
-    pub fn bosses(&self) -> impl Iterator<Item = &str> {
+    /// The bosses whose retry time the conditions of the trigger ask for, with their weekdays.
+    pub fn bosses(&self) -> impl Iterator<Item = (&str, &[u8])> {
         self.require
             .iter()
             .filter_map(|condition| match &condition.check {
-                Check::BossReady { boss } => Some(boss.as_str()),
+                Check::BossReady { boss, days } => Some((boss.as_str(), days.as_slice())),
                 _ => None,
             })
     }
@@ -1272,7 +1296,9 @@ impl Script {
     /// The callback and reward rows that the script names.
     fn named_rows(&self) -> impl Iterator<Item = String> + '_ {
         let own = match &self.on {
-            On::Callback(key) | On::Reward(key) | On::Credited(key) => Some(key.clone()),
+            On::Callback(key) | On::Reward(key) | On::Credited(key) | On::Missed(key) => {
+                Some(key.clone())
+            }
             _ => None,
         };
         own.into_iter().chain(self.credited())
@@ -1338,6 +1364,7 @@ struct Index {
     tools: Vec<(&'static ToolOnOther, &'static Script)>,
     uses: Vec<(&'static UsedItem, &'static Script)>,
     paid: BTreeMap<&'static str, Vec<&'static Script>>,
+    missed: BTreeMap<&'static str, Vec<&'static Script>>,
     exchanges: BTreeMap<(&'static str, &'static str), Vec<&'static Script>>,
     credited: BTreeSet<String>,
 }
@@ -1353,6 +1380,7 @@ fn index_of(scripts: &'static [Script]) -> Index {
             On::Tool(tool) => index.tools.push((tool, script)),
             On::Use(on) => index.uses.push((on, script)),
             On::Credited(key) => index.paid.entry(key).or_default().push(script),
+            On::Missed(key) => index.missed.entry(key).or_default().push(script),
             On::Exchanged(on) => {
                 let scripts = index.exchanges.entry((&on.from, &on.to)).or_default();
                 scripts.push(script);
@@ -1479,6 +1507,16 @@ pub fn of_uses() -> &'static [(&'static UsedItem, &'static Script)] {
 pub fn after_credit(callback: &str) -> &'static [&'static Script] {
     index()
         .paid
+        .get(callback)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+/// The scripts after the tool of this callback row missed.
+#[must_use]
+pub fn after_miss(callback: &str) -> &'static [&'static Script] {
+    index()
+        .missed
         .get(callback)
         .map(Vec::as_slice)
         .unwrap_or_default()

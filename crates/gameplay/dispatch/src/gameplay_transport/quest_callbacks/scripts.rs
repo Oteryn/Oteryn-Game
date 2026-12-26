@@ -498,7 +498,7 @@ fn check(look: &Look<'_>, turn: &Turn, check: &Check) -> Option<bool> {
             .owned_conditions()
             .outfit_at(look.now_us)
             .is_some_and(|worn| looks.contains(&worn)),
-        Check::BossReady { boss } => *look.waits.get(boss.as_str())? == 0,
+        Check::BossReady { boss, .. } => *look.waits.get(boss.as_str())? == 0,
         Check::Any(checks) => {
             let answers: Vec<_> = checks.iter().map(|one| check(look, turn, one)).collect();
             if !answers.contains(&Some(true)) && answers.contains(&None) {
@@ -1335,6 +1335,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         *male
                     };
                     self.feign_death((&mut *runtime, &mut *states), map, player, (body, *for_ms));
+                }
+            }
+            Action::Disguise { look, for_ms } => {
+                for player in reached(runtime, states, turn, None) {
+                    self.disguise((&*runtime, &mut *states), player, Some((*look, *for_ms)));
+                }
+            }
+            Action::Undisguise {} => {
+                for player in reached(runtime, states, turn, None) {
+                    self.disguise((&*runtime, &mut *states), player, None);
                 }
             }
         }

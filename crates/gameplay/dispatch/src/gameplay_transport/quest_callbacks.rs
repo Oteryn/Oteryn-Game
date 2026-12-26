@@ -647,6 +647,25 @@ pub(super) fn tile(p: Position) -> TilePos {
         floor: p.floor,
     }
 }
+/// Whether something can fly from here to there: every tile between the two lets it pass.
+fn free_line(map: &BundleMap, from: MovementLocalPosition, to: TilePos) -> bool {
+    use crate::map::view;
+    let to = MovementLocalPosition {
+        x: i32::from(to.x),
+        y: i32::from(to.y),
+        floor: -i16::from(to.floor),
+    };
+    crate::spell::world_execution::source_sight_steps(from, to).is_ok_and(|steps| {
+        steps.into_iter().all(|(between, exempt)| {
+            exempt
+                || native(between).is_some_and(|at| {
+                    view::compose_tile(&map.overlay, &map.facts, at)
+                        .is_ok_and(|tile| view::RoofFacts::of(tile.as_ref()).look_through)
+                })
+        })
+    })
+}
+
 fn local(p: Position) -> MovementLocalPosition {
     MovementLocalPosition {
         x: i32::from(p.x),
@@ -3172,7 +3191,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 callback.reaches(actor_position, Position { x: resolved.pos.x, y: resolved.pos.y, floor: resolved.pos.floor })
             };
-            if !reaches {
+            if !reaches || (callback.far_use() && !free_line(map, expected.position(), resolved.pos)) {
                 return UseDisposition::TooFar;
             }
             if !threatened_dreams::admits_light(self, callback) {
