@@ -7,7 +7,6 @@ use crate::durability::weapon_proficiency_state::{
     ProficiencySubmission, ProficiencySubmissionReceipt,
 };
 use crate::foundation::GameSessionId;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency_receipt::house_origin;
 use oteryn_protocol_oteryn::weapon_proficiency::{
     ModificationReply, ModificationResult, SelectPerkReply, SelectPerkResult,
 };
@@ -62,6 +61,8 @@ macro_rules! composed_methods {
     };
 }
 pub(super) use composed_methods;
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency_receipt::house_origin;
 
 pub(super) async fn receipt_controller_current(
     owner: &ComposedFreshAdmission<'_, '_, '_>,

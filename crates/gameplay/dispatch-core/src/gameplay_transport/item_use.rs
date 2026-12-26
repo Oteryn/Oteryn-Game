@@ -259,6 +259,47 @@ impl ItemUseGate {
 #[derive(Debug, Default)]
 pub struct ItemUseGates(pub Vec<(ExactActorRef, GameSessionId, ItemUseGate)>);
 
+/// A parked lamp can finish during a checkpoint, before its original USE is retried.
+/// Keep that terminal refusal in the existing use memo; current authority must not turn
+/// the same previously refused command into a newly prepared lamp placement.
+pub fn remember_hireling_result(
+    states: &mut ChannelSpellStates,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    command: u64,
+    disposition: UseDisposition,
+) {
+    let gates = &mut states.item_uses.0;
+    let index = if let Some(index) = gates
+        .iter()
+        .position(|(a, s, _)| *a == actor && *s == session)
+    {
+        index
+    } else {
+        gates.push((actor, session, ItemUseGate::default()));
+        gates.len() - 1
+    };
+    gates[index].2.last = Some((command, disposition));
+    gates[index].2.last_utterance = None;
+}
+
+pub fn hireling_refusal(
+    states: &ChannelSpellStates,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    command: u64,
+) -> Option<UseDisposition> {
+    states
+        .item_uses
+        .0
+        .iter()
+        .find(|(a, s, _)| *a == actor && *s == session)?
+        .2
+        .last
+        .filter(|(id, result)| *id == command && *result != UseDisposition::Committed)
+        .map(|(_, result)| result)
+}
+
 #[derive(Clone, Copy)]
 pub enum CooldownClass {
     Food,

@@ -57,61 +57,22 @@ use crate::gameplay_transport::actor_spell::TrainingSave;
 use crate::gameplay_transport::chat_intent::ChatRuntime;
 use crate::gameplay_transport::npc_command::NpcTalkOutcome;
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
-use crate::gameplay_transport::{AdmissionRetryBudget, ComposedFreshAdmission, SecureIdentifiers};
+use crate::gameplay_transport::{AdmissionRetryBudget, ComposedFreshAdmission};
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 use oteryn_gameplay_npc::vocation_choice::answer;
 
 pub use oteryn_gameplay_content::content::npc_catalogue::DAWNPORT_CHOICE_NPC;
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RetainedNpcVocation {
-    pub fence: CurrentCharacterGameplayFence,
-    pub request: BuildChangeRequest,
-    pub formula_digest: [u8; 32],
-}
-
-pub type ConfirmedNpcVocation = oteryn_gameplay_npc::vocation_choice::ConfirmedNpcVocation<
-    BuildOccurrence,
-    RetainedNpcVocation,
->;
-pub type NpcVocationConversation = oteryn_gameplay_npc::vocation_choice::NpcVocationConversation<
-    BuildOccurrence,
-    RetainedNpcVocation,
->;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::{
+    ConfirmedNpcVocation, NpcVocationConversation, RetainedNpcVocation, dawnport_choice_dialogue,
+};
 
 /// Called only after the existing NPC owner applies rate, exact NPC-generation and range checks.
 #[allow(
     clippy::too_many_arguments,
     reason = "native NPC owner context after its rate/generation/range admission"
 )]
-pub fn dawnport_choice_dialogue(
-    topic: &mut Option<NpcVocationConversation>,
-    chat: &ChatRuntime,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    npc: EntityRef,
-    npc_actor: ExactActorRef,
-    text: &str,
-) -> NpcTalkOutcome {
-    oteryn_gameplay_npc::vocation_choice::dawnport_choice_dialogue(
-        topic,
-        chat,
-        actor,
-        session,
-        npc,
-        npc_actor,
-        text,
-        || {
-            SecureIdentifiers::random::<16>().and_then(|mut bytes| {
-                bytes[6] = (bytes[6] & 15) | 0x70;
-                bytes[8] = (bytes[8] & 63) | 0x80;
-                BuildOccurrence::from_bytes(bytes).ok()
-            })
-        },
-    )
-}
-
 #[allow(
     dead_code,
     reason = "D1220: A2 native NPC caller must recheck current actor and NPC ownership; D1173 integration is pending."

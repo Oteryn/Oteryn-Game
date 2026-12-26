@@ -600,38 +600,10 @@ fn place_authorized_respawn(
 
 pub use quest_admission::QuestSession;
 
-/// Acquire both commit owners without parking the Channel behind contended spell state.
-async fn lock_runtime_and_spell_states<'a>(
-    runtime: &'a tokio::sync::Mutex<ChannelRuntimeV1>,
-    states: &'a tokio::sync::Mutex<actor_spell::ChannelSpellStates>,
-) -> (
-    tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
-    tokio::sync::MutexGuard<'a, actor_spell::ChannelSpellStates>,
-) {
-    loop {
-        let runtime = runtime.lock().await;
-        if let Ok(states) = states.try_lock() {
-            return (runtime, states);
-        }
-        // Existing spell work can hold states while waiting for Runtime.
-        // Yield both owners so neither lock order can strand the Channel.
-        drop(runtime);
-        drop(states.lock().await);
-    }
-}
-
 pub(super) use crate::durability::{CheckoutOutcome, CheckoutResult, HolderBusy};
-
 #[cfg(test)]
-fn fixture_checkout<T>(
-    checkout: CheckoutResult<T>,
-) -> Result<T, crate::durability::DurabilityError> {
-    match checkout.checkout_outcome() {
-        CheckoutOutcome::Acquired(value) => Ok(value),
-        CheckoutOutcome::Busy(_) => Err(crate::durability::DurabilityError::RootNotReady),
-        CheckoutOutcome::Failed(error) => Err(error),
-    }
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::fixture_checkout;
+use oteryn_gameplay_dispatch_core::gameplay_transport::lock_runtime_and_spell_states;
 
 /// Runs `work` while another owner, queued from `start` on, takes the next returned holder and
 /// keeps it until `work` ends: any later checkout of `work` is refused.

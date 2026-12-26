@@ -9,6 +9,7 @@ use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 pub use locks::logout_blocked;
 pub use locks::publish_imbuement_fight;
+pub use locks::pz_blocked;
 pub use locks::record_hit;
 use sha2::Digest;
 use std::collections::BTreeSet;
