@@ -16,10 +16,13 @@ use oteryn_simulation_determinism::{
 };
 use sha2::{Digest, Sha256};
 pub mod familiar_cast;
+pub mod house_transfer;
+pub mod movement_equipment;
 pub mod native_combat_cast;
 pub mod owner_commit;
 pub mod parameter_cast;
 pub mod player_field;
+pub mod spell_periodic;
 pub mod spell_timer_callbacks;
 pub mod stance_cast;
 pub mod training_save;

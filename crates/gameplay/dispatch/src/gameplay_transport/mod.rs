@@ -51,6 +51,7 @@ pub use oteryn_gameplay_dispatch_progression::gameplay_transport::charm;
 mod chat_intent;
 mod chat_relay;
 mod coin_use;
+mod combat_host;
 mod combat_lock_fact;
 mod command_write;
 mod committed_reply;
