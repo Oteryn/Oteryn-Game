@@ -37,6 +37,17 @@ pub(super) fn string(value: &Value) -> TestResult<String> {
     Ok(value.as_str().ok_or("catalogue string")?.into())
 }
 
+/// The chests whose owner is the Svargrond arena match.
+pub(super) fn arena_prize_claims() -> impl Iterator<Item = String> {
+    ["greenhorn", "scrapper", "warlord"]
+        .into_iter()
+        .flat_map(|rank| {
+            ["bp", "present", "weapons"].map(|prize| {
+                format!("oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_{rank}_{prize}")
+            })
+        })
+}
+
 pub(super) fn cases() -> TestResult<Vec<CatalogueChest>> {
     cases_including(|_| false)
 }
@@ -61,6 +72,11 @@ pub(super) fn cases_including(include: impl Fn(&str) -> bool) -> TestResult<Vec<
             supported.remove(&chest.key()),
             "Falcon source needs cycle coverage"
         );
+    }
+    // An arena prize chest pays only the winner of its difficulty; `arena_match`
+    // uses these chests after a won arena.
+    for claim in arena_prize_claims() {
+        assert!(supported.remove(&claim), "arena prize {claim}");
     }
     let documented = stated_items()?;
     let mut found = BTreeSet::new();
