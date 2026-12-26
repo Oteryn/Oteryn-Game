@@ -13,28 +13,9 @@ pub fn nonpremium_binding(service: &str, npc: &str) -> bool {
 /// Materialize original Oteryn Service declarations on the existing source-bound NPCs.
 pub fn install(draft: &mut ProjectV2Draft) -> Result<(), &'static str> {
     let catalogue = BlessingCatalogue::load()?;
-    let mut bindings = vec![
-        (
-            "oteryn:npc.king_tibianus".to_owned(),
-            "oteryn:service.promotion.king_tibianus".to_owned(),
-        ),
-        (
-            "oteryn:npc.queen_eloise".to_owned(),
-            "oteryn:service.promotion.queen_eloise".to_owned(),
-        ),
-        (
-            "oteryn:npc.emperor_kruzak".to_owned(),
-            "oteryn:service.promotion.emperor_kruzak".to_owned(),
-        ),
-        (
-            "oteryn:npc.eremo".to_owned(),
-            "oteryn:service.promotion.eremo".to_owned(),
-        ),
-    ];
-    bindings.push((
-        "oteryn:npc.henricus".into(),
-        "oteryn:service.blessing.henricus".into(),
-    ));
+    let source = premium_bindings()?;
+    let mut bindings = source.promotions.clone();
+    bindings.push(source.henricus.clone());
     for blessing in catalogue
         .blessings
         .into_iter()
@@ -92,14 +73,17 @@ pub fn resolve(npc: &str, services: &[ProjectV2DefinitionRef]) -> Vec<PremiumNpc
     if services.iter().any(|reference| reference.key == promotion) {
         offered.push(PremiumNpcService::Promotion { service: promotion });
     }
-    if npc == "oteryn:npc.henricus"
+    let Ok(source) = premium_bindings() else {
+        return offered;
+    };
+    if npc == source.henricus.0
         && services
             .iter()
-            .any(|reference| reference.key == "oteryn:service.blessing.henricus")
+            .any(|reference| reference.key == source.henricus.1)
     {
         offered.push(PremiumNpcService::Henricus);
     }
-    if npc == "oteryn:npc.kawill"
+    if npc == source.phoenix_npc
         && services
             .iter()
             .any(|reference| reference.key == PHOENIX_PREPARATION)
@@ -119,4 +103,41 @@ pub fn resolve(npc: &str, services: &[ProjectV2DefinitionRef]) -> Vec<PremiumNpc
         }
     }
     offered
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PremiumBindings {
+    promotions: Vec<(String, String)>,
+    henricus: (String, String),
+    phoenix_npc: String,
+}
+
+static PREMIUM_BINDINGS: std::sync::LazyLock<Result<PremiumBindings, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/npcs/premium-services.json"
+        ))
+    });
+
+#[test]
+fn premium_bindings_loads() -> Result<(), &'static serde_json::Error> {
+    let data = PREMIUM_BINDINGS.as_ref()?;
+    assert!(!data.promotions.is_empty());
+    assert!(
+        data.promotions
+            .iter()
+            .all(|(npc, service)| npc.split_once('.').map(|(_, stem)| stem)
+                == service.rsplit_once('.').map(|(_, stem)| stem))
+    );
+    Ok(())
+}
+
+fn premium_bindings() -> Result<&'static PremiumBindings, &'static str> {
+    PREMIUM_BINDINGS
+        .as_ref()
+        .map_err(|_| "premium service bindings")
+}
+pub(super) fn phoenix_npc() -> Result<&'static str, &'static str> {
+    Ok(&premium_bindings()?.phoenix_npc)
 }

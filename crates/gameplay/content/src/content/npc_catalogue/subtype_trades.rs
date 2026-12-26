@@ -27,17 +27,9 @@ fn regional_offers(service: &str) -> impl Iterator<Item = &'static ProjectV2Serv
 }
 
 pub fn fluid_container(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:item.tibia.i2874"
-            | "oteryn:item.tibia.i2875"
-            | "oteryn:item.tibia.i2877"
-            | "oteryn:item.tibia.i2880"
-            | "oteryn:item.tibia.i2901"
-            | "oteryn:item.tibia.i3465"
-            | "oteryn:item.tibia.i5552"
-            | "oteryn:item.tibia.i9232"
-    )
+    TRADE_SUBTYPES
+        .as_ref()
+        .is_ok_and(|data| data.containers.contains(key))
 }
 
 /// Names in the existing Item fluid subtype namespace, for the shop LOOK result.
@@ -160,12 +152,13 @@ pub(super) fn declarations(
                     continue;
                 };
                 if !fluid_container(&offer.item.key) {
-                    let proven_wrap = matches!(
-                        (offer.item.key.as_str(), offer.sub_type, offer.unit_price),
-                        ("oteryn:item.tibia.i50293", Some(500), 347222)
-                            | ("oteryn:item.tibia.i50294", Some(1800), 1250000)
-                            | ("oteryn:item.tibia.i50295", Some(14400), 10000000)
-                    );
+                    let proven_wrap = TRADE_SUBTYPES.as_ref().is_ok_and(|data| {
+                        data.wraps.iter().any(|(key, charges, price)| {
+                            offer.item.key == *key
+                                && offer.sub_type == Some(*charges)
+                                && offer.unit_price == *price
+                        })
+                    });
                     if proven_wrap
                         && facts.default_charges(&offer.item.key) == offer.sub_type.map(u32::from)
                     {
@@ -207,4 +200,30 @@ pub(super) fn declarations(
             Some(((*reference).clone(), declaration))
         })
         .collect()
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TradeSubtypes {
+    containers: std::collections::BTreeSet<String>,
+    wraps: Vec<(String, u16, u64)>,
+}
+
+static TRADE_SUBTYPES: std::sync::LazyLock<Result<TradeSubtypes, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/npcs/trade-subtypes.json"
+        ))
+    });
+
+#[test]
+fn trade_subtypes_loads() -> Result<(), &'static serde_json::Error> {
+    let data = TRADE_SUBTYPES.as_ref()?;
+    assert!(!data.containers.is_empty());
+    assert!(
+        data.wraps
+            .iter()
+            .all(|(_, charges, price)| *charges > 0 && *price > 0)
+    );
+    Ok(())
 }

@@ -42,11 +42,12 @@ pub fn ordinary_requirement(npc: &str) -> Option<(&'static str, &'static str)> {
 }
 
 fn ordinary_service(npc: &str) -> Option<&'static str> {
-    match npc {
-        "oteryn:npc.esrik" => Some("oteryn:service.trade.esrik"),
-        "oteryn:npc.pompan" => Some("oteryn:service.trade.pompan"),
-        _ => None,
-    }
+    SHOP_EXCEPTIONS
+        .as_ref()
+        .ok()?
+        .ordinary
+        .get(npc)
+        .map(String::as_str)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -122,7 +123,7 @@ fn parse(source: &str) -> Result<Vec<Shop>, &'static str> {
                 || !items.insert((&offer.item, offer.direction))
                 // Gnomux's Lua shop names unbound storage globals. Its replacement tools
                 // use the ordinary shop prices at every stage of a mission.
-                || (offer.requirements.is_empty() && shop.npc != "oteryn:npc.gnomux")
+                || (offer.requirements.is_empty() && shop.npc != SHOP_EXCEPTIONS.as_ref().map_err(|_|"quest shop data")?.unconditional)
                 || offer.requirements.len() > 8
             {
                 return Err("quest shop offer");
@@ -590,4 +591,26 @@ mod tests {
         assert!(parse(&source.replace("\"sub_type\":200", "\"sub_type\":65536")).is_err());
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShopExceptions {
+    ordinary: std::collections::BTreeMap<String, String>,
+    unconditional: String,
+}
+
+static SHOP_EXCEPTIONS: std::sync::LazyLock<Result<ShopExceptions, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/npcs/quest-shop-exceptions.json"
+        ))
+    });
+
+#[test]
+fn shop_exceptions_loads() -> Result<(), &'static serde_json::Error> {
+    let data = SHOP_EXCEPTIONS.as_ref()?;
+    assert!(!data.ordinary.is_empty());
+    assert!(data.unconditional.starts_with("oteryn:npc."));
+    Ok(())
 }

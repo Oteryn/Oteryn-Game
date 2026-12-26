@@ -1,0 +1,25 @@
+{
+  "promotions": [
+    [
+      "oteryn:npc.king_tibianus",
+      "oteryn:service.promotion.king_tibianus"
+    ],
+    [
+      "oteryn:npc.queen_eloise",
+      "oteryn:service.promotion.queen_eloise"
+    ],
+    [
+      "oteryn:npc.emperor_kruzak",
+      "oteryn:service.promotion.emperor_kruzak"
+    ],
+    [
+      "oteryn:npc.eremo",
+      "oteryn:service.promotion.eremo"
+    ]
+  ],
+  "henricus": [
+    "oteryn:npc.henricus",
+    "oteryn:service.blessing.henricus"
+  ],
+  "phoenix_npc": "oteryn:npc.kawill"
+}

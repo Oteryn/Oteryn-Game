@@ -1,0 +1,29 @@
+{
+  "containers": [
+    "oteryn:item.tibia.i2874",
+    "oteryn:item.tibia.i2875",
+    "oteryn:item.tibia.i2877",
+    "oteryn:item.tibia.i2880",
+    "oteryn:item.tibia.i2901",
+    "oteryn:item.tibia.i3465",
+    "oteryn:item.tibia.i5552",
+    "oteryn:item.tibia.i9232"
+  ],
+  "wraps": [
+    [
+      "oteryn:item.tibia.i50293",
+      500,
+      347222
+    ],
+    [
+      "oteryn:item.tibia.i50294",
+      1800,
+      1250000
+    ],
+    [
+      "oteryn:item.tibia.i50295",
+      14400,
+      10000000
+    ]
+  ]
+}

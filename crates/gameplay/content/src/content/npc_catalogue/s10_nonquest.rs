@@ -221,7 +221,7 @@ pub(super) fn install(draft: &mut ProjectV2Draft) -> Result<(), &'static str> {
     attach_service(
         draft,
         super::premium_services::PHOENIX_PREPARATION,
-        ["oteryn:npc.kawill"],
+        [super::premium_services::phoenix_npc()?],
     )?;
     Ok(())
 }
