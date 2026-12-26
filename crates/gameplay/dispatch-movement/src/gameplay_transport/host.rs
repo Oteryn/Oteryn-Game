@@ -1,6 +1,9 @@
 //! Everything that the movement uses from the rest of the transport. The other files of this
 //! feature name no module outside it, except in tests.
+use super::paced_movement::{FieldStepTurn, StepPublication};
 use crate::content::PlacementRef;
+use crate::content::bosses::activity_template::QualifiedActivityRoomTemplate;
+use crate::content::bosses::activity_template::herald::HeraldRedFloors;
 use crate::content::daily_reward::DailyRewardContent;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
@@ -8,7 +11,10 @@ use crate::durability::CheckoutResult;
 use crate::durability::DurabilityError;
 use crate::durability::character_equipment::{EquipmentSnapshot, MovementEquipmentSnapshot};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::map_item_mint::MapItemMintError;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::{CheckoutOutcome, HolderBusy, IssuedSemanticPass};
+use crate::foundation::ScopeOwnershipGeneration;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
@@ -16,10 +22,14 @@ use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use crate::map::floor::CellBlocker;
 use crate::map::overlay::TilePos;
+use crate::movement::{CardinalStep, MovementError};
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::StepInChannel;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::logout::LogoutZones;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOverlay;
 use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::OwnerCopies;
+use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::pale_count::PaleCountAccess;
+use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::RetainedNpcVocation;
 use oteryn_gameplay_dispatch_core::gameplay_transport::wire_position::WirePositionFrame;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_gameplay_quests::tutorial::TutorialEvent;
@@ -30,10 +40,18 @@ use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::future::Future;
 use std::sync::Arc;
-use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{COMMAND_HOLDER_WINDOW, operation_deadline, within_operation, without_command_parking};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::qualified_protection_zone;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::prepare_bundle_player_step;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::node_metrics::{RuntimeUser, wait_runtime};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::{PendingStepPublication, PublicationKind, RewardStepReceipt, StepCallback, StepDrainError, StepPublications, movement_failure, unmoved_step_at_deadline};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::blocking::BlockedStepLog;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{ghost_swimming_blocked, snow_at, swimming_at};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::underwater_drown::underwater;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::qualifies_source;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{AdmissionOwners, flag_busy, item_fence_of, quest_callbacks, report_checkout_failure, spell_item_durability_error, without_holder_wait};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::sees;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::LoopMoveResult;
@@ -130,15 +148,6 @@ pub trait MovementHost: Sync {
     fn logout_zones(&self, actor: ExactActorRef) -> impl Future<Output = Option<LogoutZones>>;
     fn newhaven_travel_held(&self, session: GameSessionId) -> bool;
     fn optional_spell_lane_permit(&self) -> impl Future<Output = Option<SpellLanePermit>>;
-    /// One step after the checks of the tutorial.
-    fn ordinary_paced_step(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        direction: StepDirection,
-        expected: Option<MovementPositionSnapshot>,
-        witness: Option<MovementWitness>,
-    ) -> impl Future<Output = (StepOutcome, Option<Duration>)>;
     fn owner_now(&self) -> SemanticTimeMicros;
     fn player_trade_open(&self, session: GameSessionId) -> bool;
     fn player_trade_transitioning(&self, session: GameSessionId) -> bool;
@@ -242,4 +251,233 @@ pub trait MovementHost: Sync {
         origin: MovementPositionSnapshot,
         entered: MovementPositionSnapshot,
     ) -> impl Future<Output = MovementPositionSnapshot>;
+    /// Waits for the open commit of the actor.
+    fn await_pending_commit(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        kind: &str,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> impl Future<Output = Result<(), HolderBusy>>;
+    /// The callback that owns the blocked source at `position`, with its placement.
+    fn blocked_step<'b>(
+        &'b self,
+        inner: &'b dyn CellBlocker,
+        position: MovementLocalPosition,
+    ) -> Option<(&'b Callback, u64)>;
+    fn blocked_step_destination(&self, callback: &Callback) -> Option<MovementLocalPosition>;
+    fn cake_errand_step(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+    ) -> impl Future<Output = ()>;
+    /// `inner` and the sources whose route a quest callback owns.
+    fn callback_portals<'b>(
+        &'b self,
+        inner: &'b dyn CellBlocker,
+        blocked: Option<(MovementLocalPosition, &'b Callback, u64)>,
+    ) -> impl CellBlocker + 'b;
+    fn citizen_step(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        direction: StepDirection,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+    ) -> impl Future<Output = Result<MovementPositionSnapshot, HolderBusy>>;
+    fn cyclopedia_step(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+    ) -> impl Future<Output = ()>;
+    fn daily_variant_step(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+    ) -> impl Future<Output = Option<MovementPositionSnapshot>>;
+    fn dawnport_trial_step(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+        retained: Option<Box<RetainedNpcVocation>>,
+    ) -> impl Future<Output = Option<()>>;
+    fn drain_herald_floor_reset(&self, permit: &SpellLanePermit) -> impl Future<Output = bool>;
+    fn echo_warden_step_in(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_ms: u64,
+    ) -> impl Future<Output = ()>;
+    fn eject_erayo_visitor(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        map: &BundleMap,
+        blocker: &dyn CellBlocker,
+    ) -> Result<MovementPositionSnapshot, MovementError>;
+    fn erayo_ring(&self, session: GameSessionId) -> impl Future<Output = Result<bool, ()>>;
+    fn erayo_stairs(&self) -> MovementLocalPosition;
+    fn herald_activity_room(&self) -> impl Future<Output = Option<&QualifiedActivityRoomTemplate>>;
+    fn is_erayo_hut_approach(&self, map: &BundleMap, origin: MovementLocalPosition) -> bool;
+    fn is_mimar_floor_step(&self, origin: MovementLocalPosition, direction: CardinalStep) -> bool;
+    fn is_reward_gate_cell(&self, at: MovementLocalPosition) -> bool;
+    fn make_believe_awaits_arrival(
+        &self,
+        session: GameSessionId,
+        at: MovementLocalPosition,
+    ) -> bool;
+    /// `inner` and the lair of the Pale Count while it is closed for a step from `from`.
+    fn pale_count_blocker<'b>(
+        &'b self,
+        inner: &'b dyn CellBlocker,
+        access: Option<PaleCountAccess>,
+        generation: ScopeOwnershipGeneration,
+        from: Option<MovementLocalPosition>,
+    ) -> impl CellBlocker + 'b;
+    fn primal_pods_step(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_ms: u64,
+    );
+    fn primal_step_in(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        committed: MovementPositionSnapshot,
+        now: u64,
+    ) -> impl Future<Output = ()>;
+    fn reconcile_cask_collision(
+        &self,
+    ) -> impl Future<Output = CheckoutOutcome<(), MapItemMintError>>;
+    fn refresh_cyclopedia_speed(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = Option<u16>>;
+    fn refresh_pvp_locks_for_step(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+    ) -> impl Future<Output = Result<(), DurabilityError>>;
+    fn resolve_rotten_movement_callbacks(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> impl Future<Output = Result<bool, HolderBusy>>;
+    fn resume_dawnport_departure(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
+    /// Returns the actor to `origin` when the callback of its blocked source did not run.
+    fn rollback_blocked_quest_step(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+        callback: &Callback,
+    ) -> impl Future<Output = MovementPositionSnapshot>;
+    fn rotten_blood_step_in(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        committed: MovementPositionSnapshot,
+        now: u64,
+    ) -> impl Future<Output = ()>;
+    fn soul_war_committed_step(
+        &self,
+        step: &mut PendingStepPublication,
+    ) -> impl Future<Output = Result<(), HolderBusy>>;
+    fn soulpit_lobby_step(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+    ) -> impl Future<Output = MovementPositionSnapshot>;
+    fn source_boss_publishing(&self, session: GameSessionId) -> bool;
+    fn spell_lane_permit(&self) -> impl Future<Output = Result<SpellLanePermit, DurabilityError>>;
+    fn stage_herald_red_floor_step(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        source: HeraldRedFloors,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        step: MovementPositionSnapshot,
+    ) -> bool;
+    fn step_blocked_quest_callback(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+        binding: (&Callback, u64),
+    ) -> impl Future<Output = MovementPositionSnapshot>;
+    fn step_grizzly_boss(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+    ) -> impl Future<Output = MovementPositionSnapshot>;
+    /// The step that reads the fields of its destination in a transaction first.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "preserves the qualified STEP inputs"
+    )]
+    fn step_with_field_publication<'t>(
+        &'t self,
+        turn: &mut Option<FieldStepTurn<'t>>,
+        pass: Result<IssuedSemanticPass, AdmissionRefusal>,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_us: u64,
+        direction: CardinalStep,
+        blocking: &dyn CellBlocker,
+        equipment_delta: Option<i32>,
+        witness: Option<MovementWitness>,
+        publication: Option<&mut StepPublication<'_>>,
+    ) -> impl Future<Output = StepInChannel>;
+    /// The step that needs no read of stored fields.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "preserves the qualified STEP inputs"
+    )]
+    fn step_without_field_ingress(
+        &self,
+        turn: &mut FieldStepTurn<'_>,
+        pass: Option<IssuedSemanticPass>,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_us: u64,
+        direction: CardinalStep,
+        blocking: &dyn CellBlocker,
+        equipment_delta: Option<i32>,
+        publication: Option<&mut StepPublication<'_>>,
+    ) -> impl Future<Output = StepInChannel>;
+    fn wait_source_boss_publication(&self, session: GameSessionId) -> impl Future<Output = bool>;
+    fn wire_observation(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        position: MovementLocalPosition,
+    ) -> Option<WorldSpatialObservation>;
 }

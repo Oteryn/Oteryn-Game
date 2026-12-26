@@ -1,10 +1,13 @@
 //! Gives `oteryn-gameplay-dispatch-movement` the owners it needs.
+use super::AdmissionRetryBudget;
 use super::ComposedFreshAdmission;
 use super::LaneStepError;
 use super::actor_spell::ChannelSpellStates;
+use super::actor_spell::field_step_ingress::FieldStepTurn;
 use super::attack::ChannelAttackStates;
+use super::connection::AdmissionRefusal;
+use super::connection::AdmittedSession;
 use super::connection::UseCommand;
-use super::connection::{AdmittedSession, StepOutcome};
 use super::equipment_move::equipment_effects_owner::WornEquipmentSpeed;
 use super::item_move::LoopMoveResult;
 use super::item_view::ItemKey;
@@ -14,9 +17,13 @@ use super::loop_move::{
 };
 use super::owner_copy::OwnerCopies;
 use super::paced_movement::MovementWitness;
+use super::paced_movement::{PendingStepPublication, StepPublication};
+use super::quest_callbacks::CallbackPortals;
 use super::wire_position::WirePositionFrame;
 use super::world_spatial::StepDirection;
 use crate::content::PlacementRef;
+use crate::content::bosses::activity_template::QualifiedActivityRoomTemplate;
+use crate::content::bosses::activity_template::herald::HeraldRedFloors;
 use crate::content::daily_reward::DailyRewardContent;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
@@ -24,7 +31,10 @@ use crate::durability::CheckoutResult;
 use crate::durability::DurabilityError;
 use crate::durability::character_equipment::{EquipmentSnapshot, MovementEquipmentSnapshot};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::map_item_mint::MapItemMintError;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::{CheckoutOutcome, HolderBusy, IssuedSemanticPass};
+use crate::foundation::ScopeOwnershipGeneration;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
@@ -32,7 +42,11 @@ use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
 use crate::map::floor::CellBlocker;
 use crate::map::overlay::TilePos;
+use crate::movement::{CardinalStep, MovementError};
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::actor_movement::StepInChannel;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::pale_count::PaleCountAccess;
+use oteryn_gameplay_dispatch_core::gameplay_transport::vocation_choice::RetainedNpcVocation;
 use oteryn_gameplay_dispatch_movement::gameplay_transport::host::{MovementHost, MovementOwner};
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_gameplay_quests::tutorial::TutorialEvent;
@@ -42,7 +56,6 @@ use oteryn_protocol_oteryn::world_spatial::WorldSpatialObservation;
 use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::sync::Arc;
-use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
@@ -52,6 +65,20 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             owners: self,
             host: self,
         })
+    }
+
+    /// The sources whose route a quest callback owns; `blocked` proves the landing of one of them.
+    fn step_portals<'b>(
+        &'b self,
+        inner: &'b dyn CellBlocker,
+        blocked: Option<(MovementLocalPosition, &'b Callback, u64)>,
+    ) -> CallbackPortals<'b> {
+        CallbackPortals {
+            inner,
+            map: ComposedFreshAdmission::bundle_map(self),
+            callbacks: ComposedFreshAdmission::callback_content(self),
+            blocked_callback: blocked,
+        }
     }
 }
 
@@ -164,20 +191,6 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn optional_spell_lane_permit(&self) -> Option<SpellLanePermit> {
         ComposedFreshAdmission::optional_spell_lane_permit(self).await
-    }
-
-    async fn ordinary_paced_step(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        direction: StepDirection,
-        expected: Option<MovementPositionSnapshot>,
-        witness: Option<MovementWitness>,
-    ) -> (StepOutcome, Option<Duration>) {
-        ComposedFreshAdmission::ordinary_paced_step(
-            self, actor, session, direction, expected, witness,
-        )
-        .await
     }
 
     fn owner_now(&self) -> SemanticTimeMicros {
@@ -379,5 +392,382 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
     ) -> MovementPositionSnapshot {
         ComposedFreshAdmission::step_quest_callback(self, permit, actor, session, origin, entered)
             .await
+    }
+
+    async fn await_pending_commit(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        kind: &str,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Result<(), HolderBusy> {
+        ComposedFreshAdmission::await_pending_commit(self, actor, session, kind, budget).await
+    }
+
+    fn blocked_step<'b>(
+        &'b self,
+        inner: &'b dyn CellBlocker,
+        position: MovementLocalPosition,
+    ) -> Option<(&'b Callback, u64)> {
+        self.step_portals(inner, None).blocked_step(position)
+    }
+
+    fn blocked_step_destination(&self, callback: &Callback) -> Option<MovementLocalPosition> {
+        super::quest_callbacks::blocked_step_destination(callback)
+    }
+
+    async fn cake_errand_step(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+    ) {
+        ComposedFreshAdmission::cake_errand_step(self, permit, actor, session, entered).await;
+    }
+
+    fn callback_portals<'b>(
+        &'b self,
+        inner: &'b dyn CellBlocker,
+        blocked: Option<(MovementLocalPosition, &'b Callback, u64)>,
+    ) -> impl CellBlocker + 'b {
+        self.step_portals(inner, blocked)
+    }
+
+    async fn citizen_step(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        direction: StepDirection,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+    ) -> Result<MovementPositionSnapshot, HolderBusy> {
+        ComposedFreshAdmission::citizen_step(self, actor, session, direction, origin, entered).await
+    }
+
+    async fn cyclopedia_step(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+    ) {
+        ComposedFreshAdmission::cyclopedia_step(self, actor, session, entered).await;
+    }
+
+    async fn daily_variant_step(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+    ) -> Option<MovementPositionSnapshot> {
+        ComposedFreshAdmission::daily_variant_step(self, permit, actor, session, origin, entered)
+            .await
+    }
+
+    async fn dawnport_trial_step(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+        retained: Option<Box<RetainedNpcVocation>>,
+    ) -> Option<()> {
+        ComposedFreshAdmission::dawnport_trial_step(self, actor, session, entered, retained).await
+    }
+
+    async fn drain_herald_floor_reset(&self, permit: &SpellLanePermit) -> bool {
+        ComposedFreshAdmission::drain_herald_floor_reset(self, permit).await
+    }
+
+    async fn echo_warden_step_in(&self, actor: ExactActorRef, session: GameSessionId, now_ms: u64) {
+        super::echo_warden::step_in(self, actor, session, now_ms).await;
+    }
+
+    fn eject_erayo_visitor(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        map: &BundleMap,
+        blocker: &dyn CellBlocker,
+    ) -> Result<MovementPositionSnapshot, MovementError> {
+        ComposedFreshAdmission::eject_erayo_visitor(
+            self, runtime, actor, session, origin, map, blocker,
+        )
+    }
+
+    async fn erayo_ring(&self, session: GameSessionId) -> Result<bool, ()> {
+        ComposedFreshAdmission::erayo_ring(self, session).await
+    }
+
+    fn erayo_stairs(&self) -> MovementLocalPosition {
+        super::quest_callbacks::erayo::STAIRS
+    }
+
+    async fn herald_activity_room(&self) -> Option<&QualifiedActivityRoomTemplate> {
+        ComposedFreshAdmission::herald_activity_room(self).await
+    }
+
+    fn is_erayo_hut_approach(&self, map: &BundleMap, origin: MovementLocalPosition) -> bool {
+        super::quest_callbacks::erayo::is_hut_approach(map, origin)
+    }
+
+    fn is_mimar_floor_step(&self, origin: MovementLocalPosition, direction: CardinalStep) -> bool {
+        ComposedFreshAdmission::is_mimar_floor_step(self, origin, direction)
+    }
+
+    fn is_reward_gate_cell(&self, at: MovementLocalPosition) -> bool {
+        super::soul_war_world::is_reward_gate_cell(at)
+    }
+
+    fn make_believe_awaits_arrival(
+        &self,
+        session: GameSessionId,
+        at: MovementLocalPosition,
+    ) -> bool {
+        ComposedFreshAdmission::make_believe_awaits_arrival(self, session, at)
+    }
+
+    fn pale_count_blocker<'b>(
+        &'b self,
+        inner: &'b dyn CellBlocker,
+        access: Option<PaleCountAccess>,
+        generation: ScopeOwnershipGeneration,
+        from: Option<MovementLocalPosition>,
+    ) -> impl CellBlocker + 'b {
+        super::raid_live_world::PaleCountBlocker {
+            inner,
+            closed_lair: ComposedFreshAdmission::bundle_map(self).and_then(|_| {
+                super::raid_live_world::PaleCountBlocker::closed_lair_from(access, generation, from)
+            }),
+        }
+    }
+
+    fn primal_pods_step(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_ms: u64,
+    ) {
+        super::primal_pods::step(self, runtime, states, actor, session, now_ms);
+    }
+
+    async fn primal_step_in(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        committed: MovementPositionSnapshot,
+        now: u64,
+    ) {
+        super::primal_callbacks::step_in(self, permit, actor, session, committed, now).await;
+    }
+
+    async fn reconcile_cask_collision(&self) -> CheckoutOutcome<(), MapItemMintError> {
+        super::loop_move::reconcile_cask_collision(self).await
+    }
+
+    async fn refresh_cyclopedia_speed(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<u16> {
+        ComposedFreshAdmission::refresh_cyclopedia_speed(self, actor, session).await
+    }
+
+    async fn refresh_pvp_locks_for_step(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+    ) -> Result<(), DurabilityError> {
+        ComposedFreshAdmission::refresh_pvp_locks_for_step(self, actor, session, generation).await
+    }
+
+    async fn resolve_rotten_movement_callbacks(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> Result<bool, HolderBusy> {
+        ComposedFreshAdmission::resolve_rotten_movement_callbacks(self, permit).await
+    }
+
+    async fn resume_dawnport_departure(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        ComposedFreshAdmission::resume_dawnport_departure(self, actor, session).await
+    }
+
+    async fn rollback_blocked_quest_step(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+        callback: &Callback,
+    ) -> MovementPositionSnapshot {
+        ComposedFreshAdmission::rollback_blocked_quest_step(
+            self, actor, session, generation, origin, entered, callback,
+        )
+        .await
+    }
+
+    async fn rotten_blood_step_in(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        committed: MovementPositionSnapshot,
+        now: u64,
+    ) {
+        super::rotten_blood_callbacks::step_in(self, permit, actor, session, committed, now).await;
+    }
+
+    async fn soul_war_committed_step(
+        &self,
+        step: &mut PendingStepPublication,
+    ) -> Result<(), HolderBusy> {
+        super::soul_war_world::committed_step(self, step).await
+    }
+
+    async fn soulpit_lobby_step(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+    ) -> MovementPositionSnapshot {
+        ComposedFreshAdmission::soulpit_lobby_step(self, permit, actor, session, entered).await
+    }
+
+    fn source_boss_publishing(&self, session: GameSessionId) -> bool {
+        ComposedFreshAdmission::source_boss_publishing(self, session)
+    }
+
+    async fn spell_lane_permit(&self) -> Result<SpellLanePermit, DurabilityError> {
+        ComposedFreshAdmission::spell_lane_permit(self).await
+    }
+
+    fn stage_herald_red_floor_step(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        source: HeraldRedFloors,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        step: MovementPositionSnapshot,
+    ) -> bool {
+        ComposedFreshAdmission::stage_herald_red_floor_step(
+            self, runtime, states, source, actor, session, step,
+        )
+    }
+
+    async fn step_blocked_quest_callback(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+        binding: (&Callback, u64),
+    ) -> MovementPositionSnapshot {
+        ComposedFreshAdmission::step_blocked_quest_callback(
+            self, permit, actor, session, origin, entered, binding,
+        )
+        .await
+    }
+
+    async fn step_grizzly_boss(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+    ) -> MovementPositionSnapshot {
+        ComposedFreshAdmission::step_grizzly_boss(self, permit, actor, session, origin, entered)
+            .await
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "preserves the qualified STEP inputs"
+    )]
+    async fn step_with_field_publication<'t>(
+        &'t self,
+        turn: &mut Option<FieldStepTurn<'t>>,
+        pass: Result<IssuedSemanticPass, AdmissionRefusal>,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_us: u64,
+        direction: CardinalStep,
+        blocking: &dyn CellBlocker,
+        equipment_delta: Option<i32>,
+        witness: Option<MovementWitness>,
+        publication: Option<&mut StepPublication<'_>>,
+    ) -> StepInChannel {
+        ComposedFreshAdmission::step_with_field_publication(
+            self,
+            turn,
+            pass,
+            actor,
+            session,
+            now_us,
+            direction,
+            blocking,
+            equipment_delta,
+            witness,
+            publication,
+        )
+        .await
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "preserves the qualified STEP inputs"
+    )]
+    async fn step_without_field_ingress(
+        &self,
+        turn: &mut FieldStepTurn<'_>,
+        pass: Option<IssuedSemanticPass>,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_us: u64,
+        direction: CardinalStep,
+        blocking: &dyn CellBlocker,
+        equipment_delta: Option<i32>,
+        publication: Option<&mut StepPublication<'_>>,
+    ) -> StepInChannel {
+        ComposedFreshAdmission::step_without_field_ingress(
+            self,
+            turn,
+            pass,
+            actor,
+            session,
+            now_us,
+            direction,
+            blocking,
+            equipment_delta,
+            publication,
+        )
+        .await
+    }
+
+    async fn wait_source_boss_publication(&self, session: GameSessionId) -> bool {
+        ComposedFreshAdmission::wait_source_boss_publication(self, session).await
+    }
+
+    fn wire_observation(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        position: MovementLocalPosition,
+    ) -> Option<WorldSpatialObservation> {
+        ComposedFreshAdmission::wire_observation(self, runtime, position)
     }
 }

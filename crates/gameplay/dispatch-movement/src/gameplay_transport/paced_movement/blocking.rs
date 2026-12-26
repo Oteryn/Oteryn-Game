@@ -1,20 +1,15 @@
-use std::time::Instant;
-
-use crate::content::{LogicalCell, SpellTileLookupError};
+//! The operator evidence of a step that the map refused.
+use crate::content::{LogicalCell, NativeEntryMovementCells, SpellTileLookupError};
 use crate::foundation::MovementPositionSnapshot;
+use crate::gameplay_transport::host::{BlockedStepLog, operator_event};
 use crate::movement::{CardinalStep, MovementError};
-
-use super::super::{operator_event, pvp_live::PvpBlocker};
-
-#[cfg(test)]
-#[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::blocking::LOG_INTERVAL;
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::blocking::BlockedStepLog;
+use std::time::Instant;
 
 pub(super) fn report(
     log: &BlockedStepLog,
     error: &MovementError,
-    pvp: &PvpBlocker<'_>,
+    cells: &NativeEntryMovementCells,
+    pvp_blocked: bool,
     origin: Option<MovementPositionSnapshot>,
     direction: CardinalStep,
 ) {
@@ -30,11 +25,11 @@ pub(super) fn report(
                     y: at.y.checked_add(dy)?,
                     z: i32::from(at.floor),
                 };
-                Some(pvp.cells.spell_tiles().lookup(pvp.cells.scope(), cell))
+                Some(cells.spell_tiles().lookup(cells.scope(), cell))
             });
             match tile {
                 Some(Ok(tile)) if tile.flags().block_solid => "solid_tile",
-                Some(Ok(tile)) if pvp.blocked && tile.flags().protection_zone => "protection_zone",
+                Some(Ok(tile)) if pvp_blocked && tile.flags().protection_zone => "protection_zone",
                 Some(Err(SpellTileLookupError::Absent)) => "missing_tile",
                 _ => "unclassified_collision",
             }
@@ -48,9 +43,10 @@ pub(super) fn report(
     }
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::blocking::LOG_INTERVAL;
 
     #[test]
     fn a_blocked_cause_logs_once_per_interval_and_counts_the_rest() {

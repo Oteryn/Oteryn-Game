@@ -274,7 +274,7 @@ async fn hunt_entry(
             // A receipt that expired meanwhile hands the proof back for an
             // ordinary source step.
             let proof = if receipt {
-                step.commit_reward(owner, &mut runtime, &states, proof)
+                step.commit_reward(&owner.movement(), &mut runtime, &states, proof)
             } else {
                 Err(proof)
             };
@@ -309,7 +309,7 @@ async fn hunt_entry(
         return Ok(true);
     };
     let proof = if receipt {
-        match step.commit_reward(owner, &mut runtime, &states, proof) {
+        match step.commit_reward(&owner.movement(), &mut runtime, &states, proof) {
             Ok(_) => return Ok(true),
             Err(proof) => proof,
         }
