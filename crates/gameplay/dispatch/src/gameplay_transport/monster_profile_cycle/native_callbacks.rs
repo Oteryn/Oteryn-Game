@@ -279,6 +279,7 @@ impl NativeCallbackState {
         self.vortex
             .drive(active, runtime, room, native, map, proposals, now)
             .await?;
+        states.encounter_phases.hear_casts(runtime, proposals);
         if !proposals.iter().any(|proposal| {
             proposal.ability.key == "oteryn:ability.creature.cerebellum.field-fill-heal_brain_head"
         }) {
