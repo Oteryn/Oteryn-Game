@@ -1,8 +1,27 @@
 //! Crystal 201189f enchanting.lua:13-41,76-102,126-133.
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/gem-pairs.json"),
+    gems: [u16; 4],
+    enchanted: [u16; 4],
+);
+
+#[test]
+fn loads_gem_pairs() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../../content/items/gem-pairs.json"))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "gems": PROFILE.gems,
+            "enchanted": PROFILE.enchanted,
+        })
+    );
+    Ok(())
+}
+
 use super::*;
 
-pub const GEMS: [u16; 4] = [3030, 3029, 3032, 3033];
-pub const ENCHANTED: [u16; 4] = [676, 675, 677, 678];
+pub const GEMS: [u16; 4] = PROFILE.gems;
+pub const ENCHANTED: [u16; 4] = PROFILE.enchanted;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EnchantingRule {
     pub output: u16,
