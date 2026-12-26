@@ -1,8 +1,8 @@
 # Native Item provider resource contract
 
 - Version: 3
-- Decision: ITEMCAP, version 2 owner-approved 2026-12-03; the version 3 record limit is
-  proposed and needs the owner's approval before it merges
+- Decision: ITEMCAP, version 2 owner-approved 2026-12-03; version 3
+  owner-approved 2026-12-26
 - Applies to: native gameplay Item profile input, supplement composition, and server artifact decoding
 
 ## Limits
@@ -31,7 +31,7 @@ encoded sizes, the admission cohort, and the loader boundary tests.
 
 ## Changelog
 
-- **v3, proposed 2026-12-26** — Increased the composed Item limit from 12,639 to
+- **v3, owner-approved 2026-12-26** — Increased the composed Item limit from 12,639 to
   12,700. The byte limit stays at 24 MiB.
 - **v2, 2026-12-03** — Increased the composed Item limit from 10,818 to 12,639
   and the Item section limit from 20 MiB to 24 MiB for ITEMCAP.
