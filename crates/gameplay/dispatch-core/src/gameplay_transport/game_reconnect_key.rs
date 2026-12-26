@@ -9,6 +9,7 @@ use crate::foundation::WorldId;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::Signature;
+use ed25519_dalek::Signer as _;
 use ed25519_dalek::SigningKey;
 use serde::Deserialize;
 use serde::Serialize;

@@ -376,7 +376,10 @@ use super::actor_spell::{
 use super::attack::COMBAT_REFRESH;
 #[cfg(test)]
 use super::attack::CombatContinuity;
-use super::capabilities::{OfferedCapability, PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities, with_weather_offer};
+use super::capabilities::{
+    CAPABILITY_ITEM_LOOK_V1, OfferedCapability, PRODUCTION_OFFERED_CAPABILITIES,
+    SelectedCapabilities, with_weather_offer,
+};
 use super::chat_intent::CHAT_REFRESH;
 use super::container_view::{ContainerObservation, ContainerPlan, ContainerViewState, PendingOpen};
 use super::highscores::HighscoresReply;
@@ -440,14 +443,17 @@ use oteryn_protocol_oteryn::chat::{
     encode_chat_rooms,
 };
 use oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_TREE_V1;
-use oteryn_protocol_oteryn::container_tree::{STATE_DOMAIN_CONTAINER_VIEWS, decode_container_view_intent, encode_container_view_result};
+use oteryn_protocol_oteryn::container_tree::{
+    ContainerViewOutcome, STATE_DOMAIN_CONTAINER_VIEWS, decode_container_view_intent,
+    encode_container_view_result,
+};
 use oteryn_protocol_oteryn::encode_command_error_result;
 use oteryn_protocol_oteryn::encode_snapshot;
 use oteryn_protocol_oteryn::highscores::{HighscoresQuery, decode_highscores_query};
-use oteryn_protocol_oteryn::item_look::{ItemLookRefusal, ItemLookResult, decode_item_look_intent_for, encode_item_look_result_for, known_creature_generation};
-#[cfg(test)]
-#[allow(unused_imports)]
-use oteryn_protocol_oteryn::item_look::ItemLookSelection;
+use oteryn_protocol_oteryn::item_look::{
+    ItemLookRefusal, ItemLookResult, ItemLookSelection, ItemLookTarget,
+    decode_item_look_intent_for, encode_item_look_result_for, known_creature_generation,
+};
 use oteryn_protocol_oteryn::item_view::{
     CAPABILITY_ITEM_EQUIP_DROP_V1, EquipmentSlot, ItemMoveOutcome, ItemMoveSelection,
     STATE_DOMAIN_CHARACTER_INVENTORY, encode_item_move_result_for,

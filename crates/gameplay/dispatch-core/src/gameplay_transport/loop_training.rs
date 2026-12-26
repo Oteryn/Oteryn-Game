@@ -60,7 +60,7 @@ impl TrainingRuntime {
 impl Default for TrainingRuntime {
     fn default() -> Self {
         let config = TrainingRates::from_json(include_bytes!(
-            "../../../../../../rulesets/training/crystal-201189f-v1.json"
+            "../../../../../rulesets/training/crystal-201189f-v1.json"
         ))
         .ok()
         .filter(|rates| rates.enabled)

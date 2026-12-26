@@ -20,6 +20,8 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::world_spatial::{
     ChannelEntity, VisibleKind,
 };
 
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::world_spatial::ChannelEntities;
+
 /// WORLD-INTERACTION-0 §10.2 (`WORLDINT0-RL-20`): a shown entity's `light` changes on the wire
 /// at most once in this many milliseconds.
 pub const LIGHT_UPDATE_INTERVAL_MS: u64 = 1_000;
@@ -120,19 +122,6 @@ pub const PLACEHOLDER_APPEARANCE_REF: u32 = 0;
 pub const PLACEHOLDER_HEALTH_PERCENT: u8 = 100;
 /// D85: an NPC entity always carries full health.
 const NPC_HEALTH_PERCENT: u8 = 100;
-
-/// VIS-3: every entity of the session's Channel and the observer's identity among them, read in
-/// one Channel-owner work item.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChannelEntities {
-    pub content_generation: [u8; 32],
-    pub observer: [u8; ENTITY_IDENTITY_BYTES],
-    pub entities: Vec<ChannelEntity>,
-    /// CLOCK-1 (§11.4): the light of each lit player and creature, by identity, in the same read.
-    pub lights: EntityLights,
-    /// The owner time of the read in milliseconds; it paces `light` updates.
-    pub observed_at_ms: u64,
-}
 
 /// `entity` as its observers keep it from its death until its corpse replaces it.
 fn dead(mut entity: WorldSpatialEntity) -> WorldSpatialEntity {

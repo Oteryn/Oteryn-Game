@@ -16,6 +16,7 @@ use super::npc_command::host::{NpcHost, NpcOwner, pinned_index};
 use super::npc_trade_command::{self, NpcTradeStep};
 use crate::content::ActiveGeneration;
 use crate::foundation::ExactActorRef;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_shop::receipt_query_selected;
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTradeIntent, NpcTradeSide};
 use oteryn_protocol_oteryn::npc_shop::{
     MAX_NPC_SHOP_LOOK_TEXT_BYTES, NpcShopAction, NpcShopIntent, NpcShopResult,
@@ -308,15 +309,6 @@ pub fn offer_receipt(
         CAPABILITY_NPC_SHOP_RECEIPT_V1,
         CAPABILITY_NPC_SHOP_V1,
     )
-}
-
-pub fn receipt_query_selected(
-    selected: super::npc_command::host::SelectedCapabilities,
-    payload: &[u8],
-) -> bool {
-    use oteryn_protocol_oteryn::npc_shop as wire;
-    selected.contains(wire::CAPABILITY_NPC_SHOP_RECEIPT_V1)
-        && payload.first() == Some(&wire::SHOP_RECEIPT_QUERY_TAG)
 }
 
 pub async fn read_receipt<H: NpcHost>(
