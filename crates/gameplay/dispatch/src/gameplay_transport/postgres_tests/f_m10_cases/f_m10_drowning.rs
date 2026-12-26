@@ -224,7 +224,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
             .map_err(debug)?;
     }
     let health = async || -> TestResult<u32> {
-        let runtime = owner.runtime.lock().await;
+        let runtime = owner.owners.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
         Ok(states
             .get(&runtime, actor, session)
@@ -282,7 +282,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         };
 
         let quests = load_embedded_quest_state("content-1").map_err(debug)?;
-        owner.quest_catalogue = Some(std::sync::Arc::new(quests.catalogue().clone()));
+        owner.owners.quest_catalogue = Some(std::sync::Arc::new(quests.catalogue().clone()));
 
         // Crystal 201189f8 data-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23.
         let mut shortcut = callback("liquid-black-shortcut")?;

@@ -426,7 +426,7 @@ impl Default for ChannelSpellStates {
 /// random source, like a GameSession id.
 fn mint_player_death_occurrence() -> Option<PlayerDeathOccurrence> {
     let mut bytes = [0_u8; 16];
-    rustls::crypto::aws_lc_rs::default_provider()
+    tokio_rustls::rustls::crypto::aws_lc_rs::default_provider()
         .secure_random
         .fill(&mut bytes)
         .ok()?;

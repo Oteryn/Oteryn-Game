@@ -15,6 +15,8 @@ use crate::domain::character_name::CharacterName;
 use crate::durability::SlotMember;
 use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::chat::ChatDisposition;
+use sqlx::Executor as _;
+use sqlx::Row as _;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::postgres::PgListener;
 use sqlx::postgres::PgPool;

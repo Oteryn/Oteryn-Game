@@ -156,7 +156,6 @@ use connection::AccountAchievementsReply;
 use connection::AdmissionRefusal;
 use connection::ConnectionIdentifiers;
 use connection::FirstEntryOutcome;
-use connection::FreshAdmissionAuthority;
 use connection::GraceExpiryResult;
 use connection::StepOutcome;
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;

@@ -1,7 +1,6 @@
 //! Core part of `gameplay_transport::source_names`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use super::BundleCollisionIndexExt;
-use super::FreshAdmissionAuthority;
 use super::*;
 use crate::durability::source_creature_names::PreparedSourcePlayerNames;
 
