@@ -18,6 +18,8 @@ mod step_in_effect;
 pub(super) mod tile_mechanics;
 use special_movement::DoorClose;
 pub(super) use special_movement::door_step_out_destination;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::player_trade::STEP_TRADE_CHECKOUT_BARRIER;
 pub(super) mod underwater_drown;
 
 #[cfg(test)]
@@ -25,8 +27,6 @@ tokio::task_local! {
     pub(in crate::gameplay_transport) static FIELD_STEP_DOOR_WAIT: std::sync::Arc<tokio::sync::Notify>;
     pub(in crate::gameplay_transport) static STEP_CALLBACK_BARRIER:
         (StepCallback, std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>);
-    pub(in crate::gameplay_transport) static STEP_TRADE_CHECKOUT_BARRIER:
-        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(in crate::gameplay_transport) static STEP_SPITE_RESOLUTION_FAULT:
         (ExactActorRef, GameSessionId, std::cell::Cell<bool>);
     /// Parks a STEP between its lane-entry drain and its detached preflight.

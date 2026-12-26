@@ -9,6 +9,12 @@ use crate::durability::item_use::ItemUseRequest;
 use crate::durability::item_use::fluid::ItemFluidRequest;
 use crate::foundation::{ConditionDefinition, DamageSchedule};
 use crate::spell::Vocation;
+use std::time::Duration;
+
+/// How long a command that needs the stored items waits for the save of the actions before it.
+/// It leaves the command time of its own window (`COMMAND_HOLDER_WINDOW`), and a save that is due
+/// takes far less.
+pub const SAVED_BEFORE_COMMAND: Duration = Duration::from_millis(600);
 
 /// What a known commit applies.
 #[derive(Clone)]
