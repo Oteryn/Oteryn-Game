@@ -11,6 +11,7 @@
 //! and an enabled stream needs its own identity. The name lock stream
 //! (`OTERYN_GAME_NAME_LOCK_STREAM_V1`) uses the same pages and its own switch.
 pub mod enforcement;
+pub mod ip_ban;
 pub mod profile_b;
 
 use crate::durability::platform_streams::{
@@ -432,6 +433,8 @@ pub fn enabled_identity_paths(
         (None, IDENTITY_VAR),
         (Some(enforcement::ENABLED_VAR), READER_IDENTITY_VAR),
         (Some(enforcement::ENABLED_VAR), RESULTS_IDENTITY_VAR),
+        (Some(ip_ban::ENABLED_VAR), ip_ban::READER_IDENTITY_VAR),
+        (Some(ip_ban::ENABLED_VAR), ip_ban::RESULTS_IDENTITY_VAR),
         (Some(AUTHORITY_ENABLED_VAR), AUTHORITY_IDENTITY_VAR),
         (Some(CHANGES_ENABLED_VAR), CHANGES_IDENTITY_VAR),
         (

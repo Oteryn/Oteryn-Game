@@ -20,7 +20,7 @@ enumeration!(State {AcceptedPending=>"ACCEPTED_PENDING",Applied=>"APPLIED",Repla
 enumeration!(StreamState {None=>"NONE",Pending=>"PENDING",Active=>"ACTIVE",Revoked=>"REVOKED",Expired=>"EXPIRED"});
 enumeration!(RuntimeEffect {OnlineApplied=>"ONLINE_APPLIED",OnNextAdmission=>"ON_NEXT_ADMISSION",None=>"NONE"});
 enumeration!(Code {Ok=>"OK",PendingRuntime=>"PENDING_RUNTIME",PendingExpiry=>"PENDING_EXPIRY",Unsupported=>"UNSUPPORTED",TargetNotApplicable=>"TARGET_NOT_APPLICABLE",TargetMismatch=>"TARGET_MISMATCH",StaleRevision=>"STALE_REVISION",LifecycleConflict=>"LIFECYCLE_CONFLICT",OperationConflict=>"OPERATION_CONFLICT",CapabilityConflict=>"CAPABILITY_CONFLICT",InternalNonRetryable=>"INTERNAL_NON_RETRYABLE"});
-fn required<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+pub(super) fn required<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
     Option::<T>::deserialize(d)
@@ -34,10 +34,10 @@ pub fn uuid7(s: &str) -> bool {
             _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
         })
 }
-fn positive(n: i64) -> bool {
+pub(super) fn positive(n: i64) -> bool {
     n > 0
 }
-fn hex(s: &str) -> bool {
+pub(super) fn hex(s: &str) -> bool {
     s.len() == 64
         && s.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
@@ -55,7 +55,7 @@ fn cursor(s: &str) -> bool {
             && n.parse::<i64>().is_ok_and(positive)
     })
 }
-fn parse<T: DeserializeOwned>(raw: &[u8], bound: usize) -> Option<T> {
+pub(super) fn parse<T: DeserializeOwned>(raw: &[u8], bound: usize) -> Option<T> {
     if raw.is_empty() || raw.len() > bound {
         return None;
     }
@@ -89,9 +89,31 @@ fn parse<T: DeserializeOwned>(raw: &[u8], bound: usize) -> Option<T> {
     }
     serde_json::from_slice(raw).ok()
 }
-fn encode<T: Serialize>(value: &T, bound: usize) -> Option<Vec<u8>> {
+pub(super) fn encode<T: Serialize>(value: &T, bound: usize) -> Option<Vec<u8>> {
     let raw = serde_json::to_vec(value).ok()?;
     (raw.len() <= bound && !raw.contains(&b'\\')).then_some(raw)
+}
+/// The members each intent carries: `(revision, prior)`, `(effective, expires)` and the reason.
+pub(super) fn valid_decision(
+    intent: Intent,
+    (revision, prior): (i64, Option<i64>),
+    (effective, expires): (Option<i64>, Option<i64>),
+    reason: Option<u16>,
+) -> bool {
+    let reasoned = reason.is_some_and(|n| n > 0);
+    let succeeds = prior.is_some_and(|prior| prior > 0 && revision > prior);
+    let bounded = effective.is_some_and(positive)
+        && expires
+            .zip(effective)
+            .is_some_and(|(end, start)| end > start);
+    let unbounded = effective.is_none() && expires.is_none();
+    positive(revision)
+        && match intent {
+            Intent::Apply => bounded && reasoned && prior.is_none(),
+            Intent::Replace => bounded && reasoned && succeeds,
+            Intent::Revoke => unbounded && reasoned && succeeds,
+            Intent::Expire => unbounded && reason.is_none() && prior.is_none(),
+        }
 }
 /// Safe attribution for a terminal refusal of malformed bytes. Duplicate identity
 /// members are rejected by serde; other command fields cannot establish authority.
@@ -144,39 +166,14 @@ impl Command {
         .into_iter()
         .all(|s| uuid7(s))
             && self.command_version > 0
-            && positive(self.decision_revision)
             && positive(self.policy_revision)
             && positive(self.decided_at_ms)
-            && match self.intent {
-                Intent::Apply | Intent::Replace => {
-                    self.effective_at_ms.is_some_and(positive)
-                        && self
-                            .expires_at_ms
-                            .zip(self.effective_at_ms)
-                            .is_some_and(|(end, start)| end > start)
-                        && self.reason_code.is_some_and(|n| n > 0)
-                        && if self.intent == Intent::Apply {
-                            self.prior_decision_revision.is_none()
-                        } else {
-                            self.prior_decision_revision
-                                .is_some_and(|r| r > 0 && self.decision_revision > r)
-                        }
-                }
-                Intent::Revoke => {
-                    self.effective_at_ms.is_none()
-                        && self.expires_at_ms.is_none()
-                        && self.reason_code.is_some_and(|n| n > 0)
-                        && self
-                            .prior_decision_revision
-                            .is_some_and(|r| r > 0 && self.decision_revision > r)
-                }
-                Intent::Expire => {
-                    self.effective_at_ms.is_none()
-                        && self.expires_at_ms.is_none()
-                        && self.reason_code.is_none()
-                        && self.prior_decision_revision.is_none()
-                }
-            }
+            && valid_decision(
+                self.intent,
+                (self.decision_revision, self.prior_decision_revision),
+                (self.effective_at_ms, self.expires_at_ms),
+                self.reason_code,
+            )
     }
     pub fn parse(raw: &[u8]) -> Option<Self> {
         let c: Self = parse(raw, COMMAND_BYTES)?;
@@ -213,8 +210,11 @@ pub struct EnforcementResult {
 }
 impl EnforcementResult {
     fn valid(&self) -> bool {
-        self.schema == "oteryn.enforcement_result.v1"
-            && uuid7(&self.operation_id)
+        self.schema == "oteryn.enforcement_result.v1" && self.valid_facts()
+    }
+    /// Everything that does not depend on the wire version.
+    pub(super) fn valid_facts(&self) -> bool {
+        uuid7(&self.operation_id)
             && uuid7(&self.sanction_stream_id)
             && hex(&self.command_digest)
             && self.receipt_revision > 0

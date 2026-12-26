@@ -4606,6 +4606,24 @@ fn enforcement_startup(
     Ok(clients)
 }
 
+/// The IP ban clients, when their switch is on.
+fn ip_ban_startup(
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+    other_identities: impl FnOnce() -> Result<Vec<(&'static str, Vec<u8>)>, BootError>,
+) -> Result<
+    Option<oteryn_gameplay_social::platform_streams::enforcement::transport::Clients>,
+    BootError,
+> {
+    let clients = oteryn_gameplay_social::platform_streams::ip_ban::clients(lookup)
+        .map_err(|crate::premium::client::ClientConfigError::Invalid(key)| invalid(key))?;
+    if let Some(clients) = &clients {
+        clients
+            .check_other_identities(&other_identities()?)
+            .map_err(|crate::premium::client::ClientConfigError::Invalid(key)| invalid(key))?;
+    }
+    Ok(clients)
+}
+
 /// The Premium scroll publisher's client, when its switch is on.
 fn premium_scroll_startup(
     lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
@@ -4976,6 +4994,10 @@ async fn boot_and_serve(
         |key| std::env::var_os(key),
         || platform_client_identities(config),
     )?;
+    let ip_ban_clients = ip_ban_startup(
+        |key| std::env::var_os(key),
+        || platform_client_identities(config),
+    )?;
     let premium_scroll_client = premium_scroll_startup(
         |key| std::env::var_os(key),
         || platform_client_identities(config),
@@ -5041,6 +5063,7 @@ async fn boot_and_serve(
             .chain(
                 enforcement_clients
                     .iter()
+                    .chain(&ip_ban_clients)
                     .flat_map(|clients| clients.serving_leaves()),
             )
             .chain(
@@ -5120,6 +5143,27 @@ async fn boot_and_serve(
         .await
     })
     .await?;
+    if ip_ban_clients.is_some() {
+        // An enabled profile without its reviewed policy row would close admission silently.
+        with_retries(
+            root,
+            (Step::Enforcement, BootErrorKind::ServeConfigRejected),
+            config.boot_pass_deadline(),
+            boot_step_retryable,
+            root_busy,
+            || {
+                root.platform_ip_ban(
+                    &authority,
+                    &proof,
+                    oteryn_gameplay_social::platform_streams::ip_ban::Action::Cursor {
+                        reconcile: false,
+                    },
+                )
+            },
+        )
+        .await
+        .map_err(|_| invalid("game_platform_ip_ban_configuration"))?;
+    }
 
     boot_report::start(Step::Assignment);
     let Some(generation) = first(
@@ -5640,6 +5684,13 @@ async fn boot_and_serve(
         }
         std::future::pending::<()>().await;
     };
+    let ip_bans = Box::pin(async {
+        if let Some(clients) = ip_ban_clients {
+            oteryn_gameplay_social::platform_streams::ip_ban::run(root, authority, proof, &clients)
+                .await;
+        }
+        std::future::pending::<()>().await;
+    });
     let result = first(
         first(
             first(
@@ -5651,7 +5702,7 @@ async fn boot_and_serve(
             Box::pin(receipts),
         ),
         Box::pin(async {
-            first(delivery_status, premium_scrolls).await;
+            first(first(delivery_status, premium_scrolls), ip_bans).await;
         }),
     )
     .await

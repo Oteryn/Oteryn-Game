@@ -9,6 +9,8 @@
 pub mod enforcement;
 pub mod enforcement_transport;
 pub mod enforcement_wire;
+pub mod ip_ban;
+pub mod ip_ban_wire;
 mod name_lock;
 pub mod profile_b_store;
 pub mod profile_b_wire;
@@ -199,6 +201,18 @@ pub(crate) async fn revocation_fresh_in_transaction(
     let (last,now):(Option<i64>,i64)=sqlx::query_as("SELECT floor(extract(epoch FROM advanced_at)*1000)::bigint,floor(extract(epoch FROM clock_timestamp())*1000)::bigint FROM game_platform_stream_cursors WHERE stream=3")
         .fetch_one(tx).await?;
     Ok(security_revocation_read_fresh(true, last, now))
+}
+
+/// The Platform gates of an admission, evaluated last in its deciding transaction.
+pub(crate) async fn admits_in_transaction(
+    tx: &mut sqlx::PgConnection,
+    revocation_freshness_required: bool,
+    source: ip_ban_wire::ConnectionSource,
+) -> Result<bool, DurabilityError> {
+    if revocation_freshness_required && !revocation_fresh_in_transaction(tx).await? {
+        return Ok(false);
+    }
+    ip_ban::admits(tx, source).await
 }
 
 impl DurabilityRoot {

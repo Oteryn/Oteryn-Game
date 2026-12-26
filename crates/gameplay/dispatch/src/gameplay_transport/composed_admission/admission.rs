@@ -83,6 +83,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if record.world_id.as_bytes() != self.world_id.as_bytes() {
             return Err(Rejected);
         }
+        // A banned address, and an address nobody can judge, get the same silent answer. The
+        // commit decides it again.
+        if !budget
+            .retry_unavailable(async || {
+                settle_admission_step(
+                    self.root
+                        .connection_source_admitted(self.states.connection_source())
+                        .await,
+                )
+            })
+            .await?
+            .map_err(|reason| refuse_permanently("ip_ban", reason))?
+        {
+            return Err(Rejected);
+        }
         // This read follows another durable pass, which may retire the holder.
         // Resolve the ban from current truth within the same admission budget;
         // transient holder absence is not an authenticated grant verdict.
@@ -409,7 +424,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             let account = *record.account_id.as_bytes();
-            let check = self.channel_entry_check(account, capabilities.current_check());
+            let check = self
+                .channel_entry_check(account, capabilities.current_check())
+                .with_connection_source(self.states.connection_source());
             let commit = self.root.commit_composed_fresh_admission_checked(
                 self.character,
                 self.holder,
