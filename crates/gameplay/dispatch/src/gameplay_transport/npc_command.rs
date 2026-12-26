@@ -10,8 +10,8 @@ use super::session_ingress::{SessionCommands, UseReceipt, WriteState};
 use super::timed_item_clock::ClockCheckpointError;
 use super::use_receipt_recovery::HouseCommandReceipt;
 use super::{ComposedFreshAdmission, QuestSession, SessionProgressionBinding};
-use crate::content::native_gameplay::NativeCosmeticsView;
-use crate::content::{NativeEntryMovementCells, NativeGameplayState, QualifiedNativeEntryRoom};
+use crate::content::native_gameplay::{NativeCosmeticsView, NativeGameplayState};
+use crate::content::{NativeEntryMovementCells, QualifiedNativeEntryRoom};
 use crate::domain::CharacterId;
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -242,7 +242,7 @@ impl NpcHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn premium_gate(&self, account: [u8; 16]) -> PremiumGate {
-        ComposedFreshAdmission::premium_gate(self, account).await
+        self.owners.premium_gate(account).await
     }
 
     async fn session_premium_gate(&self, session: GameSessionId) -> PremiumGate {

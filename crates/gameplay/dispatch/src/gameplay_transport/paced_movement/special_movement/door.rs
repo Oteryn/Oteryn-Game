@@ -1,4 +1,5 @@
 use super::*;
+use crate::map::view::MapFacts as _;
 
 #[cfg(test)]
 tokio::task_local! {

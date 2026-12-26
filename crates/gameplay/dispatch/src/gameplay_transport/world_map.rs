@@ -53,7 +53,8 @@ use oteryn_protocol_oteryn::world_map::{
 };
 #[cfg(test)]
 #[allow(unused_imports)]
-use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::placement_key_for_target;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::{
