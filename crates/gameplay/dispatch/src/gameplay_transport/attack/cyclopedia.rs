@@ -5,6 +5,7 @@
 mod augments;
 use super::momentum::amplification_ppm;
 use super::*;
+use crate::durability::character_proficiency::ProficiencyDefinitions;
 use crate::durability::cyclopedia_character::combat::{CombatSnapshot, CombatSnapshotReceipt};
 use crate::gameplay_transport::equipment_move::equipment_effects_owner as equipment_owner;
 #[cfg(test)]

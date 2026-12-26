@@ -55,7 +55,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     fn check_activity_retry_deadline(
         retry: Option<&AdmissionRetryBudget<'_>>,
     ) -> Result<(), ActivityRefusal> {
-        AdmissionOwners::check_activity_retry_deadline(retry)
+        super::AdmissionOwners::check_activity_retry_deadline(retry)
     }
 
     async fn validate_activity_activation<'t>(

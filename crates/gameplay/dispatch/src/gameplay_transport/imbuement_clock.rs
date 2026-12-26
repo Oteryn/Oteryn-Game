@@ -40,7 +40,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         fence: CurrentCharacterItemFence,
     ) -> Option<bool> {
-        AdmissionOwners::imbuement_fence_scope(states, runtime, actor, fence)
+        super::AdmissionOwners::imbuement_fence_scope(states, runtime, actor, fence)
     }
 
     #[cfg(test)]
