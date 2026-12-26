@@ -1,0 +1,68 @@
+{
+  "areas": [
+    {
+      "creatures": [
+        "oteryn:creature.charging_outburst",
+        "oteryn:creature.eruption_of_destruction",
+        "oteryn:creature.gaz_haragoth"
+      ],
+      "north": [
+        "......x......",
+        "....xxxxx....",
+        "...xxxxxxx...",
+        "..xxxxxxxxx..",
+        ".xxxxxxxxxxx.",
+        ".xxxxxxxxxxx.",
+        "xxxxxxCxxxxxx",
+        ".xxxxxxxxxxx.",
+        ".xxxxxxxxxxx.",
+        "..xxxxxxxxx..",
+        "...xxxxxxx...",
+        "....xxxxx....",
+        "......x......"
+      ]
+    },
+    {
+      "creatures": [
+        "oteryn:creature.lady_tenebris"
+      ],
+      "north": [
+        ".......x.......",
+        "......xxx......",
+        ".....xxxxx.....",
+        "....xxxxxxx....",
+        "...xxxxxxxxx...",
+        "..xxxxxxxxxxx..",
+        ".xxxxxxxxxxxxx.",
+        "xxxxxxxCxxxxxxx",
+        ".xxxxxxxxxxxxx.",
+        "..xxxxxxxxxxx..",
+        "...xxxxxxxxx...",
+        "....xxxxxxx....",
+        ".....xxxxx.....",
+        "......xxx......",
+        ".......x......."
+      ]
+    },
+    {
+      "creatures": [
+        "oteryn:creature.plagirath"
+      ],
+      "north": [
+        ".............",
+        ".............",
+        "......x......",
+        ".....xxx.....",
+        "....xxxxx....",
+        "...xxxxxxx...",
+        "..xxxxCxxxx..",
+        "...xxxxxxx...",
+        "....xxxxx....",
+        ".....xxx.....",
+        "......x......",
+        ".............",
+        "............."
+      ]
+    }
+  ]
+}
