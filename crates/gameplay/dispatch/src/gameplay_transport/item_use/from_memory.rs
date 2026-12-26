@@ -22,6 +22,8 @@ use oteryn_protocol_oteryn::world_object::PotionUtterance;
 use std::sync::{Mutex, PoisonError};
 use tokio::time::Instant;
 
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::from_memory::QuickLooted;
+
 /// How often one use is planned again because the carried items moved under it.
 pub(in crate::gameplay_transport) const PLANS: usize = 4;
 /// How long an action waits for the save of the actions before it. As one attempt of a save.
@@ -32,9 +34,6 @@ pub(in crate::gameplay_transport) const SAVED_BEFORE_COMMAND: Duration = Duratio
 /// How long the world bonuses of potions stand, and when they are too old to be used.
 const BONUS_FRESH: Duration = Duration::from_secs(30);
 const BONUS_LIMIT: Duration = Duration::from_secs(120);
-/// How many moves of one actor memory answers in a second. A stored move takes a commit, so
-/// nobody ever made more; without a bound one player could fill the list of the Channel.
-const MOVES_PER_SECOND: usize = 10;
 
 /// A USE of something carried, as the route resolved it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,16 +56,6 @@ pub enum Remembered<T> {
     Stored,
     /// Something is not saved yet, so the stored rows are behind.
     Behind,
-}
-
-/// What memory knows of a Quick Loot command.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::gameplay_transport) enum QuickLooted {
-    New,
-    /// It went to its transaction. Only the receipt tells whether that committed.
-    Stored,
-    /// The result that the player got.
-    Answered(Vec<u8>),
 }
 
 /// Whether an owner may read and write the stored items of a session.
@@ -114,102 +103,6 @@ impl PotionBonuses {
 
     fn keep(&self, bonus: Bonus) {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).1 = Some(bonus);
-    }
-}
-
-impl ItemUseGates {
-    pub(in crate::gameplay_transport) fn last_move(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> Option<u64> {
-        self.0
-            .iter()
-            .find(|(present, held, _)| *present == actor && *held == session)
-            .and_then(|(_, _, gate)| gate.last_move)
-    }
-
-    /// The command of a rune that memory cast, so that its repeat gets the same answer.
-    pub(in crate::gameplay_transport) fn rune_used(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        (actor, session): (ExactActorRef, GameSessionId),
-        command: u64,
-    ) {
-        if let Some(gate) = self.gate(runtime, actor, session) {
-            gate.last = Some((command, UseDisposition::Committed));
-            gate.last_utterance = None;
-        }
-    }
-
-    /// Whether memory may answer a move of `items` now. An item of a use whose commit is unknown
-    /// stays with the owners, and so does a move above the rate.
-    pub(in crate::gameplay_transport) fn admit_move(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        (actor, session): (ExactActorRef, GameSessionId),
-        items: &[[u8; 16]],
-        now_ms: u64,
-    ) -> bool {
-        let Some(gate) = self.gate(runtime, actor, session) else {
-            return false;
-        };
-        gate.moves_ms
-            .retain(|moved| now_ms.saturating_sub(*moved) < 1_000);
-        if gate.moves_ms.len() >= MOVES_PER_SECOND
-            || items.iter().any(|item| gate.unspendable.contains(item))
-        {
-            return false;
-        }
-        gate.moves_ms.push(now_ms);
-        true
-    }
-
-    /// What memory knows of the Quick Loot `command`, if it is the last one.
-    pub(in crate::gameplay_transport) fn quick_looted(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command: u64,
-    ) -> QuickLooted {
-        let last = self
-            .0
-            .iter()
-            .find(|(present, held, _)| *present == actor && *held == session)
-            .and_then(|(_, _, gate)| gate.last_quick_loot.as_ref());
-        match last {
-            Some((last, Some(result))) if *last == command => QuickLooted::Answered(result.clone()),
-            Some((last, None)) if *last == command => QuickLooted::Stored,
-            _ => QuickLooted::New,
-        }
-    }
-
-    /// Keep the result of `command`, or with `None` that its transaction answers it.
-    pub(in crate::gameplay_transport) fn keep_quick_loot(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        (actor, session): (ExactActorRef, GameSessionId),
-        command: u64,
-        result: Option<Vec<u8>>,
-    ) {
-        if let Some(gate) = self.gate(runtime, actor, session) {
-            gate.last_quick_loot = Some((command, result));
-        }
-    }
-
-    pub(in crate::gameplay_transport) fn moved(
-        &mut self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command: u64,
-    ) {
-        if let Some((_, _, gate)) = self
-            .0
-            .iter_mut()
-            .find(|(present, held, _)| *present == actor && *held == session)
-        {
-            gate.last_move = Some(command);
-        }
     }
 }
 

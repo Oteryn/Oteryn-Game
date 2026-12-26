@@ -61,8 +61,6 @@ pub(super) async fn black_skull_is_clear(
 }
 
 pub(super) const POISON_ARROW_CONDITION: &str = "oteryn:weapon.poison_arrow";
-/// The damage over time that a hit of a player's creature leaves on another player.
-const SUMMON_HIT_CONDITION: &str = "oteryn:creature.summon_hit";
 
 /// Damage over time that a weapon or a creature of a player left on another player.
 pub(super) fn is_player_hit(
@@ -71,30 +69,6 @@ pub(super) fn is_player_hit(
     provenance.source_kind == crate::foundation::ConditionSourceKind::Player
         && [POISON_ARROW_CONDITION, SUMMON_HIT_CONDITION]
             .contains(&provenance.definition_key.as_str())
-}
-
-/// The condition that a hit of a player's creature leaves on another player, as a condition of
-/// that player: its ticks are dealt by the owner of the poison arrow's.
-pub(super) fn summon_hit_condition(
-    definition: &crate::foundation::ConditionDefinition,
-) -> Option<crate::foundation::ConditionDefinition> {
-    use crate::foundation::{ConditionDefinition, ConditionValues};
-    let revision = definition.revision();
-    match definition.values() {
-        // That owner deals no agony.
-        ConditionValues::Agony { .. } | ConditionValues::AgonyRamp { .. } => None,
-        ConditionValues::DamageSchedule { element } => ConditionDefinition::new_damage_schedule(
-            SUMMON_HIT_CONDITION,
-            revision,
-            element,
-            definition.source_damage_schedule()?.clone(),
-        ),
-        values @ (ConditionValues::DamageOverTime { .. }
-        | ConditionValues::DamageSequence { .. }) => {
-            ConditionDefinition::new(SUMMON_HIT_CONDITION, revision, values)
-        }
-        _ => Some(definition.clone()),
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1264,19 +1238,6 @@ pub(super) fn harm_locks(
     ]
 }
 
-#[derive(Debug)]
-pub(super) struct SpellTargetEquipment {
-    pub(super) actor: ExactActorRef,
-    pub(super) snapshot: EquipmentSnapshot,
-    pub(super) charges: CombatCharges,
-}
-
-#[derive(Debug, Default)]
-pub(super) struct SpellProtection {
-    pub(super) equipment: Vec<SpellTargetEquipment>,
-    pub(super) spends: Vec<(u16, BTreeSet<[u8; 16]>)>,
-}
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn capture_spell_equipment(
         &self,
@@ -1552,6 +1513,14 @@ pub(super) use locks::lock_mut;
 pub(super) use locks::{
     PvpBlocker, logout_blocked, logout_deadline, publish_imbuement_fight, pz_blocked, record_hit,
     tracked,
+};
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::SUMMON_HIT_CONDITION;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::summon_hit_condition;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::{
+    SpellProtection, SpellTargetEquipment,
 };
 
 #[cfg(test)]

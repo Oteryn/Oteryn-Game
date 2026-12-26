@@ -14,14 +14,7 @@ use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 
-#[derive(Debug, Clone)]
-pub(super) struct PendingWeeping {
-    input: SourceGroundStep,
-    before: Arc<PlayerSpellState>,
-    after: Arc<PlayerSpellState>,
-    boss: Option<(CompanionSnapshot, u32)>,
-    heal: bool,
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::spite_step::weeping::PendingWeeping;
 
 fn has_outfit(player: &PlayerSpellState, now: u64) -> bool {
     player

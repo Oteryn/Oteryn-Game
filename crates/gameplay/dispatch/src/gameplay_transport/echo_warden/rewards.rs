@@ -8,11 +8,7 @@ use crate::durability::{
 };
 use crate::foundation::{ChannelRuntimeV1, RewardDamageShare};
 
-#[derive(Debug, Clone)]
-pub(in crate::gameplay_transport) struct EchoDeathReward {
-    pub stars: u8,
-    pub recipients: Vec<CapturedRewardPrincipal>,
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::echo_warden::rewards::EchoDeathReward;
 
 pub(in crate::gameplay_transport) fn capture_recipients(
     runtime: &ChannelRuntimeV1,

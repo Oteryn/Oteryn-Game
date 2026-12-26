@@ -22,7 +22,6 @@ use sha2::{Digest, Sha256};
 
 #[path = "drome_cube_use/gate.rs"]
 mod gate;
-pub(super) use gate::PendingCubeUse;
 #[path = "drome_cube_use/ports.rs"]
 mod ports;
 pub(in crate::gameplay_transport) use ports::{authority_methods, composed_methods};

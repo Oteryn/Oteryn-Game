@@ -88,6 +88,8 @@ use {
     oteryn_gameplay_domain::domain::carrier_values::CarrierError,
 };
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::last_position::MAX_TRACKED_SESSIONS;
+
 /// `CHARPOS0-RL-01`: the interval between periodic last-position writes of one live Character
 /// while its position has changed. The registry bounds it to 60..=300 seconds.
 pub(super) const LAST_POSITION_WRITE_INTERVAL: Duration = Duration::from_secs(300);
@@ -98,12 +100,6 @@ const WRITE_PASS_SLACK: Duration = Duration::from_secs(60);
 
 /// The delay from a session's last durable (or unchanged) capture to its next deadline.
 const NEXT_DUE: Duration = LAST_POSITION_WRITE_INTERVAL.saturating_sub(WRITE_PASS_SLACK);
-
-/// The most sessions a Channel tracks at once: the 500 player slots its carrier reserves for
-/// player admission (`SPAWN_ACTIVATION_PLAYER_HEADROOM`, the D128 target of 500 concurrent
-/// players per Channel). Not the listener's connection limit: a track outlives its socket while
-/// the actor is held for reconnect, and a freed connection admits another character.
-pub(super) const MAX_TRACKED_SESSIONS: usize = 500;
 
 /// The batches of a pass in which every tracked session of a Channel is due.
 const MAX_WRITE_BATCHES: usize = MAX_TRACKED_SESSIONS.div_ceil(LAST_POSITION_WRITE_BATCH);

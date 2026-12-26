@@ -1,108 +1,18 @@
 //! The real Greed callbacks retain their original input and unfinished statements.
 use super::*;
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
-use crate::foundation::{
-    GameSessionId, RuntimeScopeRefV1, RuntimeWorkStamp, ScopeOwnershipGeneration,
-};
-use crate::gameplay_transport::monster_profile_cycle::retained::PendingProfilePass;
+use crate::foundation::RuntimeScopeRefV1;
 use oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal;
-use std::collections::VecDeque;
 use std::sync::Arc;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::greed::{
+    Origin, Pending, SphereRead,
+};
 
 mod effects;
 #[cfg(test)]
 mod retention_test;
 mod spawn;
-
-type Binding = (
-    RuntimeScopeRefV1,
-    ScopeOwnershipGeneration,
-    [u8; 32],
-    [u8; 32],
-    [u8; 32],
-    [u8; 32],
-    u64,
-);
-fn binding(runtime: &ChannelRuntimeV1) -> Binding {
-    let pin = runtime.content_pin();
-    (
-        runtime.binding().runtime_scope(),
-        runtime.binding().scope_generation(),
-        pin.server_artifact_digest(),
-        pin.client_artifact_digest(),
-        pin.frame_binding_digest(),
-        runtime.map_revision_digest(),
-        pin.activation_sequence(),
-    )
-}
-
-#[derive(Debug)]
-enum Origin {
-    Timer,
-    Think {
-        pass: Arc<PendingProfilePass>,
-        occurrence: ThinkOccurrence,
-    },
-}
-
-#[derive(Debug, Clone, Copy)]
-struct SphereRead {
-    instance: u64,
-    position: RoomPosition,
-    west: MovementLocalPosition,
-}
-
-#[derive(Debug)]
-struct Pending {
-    origin: Origin,
-    original_due: u64,
-    sampled_at: u64,
-    boss: ExactActorRef,
-    players: Vec<(ExactActorRef, GameSessionId)>,
-    effects: VecDeque<GreedEffect>,
-    sphere: Option<SphereRead>,
-    #[cfg(test)]
-    committed: usize,
-}
-
-#[derive(Debug, Default)]
-pub(super) struct Retention {
-    context: Option<(Binding, RuntimeWorkStamp)>,
-    pending: Option<Pending>,
-    #[cfg(test)]
-    pause_after_spawn: Option<(&'static str, Arc<tokio::sync::Notify>)>,
-    #[cfg(test)]
-    pause_before_think: Option<(ExactActorRef, Arc<tokio::sync::Notify>)>,
-    #[cfg(test)]
-    pause_after_health: Option<Arc<tokio::sync::Notify>>,
-}
-impl Retention {
-    pub(super) fn capture(runtime: &mut ChannelRuntimeV1) -> Result<Self, ()> {
-        Ok(Self {
-            context: Some((
-                binding(runtime),
-                runtime.issue_owner_work().map_err(|_| ())?,
-            )),
-            ..Self::default()
-        })
-    }
-    fn current(&self, runtime: &ChannelRuntimeV1) -> bool {
-        self.context.is_some_and(|(pin, stamp)| {
-            binding(runtime) == pin
-                && runtime
-                    .owner_fence()
-                    .is_ok_and(|fence| fence.accepts_stamp(stamp))
-        })
-    }
-    pub(super) fn next_due_us(&self, clock: &greed_model::GoshnarsGreedRoom) -> Option<u64> {
-        self.pending
-            .as_ref()
-            .map(|pending| pending.original_due)
-            .into_iter()
-            .chain(clock.next_due_ms().and_then(|ms| ms.checked_mul(1_000)))
-            .min()
-    }
-}
 
 pub(in crate::gameplay_transport) fn next_source_due_time(
     runtime: &ChannelRuntimeV1,

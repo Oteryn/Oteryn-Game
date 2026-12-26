@@ -2,64 +2,9 @@
 //! callback prefix. Map preparation publishes no HP or presentation effects.
 use super::*;
 
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Geometry {
-    pub(super) caster: MovementLocalPosition,
-    pub(super) target: MovementLocalPosition,
-}
-
-#[derive(Debug)]
-struct Target {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    at: MovementLocalPosition,
-    blue_ground: bool,
-}
-
-#[derive(Debug)]
-struct Tile {
-    at: MovementLocalPosition,
-    heal: Option<u32>,
-}
-
-/// Private construction joins the actual native proposal with the current Map
-/// transaction and captured top-Player cohort. This is not a fresh cast port.
-#[derive(Debug)]
-pub(in crate::gameplay_transport) struct PreparedSoulWarArea {
-    binding: AttackOwnerBinding,
-    stamp: crate::foundation::RuntimeWorkStamp,
-    kind: Kind,
-    occurrence: String,
-    targets: Vec<Target>,
-    tiles: Vec<Tile>,
-    tile_cursor: usize,
-    target_cursor: usize,
-}
-
-impl PreparedSoulWarArea {
-    fn current(&self, runtime: &ChannelRuntimeV1, native: &NativeGameplayState) -> bool {
-        self.binding == binding(runtime)
-            && native.source_digest() == runtime.content_pin().server_artifact_digest()
-            && runtime
-                .owner_fence()
-                .is_ok_and(|fence| fence.accepts_stamp(self.stamp))
-    }
-
-    pub(in crate::gameplay_transport) fn permits_blue_target(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        native: &NativeGameplayState,
-        target: ExactActorRef,
-        session: GameSessionId,
-    ) -> bool {
-        self.kind == Kind::MegalomaniaBlue
-            && self.current(runtime, native)
-            && self.targets.iter().any(|captured| {
-                captured.actor == target && captured.session == session && captured.blue_ground
-            })
-            && runtime.player_control_facts(target, session).is_ok()
-    }
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::attacks::area::{Target, Tile};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::attacks::area::PreparedSoulWarArea;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::attacks::area::Geometry;
 
 pub(super) async fn prepare(
     runtime: &ChannelRuntimeV1,

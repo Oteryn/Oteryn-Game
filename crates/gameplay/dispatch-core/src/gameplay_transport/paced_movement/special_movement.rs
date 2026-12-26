@@ -1,0 +1,330 @@
+//! Core part of `gameplay_transport::paced_movement::special_movement`, moved unchanged from `oteryn-gameplay-dispatch`.
+
+pub mod effects;
+
+use crate::content::ReferenceResistanceKind;
+use crate::foundation::ChannelRuntimeV1;
+use crate::foundation::ExactActorRef;
+use crate::foundation::GameSessionId;
+use crate::foundation::MovementLocalPosition;
+use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+use crate::map::boot::BundleMap;
+use crate::map::overlay::TilePos;
+use crate::map::view::EntryFacts;
+use crate::map::view::MapFacts;
+use crate::map::view::placement_key;
+use oteryn_gameplay_domain::domain::appearance::AppearanceSelection;
+use oteryn_gameplay_domain::domain::appearance::Colours;
+use oteryn_gameplay_domain::domain::condition::ConditionType;
+use oteryn_gameplay_domain::domain::condition::DotElement;
+use oteryn_gameplay_domain::domain::condition::StatusKind;
+use oteryn_gameplay_foundation::foundation::condition::ApplicationFacts;
+use oteryn_gameplay_foundation::foundation::condition::ConditionDefinition;
+use oteryn_gameplay_foundation::foundation::condition::ConditionSourceKind;
+use oteryn_simulation_determinism::DecisionOccurrenceId;
+use oteryn_simulation_determinism::GameplayDecisionRoot;
+use oteryn_simulation_determinism::deterministic_decision_u64;
+use sha2::Digest;
+use sha2::Sha256;
+use std::num::NonZeroU64;
+
+pub const SWIMMING_LOOK_TYPE: u32 = 267;
+
+pub(in crate::gameplay_transport) const SWIMMING_GROUND_IDS: [u16; 12] = [
+    629, 630, 631, 632, 633, 634, 4809, 4810, 4811, 4812, 4813, 4814,
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Trap {
+    pub closed: u16,
+    pub minimum_damage: u32,
+    pub maximum_damage: u32,
+    pub element: ReferenceResistanceKind,
+    pub optional_pvp_player_immune: bool,
+    pub player_immune: bool,
+}
+
+pub fn trap(id: u16) -> Option<Trap> {
+    Some(match id {
+        2145 => Trap {
+            closed: 2146,
+            minimum_damage: 50,
+            maximum_damage: 100,
+            element: ReferenceResistanceKind::Physical,
+            optional_pvp_player_immune: false,
+            player_immune: false,
+        },
+        2147 => Trap {
+            closed: 2148,
+            minimum_damage: 50,
+            maximum_damage: 100,
+            element: ReferenceResistanceKind::Physical,
+            optional_pvp_player_immune: false,
+            player_immune: false,
+        },
+        3482 => Trap {
+            closed: 3481,
+            minimum_damage: 15,
+            maximum_damage: 30,
+            element: ReferenceResistanceKind::Physical,
+            optional_pvp_player_immune: true,
+            player_immune: false,
+        },
+        3944 => Trap {
+            closed: 3945,
+            minimum_damage: 15,
+            maximum_damage: 30,
+            element: ReferenceResistanceKind::Earth,
+            optional_pvp_player_immune: false,
+            player_immune: false,
+        },
+        // Crystal trap.lua:6,31-42: players never trigger the magic wolf trap.
+        // Monster stepping is owned by the creature-movement path, not this player owner turn.
+        12368 => Trap {
+            closed: 12368,
+            minimum_damage: 0,
+            maximum_damage: 0,
+            element: ReferenceResistanceKind::Physical,
+            optional_pvp_player_immune: false,
+            player_immune: true,
+        },
+        44529 => Trap {
+            closed: 44530,
+            minimum_damage: 50,
+            maximum_damage: 100,
+            element: ReferenceResistanceKind::Physical,
+            optional_pvp_player_immune: false,
+            player_immune: false,
+        },
+        _ => return None,
+    })
+}
+
+pub fn tile_position(position: MovementLocalPosition) -> Option<TilePos> {
+    Some(TilePos {
+        x: position.x.try_into().ok()?,
+        y: position.y.try_into().ok()?,
+        floor: i8::try_from(position.floor).ok()?.checked_neg()?,
+    })
+}
+
+// Crystal 9f5a72c6 data-global/scripts/quests/devil_helmet/movements_sewer.lua:
+// 1,5-23,27-45. A player entering uid25030 creates sewer435 if absent;
+// leaving removes one sewer. Use the committed movement turn, not quest flags.
+fn quest_sewer_step(
+    map: &BundleMap,
+    origin: Option<&TileEntries>,
+    destination: &[(u64, EntryFacts)],
+) -> bool {
+    use crate::map::view::{EntrySource, compose_tile};
+    let position = TilePos {
+        x: 32482,
+        y: 32170,
+        floor: -14,
+    };
+    if map.facts.house_tile(position) {
+        return false;
+    }
+    let is_plate = |entries: &[(u64, EntryFacts)]| {
+        entries.iter().any(|(key, _)| {
+            map.facts
+                .quest_callback_matches(*key, Some(25030), None, None)
+        })
+    };
+    let sewer = || {
+        compose_tile(&map.overlay, &map.facts, position).map(|tile| {
+            tile.and_then(|tile| {
+                tile.entries
+                    .into_iter()
+                    .find(|entry| entry.facts.appearance_id == 435)
+            })
+        })
+    };
+    let mut changed = false;
+    // Source StepOut precedes StepIn, including travel between registered tiles.
+    if origin.is_some_and(|tile| is_plate(&tile.entries))
+        && let Ok(Some(entry)) = sewer()
+    {
+        changed |= match entry.source {
+            EntrySource::Base { placement_key, .. } => map.facts.apply_quest_callback(
+                placement_key,
+                map.facts.object_revision(placement_key),
+                entry.facts,
+                &[placement_key],
+                &[],
+                false,
+                None,
+            ),
+            EntrySource::Added(id) => map.facts.remove_movement_item(position, id.get(), 435),
+            EntrySource::Ground(_) | EntrySource::House(_) => false,
+        };
+    }
+    if is_plate(destination)
+        && matches!(sewer(), Ok(None))
+        && map
+            .overlay
+            .base()
+            .tile(position.x, position.y, position.floor)
+            .is_some()
+    {
+        changed |= map.facts.create_movement_item(position, 435, 0, || true);
+    }
+    changed
+}
+
+pub struct TileEntries {
+    pub protection_zone: bool,
+    pub entries: Vec<(u64, EntryFacts)>,
+}
+
+pub fn tile_entries(map: &BundleMap, position: MovementLocalPosition) -> Option<TileEntries> {
+    let pos = tile_position(position)?;
+    let protection_zone = map.zone_flags(pos)?.1;
+    let mut appearances = Vec::new();
+    if let Some(tile) = map.facts.phase_tile(pos).ok()? {
+        // Timed World maps replace the whole stack, including ordinals which
+        // never existed in the immutable bundle. Read the same phase as rendering.
+        for entry in tile.entries {
+            if let crate::map::view::EntrySource::Base { placement_key, .. } = entry.source {
+                appearances.push((placement_key, entry.facts));
+            }
+        }
+    } else {
+        let tile = map.overlay.base().tile(pos.x, pos.y, pos.floor)?;
+        let mut ordinal = 0_u8;
+        for (&id, &depth) in tile.ids().iter().zip(tile.depths()) {
+            if depth != 0 {
+                continue;
+            }
+            if let Some(entry) = map.facts.base_entry(pos, ordinal, id) {
+                let key = placement_key(pos, ordinal)?;
+                if !map.facts.base_hidden(key) {
+                    appearances.push((key, entry));
+                }
+            }
+            ordinal = ordinal.checked_add(1)?;
+        }
+    }
+    appearances.extend(
+        map.facts
+            .movement_items(pos)
+            .into_iter()
+            .filter_map(|entry| match entry.source {
+                crate::map::view::EntrySource::Added(id) if id.get() >> 62 == 2 => {
+                    Some((id.get(), entry.facts))
+                }
+                _ => None,
+            }),
+    );
+    Some(TileEntries {
+        protection_zone,
+        entries: appearances,
+    })
+}
+
+pub fn transform(map: &BundleMap, key: u64, appearance: u16) -> bool {
+    if key >> 62 == 2 {
+        return map.facts.compare_transform_movement_item(
+            key,
+            map.facts.object_revision(key),
+            appearance,
+        );
+    }
+    let Some(replacement) = map.facts.quest_callback_replacement(key, appearance) else {
+        return false;
+    };
+    map.facts.apply_quest_callback(
+        key,
+        map.facts.object_revision(key),
+        replacement,
+        &[],
+        &[],
+        false,
+        None,
+    )
+}
+
+// Crystal items.xml:4473-4491 and 77102-77110 give both states the same duration.
+pub fn transform_trap(
+    map: &BundleMap,
+    key: u64,
+    before: EntryFacts,
+    appearance: u16,
+    now: u64,
+    wake: &tokio::sync::Notify,
+) -> bool {
+    let period = match before.appearance_id {
+        2145 | 2146 | 44529 | 44530 => NonZeroU64::new(10_000_000),
+        2147 | 2148 => NonZeroU64::new(4_000_000),
+        _ => None,
+    };
+    let Some(period) = period.filter(|_| key >> 62 != 2) else {
+        return transform(map, key, appearance);
+    };
+    let Some(after) = map.facts.quest_callback_replacement(key, appearance) else {
+        return false;
+    };
+    let expected = map.facts.object_revision(key);
+    let changed = map
+        .facts
+        .cycle_base_movement_item(key, expected, after, before, now, period);
+    if changed {
+        wake.notify_one();
+    }
+    changed
+}
+
+pub const SNOW_DECAY_US: u64 = 10_000_000;
+
+pub fn has_swimming_ground(entries: &[(u64, EntryFacts)]) -> bool {
+    entries
+        .iter()
+        .any(|(_, entry)| SWIMMING_GROUND_IDS.contains(&entry.appearance_id))
+}
+
+pub fn swimming_selection() -> AppearanceSelection<String> {
+    AppearanceSelection {
+        outfit_key: "environment.swimming".to_owned(),
+        colours: Colours::default(),
+        addons: 0,
+        mount_key: None,
+    }
+}
+
+pub fn swimming_definition() -> Option<ConditionDefinition> {
+    let selection = swimming_selection();
+    ConditionDefinition::new_permanent_outfit(&selection.outfit_key, 1, SWIMMING_LOOK_TYPE)?
+        .with_appearance(selection)
+}
+
+/// Crystal yellow_pillow.lua:3-10 and utils_definitions.hpp:390 (MONSTER_SAY = 36).
+pub fn pillow_speech(id: u16, player: bool, ghost: bool) -> Option<(&'static str, u8, u16)> {
+    (id == 2397 && player && !ghost).then_some(("Faaart!", 36, 3))
+}
+
+pub fn snow_transform(id: u16, player: bool, ghost: bool) -> Option<u16> {
+    if !player || ghost {
+        return None;
+    }
+    match id {
+        799 => Some(6594),
+        6580..=6593 => Some(id + 15),
+        _ => None,
+    }
+}
+
+fn bath_definition(runtime: &ChannelRuntimeV1, map: &BundleMap) -> Option<ConditionDefinition> {
+    // Boot resolves this Item through the active served definition index, including unplaced items.
+    let item = map.facts.movement_item_facts(26087)?;
+    if !matches!(
+        item.definition,
+        oteryn_protocol_oteryn::world_map::MapDefinition::Item(_)
+    ) {
+        return None;
+    }
+    ConditionDefinition::new_permanent_item_outfit("environment.bath", 1)?.with_item_appearance(
+        "oteryn:item.tibia.i26087",
+        "definition-r1",
+        runtime.content_pin().server_artifact_digest(),
+    )
+}

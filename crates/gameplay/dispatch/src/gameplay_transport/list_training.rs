@@ -7,7 +7,7 @@
 //! entry of the same session is unsaved, because the stored values are behind memory then. For the
 //! same reason a cast writes no build of its own once the list has taken the training of its
 //! caster: it banks its mana, and a level that it reaches is recorded here.
-use super::actor_spell::{ChannelSpellStates, PENDING_TRAINING, TrainingSave};
+use super::actor_spell::{PENDING_TRAINING, TrainingSave};
 use super::channel_journal::{ChannelJournal, Ended, NotRecorded};
 use super::{AdmissionRetryBudget, ComposedFreshAdmission, SecureIdentifiers};
 use crate::domain::CharacterRevision;
@@ -248,32 +248,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             journal.save_early();
         }
         Listed::Recorded
-    }
-}
-
-impl ChannelSpellStates {
-    fn waits_to_train(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
-        self.actors.iter().any(|(owned, played, state)| {
-            *owned == actor && *played == session && state.has_training_to_flush()
-        })
-    }
-
-    /// The last banked stamina and what hunting left of it. `None` while a direct write of the
-    /// stamina is not settled. Stamina that grew is not in the answer.
-    fn listed_stamina(&self, actor: ExactActorRef, session: GameSessionId) -> Option<(u16, u16)> {
-        if self.item_uses.stamina_extension_pending(actor, session) {
-            return None;
-        }
-        self.hunting_stamina
-            .iter()
-            .find_map(|state| state.spent(actor, session))
-    }
-
-    fn stamina_is_listed(&mut self, actor: ExactActorRef, session: GameSessionId, minutes: u16) {
-        for state in &mut self.hunting_stamina {
-            if state.activity_matches(actor, session) {
-                state.bank(minutes);
-            }
-        }
     }
 }

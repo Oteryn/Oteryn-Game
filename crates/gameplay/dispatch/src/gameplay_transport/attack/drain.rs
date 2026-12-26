@@ -4,7 +4,6 @@ mod melee_damage;
 
 #[path = "swing_skip.rs"]
 mod swing_skip;
-pub(super) use swing_skip::SwingSkips;
 
 use super::super::pvp_live::StagedPvpEquipment;
 use super::entries::SwingCaller;
@@ -20,22 +19,20 @@ use crate::ability::exact_actor_resolution::{ExactActorProposal, resolve_exact_a
 use crate::combat_attack::{SwingPoll, player_fist_formula, player_melee_formula};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::task_board::BountyTalismanSnapshot;
-use crate::foundation::CharacterId;
 use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::gameplay_transport::kill_reward::KillSettlementQueue;
 use crate::gameplay_transport::monster_reflection::MonsterReflection;
 use crate::gameplay_transport::node_metrics::{RuntimeGuard, RuntimeUser, wait_runtime};
 use crate::gameplay_transport::task_board::bounty_talisman;
-use crate::spell::cast::{CharacterCastFacts, SwingSkills};
+use crate::spell::cast::SwingSkills;
 use crate::spell::combat_execution::actor_atom;
 use crate::spell::formula::FormulaInputs;
 use crate::world_runtime::LocalObjectRuntime;
 use oteryn_gameplay_combat_rules::attack::formulas::player_monk_formula;
-use oteryn_gameplay_combat_rules::attack::target::Swing;
 use oteryn_gameplay_combat_rules::elite_bounty;
 use oteryn_gameplay_combat_rules::resolution::{
-    creature_melee_mitigation, creature_physical_resistance, creature_physically_immune,
+    creature_physically_immune,
     equipped_offence::{CRITICAL_ROLL_MAX, CRITICAL_ROLL_MIN, EquippedOffence},
     swing_mitigated,
 };
@@ -47,56 +44,12 @@ use oteryn_gameplay_progression::hit_training::HitBlock;
 use sha2::Digest;
 use std::collections::BTreeMap;
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::CompanionHit;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::{
+    PvpSwing, SelectedSwing, creature_melee_damage,
+};
+
 pub(super) type PvpEquipment = BTreeMap<[u8; 16], StagedPvpEquipment>;
-
-#[derive(Debug, Clone)]
-pub(super) struct SelectedSwing {
-    pub(super) target: ExactActorRef,
-    pub(super) character_facts: CharacterCastFacts,
-    pub(super) skills: SwingSkills,
-    pub(super) weapon: WeaponFacts,
-    pub(super) swing: Swing<ExactActorRef, CommandRef>,
-    pub(super) ordinal: u16,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct CompanionHit {
-    creature: ExactActorRef,
-    think: u64,
-    spell: Option<creature_blow::SpellBlow>,
-}
-
-/// A PvP swing the attacker's pass drew for a player target; its defence is met after
-/// the pass (PVP-DEFENCE-1).
-#[derive(Debug, Clone)]
-pub(super) struct PvpSwing {
-    primary: ExactActorRef,
-    /// The attacker's creature that dealt the hit, and the think it chose it in. Absent for a
-    /// swing of the attacker itself.
-    companion: Option<CompanionHit>,
-    /// What the hit of the creature leaves on a player it hurt.
-    conditions: Vec<crate::foundation::ConditionDefinition>,
-    target_session: GameSessionId,
-    leech: Option<crate::spell::delayed_execution::SpellLeechTarget>,
-    pub(super) actor: ExactActorRef,
-    pub(super) session: GameSessionId,
-    pub(super) extension: bool,
-    pub(super) train: bool,
-    pub(super) target: ExactActorRef,
-    pub(super) lineage: CommandRef,
-    pub(super) ordinal: u16,
-    pub(super) components: (i64, i64, crate::content::ProjectV2RangedElement),
-    pub(super) outgoing_percent: i32,
-    modifiers: HitModifiers,
-    /// The committed magnitude, the HP it took from the target, and the block it met.
-    pub(super) committed_impact: Option<(i64, Option<std::num::NonZeroU64>, Option<PvpBlock>)>,
-    /// The swing's critical or fatal hit effect, shown once its damage commits.
-    pub(super) effect: Option<u16>,
-    pub(super) revision: &'static str,
-    pub(super) weapon: WeaponFacts,
-    pub(super) attacker: CharacterId,
-    pub(super) generation: u64,
-}
 
 // Inspect a clone: a missing source name read must not consume the real swing
 // deadline/ordinal or draw any RNG. Cleave uses its existing exact target selector.
@@ -215,32 +168,6 @@ fn observe_native_attack_health(
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static CLEAR_RANGED_TARGET_AFTER_PAYMENT: GameSessionId;
-}
-
-/// Swings the combat tick could not make, reported to the owner of their scope.
-#[derive(Debug, Default)]
-pub(super) struct StarvedSwings {
-    /// The time of the reporting pass, when it had one of its own.
-    now: std::sync::Mutex<Option<SemanticTimeMicros>>,
-    wake: tokio::sync::Notify,
-}
-
-impl StarvedSwings {
-    fn report(&self, now: Option<SemanticTimeMicros>) {
-        *self
-            .now
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = now;
-        self.wake.notify_one();
-    }
-
-    async fn reported(&self) -> Option<SemanticTimeMicros> {
-        self.wake.notified().await;
-        *self
-            .now
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
 }
 
 type AttackOwners<'a> = (
@@ -2690,108 +2617,6 @@ fn battle_instinct_for_actor(
     oteryn_gameplay_progression::wheel_effects::battle_instinct_bonuses(data.wheel(), adjacent)
 }
 
-impl ChannelAttackStates {
-    /// Queues one hit of `master`'s creature on `target`, the player the master attacks. It is a
-    /// hit of the master in every way but its strength: the queue reads the master's right to hit
-    /// that player just before the hit, and the damage, the skull and the frag are the master's.
-    /// It takes the master's next swing ordinal, for a victim accepts one attacker's hits in order.
-    pub(in crate::gameplay_transport) fn queue_companion_hit(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        (blow, conditions): (
-            &creature_blow::CreatureBlow,
-            &[crate::foundation::ConditionDefinition],
-        ),
-        (master, session): (ExactActorRef, GameSessionId),
-        target: ExactActorRef,
-    ) -> Option<()> {
-        // A condition reaches a player with the damage of its hit; alone it has no owner there.
-        if blow.only_conditions() {
-            return None;
-        }
-        let think = CompanionHit {
-            creature: blow.attacker,
-            think: blow.sequence,
-            spell: blow.spell,
-        };
-        // A creature whose last hits still wait for their read hits nobody meanwhile.
-        if self.pending_pvp.iter().any(|hit| {
-            hit.companion.is_some_and(|queued| {
-                queued.creature == think.creature && queued.think != think.think
-            })
-        }) {
-            return None;
-        }
-        let index = self.index(master, session)?;
-        let (_, lineage) = self.entries[index]
-            .state
-            .held_target_lineage()
-            .filter(|(held, _)| *held == target)?;
-        let target_session = runtime.present_player_lease(target).ok()?.0;
-        let lease = runtime.bound_attacker_lease(master, session).ok()?;
-        self.pending_pvp.try_reserve(1).ok()?;
-        let ordinal = self.entries[index].next_ordinal;
-        // The last ordinal of the lineage is left to the master's own swing, which ends it.
-        self.entries[index].next_ordinal = ordinal.checked_add(1)?;
-        self.pending_pvp.push_back(PvpSwing {
-            primary: target,
-            companion: Some(think),
-            conditions: conditions
-                .iter()
-                .filter_map(super::super::pvp_live::summon_hit_condition)
-                .collect(),
-            target_session,
-            leech: None,
-            actor: master,
-            session,
-            extension: true,
-            train: false,
-            target,
-            lineage,
-            ordinal,
-            components: (
-                i64::from(blow.damage),
-                0,
-                crate::content::ProjectV2RangedElement::Physical,
-            ),
-            outgoing_percent: 100,
-            modifiers: HitModifiers::default(),
-            committed_impact: None,
-            effect: None,
-            revision: "formula:creature-melee",
-            weapon: WeaponFacts {
-                weapon: SwingWeapon::Fists,
-                item_key: None,
-                ranged: None,
-                content_digest: runtime.content_pin().server_artifact_digest(),
-            },
-            attacker: lease.character_id(),
-            generation: lease.generation(),
-        });
-        Some(())
-    }
-
-    pub(in crate::gameplay_transport) fn reconcile_pvp_impact(
-        &mut self,
-        command: CommandRef,
-        ordinal: u16,
-        target: ExactActorRef,
-        committed_impact: Option<(i64, Option<std::num::NonZeroU64>, Option<PvpBlock>)>,
-    ) {
-        let Some(hit) = self.pending_pvp.front_mut() else {
-            return;
-        };
-        if (hit.lineage, hit.ordinal, hit.target) != (command, ordinal, target) {
-            return;
-        }
-        if committed_impact.is_some() {
-            hit.committed_impact = committed_impact;
-        } else if hit.weapon.ranged.is_none() {
-            self.pending_pvp.pop_front();
-        }
-    }
-}
-
 /// What the turn under the Channel guards decided about one queued PvP impact.
 enum PvpLanding<'a> {
     /// The impact ended without a write, or stalls its attacker (`false`) for this turn.
@@ -3822,24 +3647,6 @@ fn player_melee_after_defence(
         i64::try_from(remaining).ok()
     })?;
     armor(protected)
-}
-
-/// Training observes the defence or armor block before the creature's mitigation.
-pub(super) fn creature_melee_damage(
-    policy: &oteryn_gameplay_content::content::creature_policy::CompiledCreaturePolicy,
-    damage: i64,
-    blocked: bool,
-    armor: u32,
-    reduce: impl Fn(i64, bool, u32) -> Option<(i64, HitBlock)>,
-) -> Option<(HitBlock, i64)> {
-    let (defended, defence_block) = reduce(damage, blocked, 0)?;
-    if defended == 0 {
-        return Some((defence_block, 0));
-    }
-    let resisted = creature_physical_resistance(policy, defended)?;
-    let (armored, armor_block) = reduce(resisted, false, armor)?;
-    let landed = creature_melee_mitigation(policy, armored)?;
-    Some((armor_block, landed))
 }
 
 fn melee_swing_formula(

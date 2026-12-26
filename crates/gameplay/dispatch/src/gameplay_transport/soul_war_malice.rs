@@ -1,85 +1,21 @@
 //! Malice's source room callbacks; Crystal201189f soul_war.lua:979-1147.
-use super::{
-    actor_spell::ChannelSpellStates, soul_war_callbacks as shared, soul_war_scene as scene,
-};
+use super::{actor_spell::ChannelSpellStates, soul_war_callbacks as shared};
 use crate::content::{
     QualifiedNativeEntryRoom, bosses::activity_template::PinnedActivitySourceRoom,
     native_gameplay::NativeGameplayState,
 };
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition, ThinkOccurrence};
 use crate::movement::monster_map::CurrentMonsterMap;
-use oteryn_gameplay_encounters::bosses::{
-    goshnars_malice::{MaliceEffect, MaliceRoom},
-    rotten_blood::RoomPosition,
-};
-use oteryn_gameplay_entities::carrier::soul_war::{SoulWarCreatureChange, SoulWarSpawnSource};
+use oteryn_gameplay_encounters::bosses::goshnars_malice::{MaliceEffect, MaliceRoom};
+use oteryn_gameplay_entities::carrier::soul_war::SoulWarCreatureChange;
 use std::sync::Arc;
 
-const BOSS: &str = "oteryn:creature.goshnar_s_malice";
 const CAGE: &str = "oteryn:creature.soul_cage";
-const CENTER: RoomPosition = RoomPosition {
-    x: 33709,
-    y: 31599,
-    floor: 14,
-};
 const CAGE_AT: MovementLocalPosition = MovementLocalPosition {
     x: 33709,
     y: 31596,
     floor: 14,
 };
-
-#[derive(Debug)]
-pub(super) struct MaliceCallbacks {
-    boss: ExactActorRef,
-    // Immutable continuation provenance. Every use separately proves live scope authority.
-    source: Arc<SoulWarSpawnSource>,
-    clock: MaliceRoom,
-}
-impl MaliceCallbacks {
-    pub(super) fn initialize(
-        runtime: &mut ChannelRuntimeV1,
-        native: &NativeGameplayState,
-        room: &QualifiedNativeEntryRoom,
-        boss: ExactActorRef,
-        now_us: u64,
-    ) -> Result<Self, ()> {
-        if room.pinned_activity_source_room() != Some(PinnedActivitySourceRoom::GoshnarsMalice)
-            || !shared::qualifies_source(runtime, native)
-            || shared::source_actor(runtime, native, boss).as_deref() != Some(BOSS)
-            || runtime.content_pin().frame_binding_digest() != room.frame_binding().digest()
-            || runtime.map_revision_digest() != room.map_revision_digest()
-            || !runtime.read_actor_position(boss).is_ok_and(|at| {
-                at.position()
-                    == MovementLocalPosition {
-                        x: CENTER.x,
-                        y: CENTER.y,
-                        floor: CENTER.floor,
-                    }
-            })
-            || scene::source_map(room)
-                .and_then(|map| map.facts.movement_item_facts(409))
-                .is_none()
-        {
-            return Err(());
-        }
-        Ok(Self {
-            boss,
-            source: Arc::new(
-                runtime
-                    .qualify_soul_war_spawn_source(boss)
-                    .map_err(|_| ())?,
-            ),
-            clock: MaliceRoom::at_birth(now_us / 1_000),
-        })
-    }
-    pub(super) fn committed_entry(&mut self, now_us: u64, elapsed_ms: u64) {
-        self.clock
-            .lever_pulled_with_elapsed(now_us / 1_000, elapsed_ms);
-    }
-    pub(super) fn next_due_ms(&self) -> Option<u64> {
-        self.clock.next_due_ms()
-    }
-}
 
 /// A copied CreatureEvent, independent of ordinary corpse/reward admission.
 /// The original death identity also fences a retry after another handler waits.

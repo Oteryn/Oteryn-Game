@@ -30,354 +30,22 @@ mod taints;
 pub(super) mod torment;
 pub(super) mod white;
 pub(super) use attacks::{
-    PreparedSoulWarArea, RetainedSoulWarAttack, capture_attack_proposal,
     drive_due_through as drive_attack_due_through, drive_retained_attack_proposal,
 };
 pub(super) use player_source::{plan_command_source, publish_command_source};
 pub(super) use taint_one::drive_due_through as drive_taint_one_due_through;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum OmittedTimer {
-    Malice,
-    Megalomania,
-    InlineCallbacks,
-}
-pub(super) use taint_five::QualifiedFifthTaint;
 #[cfg(test)]
 pub(super) use taints::source_player_census;
-pub(super) use taints::{QualifiedThirdTaintPolicy, third_policy as source_third_taint_policy};
+pub(super) use taints::third_policy as source_third_taint_policy;
 pub(super) use taints::{refresh as refresh_taints, taint_readers};
 
-#[derive(Debug)]
-struct Observed {
-    actor: ExactActorRef,
-    id: u64,
-    minion: Option<GreedMinion>,
-    sphere: bool,
-    death_observed: bool,
-    death_at_ms: std::sync::Mutex<Option<u64>>,
-    last_think: Option<ThinkOccurrence>,
-}
-
-#[cfg(test)]
-#[derive(Debug)]
-pub(super) struct FloodProgress {
-    pub(super) intervals: u64,
-    pub(super) last: Option<ThinkOccurrence>,
-    pub(super) pending: Option<(ThinkOccurrence, &'static str)>,
-    pub(super) revert_ms: Option<u64>,
-}
-
-#[derive(Debug, Default)]
-pub(super) struct SoulWarCallbacks {
-    pub(super) malice: Option<super::soul_war_malice::MaliceCallbacks>,
-    hatred: Option<hatred::HatredCallbacks>,
-    cruelty: Option<cruelty::CrueltyCallbacks>,
-    pub(super) maw: cruelty::maw::MawState,
-    pub(super) sanity: megalomania::sanity::SanityState,
-    megalomania: Option<megalomania::MegalomaniaCallbacks>,
-    #[cfg(test)]
-    pub(super) interrupt_flood_ack: bool,
-    pub(super) white: white::WhiteTileState,
-    entry_state: entry_state::EntryState,
-    attacks: attacks::SoulWarAttacks,
-    taint_one: taint_one::TaintOne,
-    fifth: taint_five::FifthCadence,
-    taints: taints::CurrentTaints,
-    torment: torment::TormentCallbacks,
-    qualified_content: Option<[u8; 32]>,
-    boss: Option<ExactActorRef>,
-    spawn_source: Option<oteryn_gameplay_entities::carrier::soul_war::SoulWarSpawnSource>,
-    greed: greed_model::GoshnarsGreedRoom,
-    greed_work: greed::Retention,
-    observed: Vec<Observed>,
-    next_id: u64,
-}
-
-impl SoulWarCallbacks {
-    /// Initialized source bosses always rematch their actual committed handoff,
-    /// even after the once-only timer activation has already happened.
-    pub(super) fn requires_committed_entry(&self) -> bool {
-        self.entry_state.has_ambient()
-            || (self.qualified_content.is_some()
-                && (self.boss.is_some()
-                    || self.malice.is_some()
-                    || self.hatred.is_some()
-                    || self.cruelty.is_some()
-                    || self.megalomania.is_some()))
-    }
-    /// The actual current handoff calls this after physical/state installation.
-    /// One never-reused Instance owns this bit across all participants/retries.
-    pub(super) fn committed_entry(
-        &mut self,
-        runtime: &mut ChannelRuntimeV1,
-        now_us: u64,
-        elapsed_ms: u64,
-    ) -> Result<bool, ()> {
-        if !self.requires_committed_entry()
-            || !self
-                .entry_state
-                .claim_with_ambient(runtime, now_us, elapsed_ms)?
-        {
-            return Ok(false);
-        }
-        if self.boss.is_some() {
-            self.greed
-                .lever_pulled_with_elapsed(now_us / 1_000, elapsed_ms);
-        }
-        if let Some(malice) = &mut self.malice {
-            malice.committed_entry(now_us, elapsed_ms);
-        }
-        if let Some(hatred) = &mut self.hatred {
-            hatred.committed_entry();
-        }
-        Ok(true)
-    }
-    pub(super) fn pending_megalomania_flood(
-        &self,
-    ) -> Option<&crate::durability::creature_source_items::MegalomaniaFloodCleanup> {
-        self.megalomania.as_ref()?.pending_flood()
-    }
-
-    pub(super) fn acknowledge_megalomania_flood(&mut self) -> Result<(), ()> {
-        self.megalomania.as_mut().ok_or(())?.acknowledge_flood()
-    }
-
-    #[cfg(test)]
-    pub(super) fn flood_progress_for_test(&self) -> Option<FloodProgress> {
-        self.megalomania
-            .as_ref()
-            .map(megalomania::MegalomaniaCallbacks::flood_progress_for_test)
-    }
-
-    pub(super) fn take_megalomania_flood_wake(&mut self) -> bool {
-        self.megalomania
-            .as_mut()
-            .is_some_and(|owner| owner.take_flood_wake())
-    }
-
-    /// Real source scheduler work; copied deaths belong to the canonical FIFO.
-    pub(super) fn next_native_due(&self) -> Option<u64> {
-        self.next_native_due_except(None)
-    }
-    /// Runtime-born source callbacks share the same original-due arbiter.
-    pub(super) fn next_splinter_due(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        native: &NativeGameplayState,
-    ) -> Result<Option<u64>, ()> {
-        if self.megalomania.is_none() {
-            return Ok(None);
-        }
-        megalomania::splinter::next_due_us(runtime, native)
-    }
-    pub(super) fn next_native_due_without_malice(&self) -> Option<u64> {
-        self.next_native_due_except(Some(OmittedTimer::Malice))
-    }
-    pub(super) fn next_native_due_without_megalomania(&self) -> Option<u64> {
-        self.next_native_due_except(Some(OmittedTimer::Megalomania))
-    }
-    pub(super) fn next_native_due_without_inline_callbacks(&self) -> Option<u64> {
-        self.next_native_due_except(Some(OmittedTimer::InlineCallbacks))
-    }
-    pub(super) fn next_taint_one_due(&self) -> Option<u64> {
-        self.taint_one.next_due()
-    }
-    pub(super) fn next_attack_due(&self) -> Option<u64> {
-        self.attacks.next_due()
-    }
-    fn next_native_due_except(&self, omitted: Option<OmittedTimer>) -> Option<u64> {
-        self.greed_work
-            .next_due_us(&self.greed)
-            .filter(|_| omitted != Some(OmittedTimer::InlineCallbacks))
-            .into_iter()
-            .chain(
-                self.malice
-                    .as_ref()
-                    .filter(|_| omitted != Some(OmittedTimer::Malice))
-                    .and_then(|owner| owner.next_due_ms())
-                    .and_then(|ms| ms.checked_mul(1_000)),
-            )
-            .chain(
-                self.megalomania
-                    .as_ref()
-                    .filter(|_| omitted != Some(OmittedTimer::Megalomania))
-                    .and_then(|owner| owner.next_due_ms())
-                    .and_then(|ms| ms.checked_mul(1_000)),
-            )
-            .chain(
-                self.attacks
-                    .next_due()
-                    .filter(|_| omitted != Some(OmittedTimer::InlineCallbacks)),
-            )
-            .chain(
-                self.taint_one
-                    .next_due()
-                    .filter(|_| omitted != Some(OmittedTimer::InlineCallbacks)),
-            )
-            .min()
-    }
-    pub(super) fn has_native_work(&self) -> bool {
-        self.next_native_due().is_some()
-    }
-    pub(super) fn has_native_due(&self, now: u64) -> bool {
-        self.next_native_due().is_some_and(|due| due <= now)
-    }
-
-    /// Called at actual source boss admission, before publishing a playable room.
-    /// The caller retains this owner alongside the physical Instance runtime.
-    pub(super) fn initialize_greed(
-        runtime: &mut ChannelRuntimeV1,
-        native: &NativeGameplayState,
-        room: &QualifiedNativeEntryRoom,
-        boss: ExactActorRef,
-        now_us: u64,
-    ) -> Result<Self, ()> {
-        if room.pinned_activity_source_room()
-            != Some(
-                crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsGreed,
-            )
-            || runtime.content_pin().frame_binding_digest() != room.frame_binding().digest()
-            || runtime.map_revision_digest() != room.map_revision_digest()
-            || !qualifies_source(runtime, native)
-            || source_actor(runtime, native, boss).as_deref() != Some(greed_model::GOSHNARS_GREED)
-            || !runtime
-                .read_actor_position(boss)
-                .is_ok_and(|p| in_greed(p.position()))
-        {
-            return Err(());
-        }
-        let mut owner = Self {
-            taints: taints::CurrentTaints::for_room(runtime, room),
-            taint_one: taint_one::TaintOne::at_birth(now_us),
-            greed: entry_state::greed_at_birth(),
-            greed_work: greed::Retention::capture(runtime)?,
-            qualified_content: Some(native.source_digest()),
-            boss: Some(boss),
-            spawn_source: Some(
-                runtime
-                    .qualify_soul_war_spawn_source(boss)
-                    .map_err(|_| ())?,
-            ),
-            ..Default::default()
-        };
-        for effect in owner.greed.boss_spawned() {
-            match effect {
-                GreedEffect::BossImmune { immune } => {
-                    change(runtime, boss, Change::Immune(immune))?
-                }
-                _ => return Err(()),
-            }
-        }
-        observe(&mut owner, boss, None, false)?;
-        Ok(owner)
-    }
-
-    pub(super) fn initialize_malice(
-        runtime: &mut ChannelRuntimeV1,
-        native: &NativeGameplayState,
-        room: &QualifiedNativeEntryRoom,
-        boss: ExactActorRef,
-        now_us: u64,
-    ) -> Result<Self, ()> {
-        Ok(Self {
-            qualified_content: Some(native.source_digest()),
-            taints: taints::CurrentTaints::for_room(runtime, room),
-            taint_one: taint_one::TaintOne::at_birth(now_us),
-            white: white::WhiteTileState::for_room(room)?,
-            malice: Some(super::soul_war_malice::MaliceCallbacks::initialize(
-                runtime, native, room, boss, now_us,
-            )?),
-            ..Default::default()
-        })
-    }
-
-    pub(super) fn initialize_megalomania(
-        runtime: &mut ChannelRuntimeV1,
-        native: &NativeGameplayState,
-        room: &QualifiedNativeEntryRoom,
-        boss: ExactActorRef,
-        now_us: u64,
-    ) -> Result<Self, ()> {
-        Ok(Self {
-            qualified_content: Some(native.source_digest()),
-            taints: taints::CurrentTaints::for_room(runtime, room),
-            taint_one: taint_one::TaintOne::at_birth(now_us),
-            white: white::WhiteTileState::for_room(room)?,
-            megalomania: Some(megalomania::MegalomaniaCallbacks::initialize(
-                runtime, native, room, boss,
-            )?),
-            ..Default::default()
-        })
-    }
-
-    pub(super) fn initialize_cruelty(
-        runtime: &mut ChannelRuntimeV1,
-        native: &NativeGameplayState,
-        room: &QualifiedNativeEntryRoom,
-        boss: ExactActorRef,
-        now_us: u64,
-    ) -> Result<Self, ()> {
-        Ok(Self {
-            qualified_content: Some(native.source_digest()),
-            taints: taints::CurrentTaints::for_room(runtime, room),
-            taint_one: taint_one::TaintOne::at_birth(now_us),
-            cruelty: Some(cruelty::CrueltyCallbacks::initialize(
-                runtime, native, room, boss,
-            )?),
-            ..Default::default()
-        })
-    }
-
-    pub(super) fn initialize_hatred(
-        runtime: &mut ChannelRuntimeV1,
-        native: &NativeGameplayState,
-        room: &QualifiedNativeEntryRoom,
-        boss: ExactActorRef,
-        now_us: u64,
-    ) -> Result<Self, ()> {
-        Ok(Self {
-            qualified_content: Some(native.source_digest()),
-            taints: taints::CurrentTaints::for_room(runtime, room),
-            taint_one: taint_one::TaintOne::at_birth(now_us),
-            hatred: Some(hatred::HatredCallbacks::initialize(
-                runtime, native, room, boss,
-            )?),
-            ..Default::default()
-        })
-    }
-
-    /// The lethal owner calls before corpse projection can retire this actor.
-    /// This is observation DATA only. The canonical copied SourceDeath event
-    /// owns the counter and spawn schedule; this slot never orders or drains work.
-    pub(super) fn record_committed_death(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-        now_ms: u64,
-    ) {
-        if self.qualified_content != Some(runtime.content_pin().server_artifact_digest())
-            || runtime.owner_fence().is_err()
-            || !runtime
-                .companion_snapshot_including_dead(actor)
-                .is_ok_and(|view| view.health == 0)
-        {
-            return;
-        }
-        if let Some(entry) = self
-            .observed
-            .iter()
-            .find(|entry| entry.actor == actor && !entry.death_observed)
-            && (entry.minion.is_some() || entry.sphere)
-        {
-            let mut notice = entry
-                .death_at_ms
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            notice.get_or_insert(now_ms);
-        }
-    }
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::{
+    Observed, at, in_greed, observe,
+};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::{
+    SoulWarCallbacks, change, qualifies_source, source_actor,
+};
 
 /// boss_lever.lua:228-229 children that `initialize_*` creates with a room's boss.
 /// An unentered reusable room holds exactly its boss plus this one helper.
@@ -395,14 +63,6 @@ pub(super) fn initial_helper_key(
     }
 }
 
-fn at(position: RoomPosition) -> MovementLocalPosition {
-    MovementLocalPosition {
-        x: position.x,
-        y: position.y,
-        floor: position.floor,
-    }
-}
-
 fn sphere_cell_has_boss(
     runtime: &ChannelRuntimeV1,
     boss: ExactActorRef,
@@ -414,12 +74,6 @@ fn sphere_cell_has_boss(
         && runtime
             .read_actor_position(boss)
             .is_ok_and(|position| position.position() == west)
-}
-
-fn in_greed(position: MovementLocalPosition) -> bool {
-    position.floor == 14
-        && (33737..=33755).contains(&position.x)
-        && (31658..=31673).contains(&position.y)
 }
 
 fn soul_damage(root: [u8; 32], actor: ExactActorRef, sequence: u64, ordinal: u64) -> u32 {
@@ -453,29 +107,6 @@ fn soul_damage(root: [u8; 32], actor: ExactActorRef, sequence: u64, ordinal: u64
     0
 }
 
-pub(super) fn source_actor(
-    runtime: &ChannelRuntimeV1,
-    native: &NativeGameplayState,
-    actor: ExactActorRef,
-) -> Option<String> {
-    let current = runtime.companion_snapshot_including_dead(actor).ok()?;
-    if current.state.master.is_some()
-        || runtime.native_summon_master(actor).is_some()
-        || native.source_digest() != runtime.content_pin().server_artifact_digest()
-    {
-        return None;
-    }
-    native
-        .creature_record_at(
-            &current.state.policy.definition_key,
-            &current.state.policy.definition_revision,
-        )
-        .map(|record| record.profile.target.key.clone())
-}
-
-pub(super) fn qualifies_source(runtime: &ChannelRuntimeV1, native: &NativeGameplayState) -> bool {
-    native.qualifies_soul_war_callbacks(runtime.content_pin().server_artifact_digest())
-}
 #[cfg(test)]
 fn qualifies_document(
     document: &crate::content::native_gameplay::CreatureProfilesDocument,
@@ -688,48 +319,6 @@ pub(super) async fn spawn_source_child(
         }
     }
     None
-}
-
-fn observe(
-    owner: &mut SoulWarCallbacks,
-    actor: ExactActorRef,
-    minion: Option<GreedMinion>,
-    sphere: bool,
-) -> Result<(), ()> {
-    if owner.observed.iter().any(|entry| entry.actor == actor) {
-        return Ok(());
-    }
-    owner.next_id = owner.next_id.checked_add(1).ok_or(())?;
-    owner.observed.push(Observed {
-        actor,
-        id: owner.next_id,
-        minion,
-        sphere,
-        death_observed: false,
-        death_at_ms: std::sync::Mutex::new(None),
-        last_think: None,
-    });
-    if let Some(minion) = minion {
-        owner.greed.minion_spawned(minion);
-    }
-    if sphere {
-        owner.greed.sphere_spawned(owner.next_id);
-    }
-    Ok(())
-}
-
-pub(super) fn change(
-    runtime: &mut ChannelRuntimeV1,
-    boss: ExactActorRef,
-    change: Change,
-) -> Result<(), ()> {
-    if !runtime.contains_live_creature(boss) {
-        return Ok(());
-    }
-    let current = runtime.companion_snapshot(boss).map_err(|_| ())?;
-    runtime
-        .change_soul_war_creature(&current, change)
-        .map_err(|_| ())
 }
 
 #[cfg(test)]

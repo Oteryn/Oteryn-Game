@@ -7,13 +7,7 @@ use crate::gameplay_transport::LaneStepError;
 use crate::spell::cast::PlayerSpellState;
 use oteryn_gameplay_encounters::bosses::soul_war_torment::PlayerCounter;
 
-#[derive(Debug, Clone)]
-pub(super) struct PendingMegalomania {
-    input: SourceGroundStep,
-    before: Arc<PlayerSpellState>,
-    after: Arc<PlayerSpellState>,
-    reset_message: bool,
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::spite_step::megalomania::PendingMegalomania;
 
 fn prepare(
     runtime: &ChannelRuntimeV1,

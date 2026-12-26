@@ -11,29 +11,8 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_quests::quest::{death_objectives, kill_objectives as rules};
 use std::sync::Arc;
 
-#[derive(Debug, Clone)]
-struct Snapshot {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    character: [u8; 16],
-    lease: u64,
-    revision: u64,
-    phases: std::collections::BTreeMap<String, i64>,
-    grave_objectives: Vec<&'static str>,
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct CapturedObjective {
-    snapshot: Snapshot,
-    transition: &'static str,
-    source: NativeObjectiveDeath,
-}
-
-#[derive(Debug, Default)]
-pub(super) struct ObjectiveCaptureCache {
-    sessions: Vec<Snapshot>,
-    deaths: Vec<(ExactActorRef, [u8; 16], Arc<Vec<CapturedObjective>>)>,
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_kill_objectives::CapturedObjective;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_kill_objectives::Snapshot;
 
 pub(super) fn capture(
     runtime: &mut ChannelRuntimeV1,

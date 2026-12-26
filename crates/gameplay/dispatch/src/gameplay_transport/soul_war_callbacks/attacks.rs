@@ -3,87 +3,16 @@ use super::super::soul_war_scene as scene;
 use super::*;
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Room;
 use crate::content::native_soul_war::QualifiedSoulWarAttackKind as Kind;
-use crate::creature_auto_attack::ProfileAbilityProposal;
-use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+use crate::foundation::{GameSessionId, RuntimeScopeRefV1};
 use crate::player_lethal::PlayerLethalVitals;
 use std::sync::Arc;
 
 mod area;
-pub(in crate::gameplay_transport) use area::PreparedSoulWarArea;
 
-type AttackOwnerBinding = (
-    RuntimeScopeRefV1,
-    ScopeOwnershipGeneration,
-    [u8; 32],
-    [u8; 32],
-    [u8; 32],
-    [u8; 32],
-    u64,
-);
-fn binding(runtime: &ChannelRuntimeV1) -> AttackOwnerBinding {
-    (
-        runtime.binding().runtime_scope(),
-        runtime.binding().scope_generation(),
-        runtime.content_pin().server_artifact_digest(),
-        runtime.content_pin().client_artifact_digest(),
-        runtime.content_pin().frame_binding_digest(),
-        runtime.map_revision_digest(),
-        runtime.content_pin().activation_sequence(),
-    )
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::attacks::{Scheduled, binding};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::attacks::RetainedSoulWarAttack;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::attacks::SoulWarAttacks;
 
-#[derive(Debug)]
-pub(in crate::gameplay_transport) struct RetainedSoulWarAttack {
-    binding: AttackOwnerBinding,
-    stamp: crate::foundation::RuntimeWorkStamp,
-    issuer: ExactActorRef,
-    occurrence: String,
-    kind: Kind,
-    observed_at_us: u64,
-}
-impl RetainedSoulWarAttack {
-    fn current(&self, runtime: &ChannelRuntimeV1, native: &NativeGameplayState) -> bool {
-        self.binding == binding(runtime)
-            && native.source_digest() == runtime.content_pin().server_artifact_digest()
-            && runtime
-                .owner_fence()
-                .is_ok_and(|fence| fence.accepts_stamp(self.stamp))
-    }
-}
-
-#[derive(Debug)]
-struct Scheduled {
-    source: Arc<RetainedSoulWarAttack>,
-    original_due: u64,
-    due: u64,
-    target: Option<(ExactActorRef, GameSessionId)>,
-    telegraph: Option<MovementLocalPosition>,
-    geometry: Option<area::Geometry>,
-    area: Option<PreparedSoulWarArea>,
-}
-impl Scheduled {
-    fn next_due(&self) -> u64 {
-        if self.telegraph.is_some() {
-            self.original_due
-        } else {
-            self.due
-        }
-    }
-}
-
-#[derive(Debug, Default)]
-pub(super) struct SoulWarAttacks {
-    binding: Option<AttackOwnerBinding>,
-    scheduled: Vec<Scheduled>,
-    seen: Vec<(ExactActorRef, String)>,
-    #[cfg(test)]
-    pause_after_player_commit: bool,
-}
-impl SoulWarAttacks {
-    pub(super) fn next_due(&self) -> Option<u64> {
-        self.scheduled.iter().map(Scheduled::next_due).min()
-    }
-}
 fn in_zone(kind: Kind, p: MovementLocalPosition) -> bool {
     match kind {
         Kind::CrueltyElemental => {
@@ -143,28 +72,6 @@ pub(super) fn draw(
     }
     None
 }
-fn current_source(
-    runtime: &ChannelRuntimeV1,
-    native: &NativeGameplayState,
-    proposal: &ProfileAbilityProposal,
-) -> Option<Kind> {
-    if proposal.list != crate::ai_think::profile_schedule::ScheduleList::Attack {
-        return None;
-    }
-    let current = runtime.companion_snapshot(proposal.issuer).ok()?;
-    if current.state.master.is_some() || runtime.native_summon_master(proposal.issuer).is_some() {
-        return None;
-    }
-    let row = native.creature_record_at(
-        &current.state.policy.definition_key,
-        &current.state.policy.definition_revision,
-    )?;
-    let source = native.soul_war_source_attacks(&row.profile.target)?;
-    if source.behavior().attacks.get(proposal.entry_index)?.ability != proposal.ability {
-        return None;
-    }
-    source.kind(&proposal.ability)
-}
 
 fn ensure_context(
     runtime: &ChannelRuntimeV1,
@@ -213,56 +120,6 @@ pub(in crate::gameplay_transport) async fn drive_due_through(
     }
     drive_one_due(runtime, states, room, native, map, through, now).await?;
     Ok(states.soul_war_callbacks.attacks.next_due())
-}
-
-/// Synchronous DATA intake immediately beside the original AI report commit.
-/// Target selection and all outward effects wait for the shared proposal cursor.
-pub(in crate::gameplay_transport) fn capture_attack_proposal(
-    runtime: &mut ChannelRuntimeV1,
-    room: &QualifiedNativeEntryRoom,
-    native: &NativeGameplayState,
-    proposal: &ProfileAbilityProposal,
-    observed_at_us: u64,
-) -> Result<Option<RetainedSoulWarAttack>, ()> {
-    if proposal.list != crate::ai_think::profile_schedule::ScheduleList::Attack
-        || !proposal
-            .ability
-            .key
-            .starts_with("oteryn:ability.srx3.soul-war.")
-        || !matches!(
-            runtime.binding().runtime_scope(),
-            RuntimeScopeRefV1::Instance { .. }
-        )
-        || !matches!(
-            room.pinned_activity_source_room(),
-            Some(Room::GoshnarsCruelty | Room::GoshnarsMegalomania)
-        )
-    {
-        return Ok(None);
-    }
-    if runtime.content_pin().frame_binding_digest() != room.frame_binding().digest()
-        || runtime.map_revision_digest() != room.map_revision_digest()
-        || native.source_digest() != runtime.content_pin().server_artifact_digest()
-    {
-        return Err(());
-    }
-    let kind = current_source(runtime, native, proposal).ok_or(())?;
-    let expected = if kind == Kind::CrueltyElemental {
-        Room::GoshnarsCruelty
-    } else {
-        Room::GoshnarsMegalomania
-    };
-    if room.pinned_activity_source_room() != Some(expected) {
-        return Err(());
-    }
-    Ok(Some(RetainedSoulWarAttack {
-        binding: binding(runtime),
-        stamp: runtime.issue_owner_work().map_err(|_| ())?,
-        issuer: proposal.issuer,
-        occurrence: proposal.occurrence.id().as_str().to_owned(),
-        kind,
-        observed_at_us,
-    }))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -610,42 +467,6 @@ fn apply_outfit(
             }],
         )
         .is_some()
-}
-
-#[cfg(test)]
-impl SoulWarCallbacks {
-    /// Observe the real accepted queue; this creates no source proposal or timer.
-    pub(in crate::gameplay_transport) fn source_attack_schedule_for_test(
-        &self,
-    ) -> Vec<(ExactActorRef, String, u64, u64)> {
-        self.attacks
-            .scheduled
-            .iter()
-            .map(|pending| {
-                (
-                    pending.source.issuer,
-                    pending.source.occurrence.clone(),
-                    pending.original_due,
-                    pending.due,
-                )
-            })
-            .collect()
-    }
-
-    pub(in crate::gameplay_transport) fn pause_attack_after_player_commit_for_test(&mut self) {
-        self.attacks.pause_after_player_commit = true;
-    }
-
-    pub(in crate::gameplay_transport) fn source_attack_seen_for_test(
-        &self,
-        issuer: ExactActorRef,
-        occurrence: &str,
-    ) -> bool {
-        self.attacks
-            .seen
-            .iter()
-            .any(|(actor, seen)| *actor == issuer && seen == occurrence)
-    }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

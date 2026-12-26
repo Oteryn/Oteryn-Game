@@ -1,7 +1,6 @@
 //! Everything that this feature uses from the rest of the transport. Its other files name no module
 //! outside it, except in tests, in the registration macros and in newhaven_travel.rs with
 //! paid_travel.rs, which read the whole transport by a glob.
-pub(in crate::gameplay_transport) use super::super::actor_spell::ChannelSpellStates;
 pub(in crate::gameplay_transport) use super::super::capabilities::{
     OfferedCapability, SelectedCapabilities, retain_receipt_offer,
 };

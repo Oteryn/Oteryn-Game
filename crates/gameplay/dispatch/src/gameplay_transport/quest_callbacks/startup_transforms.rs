@@ -1,35 +1,8 @@
 //! World-start transforms driven by the existing Channel source owner.
-use super::{BundleMap, Callback, TilePos, tile};
-use crate::map::view::{EntryFacts, MapFacts, placement_key};
+use super::{BundleMap, Callback};
+use crate::map::view::MapFacts;
 
-pub(super) fn matches_active(map: &BundleMap, callback: &Callback, key: u64) -> bool {
-    let Some(rule) = callback.effects.startup_transform else {
-        return false;
-    };
-    source(map, callback).is_some_and(|(_, source, entry)| {
-        source == key && entry.appearance_id == rule.active && map.facts.timed_base_item_active(key)
-    })
-}
-
-fn source(map: &BundleMap, callback: &Callback) -> Option<(TilePos, u64, EntryFacts)> {
-    let binding = callback.selector.native.as_ref()?;
-    let pos = tile(binding.position);
-    let key = placement_key(pos, binding.ordinal)?;
-    let stack = map.overlay.base().tile(pos.x, pos.y, pos.floor)?;
-    let (&id, _) = stack
-        .ids()
-        .iter()
-        .zip(stack.depths())
-        .filter(|(_, depth)| **depth == 0)
-        .nth(usize::from(binding.ordinal))?;
-    if !map
-        .facts
-        .quest_callback_native_object(key, id, binding.appearance)
-    {
-        return None;
-    }
-    Some((pos, key, map.facts.base_entry(pos, binding.ordinal, id)?))
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::startup_transforms::source;
 
 struct Schedule<'a> {
     callback: &'a Callback,

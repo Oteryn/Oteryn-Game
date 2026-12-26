@@ -15,6 +15,8 @@ use oteryn_gameplay_spell_rules::native_items::{
     ItemOperation, ItemWorldSnapshot, NativeItemRef, WorldItemFacts,
 };
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::native_world_item_cast::CarriedTargetBinding;
+
 pub(super) fn applicable(spell: &SpellDefinition) -> bool {
     matches!(&spell.execution, Execution::NativeProfile(p) if p.spell()["execution"]["native_behavior"]["key"]=="tile_item_operation" || is_barrier(p))
 }
@@ -1199,23 +1201,6 @@ async fn cue_tile(
         .map_err(|_| SpellCastDisposition::NotAvailable)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct CarriedTargetBinding {
-    instance: [u8; 16],
-    revision: u64,
-    definition: crate::durability::item_mint::TypedDefinitionRef,
-    custody: crate::durability::spell_items_abi::InventoryCustody,
-}
-impl CarriedTargetBinding {
-    fn from_current(target: &item_tx::CarriedSpellTarget) -> Self {
-        Self {
-            instance: target.item_instance(),
-            revision: target.state_revision(),
-            definition: target.definition().clone(),
-            custody: target.custody().clone(),
-        }
-    }
-}
 /// Whether the carried target is still the prepared Item. A failed read is an error, not a
 /// refusal: the caller may write nothing more on that transaction.
 pub(super) async fn carried_target_is_current(

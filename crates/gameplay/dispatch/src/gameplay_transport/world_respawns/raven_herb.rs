@@ -4,24 +4,12 @@
 use super::super::quest_callbacks::tile;
 use crate::map::boot::BundleMap;
 use crate::world_clock::{DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS, WorldClockSource, is_night};
-use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 
-const BUSH: Position = Position {
-    x: 33497,
-    y: 32196,
-    floor: -7,
+use oteryn_gameplay_dispatch_core::gameplay_transport::world_respawns::raven_herb::{
+    APPEARANCE, BUSH,
 };
-const APPEARANCE: u16 = 25783;
-const BIG_PLANTS: u16 = 51;
-const HARVEST: &str = "oteryn:quest-callback/qready1-threatened-raven-herb";
 
-pub(in crate::gameplay_transport) fn matches_source(
-    callback: &Callback,
-    position: Position,
-    appearance: u16,
-) -> bool {
-    callback.key == HARVEST && position == BUSH && appearance == APPEARANCE
-}
+const BIG_PLANTS: u16 = 51;
 
 pub(super) fn sync(map: &BundleMap, utc_ms: Option<u64>) {
     let clock = WorldClockSource::new(DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS);

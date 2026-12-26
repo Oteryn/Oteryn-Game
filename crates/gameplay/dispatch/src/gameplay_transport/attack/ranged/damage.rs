@@ -237,17 +237,3 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(())
     }
 }
-
-pub(super) fn analyser_element(
-    element: Element,
-) -> oteryn_protocol_oteryn::damage_element::DamageElement {
-    use oteryn_protocol_oteryn::damage_element::DamageElement as D;
-    match element {
-        Element::Physical => D::Physical,
-        Element::Death => D::Death,
-        Element::Earth => D::Earth,
-        Element::Energy => D::Energy,
-        Element::Fire => D::Fire,
-        Element::Ice => D::Ice,
-    }
-}

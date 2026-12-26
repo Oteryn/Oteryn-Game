@@ -7,23 +7,8 @@ use crate::durability::{
 };
 use crate::foundation::MovementPositionSnapshot;
 
-#[derive(Debug)]
-pub(super) struct PendingStep {
-    callback: Arc<RottenPortalCallback>,
-    centre: RoomPosition,
-    elders: Vec<ExactActorRef>,
-    actor: ExactActorRef,
-    session: GameSessionId,
-}
-pub(super) fn pending_for(
-    steps: &[PendingStep],
-    actor: ExactActorRef,
-    session: GameSessionId,
-) -> bool {
-    steps
-        .iter()
-        .any(|step| step.actor == actor && step.session == session)
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::step::PendingStep;
+
 pub(super) fn ready(steps: &[PendingStep], now: u64) -> Option<Arc<RottenPortalCallback>> {
     steps
         .iter()

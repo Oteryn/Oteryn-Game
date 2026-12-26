@@ -10,10 +10,11 @@ use super::house_query::host::{ItemKey, SessionItemView};
 use crate::durability::consume_transform::{
     ConsumeTransformRequest, ConsumeTransformResult, HouseActionContext,
 };
-use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, MovementLocalPosition};
 use oteryn_gameplay_items::novelty_items::{self, GHOSTSILVER_LANTERN_UNLIT, NoveltyEffects};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::house_item_use::PendingHouseClue;
 
 #[path = "house_item_use/presentation.rs"]
 mod presentation;
@@ -27,17 +28,6 @@ pub(super) enum LanternWriterFault {
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static LANTERN_WRITER_FAULT: LanternWriterFault;
-}
-
-#[derive(Debug)]
-pub(super) struct PendingHouseClue {
-    pub(super) actor: ExactActorRef,
-    pub(super) command: CommandRef,
-    fence: CurrentCharacterItemFence,
-    intent: Vec<u8>,
-    position: MovementLocalPosition,
-    clue: &'static str,
-    recovered: Option<NoveltyEffects>,
 }
 
 /// An item without a known sight fact shows like the same item in the bundle world. A missing

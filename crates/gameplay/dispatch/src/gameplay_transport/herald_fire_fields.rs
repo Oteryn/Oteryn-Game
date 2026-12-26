@@ -8,21 +8,9 @@ use crate::durability::{
     spell_owner_commit::SpellLanePermit,
 };
 
-#[derive(Debug, Default)]
-pub(super) struct HeraldFieldSchedule {
-    next_cast_us: Option<u64>,
-    pending: Option<Arc<HeraldFieldRefresh>>,
-    floor_reset: Option<Arc<HeraldFloorReset>>,
-}
-
-impl HeraldFieldSchedule {
-    pub(super) fn next_due(&self) -> Option<u64> {
-        self.pending
-            .as_ref()
-            .map(|refresh| refresh.due_us())
-            .or(self.next_cast_us)
-    }
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::herald_fire_fields::{
+    HeraldFloorReset, Plate,
+};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn herald_activity_room(
@@ -170,13 +158,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .pending = None;
         true
     }
-}
-
-type Plate = (u64, crate::map::view::EntryFacts);
-#[derive(Debug)]
-struct HeraldFloorReset {
-    clear: HeraldFieldClear,
-    plates: [Plate; 3],
 }
 
 fn red_floors(map: &crate::map::boot::BundleMap) -> Option<[Plate; 3]> {

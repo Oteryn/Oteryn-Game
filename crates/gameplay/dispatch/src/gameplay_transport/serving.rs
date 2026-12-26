@@ -2,10 +2,7 @@ use super::channel_journal::RunEnd;
 use super::*;
 use crate::durability::DurabilityError;
 
-/// Constructed only here after the listener and physical owner jobs have joined
-/// (or been dropped) and the shared input gate has drained. A disabled ready
-/// guard or a source-cycle cancellation alone cannot construct this proof.
-pub(super) struct QuiescedKillOwners(());
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::serving::QuiescedKillOwners;
 
 fn log_owner_unavailable(owner: &str, scope: crate::foundation::RuntimeScopeRefV1) {
     let scope = world_respawns::log_scope(scope);

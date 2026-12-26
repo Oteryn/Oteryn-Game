@@ -7,14 +7,7 @@ use crate::durability::{
 };
 use std::sync::Arc;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Recipient {
-    pub(super) actor: crate::foundation::ExactActorRef,
-    pub(super) session: crate::foundation::GameSessionId,
-    pub(super) character: [u8; 16],
-    pub(super) lease_generation: u64,
-    pub(super) death: crate::durability::quest_state::native_kills::NativeQuestDeath,
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_kills::Recipient;
 
 pub(super) async fn settle(
     owner: &ComposedFreshAdmission<'_, '_, '_>,

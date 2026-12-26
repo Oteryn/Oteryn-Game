@@ -32,7 +32,6 @@ pub(in crate::gameplay_transport) use super::super::item_look::typed_definition;
 pub(in crate::gameplay_transport) use super::super::item_ref_admission::{
     NativeItemWeights, generation_item_facts, pinned_index,
 };
-pub(in crate::gameplay_transport) use super::super::item_spell_augments::leech_projection::Target;
 pub(in crate::gameplay_transport) use super::super::item_view::{ItemKey, SessionItemView};
 pub(in crate::gameplay_transport) use super::super::kill_reward::{
     DrainOutcome, PendingKillSettlement,

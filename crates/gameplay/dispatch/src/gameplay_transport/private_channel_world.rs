@@ -4,251 +4,30 @@ use super::chat_intent::host::AdmittedSession;
 use super::chat_intent::host::ComposedFreshAdmission;
 use crate::chat::ChatText;
 use crate::domain::premium::PremiumStatus;
+#[cfg(test)]
+#[allow(unused_imports)]
+use crate::durability::private_channel::{ChannelMember, ChannelView, JoinedChannel, MemberView};
 use crate::durability::{
-    DurabilityError,
-    item_transfer::CurrentCharacterItemFence,
-    private_channel::{ChannelMember, ChannelView, JoinedChannel, MemberView, Prepared},
+    DurabilityError, item_transfer::CurrentCharacterItemFence, private_channel::Prepared,
 };
 use crate::foundation::{ChannelRuntimeV1, GameSessionId};
-use oteryn_protocol_oteryn::chat::line_extended::ChannelNotice;
 use oteryn_protocol_oteryn::chat::private_channel::{
     CAPABILITY_CHAT_PRIVATE_CHANNEL_V1, ChatChannelList, PrivateChannelIntent,
 };
 use oteryn_protocol_oteryn::chat::private_channel_extended::{
     CAPABILITY_CHAT_CHANNEL_PARTICIPANTS_V1, CAPABILITY_CHAT_JOINED_CHANNELS_V1,
-    ChannelListExtension,
 };
 use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatIntentResult, ChatLine};
-use std::collections::HashMap;
-use std::sync::{
-    Mutex,
-    atomic::{AtomicU64, Ordering},
-};
 
-#[derive(Default)]
-pub(super) struct PrivateChannelRuntime {
-    entries: Mutex<HashMap<GameSessionId, Binding>>,
-    admissions: AtomicU64,
-}
-struct Binding {
-    admitted: AdmittedSession,
-    reservation: u64,
-    ready: bool,
-    joined: Vec<JoinedChannel>,
-    shown: Option<ChatChannelList>,
-    force: bool,
-    /// Capabilities 494 and 495: the extension last shown and the members of the last read.
-    shown_extension: Option<ChannelListExtension>,
-    members: Option<Vec<ChannelMember>>,
-}
-
-/// Capabilities 494 and 495: the list delta when the list or its extension changed, and the
-/// member notices since the previous read.
-pub(super) type ExtendedChannelList = (
-    Option<(ChatChannelList, ChannelListExtension)>,
-    Vec<ChannelNotice>,
-);
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::private_channel_world::ExtendedChannelList;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::private_channel_world::PrivateChannelRuntime;
 
 #[path = "private_channel_members.rs"]
 mod members;
 #[path = "private_channel_send.rs"]
 mod send;
-fn same(left: &AdmittedSession, right: &AdmittedSession) -> bool {
-    left.world_id == right.world_id
-        && left.channel_id == right.channel_id
-        && left.item_fence == right.item_fence
-        && left.runtime_actor == right.runtime_actor
-        && left.continuity.connection_generation == right.continuity.connection_generation
-        && left.game_session_id == right.game_session_id
-        && right
-            .continuity
-            .selected_capabilities
-            .contains(CAPABILITY_CHAT_PRIVATE_CHANNEL_V1)
-}
-impl PrivateChannelRuntime {
-    /// A later admission or forget invalidates this reservation before any async work ends.
-    fn begin(&self, admitted: AdmittedSession) -> Option<u64> {
-        let mut entries = self.entries.lock().ok()?;
-        if entries.get(&admitted.game_session_id).is_some_and(|entry| {
-            entry.admitted.continuity.connection_generation
-                > admitted.continuity.connection_generation
-        }) {
-            return None;
-        }
-        let reservation = self
-            .admissions
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
-                value.checked_add(1)
-            })
-            .ok()?
-            .checked_add(1)?;
-        entries.insert(
-            admitted.game_session_id,
-            Binding {
-                admitted,
-                reservation,
-                ready: false,
-                joined: Vec::new(),
-                shown: None,
-                force: true,
-                shown_extension: None,
-                members: None,
-            },
-        );
-        Some(reservation)
-    }
-    fn finish(
-        &self,
-        session: GameSessionId,
-        reservation: u64,
-        joined: Option<Vec<JoinedChannel>>,
-    ) -> bool {
-        let Ok(mut entries) = self.entries.lock() else {
-            return false;
-        };
-        let Some(entry) = entries
-            .get_mut(&session)
-            .filter(|entry| entry.reservation == reservation)
-        else {
-            return false;
-        };
-        if let Some(joined) = joined {
-            entry.ready = true;
-            entry.joined = joined;
-        } else {
-            entries.remove(&session);
-        }
-        true
-    }
-    pub(super) fn forget(&self, session: GameSessionId) {
-        if let Ok(mut entries) = self.entries.lock() {
-            entries.remove(&session);
-        }
-    }
-    pub(super) fn negotiated(&self, session: GameSessionId) -> bool {
-        self.entries
-            .lock()
-            .is_ok_and(|entries| entries.get(&session).is_some_and(|entry| entry.ready))
-    }
-    pub(super) fn matches(&self, admitted: &AdmittedSession) -> bool {
-        self.entries.lock().is_ok_and(|entries| {
-            entries
-                .get(&admitted.game_session_id)
-                .is_some_and(|entry| entry.ready && same(&entry.admitted, admitted))
-        })
-    }
-    /// Queue interest is bounded to the receiver's own/joined channels. It is no disclosure
-    /// grant: exclusions, session changes and epochs are proved under SQL custody at drain.
-    pub(super) fn accepts_relay(
-        &self,
-        session: GameSessionId,
-        channel: u16,
-        epoch: u64,
-        sent_at: u64,
-    ) -> bool {
-        self.entries.lock().is_ok_and(|entries| {
-            entries.get(&session).is_some_and(|entry| {
-                entry.ready
-                    && entry.joined.iter().any(|interest| {
-                        interest.channel_id == channel
-                            && interest.epoch == epoch
-                            && interest.since_micros <= sent_at
-                    })
-            })
-        })
-    }
-    fn remember(&self, admitted: &AdmittedSession, joined: Vec<JoinedChannel>) {
-        if let Ok(mut entries) = self.entries.lock()
-            && let Some(entry) = entries
-                .get_mut(&admitted.game_session_id)
-                .filter(|entry| entry.ready && same(&entry.admitted, admitted))
-        {
-            entry.joined = joined;
-        }
-    }
-    fn force_list(&self, session: GameSessionId) {
-        if let Ok(mut entries) = self.entries.lock()
-            && let Some(entry) = entries.get_mut(&session)
-        {
-            entry.force = true;
-        }
-    }
-    fn list(&self, admitted: &AdmittedSession, view: ChannelView) -> Option<ChatChannelList> {
-        let mut entries = self.entries.lock().ok()?;
-        let entry = entries
-            .get_mut(&admitted.game_session_id)
-            .filter(|entry| entry.ready && same(&entry.admitted, admitted))?;
-        entry.joined = view.joined;
-        if !entry.force && entry.shown.as_ref() == Some(&view.list) {
-            return None;
-        }
-        entry.force = false;
-        entry.shown = Some(view.list.clone());
-        Some(view.list)
-    }
-    /// The sessions of the other joined members the last read showed.
-    fn probe(&self, admitted: &AdmittedSession) -> Vec<[u8; 16]> {
-        self.entries
-            .lock()
-            .ok()
-            .and_then(|entries| {
-                let entry = entries
-                    .get(&admitted.game_session_id)
-                    .filter(|entry| entry.ready && same(&entry.admitted, admitted))?;
-                Some(members::probe(
-                    *admitted.game_session_id.as_bytes(),
-                    entry.members.as_deref()?,
-                ))
-            })
-            .unwrap_or_default()
-    }
-    /// The first read after admission is the baseline: it shows the list, never notices.
-    fn list_extended(
-        &self,
-        admitted: &AdmittedSession,
-        read: MemberView,
-        joined_selected: bool,
-        participants_selected: bool,
-    ) -> Option<ExtendedChannelList> {
-        let mut entries = self.entries.lock().ok()?;
-        let entry = entries
-            .get_mut(&admitted.game_session_id)
-            .filter(|entry| entry.ready && same(&entry.admitted, admitted))?;
-        let MemberView {
-            view,
-            members,
-            active,
-        } = read;
-        entry.joined = view.joined;
-        let notices = match entry.members.as_deref() {
-            Some(before) if participants_selected => members::notices(
-                *admitted.game_session_id.as_bytes(),
-                before,
-                &members,
-                &active,
-            ),
-            _ => Vec::new(),
-        };
-        let extension = members::extension(
-            &view.list,
-            &entry.joined,
-            &members,
-            joined_selected,
-            participants_selected,
-        );
-        entry.members = Some(members);
-        if !entry.force
-            && entry.shown.as_ref() == Some(&view.list)
-            && entry.shown_extension.as_ref() == Some(&extension)
-        {
-            return Some((None, notices));
-        }
-        entry.force = false;
-        entry.shown = Some(view.list.clone());
-        entry.shown_extension = Some(extension.clone());
-        Some((Some((view.list, extension)), notices))
-    }
-}
 
 fn qualified(
     admitted: &AdmittedSession,
