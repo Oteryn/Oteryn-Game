@@ -1,0 +1,13 @@
+{
+  "creature": "oteryn:creature.smelly_cheese",
+  "parent": "oteryn:ability.creature.smelly_cheese.berserk_bridge",
+  "encounter": "oteryn:encounter.crystal_smelly_cheese",
+  "pulse": "oteryn:ability.creature.smelly_cheese.berserk_pulse_2",
+  "element": "earth",
+  "source_encounter": "crystal_smelly_cheese",
+  "monster_file": "data-global/monster/quests/a_pirates_tail_quest/smelly_cheese.lua",
+  "interval_ms": 2000,
+  "chance_ppm": 500000,
+  "minimum": 400,
+  "maximum": 800
+}

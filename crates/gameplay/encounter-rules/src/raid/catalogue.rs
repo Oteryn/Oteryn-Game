@@ -15,6 +15,32 @@ const CATALOGUE: &str = include_str!("../../../../../content/encounters/raids/ca
 const SCHEMA: &str = "OTERYN_RAID_CATALOGUE/v1";
 const COORDINATE_FRAME: &str = "global-target-2026-09-27";
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AdmissionData {
+    shared_creature: String,
+    choice_creature: String,
+    choice_raid: String,
+    hare_raid: String,
+    feroxa_raid: String,
+    shared_amount: u16,
+    choice_count: usize,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ADMISSION: std::sync::LazyLock<AdmissionData> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/raids/special-admission.json"
+    ))
+    .expect("invalid encounters/raids/special-admission")
+});
+
+#[test]
+fn admission_content_loads() {
+    assert!(ADMISSION.shared_amount > 0 && ADMISSION.choice_count > 0);
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct RaidCatalogue {
     schema: String,
@@ -435,7 +461,7 @@ impl CatalogueRaid {
         }
         if let Some(required) = &self.requires_world_change {
             required.validate()?;
-            if required.key == "grimvale" && self.key != "raid:edron.feroxa" {
+            if required.key == "grimvale" && self.key != ADMISSION.feroxa_raid {
                 return Err(RaidError::InvalidDefinition);
             }
         }
@@ -537,9 +563,9 @@ impl CatalogueRaid {
                     return Err(RaidError::InvalidDefinition);
                 }
                 if entry.spawn_mode == CatalogueSpawnMode::SharedArea
-                    && (entry.creature != "oteryn:creature.dryad"
-                        || entry.amount.min != 25
-                        || entry.amount.max != 25
+                    && (entry.creature != ADMISSION.shared_creature
+                        || entry.amount.min != ADMISSION.shared_amount
+                        || entry.amount.max != ADMISSION.shared_amount
                         || wave.entries.len() != 1)
                 {
                     return Err(RaidError::InvalidDefinition);
@@ -557,9 +583,9 @@ impl CatalogueRaid {
                 let area = if entry.area_choices.is_empty() {
                     primary_area
                 } else {
-                    if self.key != "oteryn:raid.piece_of_cake"
-                        || entry.creature != "oteryn:creature.cake_golem"
-                        || entry.area_choices.len() != 2
+                    if self.key != ADMISSION.choice_raid
+                        || entry.creature != ADMISSION.choice_creature
+                        || entry.area_choices.len() != ADMISSION.choice_count
                         || entry.amount.min != 1
                         || entry.amount.max != 1
                     {
@@ -578,7 +604,7 @@ impl CatalogueRaid {
                 // The Kazordoon mapper marks an approximate location. Preserve the
                 // source cell and let the live zone selector exclude occupied,
                 // blocked and House tiles before drawing the single Hare.
-                let (area, mode) = if self.key == "oteryn:raid.kazordoon_raids.the_halloween_hare"
+                let (area, mode) = if self.key == ADMISSION.hare_raid
                     && entry.spawn_mode == CatalogueSpawnMode::Single
                     && area.from == area.to
                 {

@@ -227,7 +227,7 @@ impl NativeActor {
         let bundle = self
             .time_profiles
             .as_ref()
-            .and_then(|p| p.get("oteryn:creature.the_time_guardian"))
+            .and_then(|p| p.get(&TIME_PHASES.keys[0]))
             .ok_or(AttackError::InvalidSource)?
             .clone();
         let receipt = owner.commit_return(r, f, stamp, prepared)?;
