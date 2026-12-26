@@ -50,8 +50,6 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::connection::quest_log
     QuestLogSource, TrackedQuests,
 };
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::quest_log::seasonal_track;
-
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::connection::quest_log::QuestLogDomain;
 pub use oteryn_gameplay_dispatch_quests::gameplay_transport::connection::quest_log::{
     QUEST_LOG_REFRESH, QuestLogFault, QuestLogState, with_shared_seasons,

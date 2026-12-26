@@ -2,6 +2,7 @@
 
 use crate::durability::quest_state::kill_objectives::NativeObjectiveDeath;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
     KillSettlementQueue, PendingKillSettlement,
 };
@@ -225,6 +226,74 @@ pub fn publish(
                 }
             }
             snapshot.revision = revision;
+        }
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// Publish capture eligibility while the callback already holds the runtime owner.
+    pub fn refresh_native_objective_snapshot_in_runtime(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        session: GameSessionId,
+        queue: &KillSettlementQueue,
+    ) {
+        let snapshot = self.states.quest_sessions.lock().ok().and_then(|sessions| {
+            let copy = sessions.get(&session)?.copy.as_ref()?;
+            let revision = copy.character_revision()?.get();
+            let tracks = copy.read_tracks(self.quest_catalogue.as_deref()?)?;
+            let phases = rules::OBJECTIVES
+                .iter()
+                .map(|rule| {
+                    (
+                        rule.phase_track.to_owned(),
+                        tracks.get(rule.phase_track).copied().unwrap_or(0),
+                    )
+                })
+                .collect();
+            let actor = runtime
+                .positioned_player_census()
+                .ok()?
+                .into_iter()
+                .find(|(_, _, observed)| *observed == session)?
+                .0;
+            let lease = runtime.bound_attacker_lease(actor, session).ok()?;
+            Some(Snapshot {
+                actor,
+                session,
+                character: *lease.character_id().as_bytes(),
+                lease: lease.generation(),
+                revision,
+                phases,
+                grave_objectives: death_objectives::load()
+                    .ok()
+                    .into_iter()
+                    .flatten()
+                    .filter(|rule| {
+                        death_objectives::is_grave_boss(&rule.key) && rule.active(&tracks)
+                    })
+                    .map(|rule| rule.key.as_str())
+                    .collect(),
+            })
+        });
+        let Ok(mut cache) = queue.3.lock() else {
+            return;
+        };
+        if snapshot.as_ref().is_some_and(|new| {
+            cache.sessions.iter().any(|old| {
+                old.session == new.session
+                    && old.character == new.character
+                    && old.lease == new.lease
+                    && old.revision > new.revision
+            })
+        }) {
+            return;
+        }
+        cache.sessions.retain(|old| {
+            old.session != session && runtime.player_control_facts(old.actor, old.session).is_ok()
+        });
+        if let Some(snapshot) = snapshot {
+            cache.sessions.push(snapshot);
         }
     }
 }

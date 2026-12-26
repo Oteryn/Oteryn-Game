@@ -216,6 +216,7 @@ mod quest_death_loot;
 mod quest_disguise;
 mod quest_door_uses;
 mod quest_hits;
+mod quest_host;
 mod quest_kill_objectives;
 mod quest_kills;
 mod quest_log_source;
