@@ -1,6 +1,6 @@
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Live trade reservations of the shooter's launcher and projectile.
-    pub(super) fn shooter_items_free(
+    pub(in crate::gameplay_transport) fn shooter_items_free(
         &self,
         session: GameSessionId,
         selected: &SelectedSwing,
@@ -16,7 +16,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Whether a shot may still hit `target`: a live creature, or a present, live and visible
     /// player outside a trade that holds combat writes.
-    pub(super) fn shot_may_hit(
+    pub(in crate::gameplay_transport) fn shot_may_hit(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
@@ -40,7 +40,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// spell-state guard. `false` refuses the shot before any cost: the aimed player is illegal
     /// or could not be read.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn read_shot_players(
+    pub(in crate::gameplay_transport) fn read_shot_players(
         &self,
         permit: &SpellLanePermit,
         room: &QualifiedNativeEntryRoom,
@@ -86,7 +86,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Commits the item cost of one shot. The caller holds no runtime or spell-state guard: the
     /// window alone keeps the attempt, and parks it in the lane when this future is dropped.
-    pub(super) fn commit_ranged_shot(
+    pub(in crate::gameplay_transport) fn commit_ranged_shot(
         &self,
         window: &mut SpellCommitWindow<'_, PendingShot>,
     ) -> impl std::future::Future<Output = ShotPayment> {
@@ -174,7 +174,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// protected leaves an empty impact: a shot that hits nothing. The sight line is not read
     /// again, so a target that only stepped behind a wall is still hit.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn paid_shot_impact(
+    pub(in crate::gameplay_transport) fn paid_shot_impact(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
@@ -237,7 +237,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// [`Self::stage_ranged_shot`] for the turn of the combat package.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn stage_shot(
+    pub(in crate::gameplay_transport) fn stage_shot(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
@@ -250,7 +250,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Self::stage_ranged_shot(runtime, states, objects, room, content, entry, selected)
     }
 
-    pub(super) fn stage_ranged_shot(
+    pub(in crate::gameplay_transport) fn stage_ranged_shot(
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
         objects: &crate::world_runtime::LocalObjectRuntime,
@@ -341,7 +341,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn prepare_ranged_shot(
+    pub(in crate::gameplay_transport) async fn prepare_ranged_shot(
         &self,
         permit: &SpellLanePermit,
         room: &QualifiedNativeEntryRoom,
