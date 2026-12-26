@@ -15,21 +15,46 @@ use serde::{Deserialize, Serialize};
 mod altar_transition;
 pub(crate) use altar_transition::transition as altar_transition;
 
-pub const REQUIRED_LEVEL: u32 = 250;
-pub const ACCESS_TRACK: &str = "oteryn:quest-progress/rotten-blood/access";
-pub const QUEST: &str = "oteryn:quest/rotten-blood";
-pub const ACCESS_DOOR_TRACK: &str = "oteryn:quest-progress/rotten-blood/access-door";
-/// Crystal 201189f data-global/lib/core/storages.lua:3069.
-pub const ACCESS_DOOR_STORAGE: u16 = 47_952;
-pub const START: &str = "oteryn:quest-transition/rotten-blood/mission";
-pub const RESTORE_DOOR: &str = "oteryn:quest-transition/rotten-blood/restore-door";
-pub const ACKNOWLEDGE_CHAIN: &str = "oteryn:quest-transition/rotten-blood/acknowledge-chain";
-pub const SACRIFICE: &str = "oteryn:quest-callback/rotten-blood/sacrifice";
-pub const PURCHASE_ACCESS: &str = "oteryn:quest-transition/rotten-blood/purchase-access";
-pub const SACRIFICIAL_PLATE_APPEARANCE: u16 = 43_891;
-pub const BLOODY_TEARS_ITEM: u32 = 32_594;
-pub const ACCESS_PRICE: u64 = 5_000_000;
-pub const CLEANSE_COOLDOWN_SECONDS: u64 = 68 * 60 * 60;
+use crate::quest::native_facts::facts;
+
+// Crystal 201189f data-global/lib/core/storages.lua:3069 (access door).
+facts! {
+    "../../../../../content/quests/native-facts/rotten-blood.json",
+    pub REQUIRED_LEVEL: u32,
+    pub ACCESS_TRACK: text,
+    pub QUEST: text,
+    pub ACCESS_DOOR_TRACK: text,
+    pub ACCESS_DOOR_STORAGE: u16,
+    pub START: text,
+    pub RESTORE_DOOR: text,
+    pub ACKNOWLEDGE_CHAIN: text,
+    pub SACRIFICE: text,
+    pub PURCHASE_ACCESS: text,
+    pub SACRIFICIAL_PLATE_APPEARANCE: u16,
+    pub BLOODY_TEARS_ITEM: u32,
+    pub ACCESS_PRICE: u64,
+    pub CLEANSE_COOLDOWN_SECONDS: u64,
+    TEARS_KEY: text,
+    TEARS_REQUIRED: u16,
+    TEARS_MISSING: text,
+    UNSTARTED: u8,
+    STARTED: u8,
+    LAST_PURCHASE_STAGE: u8,
+    LAST_SACRIFICE_STAGE: u8,
+    ACCESS_GRANTED: u8,
+    CHAIN_ACKNOWLEDGED: u8,
+    MAX_TAINTS: u8,
+    FAILURE_LOSS: u8,
+    INACTIVE: i64,
+    ACTIVE: i64,
+    ICHGAHAL: text,
+    MURCION: text,
+    VEMIATH: text,
+    CHAGORZ: text,
+    BAKRAGORE: text,
+}
+
+const ALL_CHILDREN: u8 = (1 << RottenBloodBoss::CHILDREN.len()) - 1;
 
 /// Crystal201189f monster/quests/rotten_blood_quest/rottenEssences.lua:1-28.
 /// Source Player storage facts share the established Quest track owner.
@@ -78,12 +103,12 @@ world_change: None,
             appearance: Some(SACRIFICIAL_PLATE_APPEARANCE) },
         lever: None, reversible: false, passages: Vec::new(), teleport: None, facing: None, effects: Default::default(),
         state_ops: Vec::new(), world_requirements: Vec::new(),
-        storage: vec![Storage {add: None, read_only: false, set_if: None,  track: ACCESS_TRACK.into(), minimum: 0, maximum: 3, set: 1, preserve: false, increment: false, at_least: false }],
+        storage: vec![Storage {add: None, read_only: false, set_if: None,  track: ACCESS_TRACK.into(), minimum: UNSTARTED.into(), maximum: LAST_SACRIFICE_STAGE.into(), set: STARTED.into(), preserve: false, increment: false, at_least: false }],
         minimum_level: None, character_requirements: None, experience: None, monk_reward: None, offerings: Vec::new(),
-        item_on_target: Some(ItemOnTarget { source_fluid_subtype: None,on_step: false, ingredients: Vec::new(), target_remove: false, selected_instance: false, item: "oteryn:item.tibia.i32594".into(), count: 1,
+        item_on_target: Some(ItemOnTarget { source_fluid_subtype: None,on_step: false, ingredients: Vec::new(), target_remove: false, selected_instance: false, item: TEARS_KEY.into(), count: TEARS_REQUIRED,
             alternatives: Vec::new(), replacement: None, target_replacement: None, reusable: false }),
         return_on_failure: false, failure_teleport: None,
-        failure_message: Some("You need a bloody tear for the sacrifice.".into()),
+        failure_message: Some(TEARS_MISSING.into()),
         success_message: None, native_rule: None,
         sources: vec!["crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_sacrifice.lua:4-33".into()],
     }
@@ -101,25 +126,25 @@ pub(super) fn extend(
         *track = QuestTrack {
             key: ACCESS_TRACK.into(),
             quest: QUEST.into(),
-            initial: 0,
-            min: 0,
-            max: 5,
+            initial: UNSTARTED.into(),
+            min: UNSTARTED.into(),
+            max: CHAIN_ACKNOWLEDGED.into(),
         };
     } else {
         tracks.push(QuestTrack {
             key: ACCESS_TRACK.into(),
             quest: QUEST.into(),
-            initial: 0,
-            min: 0,
-            max: 5,
+            initial: UNSTARTED.into(),
+            min: UNSTARTED.into(),
+            max: CHAIN_ACKNOWLEDGED.into(),
         });
     }
     tracks.push(QuestTrack {
         key: ACCESS_DOOR_TRACK.into(),
         quest: QUEST.into(),
-        initial: 0,
-        min: 0,
-        max: 1,
+        initial: INACTIVE,
+        min: INACTIVE,
+        max: ACTIVE,
     });
     let mut transitions = catalogue
         .transitions
@@ -138,13 +163,13 @@ pub(super) fn extend(
             vec![
                 effect(
                     ACCESS_TRACK,
-                    QuestComparison::Eq(0),
-                    QuestEffectKind::Set(1),
+                    QuestComparison::Eq(UNSTARTED.into()),
+                    QuestEffectKind::Set(STARTED.into()),
                 ),
                 effect(
                     ACCESS_DOOR_TRACK,
-                    QuestComparison::Eq(0),
-                    QuestEffectKind::Set(1),
+                    QuestComparison::Eq(INACTIVE),
+                    QuestEffectKind::Set(ACTIVE),
                 ),
             ],
         ),
@@ -153,13 +178,13 @@ pub(super) fn extend(
             vec![
                 effect(
                     ACCESS_TRACK,
-                    QuestComparison::Between(1, 5),
+                    QuestComparison::Between(STARTED.into(), CHAIN_ACKNOWLEDGED.into()),
                     QuestEffectKind::Add(0),
                 ),
                 effect(
                     ACCESS_DOOR_TRACK,
-                    QuestComparison::Eq(0),
-                    QuestEffectKind::Set(1),
+                    QuestComparison::Eq(INACTIVE),
+                    QuestEffectKind::Set(ACTIVE),
                 ),
             ],
         ),
@@ -169,16 +194,16 @@ pub(super) fn extend(
             ACKNOWLEDGE_CHAIN,
             vec![effect(
                 ACCESS_TRACK,
-                QuestComparison::Eq(4),
-                QuestEffectKind::Set(5),
+                QuestComparison::Eq(ACCESS_GRANTED.into()),
+                QuestEffectKind::Set(CHAIN_ACKNOWLEDGED.into()),
             )],
         ),
         (
             PURCHASE_ACCESS,
             vec![effect(
                 ACCESS_TRACK,
-                QuestComparison::Between(0, 2),
-                QuestEffectKind::Set(4),
+                QuestComparison::Between(UNSTARTED.into(), LAST_PURCHASE_STAGE.into()),
+                QuestEffectKind::Set(ACCESS_GRANTED.into()),
             )],
         ),
     ] {
@@ -203,21 +228,21 @@ pub(super) fn extend(
             if track.quest != QUEST
                 || !(-1..=0).contains(&track.initial)
                 || !(-1..=0).contains(&track.min)
-                || track.max != 1
+                || track.max != ACTIVE
             {
                 return Err("conflicting source Rotten essence track".into());
             }
             // Generic world callbacks use -1 for absent storage. The existing
             // essence owner normalizes that same inactive state to0.
-            track.initial = 0;
-            track.min = 0;
+            track.initial = INACTIVE;
+            track.min = INACTIVE;
         } else {
             tracks.push(QuestTrack {
                 key: source.track.into(),
                 quest: QUEST.into(),
-                initial: 0,
-                min: 0,
-                max: 1,
+                initial: INACTIVE,
+                min: INACTIVE,
+                max: ACTIVE,
             });
         }
         transitions.push(QuestTransition {
@@ -226,8 +251,8 @@ pub(super) fn extend(
             quest: QUEST.into(),
             effects: vec![effect(
                 source.track,
-                QuestComparison::Eq(0),
-                QuestEffectKind::Set(1),
+                QuestComparison::Eq(INACTIVE),
+                QuestEffectKind::Set(ACTIVE),
             )],
             completes: false,
             experience: None,
@@ -261,11 +286,11 @@ impl RottenBloodBoss {
 
     pub const fn creature_key(self) -> &'static str {
         match self {
-            Self::Ichgahal => "oteryn:creature.ichgahal",
-            Self::Murcion => "oteryn:creature.murcion",
-            Self::Vemiath => "oteryn:creature.vemiath",
-            Self::Chagorz => "oteryn:creature.chagorz",
-            Self::Bakragore => "oteryn:creature.bakragore",
+            Self::Ichgahal => ICHGAHAL,
+            Self::Murcion => MURCION,
+            Self::Vemiath => VEMIATH,
+            Self::Chagorz => CHAGORZ,
+            Self::Bakragore => BAKRAGORE,
         }
     }
 
@@ -325,7 +350,10 @@ impl RottenBloodState {
         completed: bool,
         last_cleanse_at: Option<u64>,
     ) -> Result<Self, RottenBloodRefusal> {
-        if access_stage > 5 || regular_taints > 4 || child_flags > 15 {
+        if access_stage > CHAIN_ACKNOWLEDGED
+            || regular_taints > MAX_TAINTS
+            || child_flags > ALL_CHILDREN
+        {
             return Err(RottenBloodRefusal::InvalidState);
         }
         Ok(Self {
@@ -339,7 +367,7 @@ impl RottenBloodState {
     }
 
     pub const fn access(&self) -> bool {
-        self.access_stage >= 4
+        self.access_stage >= ACCESS_GRANTED
     }
 
     pub const fn access_stage(&self) -> u8 {
@@ -367,7 +395,7 @@ impl RottenBloodState {
     }
 
     pub const fn chain_ready(&self) -> bool {
-        self.child_flags == 15
+        self.child_flags == ALL_CHILDREN
     }
 
     pub const fn holds_child(&self, boss: RottenBloodBoss) -> bool {
@@ -399,11 +427,11 @@ impl RottenBloodState {
         if level < REQUIRED_LEVEL {
             return Err(RottenBloodRefusal::LevelTooLow);
         }
-        if self.access_stage != 0 {
+        if self.access_stage != UNSTARTED {
             return Err(RottenBloodRefusal::WrongStage);
         }
         Ok(Self {
-            access_stage: 1,
+            access_stage: STARTED,
             ..self
         })
     }
@@ -414,7 +442,7 @@ impl RottenBloodState {
         if self.access() {
             return Err(RottenBloodRefusal::AlreadyHasAccess);
         }
-        if tears_held == 0 {
+        if tears_held < u32::from(TEARS_REQUIRED) {
             return Err(RottenBloodRefusal::MissingBloodyTear);
         }
         Ok(AccessChange {
@@ -422,7 +450,7 @@ impl RottenBloodState {
                 access_stage: self.access_stage + 1,
                 ..self
             },
-            tears_consumed: u32::from(self.access_stage != 1),
+            tears_consumed: u32::from(self.access_stage != STARTED) * u32::from(TEARS_REQUIRED),
             gold_consumed: 0,
         })
     }
@@ -430,7 +458,7 @@ impl RottenBloodState {
     /// Crystal bloodshade_sacrifice.lua:69-89. Resource consumption is performed
     /// by the existing wallet/item owner in the same transaction as this change.
     pub fn purchase_access(self, available_gold: u64) -> Result<AccessChange, RottenBloodRefusal> {
-        if self.access_stage > 2 {
+        if self.access_stage > LAST_PURCHASE_STAGE {
             return Err(RottenBloodRefusal::WrongStage);
         }
         if available_gold < ACCESS_PRICE {
@@ -438,7 +466,7 @@ impl RottenBloodState {
         }
         Ok(AccessChange {
             state: Self {
-                access_stage: 4,
+                access_stage: ACCESS_GRANTED,
                 ..self
             },
             tears_consumed: 0,
@@ -459,7 +487,7 @@ impl RottenBloodState {
             return Err(RottenBloodRefusal::AccessMissing);
         }
         let flag = boss.flag().ok_or(RottenBloodRefusal::NotChildBoss)?;
-        if party_minimum > 4 || party_minimum > self.regular_taints {
+        if party_minimum > MAX_TAINTS || party_minimum > self.regular_taints {
             return Err(RottenBloodRefusal::InvalidPartyMinimum);
         }
         if !dealt_damage {
@@ -471,7 +499,7 @@ impl RottenBloodState {
         if self.child_flags & flag != 0 {
             return Err(RottenBloodRefusal::AlreadyHoldsChild);
         }
-        if self.regular_taints == 4 {
+        if self.regular_taints == MAX_TAINTS {
             return Err(RottenBloodRefusal::TaintLimit);
         }
         Ok(Self {
@@ -509,14 +537,14 @@ impl RottenBloodState {
     /// shared owner's unsuccessful terminal outcome may choose this pair once.
     /// A player death or disconnect alone never clears a flag or taint.
     pub fn fail_final(self, removed_child_flags: u8) -> Result<Self, RottenBloodRefusal> {
-        if removed_child_flags > 15
-            || removed_child_flags.count_ones() != 2
+        if removed_child_flags > ALL_CHILDREN
+            || removed_child_flags.count_ones() != u32::from(FAILURE_LOSS)
             || self.child_flags & removed_child_flags != removed_child_flags
         {
             return Err(RottenBloodRefusal::InvalidFailureSelection);
         }
         Ok(Self {
-            regular_taints: self.regular_taints.saturating_sub(2),
+            regular_taints: self.regular_taints.saturating_sub(FAILURE_LOSS),
             child_flags: self.child_flags & !removed_child_flags,
             ..self
         })
