@@ -1,0 +1,27 @@
+{
+  "tutorial": "oteryn:creature.the_corruptor",
+  "tutorial_mints": 3,
+  "portal_roll": [
+    1,
+    200000
+  ],
+  "library_roster": [
+    "oteryn:creature.ghulosh",
+    "oteryn:creature.gorzindel",
+    "oteryn:creature.lokathmor",
+    "oteryn:creature.mazzinor",
+    "oteryn:creature.the_scourge_of_oblivion",
+    "oteryn:creature.grand_master_oberon"
+  ],
+  "outfit_grant": [
+    "oteryn:creature.magma_bubble",
+    "oteryn:outfit.fire_fighter"
+  ],
+  "quest_remains": [
+    "oteryn:creature.koshei_the_deathless",
+    "oteryn:creature.glitterscale",
+    "oteryn:creature.heoni"
+  ],
+  "berry_item": 12252,
+  "berry_count": 1
+}

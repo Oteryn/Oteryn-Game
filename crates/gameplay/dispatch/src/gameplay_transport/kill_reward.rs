@@ -13,6 +13,162 @@
 //! moves the mark to `committing` just before it sends the transaction. An append for a marked
 //! principal is parked under the mark with the mark's phase at that moment.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrimalEntry {
+    creature: String,
+    #[serde(rename = "minimum_players")]
+    _minimum_players: serde::de::IgnoredAny,
+    #[serde(rename = "maximum_players")]
+    _maximum_players: serde::de::IgnoredAny,
+    #[serde(rename = "minimum_level")]
+    _minimum_level: serde::de::IgnoredAny,
+    #[serde(rename = "time_limit_ms")]
+    _time_limit_ms: serde::de::IgnoredAny,
+    #[serde(rename = "after_kill_ms")]
+    _after_kill_ms: serde::de::IgnoredAny,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static PRIMAL_ENTRY: std::sync::LazyLock<PrimalEntry> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/primal-entry.json"
+    ))
+    .expect("invalid embedded encounters/primal-entry.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_primal_entry() {
+    assert!(!PRIMAL_ENTRY.creature.is_empty());
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeathCreatures {
+    #[serde(rename = "outburst")]
+    _outburst: serde::de::IgnoredAny,
+    #[serde(rename = "aspect_of_power")]
+    _aspect_of_power: serde::de::IgnoredAny,
+    #[serde(rename = "necromantic_focus")]
+    _necromantic_focus: serde::de::IgnoredAny,
+    soul_cage: String,
+    #[serde(rename = "vemiath")]
+    _vemiath: serde::de::IgnoredAny,
+    #[serde(rename = "chagorz")]
+    _chagorz: serde::de::IgnoredAny,
+    bakragore: String,
+    #[serde(rename = "mounted_thorn_knight")]
+    _mounted_thorn_knight: serde::de::IgnoredAny,
+    #[serde(rename = "the_shielded_thorn_knight")]
+    _the_shielded_thorn_knight: serde::de::IgnoredAny,
+    #[serde(rename = "charging_outburst")]
+    _charging_outburst: serde::de::IgnoredAny,
+    #[serde(rename = "charged_anomaly")]
+    _charged_anomaly: serde::de::IgnoredAny,
+    #[serde(rename = "disgusting_ooze")]
+    _disgusting_ooze: serde::de::IgnoredAny,
+    #[serde(rename = "bone_capsule")]
+    _bone_capsule: serde::de::IgnoredAny,
+    #[serde(rename = "possessed_tree")]
+    _possessed_tree: serde::de::IgnoredAny,
+    #[serde(rename = "minion_of_gaz_haragoth")]
+    _minion_of_gaz_haragoth: serde::de::IgnoredAny,
+    #[serde(rename = "corrupted_soul")]
+    _corrupted_soul: serde::de::IgnoredAny,
+    #[serde(rename = "transition")]
+    _transition: serde::de::IgnoredAny,
+    #[serde(rename = "vortex")]
+    _vortex: serde::de::IgnoredAny,
+    #[serde(rename = "sealed")]
+    _sealed: serde::de::IgnoredAny,
+    #[serde(rename = "opened")]
+    _opened: serde::de::IgnoredAny,
+    #[serde(rename = "action")]
+    _action: serde::de::IgnoredAny,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static DEATH_CREATURES: std::sync::LazyLock<DeathCreatures> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/source-death-creatures.json"
+    ))
+    .expect("invalid embedded encounters/source-death-creatures.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_death_creatures() {
+    assert!(!DEATH_CREATURES.bakragore.is_empty());
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CradleRoles {
+    #[serde(rename = "source")]
+    _source: serde::de::IgnoredAny,
+    #[serde(rename = "posts")]
+    _posts: serde::de::IgnoredAny,
+    #[serde(rename = "cage")]
+    _cage: serde::de::IgnoredAny,
+    roles: [(String, u32); 5],
+    #[serde(rename = "doctor")]
+    _doctor: serde::de::IgnoredAny,
+    #[serde(rename = "container_shell")]
+    _container_shell: serde::de::IgnoredAny,
+    #[serde(rename = "bars")]
+    _bars: serde::de::IgnoredAny,
+    #[serde(rename = "goo")]
+    _goo: serde::de::IgnoredAny,
+    #[serde(rename = "container")]
+    _container: serde::de::IgnoredAny,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static CRADLE: std::sync::LazyLock<CradleRoles> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/cradle.json"
+    ))
+    .expect("invalid embedded encounters/cradle.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_cradle() {
+    assert!(!CRADLE.roles[0].0.is_empty());
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeathRewards {
+    tutorial: String,
+    tutorial_mints: usize,
+    portal_roll: [u32; 2],
+    library_roster: Vec<String>,
+    outfit_grant: [String; 2],
+    quest_remains: Vec<String>,
+    berry_item: u32,
+    berry_count: u32,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static REWARDS: std::sync::LazyLock<DeathRewards> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/loot/death-rewards.json"
+    ))
+    .expect("invalid embedded loot/death-rewards.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_rewards() {
+    assert!(REWARDS.berry_count > 0 && REWARDS.portal_roll[0] <= REWARDS.portal_roll[1]);
+}
+
 use crate::durability::{
     DurabilityError, character_authority::CharacterAuthorityError, item_use::ItemUseError,
 };
@@ -261,16 +417,20 @@ pub(super) struct CapturedActivityDeath {
     pub(super) protected_survivors: Option<bool>,
 }
 
+pub(super) fn cradle_boss() -> &'static str {
+    &CRADLE.roles[0].0
+}
+pub(super) fn soul_cage() -> &'static str {
+    &DEATH_CREATURES.soul_cage
+}
+
 /// Closed native progression consumers. Missing loot never admits arbitrary XP.
 pub(super) fn tracks_native_progression(creature: &str) -> bool {
     oteryn_gameplay_quests::quest::soul_war::SoulWarBoss::from_creature(creature).is_some()
         || oteryn_gameplay_quests::quest::rotten_blood::RottenBloodBoss::from_creature_key(creature)
             .is_some()
-        || matches!(
-            creature,
-            "oteryn:creature.the_primal_menace"
-                | oteryn_gameplay_quests::quest::source_deaths::ARBAZILOTH_ENRAGED
-        )
+        || creature == PRIMAL_ENTRY.creature
+        || creature == oteryn_gameplay_quests::quest::source_deaths::ARBAZILOTH_ENRAGED
 }
 
 impl PendingKillSettlement {
@@ -997,7 +1157,7 @@ impl KillSettlementQueue {
             .filter(|entry| matches(entry))
         {
             if !entry.source_death_pending
-                || entry.creature != "oteryn:creature.bakragore"
+                || entry.creature != DEATH_CREATURES.bakragore
                 || entry
                     .source_callback_loot
                     .as_ref()
@@ -1941,7 +2101,8 @@ impl KillSettlementQueue {
                     .checked_add(entry.callback_loot.len() + entry.corpse_bonus_mint_count())
                     .and_then(|mints| {
                         mints.checked_add(
-                            usize::from(entry.creature == "oteryn:creature.the_corruptor") * 3,
+                            usize::from(entry.creature == REWARDS.tutorial)
+                                * REWARDS.tutorial_mints,
                         )
                     })
             })
@@ -2783,8 +2944,15 @@ fn record_quest_encounter_kill(
             observed_at.map_or(now_ms.saturating_mul(1000), |at| at.get()),
         )
     });
-    let portal_draw =
-        || super::echo_warden::draw(runtime, facts.occurrence, "ECHO_WARDEN_PORTAL", 1, 200_000);
+    let portal_draw = || {
+        super::echo_warden::draw(
+            runtime,
+            facts.occurrence,
+            "ECHO_WARDEN_PORTAL",
+            REWARDS.portal_roll[0],
+            REWARDS.portal_roll[1],
+        )
+    };
     #[cfg(any(test, feature = "qualification-clock"))]
     let forced = sink.queue.state().qualification_echo_portal == QualificationEchoPortal::Armed;
     #[cfg(not(any(test, feature = "qualification-clock")))]
@@ -3307,7 +3475,7 @@ fn record_quest_encounter_kill(
         let Some(frozen) =
             sink.queue
                 .freeze_boss_death(runtime, target, &damage_shares, reward, |member| {
-                    creature != "oteryn:creature.the_monster"
+                    creature != cradle_boss()
                         || sink.prey.is_none_or(|states| {
                             states
                                 .encounter_phases
@@ -3520,15 +3688,7 @@ fn accept_encounter_kill(
         );
         super::quest_kill_objectives::capture(runtime, queue, states, &mut entry);
     }
-    if matches!(
-        entry.creature.as_str(),
-        "oteryn:creature.ghulosh"
-            | "oteryn:creature.gorzindel"
-            | "oteryn:creature.lokathmor"
-            | "oteryn:creature.mazzinor"
-            | "oteryn:creature.the_scourge_of_oblivion"
-            | "oteryn:creature.grand_master_oberon"
-    ) {
+    if REWARDS.library_roster.contains(&entry.creature) {
         let roster = states.and_then(|states| {
             states
                 .encounter_phases
@@ -3546,7 +3706,7 @@ fn accept_encounter_kill(
         }
     }
     super::quest_death_loot::capture(&mut entry);
-    if entry.creature == "oteryn:creature.the_corruptor" {
+    if entry.creature == REWARDS.tutorial {
         entry.tutorial_loot = queue.freeze_tutorial_loot(runtime, entry.target);
     }
     if let Some(states) = states {
@@ -4677,11 +4837,7 @@ struct DeathOutfit {
 }
 
 fn death_outfit_key(creature: &str) -> Option<&'static str> {
-    match creature {
-        // Crystal 201189f and Canary 47dfd51, creaturescripts_magma_bubble_death.lua:12-20.
-        "oteryn:creature.magma_bubble" => Some("oteryn:outfit.fire_fighter"),
-        _ => None,
-    }
+    (creature == REWARDS.outfit_grant[0]).then_some(REWARDS.outfit_grant[1].as_str())
 }
 
 fn capture_present_damagers(
@@ -5494,17 +5650,16 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         };
         let bestiary = CreatureDeathBestiaryInput {
             race: row.race.clone(),
-            corpse_source: if matches!(
-                entry.creature.as_str(),
-                "oteryn:creature.koshei_the_deathless"
-                    | oteryn_gameplay_quests::quest::make_believe::CULT_INITIATE
-                    | oteryn_gameplay_quests::quest::make_believe::MOONSILVER_CUSTODIAN
-                    | "oteryn:creature.glitterscale"
-                    | "oteryn:creature.heoni"
-            ) || (row.race.is_none()
-                && oteryn_gameplay_quests::quest::reward_callbacks::reads_corpse_of(
-                    &entry.creature,
-                )) {
+            corpse_source: if REWARDS.quest_remains.contains(&entry.creature)
+                || matches!(
+                    entry.creature.as_str(),
+                    oteryn_gameplay_quests::quest::make_believe::CULT_INITIATE
+                        | oteryn_gameplay_quests::quest::make_believe::MOONSILVER_CUSTODIAN
+                )
+                || (row.race.is_none()
+                    && oteryn_gameplay_quests::quest::reward_callbacks::reads_corpse_of(
+                        &entry.creature,
+                    )) {
                 // Quest USE qualifies these remains through their original Creature identity.
                 admission.active_generation.and_then(|generation| {
                     generation
@@ -5611,12 +5766,14 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                         .vintage_berry_season(admission.world_id, admission.reset_epoch)
                         .await
                         .unwrap_or(false)
-                    && let Some(item) = admission.reward_table().admitted_source_item(12252)
+                    && let Some(item) = admission
+                        .reward_table()
+                        .admitted_source_item(REWARDS.berry_item)
                 {
                     loot_table.entries.push(crate::combat::LootTableEntry {
                         item: item.clone(),
-                        min_count: 1,
-                        max_count: 1,
+                        min_count: REWARDS.berry_count,
+                        max_count: REWARDS.berry_count,
                         probability_ppm: Some(vintage::BERRY_DROP_PPM),
                         details: Default::default(),
                     });
