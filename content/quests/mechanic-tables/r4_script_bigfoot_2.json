@@ -1,0 +1,677 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-1-tone-1",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-1-tone-1"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-1-tone-2",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-1-tone-2"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-1-tone-3",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-1-tone-3"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-1-tone-4",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-1-tone-4"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-1-tone-5",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-1-tone-5"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-1-tone-6",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-1-tone-6"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-2-tone-1",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-2-tone-1"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-2-tone-2",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-2-tone-2"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-2-tone-3",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-2-tone-3"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-2-tone-4",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-2-tone-4"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-2-tone-5",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-2-tone-5"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-2-tone-6",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-2-tone-6"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-3-tone-1",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-3-tone-1"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-3-tone-2",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-3-tone-2"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-3-tone-3",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-3-tone-3"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-3-tone-4",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-3-tone-4"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-3-tone-5",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-3-tone-5"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-3-tone-6",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-3-tone-6"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-4-tone-1",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-4-tone-1"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-4-tone-2",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-4-tone-2"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-4-tone-3",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-4-tone-3"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-4-tone-4",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-4-tone-4"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-4-tone-5",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-4-tone-5"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-4-tone-6",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-4-tone-6"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    }
+  ]
+}
