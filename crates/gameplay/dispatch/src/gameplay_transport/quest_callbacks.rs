@@ -56,6 +56,7 @@ mod personal_trial;
 mod phase;
 pub(super) mod phosphorus;
 mod phosphorus_selection;
+mod plain_uses;
 pub(super) mod puzzle;
 mod pythius_portal;
 mod rafzane_elevator;
@@ -2871,8 +2872,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .unwrap_or(callback)
         } else {
+            let at = Position {
+                x: resolved.pos.x,
+                y: resolved.pos.y,
+                floor: resolved.pos.floor,
+            };
             if selected.is_empty() {
-                return None;
+                if selected_tool.is_some() {
+                    return None;
+                }
+                let object = (at, resolved.placement_key);
+                return self.start_unowned_use(actor, &command, map, object).await;
             }
             let database_now = if selected.iter().any(|callback| callback.key == ORCHID) {
                 let Ok(now) = self.root.quest_clock_seconds().await else {
@@ -2901,13 +2911,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Some(UseOutcome::rejected());
             };
-            let Some(callback) = unique_eligible_at(
+            let eligible = unique_eligible_at(
                 selected.iter().copied(),
                 &tracks,
                 Some(actor_at.position()),
                 database_now,
-            ) else {
-                return Some(UseOutcome::rejected());
+            );
+            drop(sessions);
+            let Some(callback) = eligible else {
+                if selected_tool.is_some() {
+                    return Some(UseOutcome::rejected());
+                }
+                return Some(self.start_missed_use(actor, &command, at, &selected).await);
             };
             callback
         };
@@ -3638,7 +3653,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.step_demon_helmet_plates(actor, session, origin, entered)
             .await;
         let entered = self.step_gathering(actor, session, origin, entered).await;
-        self.step_scripts(actor, session, origin, entered).await
+        let entered = self.step_scripts(actor, session, origin, entered).await;
+        self.step_staggers(actor, session, origin, entered).await
     }
 
     #[allow(
