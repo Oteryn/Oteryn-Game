@@ -5,6 +5,7 @@ use crate::durability::npc_marriage::{
     self, MarriageAction, MarriageOutcome, MarriageReceipt, MarriageRequest,
 };
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::quests::TEXT as LINES;
 
 #[derive(Clone, Copy)]
 enum Prompt {
@@ -69,22 +70,13 @@ pub(super) fn prepare(
         admission.holder.fact().registration_revision(),
     );
     let prompt = if text.eq_ignore_ascii_case("marry") {
-        Some((
-            Prompt::Marry,
-            "Do you wish to marry? You will each need a wedding ring and a wedding outfit box.",
-        ))
+        Some((Prompt::Marry, LINES.marriage_marry))
     } else if text.eq_ignore_ascii_case("celebration") {
-        Some((
-            Prompt::Celebrate,
-            "Are you ready for your marriage celebration?",
-        ))
+        Some((Prompt::Celebrate, LINES.marriage_celebration))
     } else if text.eq_ignore_ascii_case("remove") || text.eq_ignore_ascii_case("remove proposal") {
-        Some((
-            Prompt::Cancel,
-            "Do you wish to remove your pending proposal and recover its wedding items?",
-        ))
+        Some((Prompt::Cancel, LINES.marriage_remove))
     } else if text.eq_ignore_ascii_case("divorce") {
-        Some((Prompt::Divorce, "Are you sure you wish to divorce?"))
+        Some((Prompt::Divorce, LINES.marriage_divorce))
     } else {
         None
     };
@@ -109,24 +101,20 @@ pub(super) fn prepare(
             || now < pending.opened
             || now - pending.opened >= 30_000_000
         {
-            return Some(Step::Reply("The marriage offer has expired.".into()));
+            return Some(Step::Reply(LINES.marriage_expired.into()));
         }
         let action = match pending.prompt {
             Prompt::Marry if text.eq_ignore_ascii_case("yes") => {
                 pending.prompt = Prompt::Name;
                 pending.opened = now;
                 state.marriage = Some(pending);
-                return Some(Step::Reply(
-                    "Who do you wish to marry? Tell me the character's name.".into(),
-                ));
+                return Some(Step::Reply(LINES.marriage_name.into()));
             }
             Prompt::Celebrate if text.eq_ignore_ascii_case("yes") => {
                 pending.prompt = Prompt::Begin;
                 pending.opened = now;
                 state.marriage = Some(pending);
-                return Some(Step::Reply(
-                    "Say begin when you are ready for the ceremony.".into(),
-                ));
+                return Some(Step::Reply(LINES.marriage_begin.into()));
             }
             Prompt::Name => Some(MarriageAction::Marry(text.into())),
             Prompt::Begin if text.eq_ignore_ascii_case("begin") => Some(MarriageAction::Celebrate),
@@ -140,9 +128,7 @@ pub(super) fn prepare(
     }
     // Only an active marriage conversation owns unrelated replies. Without one,
     // Lynda's independently admitted quest and addon handlers must see the input.
-    had_pending.then(|| {
-        Step::Reply("Ask me about marry, celebration, remove proposal, or divorce.".into())
-    })
+    had_pending.then(|| Step::Reply(LINES.marriage_help.into()))
 }
 
 fn completed(intent: &NpcTalkIntent, receipt: &MarriageReceipt) -> NpcTalkOutcome {

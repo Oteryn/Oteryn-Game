@@ -5,6 +5,7 @@ use super::*;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintRequest};
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::events::TEXT as LINES;
 
 pub(super) fn prepare(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
@@ -49,15 +50,15 @@ pub(super) async fn apply(
     } else if keyword("lemon") {
         Some((2, 28486))
     } else {
-        return NpcConversations::bank_reply(&intent, "Say help, reward, one or cupcake.".into());
+        return NpcConversations::bank_reply(&intent, LINES.cake_brutus_help.into());
     };
     let Some((category, id)) = selected else {
         let reply = if keyword("help") {
-            "Step on the cake base on the isle between visits to all five extraction machines: Thais, Carlin, Darashia, Liberty Bay and Edron."
+            LINES.cake_brutus_machines
         } else if keyword("cupcake") {
-            "You can have a blueberry cupcake, a strawberry cupcake or a lemon cupcake."
+            LINES.cake_brutus_cupcakes
         } else {
-            "Choose a cake cabinet, cake backpack or cake tapestry. I will also give you a cupcake."
+            LINES.cake_brutus_furniture
         };
         return NpcConversations::bank_reply(&intent, reply.into());
     };
@@ -179,9 +180,9 @@ pub(super) async fn apply(
             let mut reply = NpcConversations::bank_reply(
                 &intent,
                 if category == 1 {
-                    "Here it is. Handle it with care."
+                    LINES.cake_brutus_item
                 } else {
-                    "Here it is. Enjoy your meal!"
+                    LINES.cake_brutus_meal
                 }
                 .into(),
             );
@@ -193,11 +194,7 @@ pub(super) async fn apply(
             reply.unknown = true;
             reply
         }
-        Err(_) => NpcConversations::bank_reply(
-            &intent,
-            "You have not earned this reward, already claimed it this year, or cannot carry it."
-                .into(),
-        ),
+        Err(_) => NpcConversations::bank_reply(&intent, LINES.cake_brutus_refused.into()),
     }
 }
 fn hex(bytes: [u8; 32]) -> String {

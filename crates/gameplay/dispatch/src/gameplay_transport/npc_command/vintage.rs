@@ -7,6 +7,7 @@ use crate::durability::world_event::vintage::{
     Action, EMILIE, EMILIE_CELL, GRUFFY, GRUFFY_CELL, Handover, Source,
 };
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::quests::TEXT as LINES;
 
 #[derive(Clone, Copy)]
 pub(super) enum Order {
@@ -56,23 +57,19 @@ pub(super) fn prepare(
 
 fn status(state: crate::durability::world_event::production::Production) -> String {
     let instruction = match state.batch.phase {
-        Phase::Filling => "Use a mould to deposit one carried bunch.",
-        Phase::Treading => "Walk over the pressed berries to tread the vat.",
-        Phase::Interrupted(Supply::Sugar) => "Ask Gruffy to ‘add sugar’ from the cellar supply.",
-        Phase::Interrupted(Supply::Water) => "Ask Gruffy to ‘add water’ from the cellar supply.",
-        Phase::Interrupted(Supply::Pests) => "Clear the pests from the vat.",
-        Phase::Ready => "The load is ready. Say ‘ship vintage’.",
+        Phase::Filling => LINES.vintage_filling,
+        Phase::Treading => LINES.vintage_treading,
+        Phase::Interrupted(Supply::Sugar) => LINES.vintage_sugar,
+        Phase::Interrupted(Supply::Water) => LINES.vintage_water,
+        Phase::Interrupted(Supply::Pests) => LINES.vintage_pests,
+        Phase::Ready => LINES.vintage_ready,
     };
     if state.success_at.is_some() {
-        return format!(
-            "{} loads shipped. The world’s potions have improved. Participants can say ‘claim vintage’.",
-            state.shipped
-        );
+        return LINES.vintage_success.render([&state.shipped]);
     }
-    format!(
-        "{} loads shipped. {} berries in the vat. {instruction} Step one tile south of me to return to Thais.",
-        state.shipped, state.batch.berries
-    )
+    LINES
+        .vintage_progress
+        .render([&state.shipped, &state.batch.berries, &instruction])
 }
 
 pub(super) async fn apply(
@@ -92,7 +89,7 @@ pub(super) async fn apply(
     let Order::Work(action) = order else {
         return match world_status().await {
             Ok(Some(state)) => reply(status(state)),
-            Ok(None) => reply("Vintage production is closed.".into()),
+            Ok(None) => reply(LINES.vintage_closed.into()),
             Err(_) => rejected(),
         };
     };
@@ -185,19 +182,26 @@ pub(super) async fn apply(
         Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
             admission.refresh_quest_session(command.game_session_id, false).await;
             let line = match action {
-                Action::Join => "You’re enrolled. Step one tile east of me for the cellar. Ask Gruffy for ‘status’.".into(),
-                Action::Claim => "Your contribution to the vintage has been recorded.".into(),
-                _ => world_status().await.ok().flatten().map_or_else(|| "Vintage order accepted.".into(), status),
+                Action::Join => LINES.vintage_joined.into(),
+                Action::Claim => LINES.vintage_claimed.into(),
+                _ => world_status()
+                    .await
+                    .ok()
+                    .flatten()
+                    .map_or_else(|| LINES.vintage_accepted.into(), status),
             };
             let mut outcome = reply(line);
             outcome.inventory_changed = action.consumes_item();
             outcome
         }
-        Ok(QuestTransitionOutcome::Refused(_)) => reply(match action {
-            Action::Join => "Accept a cellar assignment first and bring three bunches of winterberries during the Vintage.",
-            Action::Claim => "You can claim credit after a load you helped produce has shipped.",
-            _ => "That order cannot be filled. Check the vat status, your supplies, and your daily berry allowance.",
-        }.into()),
+        Ok(QuestTransitionOutcome::Refused(_)) => reply(
+            match action {
+                Action::Join => LINES.vintage_join_denied,
+                Action::Claim => LINES.vintage_claim_denied,
+                _ => LINES.vintage_refused,
+            }
+            .into(),
+        ),
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(_)) => {
             let mut outcome = rejected();
             outcome.unknown = true;

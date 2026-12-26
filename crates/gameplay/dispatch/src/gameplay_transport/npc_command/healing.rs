@@ -2,6 +2,7 @@
 use super::*;
 use crate::content::npc_catalogue::healing::{HealingProfile, profile};
 use crate::domain::condition::{ConditionType, DotElement, StatusKind};
+use crate::gameplay_transport::npc_command::dialogue::travel_and_hirelings::TEXT as LINES;
 
 pub(super) fn apply(
     admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
@@ -44,7 +45,7 @@ pub(super) fn apply(
     {
         return Some(NpcConversations::bank_reply(
             intent,
-            "I have already attended to you.".into(),
+            LINES.healing_attended.into(),
         ));
     }
     let mut states = admission.states.spell_states.try_lock().ok()?;
@@ -100,14 +101,14 @@ pub(super) fn apply(
                 ConditionType::DamageOverTime(DotElement::Dazzled),
                 ConditionType::Paralysis,
             ]);
-            line = "May the Three-Fold Path restore your strength.";
+            line = LINES.healing_path;
         } else {
-            line = "You aren't looking really bad. I can only help in cases of real emergencies.";
+            line = LINES.healing_path_healthy;
         }
     } else if greeting {
         target = vitals.health.max(65);
         cures.extend([fire, poison]);
-        line = "Let me heal your wounds.";
+        line = LINES.healing_wounds;
     } else if (profile != HealingProfile::PoisonGuard && has(fire))
         || has(poison)
         || (profile == HealingProfile::Standard && has(energy))
@@ -124,11 +125,11 @@ pub(super) fn apply(
             target = vitals.health.max(65);
         }
         line = if kind == fire {
-            "You are burning. Let me quench those flames."
+            LINES.healing_burning
         } else if kind == poison {
-            "You are poisoned. I will help you."
+            LINES.healing_poisoned
         } else {
-            "You are electrified, my child. Let me help you to stop trembling."
+            LINES.healing_electrified
         };
     } else {
         let threshold = match profile {
@@ -138,9 +139,9 @@ pub(super) fn apply(
         };
         if vitals.health < threshold && vitals.health < vitals.max_health {
             target = threshold;
-            line = "You are hurt. I will heal your wounds.";
+            line = LINES.healing_hurt;
         } else {
-            line = "You aren't looking that bad. I can only help in cases of real emergencies.";
+            line = LINES.healing_healthy;
         }
     }
     let amount = u64::from(target.min(vitals.max_health).saturating_sub(vitals.health));

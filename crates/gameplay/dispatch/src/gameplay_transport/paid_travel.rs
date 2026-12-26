@@ -3,6 +3,7 @@ use super::*;
 use crate::content::npc_catalogue::travel::TravelRoute;
 use crate::durability::item_fee_burn::{FeeBurnCause, FeeBurnRequest, FeeChangeFacts};
 use crate::durability::npc_travel::{PaidTravelRequest, TravelRefusal};
+use crate::gameplay_transport::npc_command::dialogue::services::TEXT as LINES;
 use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::npc_service::{NpcConversation, NpcConversationState};
 use oteryn_simulation_determinism::SemanticTimeMicros;
@@ -42,47 +43,31 @@ fn open_conversation(npc: EntityRef) -> NpcConversation {
 
 fn departure_line(route: &TravelRoute) -> &'static str {
     if route.is_transfer_platform() {
-        "Log out on the departure platform when you are ready for your world transfer."
+        LINES.paid_travel_platform
     } else if matches!(
         route.service.as_str(),
         "oteryn:service.travel.harlow" | "oteryn:service.travel.harlow_vengoth"
     ) {
-        "Okay. Enjoy."
+        LINES.paid_travel_harlow
     } else {
-        "Set the sails!"
+        LINES.paid_travel_sails
     }
 }
 
 fn refusal(intent: &NpcTalkIntent, cause: TravelRefusal) -> npc_command::NpcTalkOutcome {
     let line = match cause {
-        TravelRefusal::HoneymoonIneligible => "Sorry, not possible.",
-        TravelRefusal::SinbeardCheese => {
-            "Scarab cheese? You smell like dragon breath! Get off my boat at once!"
-        }
-        TravelRefusal::UnavailableRoute => "I'm sorry but I don't sail there.",
-        TravelRefusal::PremiumRequired => {
-            "I'm sorry, but you need a premium account in order to travel."
-        }
-        TravelRefusal::ScarabCheese { carpet: true } => {
-            "Ugh... What is that stench? Cough! Cough! Not scarab cheese! Get out of here!"
-        }
-        TravelRefusal::ScarabCheese { carpet: false } => {
-            "That cheese of yours stinks! Please leave!"
-        }
-        TravelRefusal::CombatBlocked => {
-            "First get rid of those blood stains! You are not going to ruin my vehicle!"
-        }
-        TravelRefusal::Exhausted => {
-            "Sorry, but you need to wait three seconds before travel again."
-        }
-        TravelRefusal::ArrivalPending => "You cannot travel while another arrival is pending.",
-        TravelRefusal::StaleQuote => {
-            "The offer has expired. Please ask for your destination again."
-        }
-        TravelRefusal::TransferRestricted => {
-            "Before you transfer, you must clear any red or black skull, give up guild leadership and close your Tibia Coin market offers."
-        }
-        TravelRefusal::InsufficientFunds => "You don't have enough money.",
+        TravelRefusal::HoneymoonIneligible => LINES.paid_travel_honeymoon,
+        TravelRefusal::SinbeardCheese => LINES.paid_travel_sinbeard,
+        TravelRefusal::UnavailableRoute => LINES.paid_travel_unavailable,
+        TravelRefusal::PremiumRequired => LINES.paid_travel_premium,
+        TravelRefusal::ScarabCheese { carpet: true } => LINES.paid_travel_cheese,
+        TravelRefusal::ScarabCheese { carpet: false } => LINES.paid_travel_stench,
+        TravelRefusal::CombatBlocked => LINES.paid_travel_blood,
+        TravelRefusal::Exhausted => LINES.paid_travel_wait,
+        TravelRefusal::ArrivalPending => LINES.paid_travel_arrival,
+        TravelRefusal::StaleQuote => LINES.paid_travel_expired,
+        TravelRefusal::TransferRestricted => LINES.paid_travel_transfer,
+        TravelRefusal::InsufficientFunds => LINES.paid_travel_funds,
     };
     npc_command::NpcConversations::bank_reply(intent, line.into())
 }
@@ -279,7 +264,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return npc_command::NpcConversations::reply_with_state(
                     intent,
-                    "Oh well.".into(),
+                    LINES.paid_travel_decline_transfer.into(),
                     NpcConversationState::Open,
                 );
             }
@@ -455,18 +440,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 prompts.insert(session, prompt);
                 return npc_command::NpcConversations::reply_with_state(
                     intent,
-                    "So, it's time for the big question: DO YOU REALLY WANT TO LEAVE THIS WORLD?"
-                        .into(),
+                    LINES.paid_travel_leave_world.into(),
                     NpcConversationState::Confirming,
                 );
             }
             if prompt.introduce_passage {
                 prompt.introduce_passage = false;
                 prompt.opened = received_at.get();
-                let line = format!(
-                    "I could do that, it's not far from here. I don't run a charity organisation, though. Tell you what. Give me {} gold pieces, and me and my boat are yours for the trip. Okay?",
-                    prompt.fare
-                );
+                let line = LINES.paid_travel_charter.render([&prompt.fare]);
                 let Ok(mut prompts) = self.states.newhaven_travel.paid_prompts.lock() else {
                     return ordinary;
                 };
@@ -493,7 +474,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     prompts.insert(session, prompt);
                     return npc_command::NpcConversations::reply_with_state(
                         intent,
-                        "A tropical storm may wreck the ship. Do you still want to sail?".into(),
+                        LINES.paid_travel_storm.into(),
                         NpcConversationState::Confirming,
                     );
                 };
@@ -575,21 +556,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let harlow = route.service == "oteryn:service.travel.harlow";
             let introduce_passage = harlow && text.contains("vengoth");
             let line = if route.is_transfer_platform() {
-                "You meet all in-game requirements for a character world transfer. Have you also paid in the Store and set the character and world in your account on the Tibia website?".into()
+                LINES.paid_travel_transfer_check.into()
             } else if introduce_passage {
-                "So you are saying you're looking for someone to take you to Vengoth?".into()
+                LINES.paid_travel_vengoth.into()
             } else if harlow {
-                format!("Want me to bring you to Vengoth again for {fare} gold?")
+                LINES.paid_travel_return_fare.render([&fare])
             } else if route.accepts_sail_pass() && fare == 0 {
-                format!(
-                    "Your Sail Pass will cover the trip to {}. Do you wish to set sail?",
-                    route.display_name()
-                )
+                LINES.paid_travel_sail_pass.render([&route.display_name()])
             } else {
-                format!(
-                    "Do you seek a passage to {} for {fare} gold?",
-                    route.display_name()
-                )
+                LINES
+                    .paid_travel_passage
+                    .render([&route.display_name(), &fare])
             };
             let runtime = self.runtime.lock().await;
             if self
