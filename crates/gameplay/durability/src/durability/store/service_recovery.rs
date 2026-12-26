@@ -109,7 +109,7 @@ impl DurabilityRoot {
                                     NULL::text AS name
                              FROM game_store_service_purchases
                              WHERE purchase_id>$1 AND operation_id IS NULL
-                               AND kind IN ('PREY_WILDCARDS','XP_BOOST')
+                               AND kind<>'PREMIUM_TIME'
                              UNION ALL
                              SELECT purchase_id,NULL,false,NULL FROM game_charm_expansion_purchases
                              WHERE purchase_id>$1

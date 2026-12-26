@@ -74,6 +74,8 @@ pub struct DeliveryPlan {
     pub mint: crate::durability::character_inbox::RewardClaimInboxMintRequest,
     /// The furniture inside the minted decoration kit; `None` for every other item.
     pub furniture: Option<String>,
+    /// How many units of the offer deliver this item, furniture and count.
+    pub listed_copies: u16,
 }
 impl DeliveryPlan {
     pub(super) fn identity(&self) -> DeliveryIdentity {

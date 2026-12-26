@@ -11,10 +11,10 @@ use crate::durability::{
     DurabilityError, DurabilityRoot,
     character_authority::ReconciledCharacterAuthority,
     store::{
-        CHARACTER_SEX_CHANGE_OFFER, OpenStoreServicePurchase, OpenStoreServiceState,
-        PurchaseRequest, StorePurchaseHistoryEntry, StoreServiceDecision, StoreServiceEffect,
-        StoreServiceOffer, StoreServiceOperation, StoreServicePresence, StoreServicePublication,
-        StoreServiceWait, UnansweredStoreService,
+        CHARACTER_SEX_CHANGE_OFFER, ExperienceRedemption, OpenStoreServicePurchase,
+        OpenStoreServiceState, PurchaseRequest, StorePurchaseHistoryEntry, StoreServiceDecision,
+        StoreServiceEffect, StoreServiceOffer, StoreServiceOperation, StoreServicePresence,
+        StoreServicePublication, StoreServiceWait, UnansweredStoreService,
     },
 };
 use crate::native_admission_source::store::{
@@ -22,7 +22,11 @@ use crate::native_admission_source::store::{
     PurchaseStoreOffer, StoreClient, StoreOperation,
     service::{PRODUCT, ServiceCode, ServiceDelivery, ServiceIntent, ServiceRequest},
 };
-use std::{collections::BTreeSet, sync::Mutex, time::Duration};
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 type Authority<'a, 'b, 'c> = &'a ReconciledCharacterAuthority<'b, 'c>;
 
@@ -100,6 +104,25 @@ pub(super) fn alarm(subject: &str, reason: &'static str) {
     );
 }
 
+pub(super) const DEATH_REDEMPTION: &str = "store:death-redemption";
+pub(super) const WEEKLY_TASK_EXPANSION: &str = "store:permanent-weekly-task-expansion";
+
+/// Services whose keys Platform does not sell yet. Offer and grant have the same key.
+fn unsold(grant_key: &str) -> Option<StoreServiceEffect> {
+    let blessings = |blessing_id, count| StoreService::Blessings { blessing_id, count };
+    Some(StoreServiceEffect::Service(match grant_key {
+        DEATH_REDEMPTION => return Some(StoreServiceEffect::DeathRedemption(None)),
+        WEEKLY_TASK_EXPANSION => StoreService::WeeklyTaskExpansion,
+        "store:temple-teleport" => StoreService::TempleTeleport,
+        "store:instant-reward-access-30" => StoreService::InstantRewardAccess { count: 30 },
+        "store:main-character-change" => StoreService::MainCharacterChange,
+        "store:blessings:all-regular-1" => blessings(None, 1),
+        "store:blessings:all-regular-5" => blessings(None, 5),
+        "store:blessings:twist-of-fate-5" => blessings(Some(1), 5),
+        _ => return None,
+    }))
+}
+
 fn effect(offer_key: &str, grant_key: &str) -> Option<StoreServiceEffect> {
     if let Some(blessing) = blessing_storage_key(grant_key) {
         return Some(StoreServiceEffect::Blessing(blessing.to_owned()));
@@ -110,6 +133,9 @@ fn effect(offer_key: &str, grant_key: &str) -> Option<StoreServiceEffect> {
         wire::CHARACTER_NAME_CHANGE_OFFER => return Some(StoreServiceEffect::CharacterRename),
         CHARACTER_SEX_CHANGE_OFFER => return Some(StoreServiceEffect::CharacterSexChange),
         _ => {}
+    }
+    if let Some(effect) = unsold(grant_key).filter(|_| offer_key == grant_key) {
+        return Some(effect);
     }
     if let Some(hireling) = HIRELING_CATALOGUE.as_ref()?.hireling(offer_key) {
         return match hireling.effect.as_str() {
@@ -233,7 +259,7 @@ async fn deliver(
     presence: StoreServicePresence,
 ) -> Result<(), Unsettled> {
     let source = client.source_authority().to_owned();
-    let decision = decide(root, authority, &source, intent, presence).await?;
+    let decision = decide(root, authority, &source, intent, presence, None).await?;
     publish(
         root,
         authority,
@@ -244,18 +270,27 @@ async fn deliver(
     .await
 }
 
-/// Decide a DELIVER. Its receipt waits in the outbox.
+/// Decide a DELIVER. Its receipt waits in the outbox. `redemption` is the progression
+/// policy of the deciding session.
 pub(super) async fn decide(
     root: &DurabilityRoot,
     authority: Authority<'_, '_, '_>,
     source: &str,
     intent: &ServiceIntent,
     presence: StoreServicePresence,
+    redemption: Option<Arc<dyn ExperienceRedemption>>,
 ) -> Result<StoreServiceDecision, Unsettled> {
     let ServiceRequest::Deliver(delivery) = intent.request() else {
         return Err(Unsettled::Alarm("INTENT_KIND_UNEXPECTED"));
     };
-    let offer = resolve(intent, delivery)?;
+    let mut offer = resolve(intent, delivery)?;
+    if let Some(StoreServiceOffer {
+        effect: StoreServiceEffect::DeathRedemption(policy),
+        ..
+    }) = &mut offer
+    {
+        *policy = redemption;
+    }
     let decision = root
         .decide_store_service(authority, source, intent, offer, presence)
         .await??;
@@ -505,7 +540,9 @@ impl Worker {
             .await
         {
             Ok(StoreOperation::Service(intent)) => refund(root, authority, client, &intent).await,
-            Ok(StoreOperation::Other(_)) => Ok(()),
+            Ok(StoreOperation::Other(intent)) => {
+                super::item_refund::revoke(root, client, &intent).await
+            }
             Err(ProtocolError::Refunded) => {
                 close(root, authority, StoreServiceOperation::Refund, id).await
             }
@@ -879,6 +916,28 @@ mod tests {
         assert_eq!(effects.len(), services);
         Ok(())
     }
+
+    #[test]
+    fn every_service_that_is_not_on_sale_yet_has_its_own_effect() {
+        let mut effects = BTreeSet::new();
+        for key in UNSOLD {
+            effects.insert(format!("{:?}", effect(key, key)));
+            assert!(effect("store:another-offer", key).is_none(), "{key}");
+        }
+        assert!(!effects.contains("None"));
+        assert_eq!(effects.len(), UNSOLD.len());
+    }
+
+    const UNSOLD: [&str; 8] = [
+        "store:blessings:all-regular-1",
+        "store:blessings:all-regular-5",
+        "store:blessings:twist-of-fate-5",
+        "store:death-redemption",
+        "store:temple-teleport",
+        "store:permanent-weekly-task-expansion",
+        "store:instant-reward-access-30",
+        "store:main-character-change",
+    ];
 
     const PURCHASE: &str = "019b0000-0000-7000-8000-000000000001";
     const CHARACTER: &str = "019b0000-0000-7000-8000-000000000002";
