@@ -1,0 +1,385 @@
+{
+ "schema": 1,
+ "rows": [
+  {
+   "kind": "quest_script",
+   "key": "oteryn:quest-script/ferumbras/habitat-renew",
+   "on": {
+    "step": {
+     "positions": [
+      {
+       "x": 33629,
+       "y": 32663,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32664,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32665,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32666,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32667,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32663,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32664,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32665,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32666,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32667,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32681,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32682,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32683,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32684,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32685,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32681,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32682,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32683,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32684,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32685,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32699,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32700,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32701,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32702,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32703,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32699,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32700,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32701,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32702,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32703,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32717,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32718,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32719,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32720,
+       "floor": -12
+      },
+      {
+       "x": 33629,
+       "y": 32721,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32717,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32718,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32719,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32720,
+       "floor": -12
+      },
+      {
+       "x": 33630,
+       "y": 32721,
+       "floor": -12
+      }
+     ]
+    }
+   },
+   "require": [],
+   "then": [
+    {
+     "after_ms": 0,
+     "only_if": [
+      {
+       "check": {
+        "track": {
+         "track": "oteryn:quest-progress/fa/habitat/count",
+         "minimum": 7,
+         "maximum": 8
+        }
+       }
+      },
+      {
+       "check": {
+        "timer": {
+         "track": "oteryn:quest-progress/fa/habitat/roshamuul/since",
+         "after_s": 3600
+        }
+       }
+      },
+      {
+       "check": {
+        "timer": {
+         "track": "oteryn:quest-progress/fa/habitat/grass/since",
+         "after_s": 3600
+        }
+       }
+      },
+      {
+       "check": {
+        "timer": {
+         "track": "oteryn:quest-progress/fa/habitat/mushroom/since",
+         "after_s": 3600
+        }
+       }
+      },
+      {
+       "check": {
+        "timer": {
+         "track": "oteryn:quest-progress/fa/habitat/desert/since",
+         "after_s": 3600
+        }
+       }
+      },
+      {
+       "check": {
+        "timer": {
+         "track": "oteryn:quest-progress/fa/habitat/venom/since",
+         "after_s": 3600
+        }
+       }
+      },
+      {
+       "check": {
+        "timer": {
+         "track": "oteryn:quest-progress/fa/habitat/ice/since",
+         "after_s": 3600
+        }
+       }
+      },
+      {
+       "check": {
+        "timer": {
+         "track": "oteryn:quest-progress/fa/habitat/corrupted/since",
+         "after_s": 3600
+        }
+       }
+      },
+      {
+       "check": {
+        "timer": {
+         "track": "oteryn:quest-progress/fa/habitat/dimension/since",
+         "after_s": 3600
+        }
+       }
+      }
+     ],
+     "otherwise": "skip",
+     "do": [
+      {
+       "credit": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-habitat/renew"
+       }
+      }
+     ]
+    }
+   ],
+   "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_corrupted.lua:378-426",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_desert.lua:357-405",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_dimension.lua:393-441",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_grass.lua:425-473",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_ice.lua:440-488",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_mushroom.lua:393-441",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_roshamuul.lua:466-514",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_venom.lua:449-497"
+   ]
+  },
+  {
+   "kind": "use_start",
+   "key": "oteryn:use-start/ferumbras/flower-close",
+   "appearances": [
+    9111
+   ],
+   "starts": "oteryn:quest-callback/authored-ferumbras-flower/close",
+   "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_flower_puzzle_lever.lua:63-65"
+   ]
+  },
+  {
+   "kind": "quest_script",
+   "key": "oteryn:quest-script/ferumbras/flower-close",
+   "on": {
+    "callback": "oteryn:quest-callback/authored-ferumbras-flower/close"
+   },
+   "require": [
+    {
+     "check": {
+      "object": {
+       "position": {
+        "x": 33476,
+        "y": 32700,
+        "floor": -14
+       },
+       "appearance": 9111
+      }
+     }
+    },
+    {
+     "check": {
+      "inside": {
+       "from": {
+        "x": 33475,
+        "y": 32699,
+        "floor": -14
+       },
+       "to": {
+        "x": 33477,
+        "y": 32701,
+        "floor": -14
+       }
+      }
+     }
+    }
+   ],
+   "then": [
+    {
+     "after_ms": 0,
+     "do": [
+      {
+       "transform": {
+        "positions": [
+         {
+          "x": 33476,
+          "y": 32700,
+          "floor": -14
+         }
+        ],
+        "from": 9111,
+        "to": 9110
+       }
+      }
+     ]
+    }
+   ],
+   "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_flower_puzzle_lever.lua:63-65"
+   ]
+  }
+ ]
+}

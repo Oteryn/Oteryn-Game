@@ -1,0 +1,653 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/boss-fight-emperor-fury",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33049,
+          "y": 31089,
+          "floor": -15
+        },
+        "appearance": 11427,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission10_a_message_of_freedom_sceptre.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/creaturescripts_bosses_kill.lua"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [],
+          "monsters": [],
+          "room_min": {
+            "x": 33030,
+            "y": 31075,
+            "floor": -15
+          },
+          "room_max": {
+            "x": 33068,
+            "y": 31102,
+            "floor": -15
+          },
+          "phase": {
+            "boss_room": {
+              "exit": {
+                "x": 33072,
+                "y": 31151,
+                "floor": -15
+              },
+              "limit_ms": 86400000,
+              "after_kill_ms": 1000,
+              "cooldown_s": 0,
+              "fight": {
+                "boss_key": "oteryn:boss.fury_of_the_emperor",
+                "boss": "oteryn:creature.fury_of_the_emperor",
+                "win": [
+                  {
+                    "creature": "oteryn:creature.fury_of_the_emperor"
+                  }
+                ],
+                "rules": [
+                  {
+                    "when": {
+                      "used_at": {
+                        "positions": [
+                          {
+                            "x": 33049,
+                            "y": 31089,
+                            "floor": -15
+                          }
+                        ],
+                        "object": 11427,
+                        "item": "oteryn:item.tibia.i11362",
+                        "keep": "always"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33049,
+                              "y": 31089,
+                              "floor": -15
+                            }
+                          ],
+                          "from": 11427,
+                          "to": 10797
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.fury_of_the_emperor",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33053,
+                                "y": 31089,
+                                "floor": -15
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.fury_of_the_emperor",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33050,
+                                "y": 31086,
+                                "floor": -15
+                              },
+                              "max": {
+                                "x": 33056,
+                                "y": 31092,
+                                "floor": -15
+                              }
+                            }
+                          },
+                          "at_most": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.fury_of_the_emperor"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33049,
+                              "y": 31089,
+                              "floor": -15
+                            }
+                          ],
+                          "from": 10797,
+                          "to": 11427
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "open": true,
+              "begins": "tool"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/boss-fight-emperor-scorn",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33096,
+          "y": 31114,
+          "floor": -15
+        },
+        "appearance": 11427,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission10_a_message_of_freedom_sceptre.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/creaturescripts_bosses_kill.lua"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [],
+          "monsters": [],
+          "room_min": {
+            "x": 33080,
+            "y": 31105,
+            "floor": -15
+          },
+          "room_max": {
+            "x": 33114,
+            "y": 31133,
+            "floor": -15
+          },
+          "phase": {
+            "boss_room": {
+              "exit": {
+                "x": 33072,
+                "y": 31151,
+                "floor": -15
+              },
+              "limit_ms": 86400000,
+              "after_kill_ms": 1000,
+              "cooldown_s": 0,
+              "fight": {
+                "boss_key": "oteryn:boss.scorn_of_the_emperor",
+                "boss": "oteryn:creature.scorn_of_the_emperor",
+                "win": [
+                  {
+                    "creature": "oteryn:creature.scorn_of_the_emperor"
+                  }
+                ],
+                "rules": [
+                  {
+                    "when": {
+                      "used_at": {
+                        "positions": [
+                          {
+                            "x": 33096,
+                            "y": 31114,
+                            "floor": -15
+                          }
+                        ],
+                        "object": 11427,
+                        "item": "oteryn:item.tibia.i11362",
+                        "keep": "always"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33096,
+                              "y": 31114,
+                              "floor": -15
+                            }
+                          ],
+                          "from": 11427,
+                          "to": 10797
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.scorn_of_the_emperor",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33100,
+                                "y": 31114,
+                                "floor": -15
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.scorn_of_the_emperor",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33097,
+                                "y": 31111,
+                                "floor": -15
+                              },
+                              "max": {
+                                "x": 33103,
+                                "y": 31117,
+                                "floor": -15
+                              }
+                            }
+                          },
+                          "at_most": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.scorn_of_the_emperor"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33096,
+                              "y": 31114,
+                              "floor": -15
+                            }
+                          ],
+                          "from": 10797,
+                          "to": 11427
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "open": true,
+              "begins": "tool"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/boss-fight-emperor-spite",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33049,
+          "y": 31115,
+          "floor": -15
+        },
+        "appearance": 11427,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission10_a_message_of_freedom_sceptre.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/creaturescripts_bosses_kill.lua"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [],
+          "monsters": [],
+          "room_min": {
+            "x": 33026,
+            "y": 31104,
+            "floor": -15
+          },
+          "room_max": {
+            "x": 33068,
+            "y": 31133,
+            "floor": -15
+          },
+          "phase": {
+            "boss_room": {
+              "exit": {
+                "x": 33072,
+                "y": 31151,
+                "floor": -15
+              },
+              "limit_ms": 86400000,
+              "after_kill_ms": 1000,
+              "cooldown_s": 0,
+              "fight": {
+                "boss_key": "oteryn:boss.spite_of_the_emperor",
+                "boss": "oteryn:creature.spite_of_the_emperor",
+                "win": [
+                  {
+                    "creature": "oteryn:creature.spite_of_the_emperor"
+                  }
+                ],
+                "rules": [
+                  {
+                    "when": {
+                      "used_at": {
+                        "positions": [
+                          {
+                            "x": 33049,
+                            "y": 31115,
+                            "floor": -15
+                          }
+                        ],
+                        "object": 11427,
+                        "item": "oteryn:item.tibia.i11362",
+                        "keep": "always"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33049,
+                              "y": 31115,
+                              "floor": -15
+                            }
+                          ],
+                          "from": 11427,
+                          "to": 10797
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.spite_of_the_emperor",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33053,
+                                "y": 31115,
+                                "floor": -15
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.spite_of_the_emperor",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33050,
+                                "y": 31112,
+                                "floor": -15
+                              },
+                              "max": {
+                                "x": 33056,
+                                "y": 31118,
+                                "floor": -15
+                              }
+                            }
+                          },
+                          "at_most": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.spite_of_the_emperor"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33049,
+                              "y": 31115,
+                              "floor": -15
+                            }
+                          ],
+                          "from": 10797,
+                          "to": 11427
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "open": true,
+              "begins": "tool"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/boss-fight-emperor-wrath",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33095,
+          "y": 31091,
+          "floor": -15
+        },
+        "appearance": 11427,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission10_a_message_of_freedom_sceptre.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/creaturescripts_bosses_kill.lua"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [],
+          "monsters": [],
+          "room_min": {
+            "x": 33080,
+            "y": 31074,
+            "floor": -15
+          },
+          "room_max": {
+            "x": 33114,
+            "y": 31103,
+            "floor": -15
+          },
+          "phase": {
+            "boss_room": {
+              "exit": {
+                "x": 33072,
+                "y": 31151,
+                "floor": -15
+              },
+              "limit_ms": 86400000,
+              "after_kill_ms": 1000,
+              "cooldown_s": 0,
+              "fight": {
+                "boss_key": "oteryn:boss.wrath_of_the_emperor",
+                "boss": "oteryn:creature.wrath_of_the_emperor",
+                "win": [
+                  {
+                    "creature": "oteryn:creature.wrath_of_the_emperor"
+                  }
+                ],
+                "rules": [
+                  {
+                    "when": {
+                      "used_at": {
+                        "positions": [
+                          {
+                            "x": 33095,
+                            "y": 31091,
+                            "floor": -15
+                          }
+                        ],
+                        "object": 11427,
+                        "item": "oteryn:item.tibia.i11362",
+                        "keep": "always"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33095,
+                              "y": 31091,
+                              "floor": -15
+                            }
+                          ],
+                          "from": 11427,
+                          "to": 10797
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.wrath_of_the_emperor",
+                          "at": {
+                            "spots": [
+                              {
+                                "x": 33099,
+                                "y": 31091,
+                                "floor": -15
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.wrath_of_the_emperor",
+                          "at": {
+                            "area": {
+                              "min": {
+                                "x": 33096,
+                                "y": 31088,
+                                "floor": -15
+                              },
+                              "max": {
+                                "x": 33102,
+                                "y": 31094,
+                                "floor": -15
+                              }
+                            }
+                          },
+                          "at_most": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.wrath_of_the_emperor"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "swap": {
+                          "at": [
+                            {
+                              "x": 33095,
+                              "y": 31091,
+                              "floor": -15
+                            }
+                          ],
+                          "from": 10797,
+                          "to": 11427
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "open": true,
+              "begins": "tool"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

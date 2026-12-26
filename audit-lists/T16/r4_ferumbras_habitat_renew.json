@@ -1,0 +1,39 @@
+{
+ "schema": 1,
+ "callbacks": [
+  {
+   "key": "oteryn:quest-callback/authored-ferumbras-habitat/renew",
+   "quest": "oteryn:quest.ferumbras_ascension_quest",
+   "trigger": "step_in",
+   "selector": {
+    "position": {
+     "x": 33635,
+     "y": 32650,
+     "floor": -12
+    },
+    "ordinal": 0
+   },
+   "reversible": false,
+   "passages": [],
+   "teleport": null,
+   "storage": [
+    {
+     "track": "oteryn:quest-progress/fa/habitat/count",
+     "minimum": 7,
+     "maximum": 8,
+     "set": 0
+    }
+   ],
+   "offerings": [],
+   "return_on_failure": false,
+   "track_initials": {
+    "oteryn:quest-progress/fa/habitat/count": 0
+   },
+   "sources": [
+    "oteryn-authored:ferumbras-ascension/habitat/renew",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_corrupted.lua:378-426",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_corrupted.lua:411-420"
+   ]
+  }
+ ]
+}

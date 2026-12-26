@@ -1,0 +1,372 @@
+{
+ "note": "Additions to rows of content/quests/world-callbacks/boss-fights.json (commit 966682a240) and of the Ferumbras rows. 'add_rules' go behind the rules that are there; 'set' overwrites the named field of effects.encounter.phase.boss_room; 'replace' names the exact old and new value.",
+ "rows": {
+  "oteryn:quest-callback/boss-fight-zamulosh": {
+   "add_rules": [
+    {
+     "when": {
+      "death": {
+       "creature": "oteryn:creature.zamulosh"
+      }
+     },
+     "actions": [
+      {
+       "remove": {
+        "creature": "oteryn:creature.zamulosh3"
+       }
+      }
+     ]
+    }
+   ],
+   "source": "data-global/scripts/quests/ferumbras_ascension/creaturescripts_zamulosh.lua: the clones are summons of the boss, so they leave with him"
+  },
+  "oteryn:quest-callback/boss-fight-mazoran": {
+   "add_rules": [
+    {
+     "when": {
+      "cast": {
+       "creature": "oteryn:creature.mazoran",
+       "spell": "oteryn:ability.spell.mazoran_fire"
+      }
+     },
+     "delay_ms": 3000,
+     "actions": [
+      {
+       "turn": {
+        "at": {
+         "items": {
+          "min": {
+           "x": 33572,
+           "y": 32679,
+           "floor": -14
+          },
+          "max": {
+           "x": 33598,
+           "y": 32701,
+           "floor": -14
+          },
+          "item": 7062
+         }
+        },
+        "from": 7062,
+        "to": 21494,
+        "for_ms": [
+         5000,
+         5000
+        ]
+       }
+      },
+      {
+       "turn": {
+        "at": {
+         "items": {
+          "min": {
+           "x": 33572,
+           "y": 32679,
+           "floor": -14
+          },
+          "max": {
+           "x": 33598,
+           "y": 32701,
+           "floor": -14
+          },
+          "item": 7063
+         }
+        },
+        "from": 7063,
+        "to": 21494,
+        "for_ms": [
+         5000,
+         5000
+        ]
+       }
+      },
+      {
+       "turn": {
+        "at": {
+         "items": {
+          "min": {
+           "x": 33572,
+           "y": 32679,
+           "floor": -14
+          },
+          "max": {
+           "x": 33598,
+           "y": 32701,
+           "floor": -14
+          },
+          "item": 7064
+         }
+        },
+        "from": 7064,
+        "to": 21494,
+        "for_ms": [
+         5000,
+         5000
+        ]
+       }
+      },
+      {
+       "turn": {
+        "at": {
+         "items": {
+          "min": {
+           "x": 33572,
+           "y": 32679,
+           "floor": -14
+          },
+          "max": {
+           "x": 33598,
+           "y": 32701,
+           "floor": -14
+          },
+          "item": 7065
+         }
+        },
+        "from": 7065,
+        "to": 21494,
+        "for_ms": [
+         5000,
+         5000
+        ]
+       }
+      },
+      {
+       "turn": {
+        "at": {
+         "items": {
+          "min": {
+           "x": 33572,
+           "y": 32679,
+           "floor": -14
+          },
+          "max": {
+           "x": 33598,
+           "y": 32701,
+           "floor": -14
+          },
+          "item": 7066
+         }
+        },
+        "from": 7066,
+        "to": 21494,
+        "for_ms": [
+         5000,
+         5000
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "source": "data-crystal/scripts/spells/monster/mazoran_fire.lua; the damage is the step_hazard of r4_ferumbras_mazoran.json"
+  },
+  "oteryn:quest-callback/boss-fight-ragiaz": {
+   "set": {
+    "annexes": [
+     [
+      {
+       "x": 33484,
+       "y": 32332,
+       "floor": -14
+      },
+      {
+       "x": 33488,
+       "y": 32334,
+       "floor": -14
+      }
+     ]
+    ]
+   },
+   "set_fight": {
+    "joins": [
+     "oteryn:creature.bone_capsule"
+    ]
+   },
+   "add_rules": [
+    {
+     "when": "start",
+     "actions": [
+      {
+       "spawn": {
+        "creature": "oteryn:creature.bone_capsule",
+        "at": {
+         "spots": [
+          {
+           "x": 33485,
+           "y": 32333,
+           "floor": -14
+          }
+         ]
+        },
+        "at_most": 1
+       }
+      }
+     ]
+    },
+    {
+     "when": {
+      "cast": {
+       "creature": "oteryn:creature.ragiaz",
+       "spell": "oteryn:ability.spell.ragiaz_transform"
+      }
+     },
+     "only_if": [
+      {
+       "within": {
+        "creature": "oteryn:creature.ragiaz",
+        "min": {
+         "x": 33472,
+         "y": 32323,
+         "floor": -13
+        },
+        "max": {
+         "x": 33493,
+         "y": 32347,
+         "floor": -13
+        }
+       }
+      }
+     ],
+     "actions": [
+      {
+       "effect": {
+        "at": "here",
+        "effect": 172
+       }
+      },
+      {
+       "say": {
+        "creature": "oteryn:creature.ragiaz",
+        "text": "Ragiaz encase himself in bones to regenerate."
+       }
+      },
+      {
+       "relocate": {
+        "creature": "oteryn:creature.ragiaz",
+        "to": {
+         "x": 33487,
+         "y": 32333,
+         "floor": -14
+        }
+       }
+      },
+      {
+       "heal": {
+        "creature": "oteryn:creature.ragiaz",
+        "amount": [
+         1000,
+         1000
+        ]
+       }
+      },
+      {
+       "bring": {
+        "creature": "oteryn:creature.bone_capsule",
+        "within": [
+         {
+          "x": 33484,
+          "y": 32332,
+          "floor": -14
+         },
+         {
+          "x": 33488,
+          "y": 32334,
+          "floor": -14
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "source": "data-crystal/scripts/spells/monster/ragiaz_transform.lua; creaturescripts_bone_capsule.lua is GT/source_death/death_scripts.rs"
+  },
+  "oteryn:quest-callback/boss-fight-zyrtarch": {
+   "add_rules": [
+    {
+     "when": {
+      "hit": {
+       "creature": "oteryn:creature.soulcatcher",
+       "chance": 15,
+       "at_most": 49999
+      }
+     },
+     "actions": [
+      {
+       "spawn": {
+        "creature": "oteryn:creature.corrupted_soul",
+        "at": {
+         "spots": [
+          {
+           "x": 33358,
+           "y": 31187,
+           "floor": -10
+          }
+         ]
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "source": "data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua"
+  },
+  "oteryn:quest-callback/boss-fight-ravenous-hunger": {
+   "replace": [
+    {
+     "in": "the rule 'death leiden'",
+     "old": {
+      "spawn": {
+       "creature": "oteryn:creature.ravenous_hunger",
+       "at": "here"
+      }
+     },
+     "new": {
+      "spawn": {
+       "creature": "oteryn:creature.ravenous_hunger",
+       "at": {
+        "around": {
+         "tiles": 1
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  "oteryn:quest-callback/boss-fight-the-sandking": {
+   "add_rules": [
+    {
+     "when": {
+      "appears": {
+       "creatures": [
+        "oteryn:creature.sand_vortex"
+       ]
+      }
+     },
+     "actions": [
+      {
+       "reflect": {
+        "creature": "oteryn:creature.sand_vortex",
+        "percent": 100
+       }
+      }
+     ]
+    },
+    {
+     "when": "start",
+     "actions": [
+      {
+       "share": {
+        "creature": "oteryn:creature.the_sandking_fake",
+        "on": true
+       }
+      }
+     ]
+    }
+   ],
+   "source": "see the sandking scripts named in the row"
+  }
+ }
+}
