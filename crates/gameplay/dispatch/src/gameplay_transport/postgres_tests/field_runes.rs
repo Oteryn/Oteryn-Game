@@ -551,7 +551,7 @@ enum Scenario {
     PendingSoulReward,
     EntryRecovery { change_victim: bool },
     StepCommit,
-    StepContention { tile: bool },
+    StepContention(step_contention::Contention),
     LevelDuringRecovery { committed: bool },
     RetainedStep(bool),
     DestroyField,
@@ -946,7 +946,7 @@ fn field_runes_postgres_resisted_creature_contact_starts_combat() -> TestResult 
                 admin,
                 3188,
                 1,
-                21465,
+                2118,
                 true,
                 false,
                 false,
@@ -1257,7 +1257,7 @@ async fn field_scenario_inner(
         && (owner_loss
             || matches!(
                 scenario,
-                Scenario::SafeFire | Scenario::SafeFireExpiry | Scenario::Creature | Scenario::DestroyField | Scenario::ClientFire
+                Scenario::SafeFire | Scenario::SafeFireExpiry | Scenario::Creature | Scenario::ResistedCreature | Scenario::DestroyField | Scenario::ClientFire
             ));
     let player_field = !safe_fire
         && matches!(output, 2118 | 2122 | 105)
@@ -3140,6 +3140,8 @@ async fn qualify_periodic_contention(
         assert!(tick.await.is_none(), "a blocked cycle cannot publish");
     }
     blocker.rollback().await?;
+    // A pass abandoned at its deadline retires the holder; the next cadence needs it again.
+    owner.root.await_ready().await?;
     Ok(())
 }
 
@@ -3904,7 +3906,10 @@ async fn drive_player_field(
         use crate::durability::character_progression::{
             ExperienceAwardRequest, ExperienceRewardOccurrence,
         };
-        use crate::gameplay_transport::{field_removal::faults, level_up_live::leveled_character};
+        use crate::gameplay_transport::{
+            actor_spell::player_field::FIELD_RESTAGE_BUSY_LANE, field_removal::faults,
+            level_up_live::leveled_character,
+        };
 
         use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
         use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
@@ -4035,9 +4040,14 @@ async fn drive_player_field(
             }
         };
         let mut interrupted = faults::arm(faults::PLAYER, committed);
+        // The forced STEP drains its publication through the lane, which would resolve the
+        // field entry at once. The busy-lane seam keeps it parked for the refresh below.
         assert_eq!(
-            owner
-                .push_creature_now(pusher, creator_session, intent)
+            FIELD_RESTAGE_BUSY_LANE
+                .scope(
+                    (),
+                    owner.push_creature_now(pusher, creator_session, intent),
+                )
                 .await,
             CreaturePushDisposition::Moved
         );
@@ -4079,9 +4089,9 @@ async fn drive_player_field(
         assert_eq!(receipts, 1, "recovery installed one occurrence");
         return Ok(());
     }
-    if let Scenario::StepContention { tile } = scenario {
+    if let Scenario::StepContention(contention) = scenario {
         return step_contention::assert_peer_position_available(
-            owner, harness, target, session, creator_session, equipped_hit(scenario, output, 0), tile,
+            owner, harness, target, session, creator_session, equipped_hit(scenario, output, 0), contention,
         ).await;
     }
     if scenario == Scenario::StepCommit {

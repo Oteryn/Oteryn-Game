@@ -3,14 +3,29 @@ use super::*;
 use crate::domain::CharacterId;
 use std::collections::BTreeMap;
 
+macro_rules! progress_sql {
+    () => {
+        "SELECT catalogue_digest,progress::text FROM game_character_cyclopedia WHERE character_id=encode($1,'hex')::uuid"
+    };
+}
+
 pub(in crate::durability) async fn completed_areas(
     tx: &mut Type2Transaction<'_>,
     character: CharacterId,
     membership: &[(u32, u32)],
 ) -> Result<BTreeSet<u32>, DurabilityError> {
-    let row = sqlx::query("SELECT catalogue_digest,progress::text FROM game_character_cyclopedia WHERE character_id=encode($1,'hex')::uuid FOR SHARE")
+    areas_from(tx, character, membership, concat!(progress_sql!(), " FOR SHARE")).await
+}
+
+async fn areas_from(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    membership: &[(u32, u32)],
+    statement: &'static str,
+) -> Result<BTreeSet<u32>, DurabilityError> {
+    let row = sqlx::query(statement)
         .bind(character.as_bytes().as_slice())
-        .fetch_optional(&mut ***tx).await?;
+        .fetch_optional(&mut **tx).await?;
     let Some(row) = row else {
         return Ok(BTreeSet::new());
     };
@@ -43,15 +58,11 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let membership = membership.to_vec();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_type2_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if let Err(error) = observe_gameplay_fence(tx, &fence, &node).await? {
                 return Ok(Err(error));
             }
-            let areas = completed_areas(&mut tx, fence.character_id, &membership).await?;
-            tx.commit(deadline).await?;
+            let areas = areas_from(tx, fence.character_id, &membership, progress_sql!()).await?;
             Ok(Ok(areas))
         })).await?
     }

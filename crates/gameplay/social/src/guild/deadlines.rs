@@ -18,15 +18,17 @@ pub async fn run_guild_deadline_pass(
         .guild_deadline_candidates(authority, node, world)
         .await?;
     let mut pass = GuildDeadlinePass::default();
+    let mut failure = GuildPassFailure::default();
     for guild in candidates {
         match root
             .start_guild_deadline_disband(authority, node, world, guild)
-            .await?
+            .await
         {
-            GuildDeadlineOutcome::Started => pass.started.push(guild),
-            GuildDeadlineOutcome::AlreadyStarted => pass.already_started += 1,
-            GuildDeadlineOutcome::NoLongerDue => pass.no_longer_due += 1,
+            Ok(GuildDeadlineOutcome::Started) => pass.started.push(guild),
+            Ok(GuildDeadlineOutcome::AlreadyStarted) => pass.already_started += 1,
+            Ok(GuildDeadlineOutcome::NoLongerDue) => pass.no_longer_due += 1,
+            Err(error) => failure.record("deadline", guild, error)?,
         }
     }
-    Ok(pass)
+    failure.finish(pass)
 }

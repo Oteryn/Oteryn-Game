@@ -10,6 +10,8 @@ use oteryn_client_ui::team_finder_leader::{LeaderListing, TeamTarget};
 
 #[path = "leader_row_tests.rs"]
 mod leader_row_tests;
+#[path = "level_filter_tests.rs"]
+mod level_filter_tests;
 
 pub(super) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub(super) type Fixture = (

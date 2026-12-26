@@ -186,6 +186,13 @@ pub(super) async fn apply(
             NpcConversations::bank_reply(&intent, step.reply)
         }
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            error,
+        )) if error.is_holder_unavailable() => {
+            super::busy(admission, command, &intent, error, "monk_commit", |state| {
+                state.monk = None
+            })
+        }
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),
         _ => {

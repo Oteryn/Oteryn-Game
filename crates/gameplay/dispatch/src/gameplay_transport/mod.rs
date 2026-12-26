@@ -39,6 +39,7 @@ mod cake_event;
 mod capabilities;
 mod carried_recipes;
 mod cast_observer;
+pub mod channel_journal;
 mod channel_states;
 mod character_gameplay_fence;
 mod character_home_town;
@@ -70,6 +71,7 @@ mod crystal_map_traversal_tests;
 mod daily_world_variants;
 mod dawnport_departure;
 mod dawnport_trial;
+mod death_followups;
 /// DEATH-ML-LOSS-1 (CP D1433, #2193 Codex P1 4304911165) on PostgreSQL 18.6: a trained actor
 /// whose death lowers its build is rebased onto the receipt's post-loss build at respawn, so its
 /// next training save commits on the lowered durable build instead of returning `Unknown`.
@@ -124,10 +126,16 @@ mod item_spell_augments;
 mod item_transform;
 mod item_use;
 mod item_view;
+#[cfg(test)]
+mod item_writer_contract_tests;
 mod journal_logout;
 mod kill_reward;
 mod last_position;
 mod level_up_live;
+mod list_corpse;
+mod list_end;
+mod list_saver;
+mod list_training;
 mod listener;
 mod logout;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -141,6 +149,7 @@ mod mining;
 mod monk_save;
 mod monster_ai_cycle;
 mod monster_combat_states;
+mod monster_plan;
 mod monster_profile_cycle;
 #[allow(
     dead_code,
@@ -166,6 +175,7 @@ mod npc_trade_command;
 mod npc_travel;
 mod npc_voice;
 mod outburst_entry;
+mod owner_copy;
 mod paced_movement;
 pub mod party_command;
 mod party_kill_settlement;
@@ -174,8 +184,10 @@ mod party_spell_feedback;
 mod party_spell_owner;
 mod party_xp;
 mod party_xp_command;
+mod plain_object;
 mod platform_jail;
 mod player_death_items;
+mod player_limit;
 mod premium_overview;
 mod primal_callbacks;
 mod primal_entry;
@@ -259,12 +271,14 @@ mod tibiadrome;
 mod timed_item;
 mod timed_item_clock;
 mod timed_item_content;
+mod timed_item_save;
 mod timed_item_use;
 mod timed_item_wire;
 mod torch_lifecycle;
 mod tutorial_corruptor;
 mod tutorial_movement;
 mod tutorial_session;
+mod use_admission;
 mod use_receipt_recovery;
 #[cfg(test)]
 #[path = "../../tests/support/value_command_guard.rs"]
@@ -272,6 +286,7 @@ mod value_command_inventory;
 mod viola_book;
 mod vip_presence;
 mod vocation_choice;
+mod weapon_charge;
 pub mod weapon_proficiency;
 mod wire_position;
 mod world_event;
@@ -294,10 +309,13 @@ pub use connection::join_recovery::UnpublishedJoin;
 pub use connection::{GameplayIdlePolicy, IDLE_LIVENESS, quest_log};
 pub use item_move::CorpsePickupError;
 pub use last_position::LastPositionFlush;
+pub use list_saver::LIST_SAVED_AT_STOP;
 pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
+pub use player_limit::ChannelPlayerLimit;
 pub use promotion_login::PremiumSessions;
+pub use quest_callbacks::load_step_content;
 pub use raid_notices::ChannelBroadcastRefusal;
 pub use seam_rooms::SeamRooms;
 #[allow(
@@ -307,7 +325,8 @@ pub use seam_rooms::SeamRooms;
 pub use spell_presentations::PreparedPresentation as PreparedSpellPresentation;
 pub use staff::StaffReply;
 pub use store::{
-    StorePurchaseMode, drain_prey_store_recovery, prey_store_price_list_pair,
+    ReopenedStoreServices, StorePurchaseMode, StoreServiceRestoreError, drain_prey_store_recovery,
+    prey_store_price_list_pair, reopened_store_services, restore_store_services,
     run_prey_store_recovery, run_retained_store_reconciliation,
     run_store_delivery_status_reconciliation, run_store_receipt_outbox, with_store_offer,
 };
@@ -316,9 +335,7 @@ use crate::achievement_catalogue::AccountAchievementsRequest;
 use crate::content::NativeEntryMovementCells;
 use crate::domain;
 use crate::durability::DurabilityRoot;
-use crate::durability::admission_authority_guards::{
-    AdmissionGuardStore, GuardPublicationDisposition,
-};
+use crate::durability::admission_authority_guards::AdmissionGuardStore;
 use crate::durability::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority,
 };
@@ -334,7 +351,8 @@ use crate::foundation::admission_authority_publication::{
 };
 use crate::foundation::fnd04_verifier::{
     Fnd04ConsumerError, FreshDurabilityCurrentAuthorityV1, FreshDurabilityTrustContext,
-    fresh_grant_signing_key_id, recovery_source_sealed, verify_fresh_grant_durability_v1,
+    check_fresh_grant_alone_v1, fresh_grant_signing_key_id, recovery_source_sealed,
+    verify_fresh_grant_durability_v1,
 };
 use crate::foundation::fresh_admission_durability::{
     FreshAdmissionCommitAuthorizationV1, FreshAdmissionCommitRequestV1,
@@ -349,8 +367,8 @@ use crate::foundation::{
 };
 pub use command_write::{PendingCommand, ReceiptOutcome, ReceiptReadFailure};
 pub(crate) use command_write::{
-    WriteState, current_write, record_committed, record_unresolved, unresolved_write,
-    with_command_identity, with_command_write, with_wire_identity,
+    WriteState, current_write, database_unreadable, record_committed, record_unresolved,
+    unresolved_write, with_command_identity, with_command_write, with_wire_identity,
 };
 use connection::{
     AccountAchievementsReply, AdmissionRefusal, AdmittedSession, ConnectionIdentifiers,
@@ -382,14 +400,25 @@ use {
     oteryn_gameplay_domain::domain::carrier_values::CarrierError,
 };
 
-/// Registered Server Seam hard maximum of pre-admission connections. Admitted
-/// connections stay inside the same budget: no separate maximum is registered.
+/// Registered Server Seam hard maximum of pre-admission connections
+/// (`NET03-PREADMISSION-CONNECTIONS`). A player who is online holds none of them.
 pub const MAX_CONNECTIONS: usize = 256;
+/// Registered hard maximum of all open connections of one node, the players online included
+/// (`NET03-NODE-CONNECTIONS`).
+pub const MAX_NODE_CONNECTIONS: usize = 2 * MAX_CONNECTIONS;
 /// Registered Server Seam hard maximum of concurrent handshake/auth units.
 pub const MAX_HANDSHAKE_UNITS: usize = 64;
+/// Largest entry frame that waits for its admission without a handshake unit. A bootstrap with
+/// the largest admission material and capability list fits. All pre-admission connections
+/// together retain at most 8 MiB this way; a larger frame keeps its unit.
+const MAX_ENTRY_FRAME_WITHOUT_UNIT: usize = 32 * 1024;
 
 /// Pause after a listener accept error before accepting again.
 const ACCEPT_ERROR_PAUSE: Duration = Duration::from_millis(100);
+
+/// Longest time a peer keeps its handshake unit for the TLS handshake, and again for the body
+/// of a large entry frame.
+const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Caller-supplied listener budgets. Values may reduce, never exceed, the
 /// registered maxima; the entry deadline has no default.
@@ -398,9 +427,30 @@ pub struct ListenerLimits {
     connections: usize,
     handshake_units: usize,
     entry_deadline: Duration,
+    handshake_deadline: Duration,
 }
 
 impl ListenerLimits {
+    /// Another bound than [`HANDSHAKE_DEADLINE`] on the time a peer keeps its handshake unit.
+    #[must_use]
+    pub fn with_handshake_deadline(self, handshake_deadline: Duration) -> Option<Self> {
+        (!handshake_deadline.is_zero()).then_some(Self {
+            handshake_deadline,
+            ..self
+        })
+    }
+
+    /// Whether one more connection may be accepted, with `open` connections of which
+    /// `entering` are not past their admission.
+    fn has_room(&self, open: usize, entering: usize) -> bool {
+        entering < self.connections && open < Self::open_for(self.connections)
+    }
+
+    /// All open connections, players online included, beside `connections` before admission.
+    const fn open_for(connections: usize) -> usize {
+        connections.saturating_mul(2)
+    }
+
     pub fn new(
         connections: usize,
         handshake_units: usize,
@@ -413,6 +463,7 @@ impl ListenerLimits {
             connections,
             handshake_units,
             entry_deadline,
+            handshake_deadline: HANDSHAKE_DEADLINE,
         })
     }
 }
@@ -514,6 +565,9 @@ pub struct GameplaySeamOwners<'a, 'f, 's> {
     /// CHAR-POSITION-1: the node's shutdown write of the tracked last positions; `None` when the
     /// caller never withdraws readiness through it.
     pub last_position_flush: Option<&'a LastPositionFlush>,
+    /// Whether item actions and positions wait in the list of the Channel and are saved in the
+    /// background. Without it every action is written at once.
+    pub background_save: bool,
 }
 
 /// Explicit listener configuration; nothing has a production default.
@@ -522,12 +576,19 @@ pub struct GameplayListenerConfig {
     pub server_motd: String,
     pub certificates: Vec<rustls::pki_types::CertificateDer<'static>>,
     pub private_key: rustls::pki_types::PrivateKeyDer<'static>,
-    /// At most the registered 256.
+    /// Connections before admission, at most the registered 256. As many players again may be
+    /// online without taking a place from the next login.
     pub max_connections: usize,
+    /// The configured players of the Channel, at most [`ChannelPlayerLimit::MAX`]. Without it the
+    /// Channel keeps [`ChannelPlayerLimit::DEFAULT`] and nothing more is checked.
+    pub max_players: Option<usize>,
     /// At most the registered 64.
     pub max_handshake_units: usize,
-    /// Bound on TLS plus the entry frame for one connection.
+    /// Bound on the wait for a handshake unit, TLS and the entry frame of one connection.
     pub entry_deadline: Duration,
+    /// Bound on TLS, or on the body of a large entry frame, while the connection holds a
+    /// handshake unit.
+    pub handshake_deadline: Duration,
 }
 
 #[derive(Debug)]
@@ -973,6 +1034,9 @@ const PLAYER_LEVEL_UNTIL_PROGRESSION_OWNER: u32 = 1;
 
 /// The backoff before pending obligations are requested again (QUEST-STATE-0 §5.4).
 const QUEST_OBLIGATION_RETRY: Duration = Duration::from_secs(60);
+/// A quest load that the database did not answer requests nothing, so it is due again at the
+/// next owner cadence instead of after [`QUEST_OBLIGATION_RETRY`].
+const QUEST_UNREAD_RETRY: Duration = Duration::from_secs(1);
 /// How often the owner looks for sessions whose quest backoff has passed.
 const QUEST_RETRY_CADENCE: Duration = Duration::from_secs(10);
 
@@ -1121,6 +1185,40 @@ struct FenceHold {
     held: bool,
     finish_logout: bool,
     channel_switch: bool,
+    position_wait: PositionWait,
+}
+
+/// How often a clean end still tries again for a commit that hides the current state of the
+/// actor from its last position. The end goes on without a position once this is used up.
+#[derive(Clone, Copy)]
+struct PositionWait {
+    left: u32,
+    /// The part of a logout's own budget that these waits may use.
+    until: Option<tokio::time::Instant>,
+}
+
+impl PositionWait {
+    const ATTEMPTS: u32 = 3;
+
+    const fn until(until: Option<tokio::time::Instant>) -> Self {
+        Self {
+            left: Self::ATTEMPTS,
+            until,
+        }
+    }
+
+    /// Takes one wait, or `false` when the end must go on now.
+    fn take(&mut self) -> bool {
+        if self.left == 0
+            || self
+                .until
+                .is_some_and(|until| tokio::time::Instant::now() >= until)
+        {
+            return false;
+        }
+        self.left -= 1;
+        true
+    }
 }
 
 impl FenceHold {
@@ -1131,6 +1229,7 @@ impl FenceHold {
             held: false,
             finish_logout: false,
             channel_switch: false,
+            position_wait: PositionWait::until(None),
         }
     }
 }
@@ -1263,6 +1362,7 @@ impl FenceHolders {
             held: true,
             finish_logout: true,
             channel_switch: hold.channel_switch,
+            position_wait: hold.position_wait,
         })
     }
 
@@ -1471,6 +1571,24 @@ fn record_entry_decision_with_holder(
     oteryn_error_codes::emit("oteryn-game-server", &line);
 }
 
+/// Names the resume step that refused a player's return to an interrupted quest callback, and
+/// whether its join window had already run out: a step that refuses at once after the window is
+/// a symptom of whatever used the window up, not of that step.
+fn record_callback_resume_refusal(step: &str) {
+    let window_spent = crate::durability::holder_deadline()
+        .is_some_and(|deadline| tokio::time::Instant::now() >= deadline);
+    operator_event(&callback_resume_refusal(step, window_spent));
+}
+
+fn callback_resume_refusal(step: &str, window_spent: bool) -> String {
+    let reason = if window_spent {
+        "join_window_spent"
+    } else {
+        "refused"
+    };
+    format!("event=quest_callback_resume_refused step={step} reason={reason}")
+}
+
 /// Join boundaries are emitted before awaiting their work, so a cancelled join still names
 /// its last phase. The entry outcome is the current one, after all admission participants.
 fn record_join_progress(phase: &str, first_entry: connection::FirstEntryOutcome) {
@@ -1503,6 +1621,13 @@ fn record_join_progress_with_cause(
 /// (OPS-NODE-BOOT-01 D6).
 fn operator_event(line: &str) {
     operator_event_with_trace(line, connection::diagnostic_connection_trace());
+}
+
+/// Names the reason of one refused command, which its wire answer does not carry.
+pub(super) fn command_refused(command_id: u64, reason: &'static str) {
+    operator_event(&format!(
+        "event=command_refused command_id={command_id} reason={reason}"
+    ));
 }
 
 fn log_monster_target_protection_start(kind: &'static str, started_owner_us: u64) {
@@ -1624,6 +1749,22 @@ fn periodic_read_contention(
     }
 }
 
+/// Whether a read that wrote nothing can be repeated: the holder was busy, or a
+/// statement gave way to another writer. Neither says that the data is missing.
+pub(super) fn repeatable_read_refusal(
+    error: &crate::durability::DurabilityError,
+) -> Option<HolderBusy> {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    if matches!(
+        error,
+        DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+    ) {
+        operator_event("event=holder_wait stage=ground_projection kind=periodic_lock");
+        return Some(HolderBusy::deadline());
+    }
+    checkout_outcome(error)
+}
+
 /// The retry budget of one fresh admission or resume (DEFLAKE-2). Every durable pass shares
 /// the single, non-blocking durability holder, which background passes also take, so a busy
 /// holder fails a step at once with nothing written. Such an `Unavailable` step is retried
@@ -1665,21 +1806,41 @@ fn operation_deadline(window: Duration) -> tokio::time::Instant {
     crate::durability::holder_deadline().unwrap_or_else(|| tokio::time::Instant::now() + window)
 }
 
-async fn with_fresh_command_window<F: std::future::Future>(operation: F) -> F::Output {
-    let deadline = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
-    crate::durability::outside_holder_deadline(crate::durability::with_holder_deadline(
-        deadline,
-        crate::durability::fresh_pass_issuance_deadline(deadline, operation),
-    ))
-    .await
+fn with_fresh_command_window<F: std::future::Future>(
+    operation: F,
+) -> impl std::future::Future<Output = F::Output> {
+    with_fresh_window(COMMAND_HOLDER_WINDOW, operation)
 }
 
-async fn within_operation<F: std::future::Future>(
+fn with_fresh_window<F: std::future::Future>(
+    window: Duration,
+    operation: F,
+) -> impl std::future::Future<Output = F::Output> {
+    let operation = Box::pin(operation);
+    async move {
+        let deadline = tokio::time::Instant::now() + window;
+        crate::durability::outside_holder_deadline(crate::durability::with_holder_deadline(
+            deadline,
+            crate::durability::fresh_pass_issuance_deadline(deadline, operation),
+        ))
+        .await
+    }
+}
+
+/// Boxed before the timeout wraps it, so a caller holds a pointer and not three copies of
+/// the operation (`crate::durability::with_holder_deadline`).
+fn within_operation<F: std::future::Future>(
     deadline: tokio::time::Instant,
     operation: F,
-) -> Result<F::Output, tokio::time::error::Elapsed> {
-    crate::durability::with_holder_deadline(deadline, tokio::time::timeout_at(deadline, operation))
+) -> impl std::future::Future<Output = Result<F::Output, tokio::time::error::Elapsed>> {
+    let operation = Box::pin(operation);
+    async move {
+        crate::durability::with_holder_deadline(
+            deadline,
+            tokio::time::timeout_at(deadline, operation),
+        )
         .await
+    }
 }
 
 struct HolderAttempt {
@@ -1739,31 +1900,47 @@ async fn without_command_parking<F: std::future::Future>(follow_up: F) -> F::Out
         .await
 }
 
-async fn detect_parked_command<T>(
-    attempt: impl std::future::Future<Output = T>,
-) -> Result<T, HolderBusy> {
-    holder_attempt(false, attempt).await
-}
-
-async fn holder_attempt<T>(
-    guarded: bool,
-    attempt: impl std::future::Future<Output = T>,
-) -> Result<T, HolderBusy> {
+/// Runs one attempt and returns the holder refusal it flagged, without flagging the enclosing
+/// command: its caller retries the attempt and decides whether the refusal still counts.
+async fn observe_parking<F: std::future::Future>(attempt: F) -> (F::Output, Option<HolderBusy>) {
     PARK_COMMAND
         .scope(
             HolderAttempt {
-                guarded,
+                guarded: holder_wait_guarded(),
                 busy: std::cell::Cell::new(None),
             },
             async {
-                let result = attempt.await;
-                match PARK_COMMAND.with(|attempt| attempt.busy.get()) {
-                    Some(busy) => Err(busy),
-                    None => Ok(result),
-                }
+                let output = attempt.await;
+                (output, PARK_COMMAND.with(|attempt| attempt.busy.get()))
             },
         )
         .await
+}
+
+fn detect_parked_command<T>(
+    attempt: impl std::future::Future<Output = T>,
+) -> impl std::future::Future<Output = Result<T, HolderBusy>> {
+    holder_attempt(false, attempt)
+}
+
+fn holder_attempt<T>(
+    guarded: bool,
+    attempt: impl std::future::Future<Output = T>,
+) -> impl std::future::Future<Output = Result<T, HolderBusy>> {
+    let attempt = Box::pin(attempt);
+    PARK_COMMAND.scope(
+        HolderAttempt {
+            guarded,
+            busy: std::cell::Cell::new(None),
+        },
+        async move {
+            let result = attempt.await;
+            match PARK_COMMAND.with(|attempt| attempt.busy.get()) {
+                Some(busy) => Err(busy),
+                None => Ok(result),
+            }
+        },
+    )
 }
 
 /// The one mapping of a holder checkout error. A refused checkout
@@ -1823,6 +2000,83 @@ fn spell_item_durability_error(
     }
 }
 
+/// `Rejected` reasons that refuse the owner's own fence and say nothing about the occurrence.
+const OWNER_FENCE_REFUSALS: [&str; 2] = [
+    "current timer scope/node authority",
+    "Creature source recovery authority",
+];
+
+/// Whether a failed scoped Ground commit is known to have left nothing behind and the same
+/// retained callback would be refused again. An unknown COMMIT, a busy holder, a deadline or a
+/// refused owner fence keeps the callback, which then reconciles by its own receipt.
+fn source_commit_definitely_rejected(
+    error: &crate::durability::spell_item_transaction::SpellItemError,
+) -> bool {
+    use crate::durability::{DurabilityError, spell_item_transaction::SpellItemError};
+    match error {
+        SpellItemError::Rejected(reason) => !OWNER_FENCE_REFUSALS.contains(reason),
+        SpellItemError::FieldCapabilityRefused
+        | SpellItemError::Durability(DurabilityError::CommitRejected) => true,
+        SpellItemError::Database(sqlx::Error::Database(error)) => {
+            error.code().as_deref() == Some("23514")
+        }
+        _ => false,
+    }
+}
+
+/// Whether the failed commit of a detached source callback ends its occurrence, and names the
+/// reason. A retained callback is named here only when its caller's error would lose the reason.
+fn source_callback_ended(
+    callback: &'static str,
+    error: &crate::durability::spell_item_transaction::SpellItemError,
+) -> bool {
+    use crate::durability::spell_item_transaction::SpellItemError;
+    let ended = source_commit_definitely_rejected(error);
+    let outcome = if ended { "ended" } else { "retained" };
+    match error {
+        SpellItemError::Rejected(reason) => {
+            emit_source_callback_failure(callback, outcome, "rejected", Some(reason));
+        }
+        SpellItemError::Database(sqlx::Error::Database(database)) if ended => {
+            emit_source_callback_failure(callback, outcome, "database", database.code().as_deref());
+        }
+        SpellItemError::Durability(durability) if ended => {
+            let token = durability_error_token(durability);
+            emit_source_callback_failure(callback, outcome, token, None);
+        }
+        _ if ended => {
+            emit_source_callback_failure(callback, outcome, "field_capability_refused", None);
+        }
+        _ => {}
+    }
+    ended
+}
+
+/// Reports a detached source callback that stays pending for the next owner turn.
+fn report_source_callback_retained(
+    callback: &'static str,
+    error: &crate::durability::DurabilityError,
+) {
+    emit_source_callback_failure(callback, "retained", durability_error_token(error), None);
+}
+
+fn emit_source_callback_failure(
+    callback: &'static str,
+    outcome: &'static str,
+    error: &'static str,
+    reason: Option<&str>,
+) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let mut line = Line::new(Level::Warn, "gameplay_transport", "source_callback_failed")
+        .field("callback", FieldValue::Token(callback))
+        .field("outcome", FieldValue::Token(outcome))
+        .field("error", FieldValue::Token(error));
+    if let Some(reason) = reason {
+        line = line.field("reason", FieldValue::Token(reason));
+    }
+    oteryn_error_codes::emit("oteryn-game-server", &line);
+}
+
 fn flag_lane_checkout<T>(outcome: CheckoutOutcome<T>) -> Option<T> {
     match outcome {
         CheckoutOutcome::Acquired(value) => Some(value),
@@ -1855,11 +2109,9 @@ pub(super) fn flag_busy(busy: HolderBusy) {
     park_command(busy);
 }
 
-#[track_caller]
-fn report_checkout_failure(error: &crate::durability::DurabilityError) {
+fn durability_error_token(error: &crate::durability::DurabilityError) -> &'static str {
     use crate::durability::DurabilityError;
-    let caller = std::panic::Location::caller();
-    let token = match error {
+    match error {
         DurabilityError::AdmissionGameSessionLedgerExhausted => {
             "ADMISSION_GAMESESSION_LEDGER_EXHAUSTED"
         }
@@ -1877,7 +2129,13 @@ fn report_checkout_failure(error: &crate::durability::DurabilityError) {
         DurabilityError::CommitOutcomeUnknown => "commit_outcome_unknown",
         DurabilityError::RootTaskFailed => "root_task_failed",
         DurabilityError::InvalidStoredState => "invalid_stored_state",
-    };
+    }
+}
+
+#[track_caller]
+fn report_checkout_failure(error: &crate::durability::DurabilityError) {
+    let caller = std::panic::Location::caller();
+    let token = durability_error_token(error);
     operator_event(&format!(
         "event=holder_checkout_failed site={caller} error={token}"
     ));
@@ -1891,6 +2149,40 @@ fn fixture_checkout<T>(
         CheckoutOutcome::Acquired(value) => Ok(value),
         CheckoutOutcome::Busy(_) => Err(crate::durability::DurabilityError::RootNotReady),
         CheckoutOutcome::Failed(error) => Err(error),
+    }
+}
+
+/// Runs `work` while another owner, queued from `start` on, takes the next returned holder and
+/// keeps it until `work` ends: any later checkout of `work` is refused.
+#[cfg(test)]
+async fn with_next_checkout_taken<T>(
+    root: &DurabilityRoot,
+    start: impl std::future::Future<Output = ()>,
+    work: impl std::future::Future<Output = T>,
+) -> T {
+    let competitor = DurabilityRoot::with_holder_owner(async {
+        start.await;
+        let _ticket = root.holder_waiter();
+        loop {
+            let now = tokio::time::Instant::now();
+            root.wait_holder_turn(now, now + crate::durability::ROOT_RECOVERY_WINDOW)
+                .await;
+            if let Ok(holder) = fixture_checkout(root.checkout_ready()) {
+                return holder;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    });
+    let mut competitor = std::pin::pin!(competitor);
+    let mut work = std::pin::pin!(work);
+    tokio::select! {
+        biased;
+        holder = &mut competitor => {
+            let value = work.await;
+            drop(holder);
+            value
+        }
+        value = &mut work => value,
     }
 }
 
@@ -2103,17 +2395,18 @@ impl<'r> AdmissionRetryBudget<'r> {
         on_retry();
         match self.root {
             Some(root) => {
-                let waiter = self.waiter.get_or_init(|| {
-                    let ticket = root.holder_waiter_by(self.deadline);
+                // Another operation of this owner can have the owner's ticket now and end
+                // before this one, so having got none is not remembered.
+                if self.waiter.get().is_none()
+                    && let Some(ticket) = root.holder_waiter_by(self.deadline)
+                {
+                    let _ = self.waiter.set(Some(ticket));
                     #[cfg(test)]
-                    if ticket.is_some() {
-                        let _ = ROPE_HOLDER_REGISTRATIONS.try_with(|registrations| {
-                            let _ = registrations.send(RopeHolderRegistration::Inner);
-                        });
-                    }
-                    ticket
-                });
-                if waiter.is_none() && !root.has_holder_waiter() {
+                    let _ = ROPE_HOLDER_REGISTRATIONS.try_with(|registrations| {
+                        let _ = registrations.send(RopeHolderRegistration::Inner);
+                    });
+                }
+                if self.waiter.get().is_none() && !root.has_holder_waiter() {
                     return false;
                 }
                 #[cfg(test)]
@@ -2155,6 +2448,18 @@ impl<'r> AdmissionRetryBudget<'r> {
         self.retries_observation().await
     }
 
+    /// [`Self::retries_changed_snapshot`] without the backoff, for the first fresh read. The
+    /// change it lost to is complete, so there is nothing to wait for yet.
+    fn repeats_changed_snapshot_at_once(&self) -> bool {
+        if crate::durability::holder_wait_forbidden() {
+            return false;
+        }
+        if let Some(Some(waiter)) = self.waiter.get() {
+            waiter.stop_waiting();
+        }
+        tokio::time::Instant::now() < self.deadline
+    }
+
     async fn retries_observation(&self) -> bool {
         if let Some(Some(waiter)) = self.waiter.get() {
             waiter.stop_waiting();
@@ -2193,6 +2498,25 @@ impl<'r> AdmissionRetryBudget<'r> {
                         return Err(refusal);
                     }
                 }
+            }
+        }
+    }
+
+    /// Repeats a write that the holder refused before its pass reached SQL. Every other
+    /// failure can hide a commit, so it is returned as it is.
+    async fn retry_refused_pass<T, E>(
+        &self,
+        refused: impl Fn(&E) -> bool,
+        mut step: impl AsyncFnMut() -> Result<T, E>,
+    ) -> Result<T, E> {
+        loop {
+            match step().await {
+                Err(error)
+                    if refused(&error)
+                        && self
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await => {}
+                result => return result,
             }
         }
     }
@@ -2344,6 +2668,24 @@ fn post_entry_checkout_refusal(error: crate::durability::DurabilityError) -> Adm
     } else {
         AdmissionRefusal::Rejected
     }
+}
+
+/// Whether the holder refused a Character write before its pass reached SQL.
+const fn progression_pass_refused(
+    error: &crate::durability::character_progression::CharacterProgressionError,
+) -> bool {
+    matches!(
+        error,
+        crate::durability::character_progression::CharacterProgressionError::Unavailable(error)
+            if error.is_holder_unavailable()
+    )
+}
+
+/// Names the arrival step that leaves a first entry not playable.
+fn refuse_arrival(stage: &'static str, cause: impl std::fmt::Display) -> bool {
+    connection::join_recovery::retain_entry_refusal(stage, cause);
+    connection::join_recovery::retain_primary_entry_refusal();
+    false
 }
 
 fn post_entry_progression_refusal(
@@ -2639,6 +2981,12 @@ const fn respawned_first_entry(first_entry: FirstEntryOutcome, settled: bool) ->
     }
 }
 
+/// An entry the arrival step refused stays unplayable whatever the training step does, and its
+/// unsettled respawn refuses every offline settlement. A retry would only spend the join window.
+const fn retries_training_after(first_entry: FirstEntryOutcome) -> bool {
+    !matches!(first_entry, FirstEntryOutcome::RefusedByChannel)
+}
+
 /// #2199: a first entry whose familiar Login did not complete (an unknown or refused lifecycle
 /// write, with the stored familiar and its cooldowns unrestored) refuses its playable entry, so
 /// the connection holds the actor input-ineligible instead of playing without them.
@@ -2705,6 +3053,7 @@ pub use crate::spell::spell_presentations;
 pub use connection::SERVER_SCHEMA_REVISION;
 #[cfg(any(test, feature = "test-support"))]
 pub use monster_ai_cycle::drive_owner_spawns;
+pub use monster_plan::{MonsterPlanning, set_monster_planning};
 
 #[cfg(test)]
 #[test]

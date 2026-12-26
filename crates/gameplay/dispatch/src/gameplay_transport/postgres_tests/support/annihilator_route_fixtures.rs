@@ -373,7 +373,7 @@ fn run_route(route: Route, relog: bool) -> TestResult {
             let source_level = if combat { 2000 } else { 100 };
             level(&owner, *member, source_level, 180 + u8::try_from(index)?).await?;
             if combat {
-                super::party_xp_fixtures::initialize_build(
+                super::character_build_fixtures::initialize_build(
                     &owner,
                     member.game_session_id,
                     if ranged { "paladin" } else { "knight" },
@@ -418,6 +418,16 @@ fn run_route(route: Route, relog: bool) -> TestResult {
                     )
                     .await
                     .map_err(debug)?;
+            }
+            if route == Route::ClaimedStation && index == 3 {
+                // The armor chest puts its reward into a main backpack.
+                super::item_look_fixtures::seed_character_backpack_id(
+                    &h.pool,
+                    *fence.character_id.as_bytes(),
+                    220,
+                    &[],
+                )
+                .await?;
             }
             let build = owner
                 .root

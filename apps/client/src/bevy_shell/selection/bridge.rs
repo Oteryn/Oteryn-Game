@@ -356,6 +356,12 @@ impl SelectionBridge {
         self.worlds = worlds;
         true
     }
+    /// Takes the names of an admission; an admission without any keeps the known ones.
+    pub fn set_known_worlds(&mut self, worlds: &[(String, String)]) {
+        if !worlds.is_empty() {
+            self.worlds = worlds.to_vec();
+        }
+    }
     pub fn clear_known_worlds(&mut self) {
         self.worlds.clear();
     }

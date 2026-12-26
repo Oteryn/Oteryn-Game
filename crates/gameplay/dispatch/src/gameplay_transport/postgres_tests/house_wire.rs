@@ -946,7 +946,14 @@ async fn legacy_acl_after_move_out(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?;
     let deps = Dependencies::new()?;
-    let owner = deps.owner(h, &authority);
+    // The House guild ACL capability is offered only on a bundle map.
+    let world =
+        super::house_wire_bundle::house_bundle(deps.admitted.world_id, deps.admitted.channel_id)?;
+    let cells = world
+        .movement_cells(deps.room.movement_cells())
+        .map_err(debug)?;
+    let mut owner = deps.owner(h, &authority);
+    owner.movement_cells = (&cells).into();
     super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
     let mut seller = deps.admitted;
     seller.first_entry = FirstEntryOutcome::Positioned;
@@ -1106,9 +1113,17 @@ async fn legacy_acl_after_move_out(h: &Harness) -> TestResult {
         ..seller
     };
     buyer.continuity.next_command_id = 1;
+    // Only the read carries the guild selectors capability; the legacy save below does not.
+    let without_snapshot = buyer.continuity.selected_capabilities;
+    buyer.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[6, 49, 515, wire::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1],
+    )
+    .ok_or("House guild selectors capability")?;
     let snapshot = guild_snapshot(&owner, &mut buyer, wire::HouseAclSelector::Guest).await?;
     assert_eq!(snapshot.revision, 3);
     assert_eq!(snapshot.guild_selectors, Some(vec![]));
+    buyer.continuity.selected_capabilities = without_snapshot;
     let legacy = wire::encode_house_guild_acl(id(42), HOUSE, false, snapshot.revision, &[])
         .map_err(debug)?;
     assert_eq!(

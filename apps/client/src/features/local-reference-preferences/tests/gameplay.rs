@@ -35,6 +35,44 @@ fn gameplay_options_cancel_chase_before_manual_step() -> Result<(), Box<dyn std:
 }
 
 #[test]
+fn a_waiting_step_cancels_the_chase_once() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::{CombatCommand, PlayCommand};
+    use crate::play::play_channel;
+    use oteryn_session::{ActorCombatState, ChaseMode, FightModes};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.battle_publish(
+        Some(ActorCombatState {
+            target: None,
+            modes: FightModes {
+                chase: ChaseMode::Chase,
+                ..FightModes::DEFAULT
+            },
+            in_fight: false,
+        }),
+        Some(0),
+        &[],
+    );
+    let mut play = view()?;
+    let mut preferences = play.preferences().clone();
+    preferences.gameplay.cancel_chase_on_walk = true;
+    play.set_preferences(preferences)?;
+    assert!(link.try_ordered_step(crate::input::StepDir::North));
+    play.arrow(crate::input::StepDir::East);
+    for _ in 0..3 {
+        play.tick(&link).map_err(|_| "tick failed")?;
+    }
+    let mut cancels = 0;
+    while let Ok(command) = commands.try_recv() {
+        cancels += usize::from(matches!(
+            command,
+            PlayCommand::Combat(CombatCommand::Modes(_))
+        ));
+    }
+    assert_eq!(cancels, 1, "the step waited three ticks behind another one");
+    Ok(())
+}
+
+#[test]
 fn gameplay_mouse_loot_uses_negotiated_caller_and_saved_choices()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::play::{PreferenceStore, SettingsState, mailbox::lock, play_channel};
@@ -160,5 +198,41 @@ fn assert_shifted_loot_click(handles_selected: bool) -> Result<(), Box<dyn std::
         Some(oteryn_input_actions::Modifier::Shift)
     ));
     assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn loot_click_finds_the_corpse_under_a_creature() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::{ActorPosition, EntityDetail, EntityKind, EntityRef, WorldSpatialEntity};
+    let (link, _commands, outbox) = play_channel();
+    let mut play = view()?;
+    let mut preferences = play.preferences().clone();
+    preferences.gameplay.loot_click = 2;
+    play.set_preferences(preferences)?;
+    crate::play::mailbox::lock(&link.mailbox).discovery.loot.selected = true;
+    let tile = play.scene().view().origin();
+    let floor = play.satellite_player().2;
+    let row = |number: u8, kind| WorldSpatialEntity {
+        motion: None,
+        display_name: None,
+        kind,
+        entity: EntityRef {
+            identity: [1, 144, 0, 0, 0, 0, 112, 0, 128, 0, 0, 0, 0, 0, 0, number],
+            generation: 0,
+        },
+        position: ActorPosition {
+            x: tile.x,
+            y: tile.y,
+            floor,
+        },
+        detail: EntityDetail::Object {
+            item_definition_ref: 42,
+            quantity: 1,
+            item_handle: None,
+        },
+    };
+    outbox.entities(vec![row(1, EntityKind::Corpse), row(2, EntityKind::Creature)]);
+    play.tick(&link).map_err(|_| "tick")?;
+    assert!(play.loot_click(&link, tile, true, Some(oteryn_input_actions::Modifier::Shift)));
     Ok(())
 }

@@ -13,6 +13,9 @@ use bevy::{
 };
 use oteryn_client_runtime::wheel_presentation as wire;
 use oteryn_client_ui::wheel_allocation::{atelier, wheel};
+#[path = "tests/reshape.rs"]
+mod reshape;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 type Fixture = (
     App,
@@ -835,3 +838,130 @@ fn loading_a_saved_empty_legacy_vessel_clears_only_the_draft() -> TestResult {
 
 #[path = "tests_receipts.rs"]
 mod receipts;
+
+#[test]
+fn expired_gem_review_closes_once_without_a_quote_loop() -> TestResult {
+    use oteryn_client_runtime::{
+        gem_presentation as gem_wire,
+        raw_feature::{CommandStatus, GatedCommandResult},
+    };
+    fn answer(
+        app: &App,
+        commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+        outbox: &Outbox,
+    ) -> Result<usize, Box<dyn std::error::Error>> {
+        let mut quotes = 0;
+        while let Ok(command) = commands.try_recv() {
+            let PlayCommand::Feature(command) = command else {
+                return Err("only gem quotes are expected".into());
+            };
+            assert_eq!((command.capability, command.kind), (148, 6121));
+            quotes += 1;
+            let reply = gem_wire::Reply {
+                grades_current: true,
+                qualified_gems: vec![],
+                request: gem_wire::Request::decode(&command.payload).ok_or("request")?,
+                catalogue: "test@revision".into(),
+                vocation: "knight".into(),
+                modifiers: vec![gem_wire::Modifier {
+                    kind: 0,
+                    id: 48,
+                    name: "Capacity".into(),
+                    effects: vec![gem_wire::Effect {
+                        name: "Capacity".into(),
+                        target: String::new(),
+                        unit: 1,
+                        values: [500000, 550000, 600000, 750000],
+                    }],
+                }],
+            };
+            let mut state = panel(app)?;
+            oteryn_client_ui::wheel_allocation::gems::apply(
+                &mut state,
+                &command,
+                &GatedCommandResult {
+                    command_id: 1,
+                    server_sequence: 1,
+                    status: CommandStatus::Accepted,
+                    payload: reply.encode().ok_or("encode")?,
+                },
+            );
+            outbox.bevy_wheel_state(state);
+        }
+        Ok(quotes)
+    }
+    fn captions(app: &mut App) -> Vec<(Entity, String)> {
+        app.world_mut()
+            .query::<(Entity, &Text)>()
+            .iter(app.world())
+            .map(|(entity, text)| (entity, text.0.clone()))
+            .collect()
+    }
+    let mut p = model();
+    p.gems.selected = true;
+    p.confirmed_atelier
+        .as_mut()
+        .ok_or("atelier")?
+        .quality_quotes = vec![atelier::QualityQuote {
+        quality: 0,
+        reveal_gold: 25000,
+        switch_gold: 5000,
+        fragment_kind: 0,
+        fragment_min: 10,
+        fragment_max: 20,
+    }];
+    let (mut app, mut commands, outbox) = fixture(p)?;
+    activate_caption(&mut app, "Gem Atelier / Workshop")?;
+    app.update();
+    assert_eq!(answer(&app, &mut commands, &outbox)?, 1);
+    app.update();
+    activate_caption(&mut app, "Reveal gem")?;
+    let mut state = panel(&app)?;
+    state.gems.review.as_mut().ok_or("review")?.expires = std::time::Instant::now();
+    outbox.bevy_wheel_state(state);
+
+    let mut quotes = 0;
+    for _ in 0..3 {
+        app.update();
+        quotes += answer(&app, &mut commands, &outbox)?;
+    }
+    let settled = captions(&mut app);
+    for _ in 0..5 {
+        app.update();
+        quotes += answer(&app, &mut commands, &outbox)?;
+    }
+    assert!(quotes <= 1, "one expiry asked for {quotes} quotes");
+    assert_eq!(
+        captions(&mut app),
+        settled,
+        "an unchanged Atelier keeps its window"
+    );
+    assert!(panel(&app)?.gems.review.is_none());
+    assert!(
+        settled
+            .iter()
+            .any(|(_, text)| text.contains("The review expired"))
+    );
+
+    activate_caption(&mut app, "Reveal gem")?;
+    assert!(panel(&app)?.gems.review.is_some());
+    activate_caption(&mut app, "Cancel review")?;
+    app.update();
+    assert!(
+        !captions(&mut app)
+            .iter()
+            .any(|(_, text)| text.contains("The review expired")),
+        "a new review replaces the expiry notice"
+    );
+    activate_caption(&mut app, "Reveal gem")?;
+    activate_caption(&mut app, "Confirm reviewed operation")?;
+    let PlayCommand::Wheel(command) = commands.try_recv()? else {
+        return Err("reviewed atelier command".into());
+    };
+    let mutation = atelier::decode_mutate(&command.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!(
+        (mutation.expected_revision, mutation.mutation),
+        (3, atelier::Mutation::Reveal { quality: 0 })
+    );
+    Ok(())
+}

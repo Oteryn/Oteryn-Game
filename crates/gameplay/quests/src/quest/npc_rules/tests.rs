@@ -270,6 +270,53 @@ fn fixture_catalog(document: &serde_json::Value) -> Result<NpcRuleCatalog, NpcRu
     NpcRuleCatalog::from_json_documents(&[&text])
 }
 
+/// A talk reads custody or outfits only for a word that a rule using them can answer.
+#[test]
+fn a_word_reads_only_what_its_own_rules_use() -> Result<(), NpcRuleError> {
+    const NPC: &str = "oteryn:npc.test";
+    let topic = serde_json::json!([{"kind":"set_topic","value":2}]);
+    let mut plain = fixture_rule("plain", topic.clone());
+    plain["keywords"] = serde_json::json!(["story"]);
+    plain["guards"] = serde_json::json!([
+        {"kind":"storage","track":"oteryn:quest-progress/test/value","op":"eq","value":3}
+    ]);
+    let mut custody = fixture_rule("custody", topic.clone());
+    custody["exclude_keywords"] = serde_json::json!(["later"]);
+    custody["guards"] = serde_json::json!([
+        {"kind":"item","item":"oteryn:item.tibia.i140","count":1}
+    ]);
+    let mut outfit = fixture_rule("outfit", topic);
+    outfit["keywords"] = serde_json::json!(["addon"]);
+    outfit["guards"] = serde_json::json!([{"kind":"outfit","look_type":128,"addon":0}]);
+    let catalog = fixture_catalog(&fixture_document(vec![plain, custody, outfit]))?;
+
+    for (word, reads_custody, reads_appearance) in [
+        ("story", false, false),
+        ("nonsense", false, false),
+        ("mission", true, false),
+        ("mission later", false, false),
+        ("addon", true, true),
+    ] {
+        assert_eq!(catalog.needs_custody(NPC, word), reads_custody, "{word}");
+        assert_eq!(
+            catalog.needs_appearance(NPC, word),
+            reads_appearance,
+            "{word}"
+        );
+        assert!(!catalog.needs_cyclopedia(NPC, word), "{word}");
+    }
+    assert!(!catalog.needs_custody("oteryn:npc.other", "mission"));
+
+    // A rule without words answers any word, so it always counts.
+    let mut any = fixture_rule("any", serde_json::json!([{"kind":"set_topic","value":2}]));
+    any["keywords"] = serde_json::json!([]);
+    any["any_message"] = serde_json::json!(true);
+    any["guards"] = serde_json::json!([{"kind":"item","item":"oteryn:item.tibia.i140","count":1}]);
+    let catalog = fixture_catalog(&fixture_document(vec![any]))?;
+    assert!(catalog.needs_custody(NPC, "nonsense"));
+    Ok(())
+}
+
 #[test]
 fn m04_explicit_terminal_npc_rule_is_admitted() -> Result<(), NpcRuleError> {
     let mut terminal = fixture_rule(
@@ -1791,6 +1838,41 @@ fn native_yalahar_outfit_branch_has_a_durable_source_plan() -> Result<(), NpcRul
 }
 
 #[test]
+fn native_yalahar_addon_branch_takes_the_crest_and_grants_the_side_achievement()
+-> Result<(), NpcRuleError> {
+    const TRACKS: &str = "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar";
+    const CREST: &str = "oteryn:item.tibia.i9041";
+    for (side, title) in [(1, "Yalahari of Wisdom"), (2, "Yalahari of Power")] {
+        let mut facts = Facts::empty();
+        facts.tracks.insert(format!("{TRACKS}/questline"), 54);
+        facts.tracks.insert(format!("{TRACKS}/side_decision"), side);
+        facts.inventory.items.insert(
+            NpcItemKey {
+                item: CREST.into(),
+                subtype: None,
+            },
+            1,
+        );
+        let plan = NpcRuleCatalog::runtime()?
+            .plan_outfit_exchange(&facts.input("oteryn:npc.palimuth", "yes", 6))?
+            .ok_or_else(|| NpcRuleError::Invalid("missing native addon branch".into()))?;
+        assert_eq!(
+            plan.effects
+                .iter()
+                .filter(|effect| matches!(effect, NpcRuleEffect::TakeItem { item, count: 1, .. } if item == CREST))
+                .count(),
+            1
+        );
+        assert!(
+            plan.effects.iter().any(
+                |effect| matches!(effect, NpcRuleEffect::Achievement { name } if name == title)
+            )
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn live_eligibility_guards_refuse_below_level_wrong_vocation_and_expired_premium()
 -> Result<(), NpcRuleError> {
     let mut rule = fixture_rule(
@@ -3076,9 +3158,22 @@ fn dangerous_depths_escort_turn_in_points_bonus_and_repeat_boundary() -> Result<
             plan.track_changes
                 .iter()
                 .any(|change| change.key == format!("{prefix}points")
-                    && change.after - change.before == i64::from(count))
+                    && change.after - change.before == i64::try_from(count).unwrap_or(i64::MAX))
         );
-        assert!(plan.effects.iter().any(|effect| matches!(effect, NpcRuleEffect::GiveItem { item, count: grants, .. } if item == "oteryn:item.tibia.i27654" && *grants == count)));
+        // The jar does not stack: the bonus is a second single jar.
+        let jars: Vec<_> = plan
+            .effects
+            .iter()
+            .filter_map(|effect| match effect {
+                NpcRuleEffect::GiveItem { item, count, .. }
+                    if item == "oteryn:item.tibia.i27654" =>
+                {
+                    Some(*count)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(jars, vec![1; count]);
     }
     facts.tracks.insert(mission, 3);
     let now = facts

@@ -42,6 +42,7 @@ enum Case {
     PartialSnapshot,
     FirstRefreshDeadline,
     Storage,
+    SlowRead,
     Authority,
     ObjectLook { pinned: bool },
 }
@@ -90,6 +91,11 @@ fn appearance_periodic_storage_failure_postgres_still_disconnects() -> TestResul
 }
 
 #[test]
+fn appearance_periodic_slow_read_postgres_keeps_serving() -> TestResult {
+    run_case(Case::SlowRead)
+}
+
+#[test]
 fn appearance_periodic_authority_failure_postgres_still_disconnects() -> TestResult {
     run_case(Case::Authority)
 }
@@ -124,11 +130,13 @@ struct ProjectionOwner<'o, 'a, 'f, 's> {
     baseline: WorldSpatialObservation,
     channel: ChannelEntities,
     live_visibility: Cell<bool>,
-    object_look_refused: Cell<bool>,
+    object_look_skipped: Cell<bool>,
     clock_ms: Cell<u64>,
     item_offset: Cell<i32>,
     arm: Cell<bool>,
     expire_pass: Cell<bool>,
+    /// The join reads the same boundary; this case holds the first live refresh instead.
+    live_only: bool,
     entered: Notify,
     resume: Notify,
     busy: Cell<u32>,
@@ -215,14 +223,15 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
         if self.refuse_initial {
             return Err(ObservationError::Unavailable);
         }
-        if self.arm.replace(false) {
+        let hold = periodic || !self.live_only;
+        if hold && self.arm.replace(false) {
             self.entered.notify_one();
             self.resume.notified().await;
         }
         let observation = self
             .owner
             .appearance_observation_projected_result(actor, session, empty_outfit, entities, periodic);
-        let result = if self.expire_pass.replace(false) {
+        let result = if hold && self.expire_pass.replace(false) {
             tokio::time::pause();
             let mut observation = std::pin::pin!(observation);
             let first =
@@ -236,7 +245,7 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
         } else {
             observation.await
         };
-        match result {
+        match &result {
             Err(ObservationError::HolderBusy) => {
                 self.busy.set(self.busy.get() + 1);
                 // Change the source before another refresh can stage it, so
@@ -245,11 +254,15 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
             }
             Err(
                 ObservationError::Unavailable
+                | ObservationError::SlowReads
                 | ObservationError::Changed { .. }
                 | ObservationError::RespawnPending,
             ) => self.unavailable.set(self.unavailable.get() + 1),
-            Err(ObservationError::ObjectLookUnavailable) => self.object_look_refused.set(true),
-            Ok(_) => {}
+            Ok(observation) => {
+                if !observation.skipped.is_empty() {
+                    self.object_look_skipped.set(true);
+                }
+            }
         }
         result
     }
@@ -266,6 +279,7 @@ fn scenario(case: Case) -> TestResult {
             Case::PartialSnapshot => "appearance_partial_snapshot",
             Case::FirstRefreshDeadline => "appearance_first_refresh_deadline",
             Case::Storage => "appearance_periodic_storage",
+            Case::SlowRead => "appearance_periodic_slow_read",
             Case::Authority => "appearance_periodic_authority",
             Case::ObjectLook { pinned: false } => "appearance_periodic_unpinned_object_look",
             Case::ObjectLook { pinned: true } => "appearance_periodic_pinned_object_look",
@@ -337,11 +351,12 @@ fn scenario(case: Case) -> TestResult {
                 .await
                 .ok_or("channel")?,
             live_visibility: Cell::new(false),
-            object_look_refused: Cell::new(false),
+            object_look_skipped: Cell::new(false),
             clock_ms: Cell::new(0),
             item_offset: Cell::new(0),
             arm: Cell::new(matches!(case, Case::FirstRefreshDeadline)),
             expire_pass: Cell::new(matches!(case, Case::FirstRefreshDeadline)),
+            live_only: matches!(case, Case::FirstRefreshDeadline),
             entered: Notify::new(),
             resume: Notify::new(),
             busy: Cell::new(0),
@@ -566,6 +581,8 @@ fn scenario(case: Case) -> TestResult {
                     // The previously staged position must also be discarded.
                     assert_eq!(projection.item_offset.get(), 2);
                     expect_rejected_step(&mut client, sequence).await?;
+                    // The command result takes the next server sequence.
+                    sequence += 1;
                     drop(held);
                     let mut mapped = false;
                     let mut spatial = false;
@@ -631,7 +648,7 @@ fn scenario(case: Case) -> TestResult {
                             _ => return Err("unexpected projection domain".into()),
                         }
                     }
-                    assert_eq!(sequence, 3);
+                    assert_eq!(sequence, 4);
                     assert_eq!(projection.unavailable.get(), 0);
                 }
                 Case::FirstRefreshDeadline => {
@@ -651,58 +668,34 @@ fn scenario(case: Case) -> TestResult {
                     locked.rollback().await?;
                     owner.root.await_ready().await?;
 
-                    let mut mapped = false;
-                    let mut sequence = 0;
-                    loop {
-                        let bytes = read_frame(&mut client).await?;
-                        let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
-                        if envelope.message_type() == MessageType::LivenessProbe {
-                            acknowledge(&mut client, envelope.payload(), sequence).await?;
-                            continue;
-                        }
-                        assert_eq!(envelope.message_type(), MessageType::StateDelta);
-                        sequence += 1;
-                        assert_eq!(envelope.server_sequence(), sequence);
-                        let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
-                        assert_eq!((delta.base_revision, delta.new_revision), (1, 2));
-                        match delta.domain_id {
-                            appearance::STATE_DOMAIN_APPEARANCE => {
-                                assert!(!mapped);
-                                let update =
-                                    appearance::Mappings::decode(delta.payload).map_err(debug)?;
-                                let [updated] = update.upserts.as_slice() else {
-                                    return Err("expected one recovered appearance".into());
-                                };
-                                assert_eq!(updated.entity, binding.entity);
-                                assert_eq!(updated.appearance_ref, binding.appearance_ref);
-                                assert!(matches!(
-                                    updated.look,
-                                    appearance::Look::Outfit { look_type: 1593, .. }
-                                ));
-                                mapped = true;
-                            }
-                            STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY => {
-                                assert!(mapped);
-                                break;
-                            }
-                            _ => return Err("unexpected projection domain".into()),
-                        }
+                    // The command result took the first server sequence.
+                    read_recovered_projection(&mut client, binding, 1).await?;
+                }
+                Case::SlowRead => {
+                    // One failed read keeps the last sent state; the next refresh sends the change.
+                    install_temporary(owner, actor, session).await?;
+                    hide_cosmetics(h, true).await?;
+                    projection.resume.notify_one();
+                    while projection.unavailable.get() == 0 {
+                        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
                     }
+                    hide_cosmetics(h, false).await?;
+                    projection.item_offset.set(2);
+                    read_recovered_projection(&mut client, binding, 0).await?;
                 }
                 Case::Storage => {
-                    // A real SELECT failure/deadline is not a retryable holder miss.
-                    let mut locked = h.pool.begin().await?;
-                    sqlx::query(
-                        "LOCK TABLE game_character_store_cosmetics IN ACCESS EXCLUSIVE MODE",
-                    )
-                    .execute(&mut *locked)
-                    .await?;
+                    // Every read fails at once: the session ends only at the limit of failed reads.
+                    hide_cosmetics(h, true).await?;
                     projection.resume.notify_one();
-                    assert!(
-                        read_frame(&mut client).await.is_err(),
-                        "storage failure kept serving"
-                    );
-                    locked.rollback().await?;
+                    loop {
+                        let Ok(bytes) = read_frame(&mut client).await else {
+                            break;
+                        };
+                        let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
+                        assert_eq!(envelope.message_type(), MessageType::LivenessProbe);
+                        acknowledge(&mut client, envelope.payload(), 0).await?;
+                    }
+                    hide_cosmetics(h, false).await?;
                 }
                 Case::Authority => {
                     owner.runtime.lock().await.retire_owner_cycle();
@@ -729,18 +722,28 @@ fn scenario(case: Case) -> TestResult {
         match case {
             Case::JoinBusy | Case::JoinBusyThenFree | Case::JoinAfterHolderDeadline | Case::JoinRefused | Case::PartialSnapshot => return Err("join case reached live result".into()),
             Case::Busy => {
-                assert_eq!(ended.continuity.server_sequence, 3);
+                assert_eq!(ended.continuity.server_sequence, 4);
                 assert_eq!(ended.continuity.spatial_revision, 2);
                 assert_eq!(ended.continuity.next_command_id, 2);
                 assert!(projection.busy.get() > 0);
             }
             Case::FirstRefreshDeadline => {
-                assert_eq!(ended.continuity.server_sequence, 2);
+                assert_eq!(ended.continuity.server_sequence, 3);
                 assert_eq!(ended.continuity.spatial_revision, 2);
                 assert_eq!(ended.continuity.next_command_id, 2);
                 assert_eq!(projection.unavailable.get(), 0);
             }
-            Case::Storage | Case::Authority => {
+            Case::SlowRead => {
+                assert_eq!(ended.continuity.server_sequence, 2);
+                assert_eq!(ended.continuity.spatial_revision, 2);
+                assert_eq!(ended.continuity.next_command_id, 1);
+            }
+            Case::Storage => {
+                assert_eq!(projection.unavailable.get(), 5);
+                assert_eq!(ended.continuity.server_sequence, 0);
+                assert_eq!(ended.continuity.spatial_revision, 1);
+            }
+            Case::Authority => {
                 assert_eq!(projection.busy.get(), 0);
                 assert_eq!(projection.unavailable.get(), 1);
                 assert_eq!(ended.continuity.server_sequence, 0);
@@ -757,6 +760,63 @@ fn scenario(case: Case) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+/// A missing table refuses the periodic read at once, without a wait for its deadline.
+async fn hide_cosmetics(h: &Harness, hidden: bool) -> TestResult {
+    let rename = if hidden {
+        "ALTER TABLE game_character_store_cosmetics RENAME TO hidden_store_cosmetics"
+    } else {
+        "ALTER TABLE hidden_store_cosmetics RENAME TO game_character_store_cosmetics"
+    };
+    sqlx::query(rename).execute(&h.pool).await?;
+    Ok(())
+}
+
+/// Reads the changed appearance and then the changed surroundings.
+async fn read_recovered_projection(
+    client: &mut DuplexStream,
+    binding: &appearance::Binding,
+    mut sequence: u64,
+) -> TestResult {
+    let mut mapped = false;
+    loop {
+        let bytes = read_frame(client).await?;
+        let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
+        if envelope.message_type() == MessageType::LivenessProbe {
+            acknowledge(client, envelope.payload(), sequence).await?;
+            continue;
+        }
+        assert_eq!(envelope.message_type(), MessageType::StateDelta);
+        sequence += 1;
+        assert_eq!(envelope.server_sequence(), sequence);
+        let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+        assert_eq!((delta.base_revision, delta.new_revision), (1, 2));
+        match delta.domain_id {
+            appearance::STATE_DOMAIN_APPEARANCE => {
+                assert!(!mapped);
+                let update = appearance::Mappings::decode(delta.payload).map_err(debug)?;
+                let [updated] = update.upserts.as_slice() else {
+                    return Err("expected one recovered appearance".into());
+                };
+                assert_eq!(updated.entity, binding.entity);
+                assert_eq!(updated.appearance_ref, binding.appearance_ref);
+                assert!(matches!(
+                    updated.look,
+                    appearance::Look::Outfit {
+                        look_type: 1593,
+                        ..
+                    }
+                ));
+                mapped = true;
+            }
+            STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY => {
+                assert!(mapped);
+                return Ok(());
+            }
+            _ => return Err("unexpected projection domain".into()),
+        }
+    }
 }
 
 async fn observe_object_look(
@@ -842,7 +902,7 @@ async fn observe_object_look(
     }
     assert_eq!(sequence, if pinned { 3 } else { 1 });
     assert_eq!(mapped, pinned);
-    assert_eq!(projection.object_look_refused.get(), !pinned);
+    assert_eq!(projection.object_look_skipped.get(), !pinned);
     expect_rejected_step(client, sequence).await
 }
 

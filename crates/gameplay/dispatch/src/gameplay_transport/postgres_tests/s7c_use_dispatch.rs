@@ -1383,6 +1383,25 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             return result;
         }
         if matches!(self.case, Case::CoinLookupReadAckLost) {
+            // The retained lookup writes nothing: a holder refused after it repeats the USE.
+            let lookup = UseCommand {
+                command_id: command.command_id + 1_000,
+                ..command
+            };
+            let repeats = crate::durability::track_holder_use(async {
+                let retained = self.owner.use_coin(actor, lookup, item, true).await;
+                assert!(
+                    retained.is_none(),
+                    "no coin command is retained under this id"
+                );
+                crate::durability::note_refused_checkout_for_test();
+                crate::durability::checkout_refusal_ended_attempt(false)
+            })
+            .await;
+            assert!(
+                repeats.is_some(),
+                "the coin lookup pass must count as a read"
+            );
             let (result, held) = crate::durability::coin_exchange::with_stalled_coin_lookup(
                 self.owner.use_item_completion(actor, command, item),
             ).await;

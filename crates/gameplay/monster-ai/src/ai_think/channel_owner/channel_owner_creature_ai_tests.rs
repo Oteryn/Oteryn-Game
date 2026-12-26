@@ -21,6 +21,7 @@ use {
     oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin,
 };
 
+mod companion_walk_tests;
 mod creature_cadence_tests;
 mod creature_movement_measure;
 mod creature_movement_tests;
@@ -28,8 +29,12 @@ mod creature_path_tests;
 mod creature_return_tests;
 mod creature_snapshot_tests;
 mod creature_think_hook_tests;
+mod entry_index_tests;
+mod faction_tests;
 mod movement_timer_fixture;
+mod planned_think_tests;
 mod reserved_current_think_tests;
+mod step_lane_tests;
 
 const SECOND: u64 = 1_000_000;
 
@@ -78,6 +83,17 @@ fn abilities() -> BTreeMap<ProjectV2DefinitionRef, ProjectV2AbilityAuthoring> {
     [(
         serde_json::from_value(reference("bite")).expect("reference"),
         serde_json::from_value(json!({"details":{"kind":"Melee","range_tiles":1,"needs_target":true,"needs_direction":false}}))
+            .expect("ability profile"),
+    )]
+    .into_iter()
+    .collect()
+}
+
+/// As [`abilities`], but a spell: the melee clock swings by itself and proposes nothing.
+fn spells() -> BTreeMap<ProjectV2DefinitionRef, ProjectV2AbilityAuthoring> {
+    [(
+        serde_json::from_value(reference("bite")).expect("reference"),
+        serde_json::from_value(json!({"details":{"kind":"Spell","range_tiles":1,"needs_target":true,"needs_direction":false}}))
             .expect("ability profile"),
     )]
     .into_iter()
@@ -626,6 +642,17 @@ fn three_hundred_rats_are_censused_in_slot_order_think_in_one_pass_and_the_dead_
     assert_eq!(newer.actor_local_id(), dead.actor_local_id());
     assert!(in_slot_order(&channel.runtime));
     assert_eq!(channel.table.len(), RATS);
+
+    // An earlier rat of the slot is still found by its own reference after the next one left.
+    assert!(channel.runtime.kill_creature_for_test(newer));
+    channel.runtime.remove_test_actor(newer).expect("despawn");
+    let newest = channel.admit(at(199, 300), 0);
+    assert_eq!(newest.actor_local_id(), newer.actor_local_id());
+    assert!(channel.table.remove(newest));
+    assert!(!channel.table.remove(newest));
+    assert!(channel.table.state(newer).is_some());
+    assert!(channel.table.remove(newer));
+    assert_eq!(channel.table.len(), RATS - 1);
 }
 
 /// SPAWN-CEILINGS-1 (Codex 4243189401): 1,500 rats due at once think 1,024 in the first owner
@@ -642,11 +669,22 @@ fn thinks_past_the_window_budget_stay_due_and_run_in_the_next_window() {
         channel.admit(at(x, y), 0);
     }
     assert_eq!(channel.table.earliest_due(), Some(0));
+    assert!(channel.table.window_has_room(0));
     assert_eq!(
         channel.thinks(0, false).len(),
         CREATUREAI0_THINKS_PER_WINDOW
     );
     assert_eq!(channel.table.earliest_due(), Some(0));
+    assert!(
+        !channel
+            .table
+            .window_has_room(CREATUREAI0_THINK_WINDOW_MICROS - 1)
+    );
+    assert!(
+        channel
+            .table
+            .window_has_room(CREATUREAI0_THINK_WINDOW_MICROS)
+    );
     assert!(
         channel
             .thinks(CREATUREAI0_THINK_WINDOW_MICROS - 1, false)
@@ -818,8 +856,8 @@ fn one_wake_pass_for_many_players_equals_their_wakes_in_turn_and_is_bounded() {
         rats.push(rat);
     }
     assert_eq!(rats.len(), RATS);
-    // Three tables with every rat idle: one per wake path.
-    let mut tables = [(); 3].map(|()| CreatureAiTable::default());
+    // Four tables with every rat idle: one per wake path.
+    let mut tables = [(); 4].map(|()| CreatureAiTable::default());
     for table in &mut tables {
         for rat_actor in &rats {
             table
@@ -840,7 +878,7 @@ fn one_wake_pass_for_many_players_equals_their_wakes_in_turn_and_is_bounded() {
         );
         assert_eq!(table.pending(), 0);
     }
-    let [mut in_turn, mut indexed, mut production] = tables;
+    let [mut in_turn, mut indexed, mut whole, mut production] = tables;
     let runtime = &channel.runtime;
     let viewers = players
         .iter()
@@ -882,10 +920,17 @@ fn one_wake_pass_for_many_players_equals_their_wakes_in_turn_and_is_bounded() {
     assert!(examined * 4 < viewers.len() * rats.len());
 
     assert_eq!(
-        production.wake_for_players(&channel.runtime, &players, now),
+        whole.wake_for_players(&channel.runtime, &players, now),
+        expected
+    );
+    // The owner names only the creatures that stand near a player; the far ones are never read.
+    let near = rats[..600].iter().map(|rat| (*rat, channel.position(*rat)));
+    assert_eq!(
+        production.wake_standing(&channel.runtime, &players, near, now),
         expected
     );
     for rat_actor in &rats {
+        assert_eq!(whole.due(*rat_actor), in_turn.due(*rat_actor));
         assert_eq!(production.due(*rat_actor), in_turn.due(*rat_actor));
     }
 }

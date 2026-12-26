@@ -3,6 +3,7 @@ use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::foundation::{MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::map::{overlay::TilePos, view::MapFacts};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt as _;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::world_object::{
@@ -21,7 +22,7 @@ const SINCLAIR: Position = Position {
     ..SPECTULUS
 };
 pub(super) const START: Position = Position {
-    y: SPECTULUS.y - 1,
+    x: SPECTULUS.x - 1,
     ..SPECTULUS
 };
 const TRACK: &str = "oteryn:quest-progress/quest/u8_7/spirit_hunters/";
@@ -107,7 +108,10 @@ pub(super) async fn exercise(
     .service_model_for_project()
     .map_err(debug)?;
     owner.states.chat.install_npc_talk(Arc::new(
-        crate::gameplay_transport::npc_talk::NpcTalkBook::from_model(&model),
+        crate::gameplay_transport::npc_talk::NpcTalkBook::from_model_with_native_quests(
+            &model,
+            &["oteryn:npc.sinclair", "oteryn:npc.spectulus"],
+        ),
     ));
     owner
         .states
@@ -121,8 +125,8 @@ pub(super) async fn exercise(
         .place_npcs(
             &NpcPlacementTable {
                 npcs: [
-                    ("oteryn:npc.spectulus", SPECTULUS),
                     ("oteryn:npc.sinclair", SINCLAIR),
+                    ("oteryn:npc.spectulus", SPECTULUS),
                 ]
                 .into_iter()
                 .map(|(key, at)| NpcPlacements {
@@ -174,8 +178,9 @@ pub(super) async fn exercise(
     );
 
     let grave = grave(callback)?;
+    // The grave stands on the west edge of its source floor.
     let approach = Position {
-        x: grave.x - 1,
+        x: grave.x + 1,
         y: grave.y - 1,
         ..grave
     };
@@ -193,6 +198,14 @@ pub(super) async fn exercise(
     let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&placement_key.to_be_bytes());
     let meter = callback.item_on_target.as_ref().ok_or("meter")?;
+    // A Channel installs the native creature policies at boot. Without them the grave's
+    // slime has no policy and does not appear.
+    owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("grave creature policies")?
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
     let spawn = callback
         .effects
         .actor_relative_spawn
@@ -251,7 +264,8 @@ pub(super) async fn exercise(
     relocate(owner, session, approach).await?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, session).await?;
     let body_at = Position {
-        x: approach.x - 1,
+        x: approach.x + 1,
+        y: approach.y + 1,
         ..approach
     };
     let cage = "oteryn:item.tibia.i4050";

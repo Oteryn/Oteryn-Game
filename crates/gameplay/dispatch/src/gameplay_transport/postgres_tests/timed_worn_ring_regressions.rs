@@ -4,6 +4,7 @@
 
 use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::timed_worn_ring_fixtures::{assert_ring_status, seed_custody};
 use super::{Dependencies, TestResult};
 use crate::foundation::{ChannelContentPin, ChannelId, WorldId};
 use crate::gameplay_transport::ComposedFreshAdmission;
@@ -13,11 +14,8 @@ use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::map::boot::tests::{floor_items, floor_pins, teleport_bundle};
 use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
-
-#[path = "timed_worn_ring_regressions/support.rs"]
-mod support;
-use support::{assert_ring_status, seed_custody};
 
 const STEALTH_RING: u32 = 3049;
 const LIFE_RING: u32 = 3052;
@@ -242,6 +240,8 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
     owner.evidence = &recovery.evidence;
+    // Ring clocks read the actor's own Character lease, which normal first entry binds.
+    deps.bind_current_lease(&owner).await?;
     let actor = deps.actor;
     let session = deps.admitted.game_session_id;
     let fence = owner
@@ -253,6 +253,8 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = Some(fence.item_fence());
     owner.states.command_ingress.admit(session);
+    // The equipment clock needs the Character lease that first entry binds.
+    deps.bind_current_lease(&owner).await?;
 
     let base_key = format!("oteryn:item.tibia.i{base}");
     let ring_revision = index.revision(&base_key).ok_or("ring revision")?;
@@ -373,6 +375,9 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
         assert_eq!(ring_effects(&owner, &deps).await?.2, 27);
         return Ok(());
     }
+    // Five seconds on the first ring must stay below its six-second pulse, however long the
+    // runner takes between the two moves.
+    let _clock = (case == Case::Replacement).then(|| owner.freeze_owner_clock_for_test());
     let moved = move_equipment(&owner, actor, command(admitted, 1), equip).await;
     if moved != EquipmentMoveResult::Committed {
         return Err(format!("equip {base} through the durable equipment policy: {moved:?}").into());
@@ -538,12 +543,7 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
             let item_fence = fence.item_fence();
             let inventory = owner
                 .root
-                .read_hireling_use_inventory(
-                    owner.character,
-                    owner.holder,
-                    item_fence,
-                    *owner.channel_id.as_bytes(),
-                )
+                .read_item_use_inventory(owner.character, owner.holder, item_fence)
                 .await
                 .map_err(debug)?;
             let item = &inventory
@@ -686,12 +686,18 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
                 move_equipment(&owner, actor, command(admitted, 2), replacement).await,
                 EquipmentMoveResult::Committed
             );
+            assert_eq!(
+                ring_effects(&owner, &deps).await?.2,
+                25,
+                "the first ring was taken off before its pulse"
+            );
             tick_one_second(&mut owner, &deps).await;
             let (_, _, health, mana) = ring_effects(&owner, &deps).await?;
-            assert_eq!(
-                (health, mana),
-                (25, 1),
-                "the replacement must wait for its own pulse"
+            // A pulse pays two health and eight mana. Natural regeneration has its own beat and
+            // may add one mana by now.
+            assert!(
+                health == 25 && mana <= 1,
+                "the replacement must wait for its own pulse: health {health}, mana {mana}"
             );
         }
         Case::DeferredFinalPulse | Case::ReservedFinalPulse => {
@@ -922,6 +928,10 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
 
 async fn tick_one_second(owner: &mut ComposedFreshAdmission<'_, '_, '_>, deps: &Dependencies) {
     owner.clock_origin -= Duration::from_secs(1);
+    let frozen = &owner.states.test_owner_time;
+    if frozen.load(Ordering::Relaxed) != 0 {
+        frozen.fetch_add(1_000_000, Ordering::Relaxed);
+    }
     owner.tick_timed_items().await;
     let _ = owner
         .tick_spell_periodic(deps.actor, deps.admitted.game_session_id)

@@ -1,8 +1,10 @@
 //! QUICKLOOT-1: manual commands delegate to the existing durable item loop.
+use super::channel_journal::Corpses;
 use super::{
     ComposedFreshAdmission,
     capabilities::OfferedCapability,
     connection::{AdmittedSession, FreshAdmissionAuthority, UseCommand},
+    item_use::from_memory::StoredItems,
     item_view::{ItemHandleTable, ItemKey, ItemViewSnapshotDomain, SessionItemView},
 };
 use crate::durability::item_loop_move::QuickLootCommand;
@@ -354,10 +356,48 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ..
             } => (*command_type, *payload),
         };
+        if let Some(result) = Box::pin(self.quick_loot_from_memory(
+            admitted,
+            command,
+            &input,
+            (command_type, payload),
+            view,
+        ))
+        .await
+        {
+            return Some((CommandStatus::Accepted, result));
+        }
+        // The transaction reads and writes the stored items, so what the player was shown is saved
+        // first. A Click and a Loot All leave the settings as they are.
+        let settings = input
+            .takes_loot()
+            .then(|| {
+                self.states
+                    .owner_copies
+                    .loot_settings(fence.game_session_id)
+            })
+            .flatten();
+        let stored = self.save_before_stored_items(&fence).await;
+        if let Some(settings) = settings {
+            self.states
+                .owner_copies
+                .keep_loot_settings(fence.game_session_id, settings);
+        }
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         match budget
-            .retry_durability("quick_loot_receipt", || {
-                self.probe_owner_receipt(reference, command_type, payload, fence)
+            .retry_durability("quick_loot_receipt", || async {
+                if stored == StoredItems::NothingRemembered {
+                    self.probe_owner_receipt(reference, command_type, payload, fence)
+                        .await
+                } else {
+                    // The look before the route is left out while a list is kept.
+                    let key = crate::durability::command_replay::ReceiptKey {
+                        command: reference,
+                        command_type,
+                        payload,
+                    };
+                    self.root.replay_or_fence(key, fence).await
+                }
             })
             .await
         {
@@ -368,8 +408,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some(_)) => return refused(Refusal::Rejected),
             Err(error) => return unavailable(&error),
         }
+        // A command that is stored keeps its answer, however late the save is.
+        if stored == StoredItems::Behind {
+            return refused(Refusal::Busy);
+        }
         let Some(actor) = admitted.runtime_actor else {
             return refused(Refusal::Stale);
+        };
+        if stored == StoredItems::Saved {
+            self.quick_loot_is_stored(actor, command).await;
+        }
+        if input.takes_loot() {
+            let table = view.map(SessionItemView::table);
+            let named = {
+                let runtime = self.runtime.lock().await;
+                clicked_corpse(&input, command_type, table, |identity| {
+                    let corpse = runtime.bound_corpse(identity)?;
+                    Some(corpse.item.item_instance_id)
+                })
+            };
+            if !Box::pin(self.near_corpses_are_stored(actor, named)).await {
+                return refused(Refusal::Busy);
+            }
+        }
+        // The transaction finds the corpses itself, so none may be looted from memory meanwhile.
+        let Some(_corpse_write) = self.states.corpse_write_when_saved(Corpses::Any).await else {
+            return unavailable(&crate::durability::DurabilityError::RootNotReady);
         };
         let permit = match self.spell_lane_permit().await {
             Ok(permit) => permit,
@@ -524,7 +588,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-fn resolve_targets(
+/// The corpse that a Click is for, or an item in it. `None` for a command on all near bodies.
+fn clicked_corpse(
+    input: &QuickLootInput<'_>,
+    command_type: u32,
+    table: Option<&ItemHandleTable>,
+    bound_corpse: impl FnOnce([u8; 16]) -> Option<[u8; 16]>,
+) -> Option<[u8; 16]> {
+    let request = match input {
+        QuickLootInput::Legacy(request) | QuickLootInput::LegacyWire(request, _) => *request,
+        QuickLootInput::Managed { request, .. } => (*request)?,
+    };
+    if request.action != wire::QuickLootAction::Click {
+        return None;
+    }
+    if command_type == wire::COMMAND_TYPE_QUICK_LOOT_V2 {
+        return resolve_targets(table, request, bound_corpse)?.corpse;
+    }
+    let identity = request.corpse?;
+    Some(bound_corpse(identity).unwrap_or(identity))
+}
+
+pub(super) fn resolve_targets(
     table: Option<&ItemHandleTable>,
     mut request: wire::QuickLootRequest,
     bound_corpse: impl FnOnce([u8; 16]) -> Option<[u8; 16]>,

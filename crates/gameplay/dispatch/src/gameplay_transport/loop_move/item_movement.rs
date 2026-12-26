@@ -79,6 +79,29 @@ async fn move_loop_item_with_receipt_owner(
     equipped_slot: Option<u8>,
 ) -> (LoopMoveResult, LoopMoveReceiptOwner) {
     let budget = super::AdmissionRetryBudget::for_item_command(admission.root);
+    // The item may be a corpse, or lie in one that a player loots from memory. No lane is held
+    // here, so this waits for the save of such loot.
+    let destination = match request.target {
+        LoopTarget::Container(container) => Some(container),
+        LoopTarget::MainBackpack | LoopTarget::Ground(_) => None,
+    };
+    let moved: Vec<_> = std::iter::once(request.item)
+        .chain(destination)
+        .filter_map(|key| match key {
+            ItemKey::Instance(item) => Some(item),
+            _ => None,
+        })
+        .collect();
+    let corpse_write = admission
+        .states
+        .corpse_write_when_saved(Corpses::These(&moved))
+        .await;
+    if corpse_write.is_none() {
+        return (
+            LoopMoveResult::HolderBusy(super::HolderBusy::deadline()),
+            LoopMoveReceiptOwner::Inventory,
+        );
+    }
     loop {
         let mut receipt_owner = LoopMoveReceiptOwner::Inventory;
         let result = Box::pin(move_loop_item_attempt(
@@ -206,6 +229,11 @@ async fn move_loop_item_attempt(
                 .await;
         }
         return result;
+    }
+    if let ItemKey::MapAdded(key) = request.item
+        && admission.states.quest_callbacks.is_burning(key)
+    {
+        return fuse_push::push(admission, actor, command, request, &permit, key).await;
     }
     if matches!(request.item, ItemKey::MapBase { .. } | ItemKey::MapAdded(_)) {
         let result =
@@ -464,6 +492,15 @@ async fn move_loop_item_attempt(
                 Ok(hops) => hops,
                 Err(result) => return result,
             };
+            if ground
+                .as_deref()
+                .zip(admission.bundle_map())
+                .is_some_and(|(scene, map)| {
+                    tile_is_full(scene.overlay(), &scene.facts(&map.facts), to)
+                })
+            {
+                return refused(LoopMoveRefusal::Blocked);
+            }
             if teleport_hops.is_none()
                 && !floor_only_corpse
                 && !dreamer_throw

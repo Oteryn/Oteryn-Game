@@ -923,7 +923,7 @@ impl SoundPublisher {
 
 // Tibia Fandom archive, Damage § Damage Colors, revision 2026-04-29.
 // The protocol uses the existing palette names for ice, earth and drowning.
-fn damage_color(element: DamageElement) -> PresentationColor {
+pub(super) fn damage_color(element: DamageElement) -> PresentationColor {
     match element {
         DamageElement::Physical | DamageElement::LifeDrain | DamageElement::Untyped => {
             PresentationColor::Red

@@ -73,6 +73,129 @@ fn crystal_scripted_arrow_masks_and_damage_bounds() {
     assert_eq!(ScriptedArrow::Burst.bounds(&inputs), (0, 296));
 }
 
+const STORMS: [(u32, ScriptedArrow, Element); 5] = [
+    (53168, ScriptedArrow::Shatterstorm, Element::Physical),
+    (53169, ScriptedArrow::Firestorm, Element::Fire),
+    (53170, ScriptedArrow::Terrastorm, Element::Earth),
+    (53171, ScriptedArrow::Froststorm, Element::Ice),
+    (53172, ScriptedArrow::Thunderstorm, Element::Energy),
+];
+
+/// A launcher loadout whose projectile is `id`, with physical ammunition facts.
+fn storm_loadout(id: u32) -> Result<Arc<RangedLoadout>, Box<dyn std::error::Error>> {
+    let mut shot = bolt_loadouts()?.0;
+    Arc::make_mut(&mut shot)
+        .projectile
+        .as_mut()
+        .ok_or("projectile")?
+        .definition
+        .production_key = format!("oteryn:item.tibia.i{id}");
+    Ok(shot)
+}
+
+#[test]
+fn storm_arrows_cover_thirteen_squares_with_their_own_element()
+-> Result<(), Box<dyn std::error::Error>> {
+    let origin = MovementLocalPosition {
+        x: 5,
+        y: 5,
+        floor: 7,
+    };
+    let inputs = FormulaInputs {
+        level: 154,
+        magic_level: 0,
+        base_power: None,
+        attack_skill: 80,
+        attack_value: 37,
+        attack_factor: 1.0,
+        shielding_skill: 0,
+        shield_defense: None,
+    };
+    for (id, arrow, element) in STORMS {
+        let count = (2..=8)
+            .flat_map(|x| (2..=8).map(move |y| (x, y)))
+            .filter(|&(x, y)| arrow.affects(origin, MovementLocalPosition { x, y, ..origin }))
+            .count();
+        assert_eq!(count, 13, "{arrow:?}");
+        assert!(arrow.is_area());
+        assert_eq!(arrow.bounds(&inputs), ScriptedArrow::Burst.bounds(&inputs));
+        let shot = storm_loadout(id)?;
+        assert_eq!(shot.scripted_arrow(), Some(arrow));
+        let physical = element == Element::Physical;
+        assert_eq!(
+            shot.split(100),
+            Some(if physical {
+                (100, 0, element)
+            } else {
+                (0, 100, element)
+            }),
+            "{arrow:?}"
+        );
+        assert_eq!(shot.elemental_primary(), !physical);
+        // The damage text takes the colour of this element.
+        assert_eq!(shot.primary_element(), analyser_element(element));
+    }
+    Ok(())
+}
+
+#[test]
+fn storm_arrow_element_meets_creature_armor_resistance_and_immunity()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::content::creature_policy::{CreatureExactRatio, CreatureResistance};
+    use crate::gameplay_transport::actor_spell::tests::runtime_with_player;
+    let (_, actor, session) = runtime_with_player(0x72);
+    // The native fixture needs a larger stack than the test thread has.
+    let mut policy = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<_, String> {
+            let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../content/spells.manifest.json");
+            let native =
+                crate::content::native_gameplay::callback_native_policy_fixture_at(&manifest)
+                    .map_err(|error| format!("{error:?}"))?;
+            let policy = native.policies().policies().first().ok_or("policy")?;
+            Ok((**policy).clone())
+        })?
+        .join()
+        .map_err(|_| "native policy worker panicked")??;
+    policy.mitigation = None;
+    policy.armor = Some(0);
+    policy.resistances = vec![CreatureResistance {
+        damage_type: "fire".to_owned(),
+        percent: CreatureExactRatio {
+            numerator: 50,
+            denominator: 1,
+        },
+    }];
+    policy.damage_immunities = Vec::new();
+    let constants = AttackConstants::checked_in().ok_or("constants")?;
+    let root = GameplayDecisionRoot::from_bytes([7; 32]);
+    let lineage = CommandRef::new(
+        session,
+        crate::foundation::CommandId::new(1).map_err(|e| format!("{e:?}"))?,
+    );
+    let shot = storm_loadout(53169)?;
+    let hit =
+        |policy: &crate::content::creature_policy::CompiledCreaturePolicy| -> Option<[i64; 2]> {
+            creature_damage(
+                &shot,
+                policy,
+                shot.split(100)?,
+                (&root, constants, actor, lineage, 0),
+                None,
+            )
+            .map(|landed| landed.parts)
+        };
+    assert_eq!(hit(&policy), Some([0, 50]), "resistance");
+    policy.armor = Some(1_000);
+    assert_eq!(hit(&policy), Some([0, 0]), "armor");
+    policy.armor = Some(0);
+    policy.damage_immunities = vec!["fire".to_owned()];
+    assert_eq!(hit(&policy), Some([0, 0]), "immunity");
+    assert!(immune(&shot, &policy, &EquippedOffence::default()));
+    Ok(())
+}
+
 #[test]
 fn t174_converted_arrow_analyser_keeps_resolved_fire_element() -> Result<(), &'static str> {
     let offence = oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence {
@@ -279,38 +402,23 @@ fn srx3_actual_health_forgotten_keeps_ranged_secondary_and_selects_magic_primary
             runtime
                 .validate_native_health_change_observation(&observation)
                 .map_err(|error| format!("{error:?}"))?;
-            let distance = RangedDamage::Distance {
-                attack: 31,
-                launcher_attack: 0,
-                elemental_attack: 11,
-                element: Element::Fire,
-                chance: 100,
-                cap: 100,
-                launcher_bonus: 0,
-            };
-            let magic = RangedDamage::Magic {
-                min: 11,
-                max: 11,
-                element: Element::Fire,
-                mana: 0,
-            };
             assert_eq!(
-                native_health_primary_components(distance, [31, 11], Some(&observation)),
+                native_health_primary_components(false, [31, 11], Some(&observation)),
                 Some([62, 11]),
                 "distance elemental contribution is SECONDARY and unchanged"
             );
             assert_eq!(
-                native_health_primary_components(distance, [0, 11], Some(&observation)),
+                native_health_primary_components(false, [0, 11], Some(&observation)),
                 Some([0, 11]),
                 "a blocked primary cannot turn its secondary into a primary"
             );
             assert_eq!(
-                native_health_primary_components(magic, [0, 11], Some(&observation)),
+                native_health_primary_components(true, [0, 11], Some(&observation)),
                 Some([0, 22]),
                 "wand/rod elemental slot is its only PRIMARY"
             );
             assert_eq!(
-                native_health_primary_components(distance, [31, 11], None),
+                native_health_primary_components(false, [31, 11], None),
                 Some([31, 11])
             );
             Ok(())
@@ -352,7 +460,6 @@ fn ranged_refresh_discards_ammunition_selected_before_level_up()
         weapon: super::super::SwingWeapon::Fists,
         item_key: Some(low.weapon.definition.production_key.clone()),
         content_digest: low.equipment.content_digest,
-        read_at: SemanticTimeMicros::from_micros(0),
         ranged: Some(low),
     };
     assert!(facts.matches_level(Some(149)));

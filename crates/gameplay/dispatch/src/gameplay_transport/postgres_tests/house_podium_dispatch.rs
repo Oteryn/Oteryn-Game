@@ -306,6 +306,11 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::FullRenown
     );
     let reconnects_after_set = matches!(case, Case::SetAckLost);
+    let reconnects = reconnects_after_set || matches!(case, Case::AclSuccessor);
+    let crosses_door = matches!(case, Case::DoorAcl | Case::OpenEntrance);
+    // A House step and a House resume both read equipment under the durable
+    // content activation and the room of the same native generation.
+    let native_content = walks || reconnects || crosses_door;
     let world = if matches!(case, Case::OpenEntrance) {
         super::house_wrap_fixtures::open_house_entrance_bundle(
             base.admitted.world_id,
@@ -316,7 +321,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             base.admitted.world_id,
             base.admitted.channel_id,
         )?
-    } else if walks || reconnects_after_set || matches!(case, Case::DoorAcl | Case::AclSuccessor) {
+    } else if native_content {
         super::house_wrap_fixtures::walkable_house_bundle(
             base.admitted.world_id,
             base.admitted.channel_id,
@@ -362,14 +367,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         None,
         (!store_outfit).then_some(bytes.as_slice()),
     );
-    let room = if walks || reconnects_after_set {
+    let room = if native_content {
         native_pin.qualified_room().clone()
     } else {
         base.room
     };
     let cells = world.movement_cells(room.movement_cells()).map_err(debug)?;
     let active = controller.active().ok_or("active content")?;
-    let (client_digest, frame_digest) = if reconnects_after_set {
+    let (client_digest, frame_digest) = if reconnects {
         (
             native_pin.identity().client_artifact_digest(),
             native_pin.frame_binding().digest(),
@@ -424,7 +429,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
         &[], crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", OFFERS,
     ).map_err(debug)?;
-    if walks || reconnects_after_set {
+    if native_content {
         super::tutorial_vitals_fixture::publish_native_activation(h, &native_pin).await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
@@ -451,7 +456,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             )
             .map_err(debug)?;
     }
-    let house_owner = if matches!(case, Case::DoorAcl | Case::OpenEntrance) {
+    let house_owner = if crosses_door {
         seed_house_door_owner(h).await?;
         id(91)
     } else {
@@ -465,7 +470,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     .bind(house_owner.as_slice())
     .execute(&h.pool)
     .await?;
-    if matches!(case, Case::DoorAcl | Case::OpenEntrance) {
+    if crosses_door {
         seed_house_door_acl(h).await?;
     }
     sqlx::query("INSERT INTO game_control_house_scope_grants SELECT session_user,encode($1,'hex')::uuid,$2,1")
@@ -582,7 +587,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         .await?;
     sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$4,'definition-r1',1,1,encode($3,'hex')::uuid)")
         .bind(id(71).as_slice()).bind(id(42).as_slice()).bind(id(73).as_slice()).bind(item_key).execute(&mut *tx).await?;
-    let position = if walks {
+    // The podium has no known collision fact, so it fences its own cell.
+    let position = if walks || crosses_door {
         let actor = admitted.runtime_actor.ok_or("house actor")?;
         let state = owner
             .runtime
@@ -683,12 +689,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::Unavailable) {
         // The harness pool connects as the administrative role, so revoking EXECUTE
         // from the runtime role would not make the target unavailable here.
-        sqlx::query("ALTER FUNCTION game_house_podium_target_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID) RENAME TO test_unavailable_house_podium_target")
+        sqlx::query("ALTER FUNCTION game_house_podium_target_observed(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID) RENAME TO test_unavailable_house_podium_target")
             .execute(&h.pool).await?;
     }
     if matches!(case, Case::WalkReadFailed) {
         sqlx::query(
-            "ALTER FUNCTION game_house_podium_load_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT)
+            "ALTER FUNCTION game_house_podium_load_observed(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT)
              RENAME TO test_unavailable_house_podium_load",
         )
         .execute(&h.pool)
@@ -812,7 +818,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 );
                 sqlx::query(
                     "ALTER FUNCTION test_unavailable_house_podium_load(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT)
-                     RENAME TO game_house_podium_load_fenced",
+                     RENAME TO game_house_podium_load_observed",
                 )
                 .execute(&h.pool)
                 .await?;
@@ -844,7 +850,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 if matches!(case, Case::WalkTargetUnavailable { .. }) {
                     sqlx::query(
                         "ALTER FUNCTION test_house_podium_target(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
-                         RENAME TO game_house_podium_target_fenced",
+                         RENAME TO game_house_podium_target_observed",
                     )
                     .execute(&h.pool)
                     .await?;
@@ -1570,24 +1576,26 @@ async fn verify_house_door_steps(
         (StepDirection::West, 32309),
     ] {
         let command = admitted.continuity.next_command_id;
-        assert!(
-            exchange(
-                owner,
-                admitted,
-                command,
-                COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-                &encode_step_intent(direction)
-            )
-            .await?
-            .is_some()
-        );
+        let reply = exchange(
+            owner,
+            admitted,
+            command,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            &encode_step_intent(direction),
+        )
+        .await?
+        .ok_or("House step reply")?;
         let state = owner
             .runtime
             .lock()
             .await
             .house_actor_state(actor, admitted.game_session_id)
             .map_err(debug)?;
-        assert_eq!((state.position.x, state.position.y), (expected_x, 32804));
+        assert_eq!(
+            (state.position.x, state.position.y),
+            (expected_x, 32804),
+            "{direction:?} {reply:?}"
+        );
         if expected_x == 32310 {
             set_door_guild_membership(h, direction == StepDirection::West).await?;
         }
@@ -1840,7 +1848,7 @@ async fn conversation(
                         if let Some(h) = walk_fixture.filter(|_| steps == 1) {
                             let mut tx = h.pool.begin().await?;
                             sqlx::query(
-                                "ALTER FUNCTION game_house_podium_target_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
+                                "ALTER FUNCTION game_house_podium_target_observed(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
                                  RENAME TO test_house_podium_target",
                             )
                             .execute(&mut *tx)
@@ -1849,7 +1857,7 @@ async fn conversation(
                                 // Only the final target read is delayed. Both successors arrive
                                 // while the original query still owns its reservation.
                                 sqlx::query(
-                                    "CREATE FUNCTION game_house_podium_target_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
+                                    "CREATE FUNCTION game_house_podium_target_observed(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
                                      RETURNS BYTEA LANGUAGE plpgsql AS $$ BEGIN
                                      PERFORM pg_sleep(1.1);
                                      RETURN test_house_podium_target($1,$2,$3,$4,$5,$6,$7,$8,$9,$10);

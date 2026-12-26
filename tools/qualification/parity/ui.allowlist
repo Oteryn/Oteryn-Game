@@ -1,3 +1,1 @@
 # id lane file:line subject | expected behaviour
-vip-crash T9 apps/client/src/bevy_shell/game_ui/hud/vip/view.rs:75 EntityCommands::insert | Deferred UI updates tolerate a removed entity.
-vip-crash T9 apps/client/src/bevy_shell/game_ui/hud/vip/view.rs:423 EntityCommands::insert | Deferred UI updates tolerate a removed entity.

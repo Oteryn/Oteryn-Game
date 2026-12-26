@@ -1,3 +1,4 @@
+use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::super::character_last_position::{
     LastPositionKey, LastPositionWrite, LastVitals, upsert_last_position,
@@ -327,7 +328,11 @@ pub(super) async fn return_in_transaction(
     }
     let digest: Option<Vec<u8>> = sqlx::query_scalar("SELECT server_artifact_digest FROM game_content_activations WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid ORDER BY activation_sequence DESC LIMIT 1")
         .bind(destination_scope.world_id().as_bytes().as_slice()).bind(origin.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-    if digest.as_deref() != Some(exit.server_artifact_digest.as_slice()) {
+    // A release after the entry never activates the exit's content again. The
+    // return of a departed owner is the only end of its session, so it keeps the
+    // original exit as evidence and the next login places that row on the active
+    // content like any other saved position. A live owner still has to match.
+    if !recovering && digest.as_deref() != Some(exit.server_artifact_digest.as_slice()) {
         return Ok(ActivityReturnOutcome::Refused(
             ActivityRefusal::ContentChanged,
         ));
@@ -571,7 +576,7 @@ impl ActivityHandoffOwner {
             .map_err(|_| DurabilityError::Unavailable)?;
         let root = self.root.clone();
         let node = node.clone();
-        self.root.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.root.issue_owned_pass_in_turn(PassKeys::of_character(source.character_id)).await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
             if retained_participant(&mut tx,&root,source).await?.is_none() || assert_item_only_fence(&mut tx,&source,&node).await?.is_err(){return Ok(None);}

@@ -35,6 +35,18 @@ enum Mode {
     BusyHolder,
 }
 
+/// Every clock, ordinal and target the attack state holds. The note at its end only times the
+/// log line that names an unfought swing (`SwingSkips`): it is no part of a swing.
+async fn swings(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult<String> {
+    let state = format!("{:?}", owner.states.attack.lock().await);
+    let (swings, _) = state
+        .split_once(", skips: SwingSkips(")
+        .ok_or("the log note of the attack state")?;
+    Ok(swings.to_owned())
+}
+
 fn cloak_case(mode: Mode) -> TestResult {
     let replay_after_commit = mode != Mode::Hit;
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
@@ -219,7 +231,7 @@ fn cloak_case(mode: Mode) -> TestResult {
             owner
                 .refresh_attack_weapon(player, admitted.game_session_id)
                 .await;
-            let held_attack = format!("{:?}", owner.states.attack.lock().await);
+            let held_attack = swings(&owner).await?;
             let health_before = owner
                 .runtime
                 .lock()
@@ -229,7 +241,7 @@ fn cloak_case(mode: Mode) -> TestResult {
                 .health;
             owner.drain_auto_attacks().await;
             assert_eq!(
-                format!("{:?}", owner.states.attack.lock().await),
+                swings(&owner).await?,
                 held_attack,
                 "an unresolved Cloak Item callback must not consume a later swing clock or ordinal"
             );
@@ -389,6 +401,7 @@ fn cloak_case(mode: Mode) -> TestResult {
                 sqlx::raw_sql("CREATE FUNCTION boss2_blood_step_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.creature_occurrence LIKE 'cloak-blood-step:%' THEN RAISE EXCEPTION 'boss2 retained blood STEP fault'; END IF; RETURN NEW; END $$; CREATE TRIGGER boss2_blood_step_fault BEFORE INSERT ON game_spell_item_receipts FOR EACH ROW EXECUTE FUNCTION boss2_blood_step_fault();")
                     .execute(&h.pool).await?;
             }
+            super::first_step_statics::load_first_step_statics(&owner)?;
             let (step, _) = owner
                 .ordinary_paced_step(player, admitted.game_session_id, direction, None, None)
                 .await;

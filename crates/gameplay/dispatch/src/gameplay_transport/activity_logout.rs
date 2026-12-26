@@ -17,8 +17,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if command_id == 0 {
             return LogoutReply::Result(LogoutResult::Busy);
         }
-        self.logout_activity_intent(admitted, Some(command_id))
-            .await
+        // Scoped owners and the release make a large future: keep it off the serve stack.
+        Box::pin(self.logout_activity_intent(admitted, Some(command_id))).await
     }
 
     pub(super) async fn logout_activity_idle(&self, admitted: AdmittedSession) -> LogoutReply {
@@ -35,13 +35,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if self.root.holder_contended() {
             return LogoutReply::Result(LogoutResult::Busy);
         }
-        self.logout_activity_intent(admitted, None).await
+        Box::pin(self.logout_activity_intent(admitted, None)).await
     }
 
     /// Account closure has its own durable authority and no inactivity deadline.
     /// Activity departure and the exact actor/session release checks still apply.
     pub(super) async fn logout_activity_closure(&self, admitted: AdmittedSession) -> LogoutReply {
-        self.logout_activity_intent(admitted, None).await
+        Box::pin(self.logout_activity_intent(admitted, None)).await
     }
 
     async fn logout_activity_intent(

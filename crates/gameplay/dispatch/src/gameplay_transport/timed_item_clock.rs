@@ -1,4 +1,6 @@
 //! Server owner clock; independent of client packets and selected capabilities.
+use super::channel_journal::Unsaved;
+use super::owner_copy::Part;
 use super::timed_item::*;
 use crate::durability::character_equipment::{EquipmentError, EquipmentSnapshot};
 use crate::durability::character_progression::CharacterProgressionError;
@@ -180,7 +182,11 @@ impl ClockCheckpointError {
                 super::report_checkout_failure(&error);
             }
             Self::Equipment(EquipmentError::Rejected(stage)) => {
-                super::operator_event(&format!("event=equipment_clock_refused stage={stage}"))
+                // The operator line ends a value at the first space.
+                super::operator_event(&format!(
+                    "event=equipment_clock_refused stage={}",
+                    stage.replace(' ', "_")
+                ))
             }
             Self::Timed(error) => {
                 super::operator_event(&format!("event=equipment_clock_refused error={error}"))
@@ -312,6 +318,8 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(destination_items);
         drop(source_items);
+        let weapons = &self.states.timed_items.weapon_charges;
+        weapons.follow(old, &destination.states.timed_items.weapon_charges, new);
         let clock = self.states.timed_items.imbuement_clocks().remove(&old);
         if let Some(mut clock) = clock {
             let destination = &destination.states.timed_items;
@@ -336,7 +344,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut sessions = {
             let runtime = self.runtime.lock().await;
-            let Ok(census) = runtime.positioned_melee_census() else {
+            let Ok(players) = runtime.positioned_player_sessions() else {
                 return;
             };
             let spells = self.states.spell_states.lock().await;
@@ -344,9 +352,9 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 runtime.house_actor_state(*actor, *session).ok()?;
                 Some((*actor, *session, true))
             });
-            census
+            players
                 .into_iter()
-                .filter_map(|(actor, _, session)| session.map(|session| (actor, session, false)))
+                .map(|(actor, session)| (actor, session, false))
                 .chain(residents)
                 .collect::<Vec<_>>()
         };
@@ -362,6 +370,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             .timed_items
             .imbuement_clocks()
             .retain(|session, _| present.contains(session));
+        self.states.timed_items.weapon_charges.retain(&present);
         let converters: Vec<GameSessionId> = {
             let mut active = self.states.timed_items.magic_converters.lock().await;
             active.retain(|session, _| present.contains(session));
@@ -378,7 +387,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         for index in (start..count).chain(0..start) {
             self.background_unit("item-clock", index + 1, async {
                 match index {
-                    0 => self.drain_corpse_deadlines().await,
+                    0 => self.drain_due_corpses().await,
                     1 => self.refresh_terrain_tools().await,
                     index if index < 2 + sessions.len() * 2 => {
                         let (actor, session, house) = sessions[(index - 2) / 2];
@@ -532,14 +541,19 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         }
         let equipment = equipment?;
         let now = clock_ms(self);
-        let Some(mut active_mana_shield) =
-            super::equipment_move::equipment_effects_owner::equipped_mana_shield(
-                &equipment, native,
-            )
-        else {
+        if super::equipment_move::equipment_effects_owner::equipped_mana_shield(&equipment, native)
+            .is_none()
+        {
             return Err(ClockCheckpointError::rejected("equipped mana shield"));
-        };
+        }
         let mut clocks = self.states.timed_items.sessions.lock().await;
+        // An equip from memory may have come since the read. It changes the clocks under the same
+        // guard, so none of its clocks is dropped here.
+        let equipment = if house {
+            equipment
+        } else {
+            self.states.owner_copies.wears(session, equipment)
+        };
         let clock = clocks.entry(session).or_default();
         let held: HashSet<_> = equipment
             .items
@@ -559,6 +573,13 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 if !self.states.player_trades.physical(session, None) {
                     return Err(ClockCheckpointError::rejected("trade custody"));
                 }
+                let Some(_writing) = self.states.server_item_write(
+                    session,
+                    Part::Worn,
+                    Unsaved::RefuseItems(&[request.item]),
+                ) else {
+                    return Err(ClockCheckpointError::rejected("unsaved item action"));
+                };
                 match self
                     .root
                     .commit_timed_action_in_scope(
@@ -577,6 +598,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         clock.refresh_equipment = retired_equipment;
+        clock.listed = (!house).then_some(item_fence);
         if !house {
             clock
                 .items
@@ -588,7 +610,8 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             &equipment, native,
         )
         .ok_or_else(|| ClockCheckpointError::rejected("worn regeneration"))?;
-        for item in equipment.items {
+        let mut items = std::collections::VecDeque::from(equipment.items);
+        while let Some(item) = items.pop_front() {
             let Some((definition, target)) = facts(native, &item.definition) else {
                 continue;
             };
@@ -603,7 +626,25 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             if lane.retired {
                 continue;
             }
-            if lane.pending.is_none() {
+            lane.runs_out = definition
+                .full
+                .charges()
+                .is_none()
+                .then(|| definition.clone());
+            // The row is behind this lane until its entry is saved.
+            if let Some(journal) = self.states.journal.get()
+                && journal.unsaved_items().contains(&item.item_instance_id)
+            {
+                if force {
+                    return Err(ClockCheckpointError::rejected("unsaved item action"));
+                }
+                if lane.deadline_ms.is_some_and(|deadline| deadline <= now) {
+                    journal.save_early();
+                }
+                continue;
+            }
+            let replayed = lane.pending.is_some();
+            if !replayed {
                 let elapsed = now.saturating_sub(lane.at_ms);
                 if elapsed == 0 {
                     continue;
@@ -670,6 +711,17 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             let Some((request, at)) = lane.pending.clone() else {
                 continue;
             };
+            let Some(writing) = self.states.server_item_write(
+                session,
+                Part::Worn,
+                Unsaved::RefuseItems(&[request.item]),
+            ) else {
+                // The request stays pending. A forced stop has no later pass that would write it.
+                if force {
+                    return Err(ClockCheckpointError::rejected("unsaved item action"));
+                }
+                continue;
+            };
             match self
                 .root
                 .commit_timed_action_in_scope(
@@ -685,6 +737,9 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     if result.disposition
                         == oteryn_protocol_oteryn::timed_item::TimedDisposition::Ok =>
                 {
+                    if !result.retired {
+                        writing.time_passed();
+                    }
                     retired_equipment |= result.retired;
                     clock.refresh_equipment |= result.retired;
                     if result.retired {
@@ -693,6 +748,11 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     }
                     lane.at_ms = at;
                     lane.clear_pending();
+                    // A replay settles only the wear up to its own mark. A forced stop is the
+                    // last checkpoint of this wear, so the time after that mark is debited too.
+                    if force && replayed && !lane.retired {
+                        items.push_front(item);
+                    }
                 }
                 // A distinct command changed the revision. No old elapsed time may be applied
                 // to its successor lifetime; reload from that committed row.
@@ -702,6 +762,14 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     lane.clear_pending();
                 }
             }
+        }
+        if !house
+            && self
+                .settle_weapon_charges(fence, &proficiency_equipment, native)
+                .await?
+        {
+            retired_equipment = true;
+            clock.refresh_equipment = true;
         }
         let wear: Vec<_> = clock
             .items
@@ -748,7 +816,17 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 let clock = clocks
                     .get_mut(&session)
                     .ok_or_else(|| ClockCheckpointError::rejected("worn session"))?;
-                let mut regeneration = regeneration;
+                // An equip from memory may have come since the read.
+                let mut regeneration = if house {
+                    regeneration
+                } else {
+                    let worn = &self.states.owner_copies;
+                    super::equipment_move::equipment_effects_owner::equipped_regeneration(
+                        &worn.wears(session, proficiency_equipment.clone()),
+                        native,
+                    )
+                    .ok_or_else(|| ClockCheckpointError::rejected("worn regeneration"))?
+                };
                 for (id, source) in &retired {
                     let Some(source) = source else {
                         continue;
@@ -825,15 +903,21 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(error) => return Err(error),
             }
-            let Some(active) = super::equipment_move::equipment_effects_owner::equipped_mana_shield(
-                &proficiency_equipment,
-                native,
-            ) else {
-                return Err(ClockCheckpointError::rejected("retired equipment shield"));
-            };
-            active_mana_shield = active;
         }
         let runtime = self.runtime.lock().await;
+        // An equip from memory may have come since the read. It waits for this lock to show.
+        let proficiency_equipment = self
+            .states
+            .owner_copies
+            .wears(session, proficiency_equipment);
+        let Some(active_mana_shield) =
+            super::equipment_move::equipment_effects_owner::equipped_mana_shield(
+                &proficiency_equipment,
+                native,
+            )
+        else {
+            return Err(ClockCheckpointError::rejected("equipped mana shield"));
+        };
         if self
             .install_proficiency_equipment(&runtime, actor, session, &proficiency_equipment)
             .await
@@ -867,6 +951,15 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         drop(runtime);
         if let Some(error) = reread_error {
             return Err(error);
+        }
+        // The installs above cover only part of the Channel's equipment projection. A committed
+        // move that could not refresh still owes the rest; a busy holder here keeps the debt.
+        if refresh_move
+            && !self
+                .refresh_clock_equipment_effects(actor, session, item_fence, false)
+                .await?
+        {
+            return Err(ClockCheckpointError::rejected("moved equipment effects"));
         }
         if (retired_equipment || refresh_move)
             && let Some(clock) = self
@@ -918,7 +1011,10 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             .read_movement_equipment(self.character, self.holder, &fence, digest)
             .await?;
         (read.fence() == &fence && read.equipment().content_digest == digest)
-            .then(|| read.equipment().clone())
+            .then(|| {
+                let worn = &self.states.owner_copies;
+                worn.wears(fence.game_session_id, read.equipment().clone())
+            })
             .ok_or_else(|| ClockCheckpointError::rejected("equipment fence changed"))
     }
 

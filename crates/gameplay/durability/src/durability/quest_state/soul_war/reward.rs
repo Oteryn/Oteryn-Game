@@ -1,4 +1,3 @@
-use crate::durability::db::commit_semantic_read;
 use super::*;
 use crate::domain::CharacterId;
 use sqlx::{Postgres, Row, Transaction};
@@ -63,18 +62,15 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
             let row = sqlx::query("SELECT item_source_id,claim_key,content_revision FROM game_character_soul_war_reward_entitlements WHERE character_id=encode($1,'hex')::uuid AND state='PENDING'")
-                .bind(character.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
+                .bind(character.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
             let pending = row.map(|row| -> StoredResult<_> { Ok(PendingSoulWarReward {
                 item_source_id: u32::try_from(row.try_get::<i32, _>("item_source_id")?)
                     .map_err(|_| DurabilityError::InvalidStoredState)?,
                 claim_key: row.try_get("claim_key")?,
                 content_revision: row.try_get("content_revision")?,
             }) }).transpose()?;
-            commit_semantic_read(tx, deadline).await?;
             Ok(Ok(pending))
         })).await?
     }

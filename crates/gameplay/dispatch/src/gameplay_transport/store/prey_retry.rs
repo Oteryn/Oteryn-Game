@@ -46,7 +46,7 @@ async fn recover_pending(
         Some(purchase) => Some(purchase),
         None => owner
             .root
-            .pending_prey_store_purchase(account, *character.as_bytes(), world, product)
+            .pending_prey_store_purchase(account, *character.as_bytes(), world, product, retry.is_none())
             .await
             .inspect_err(purchase_recovery::flag)
             .ok()?,
@@ -55,6 +55,13 @@ async fn recover_pending(
         return Some(Resume::Fresh);
     };
     if pending.character_id != *character.as_bytes() || (relink && pending.world_id != world) {
+        return None;
+    }
+
+    // Opening the Store waited for no save, but this purchase writes.
+    if retry.is_none()
+        && owner.save_before_stored_items(&admitted.item_fence?).await == StoredItems::Behind
+    {
         return None;
     }
 
@@ -197,24 +204,9 @@ async fn finish(
             // The first answer may have been lost after Platform debited the purchase.
             // Reconcile its original request id and immutable quote, never create a new id.
             let unit_kind = platform_unit_kind(&binding.catalog_revision, &binding.offer_key)?;
-            purchase_recovery::platform(binding, &journal, *admitted.world_id.as_bytes(), "COINS", unit_kind,
-            );
-            let mut client = platform.lock().await;
-            purchase_recovery::platform_sent();
-            let answer = purchase_answer(client.purchase(&PurchaseStoreOffer {
-                purchase_request_id: uuid_text(&journal.purchase_request_id),
-                account_id: uuid_text(&journal.account_id),
-                character_id: uuid_text(&journal.character_id),
-                offer_key: binding.offer_key.clone(),
-                catalog_revision: binding.catalog_revision.clone(),
-                unit_price: binding.price.to_string(),
-                world_id: uuid_text(admitted.world_id.as_bytes()),
-                quantity: 1,
-                currency: "COINS".into(),
-            }, unit_kind,
-                    ).await,
-            )?;
-            drop(client);
+            let answer = request_platform_purchase(
+                owner, platform, binding, &journal, *admitted.world_id.as_bytes(), "COINS", unit_kind,
+            ).await?;
             retain_platform_answer(owner, binding, &journal, &answer, Some(fence)).await.ok()?
         }
     };
@@ -229,6 +221,12 @@ async fn finish(
         platform_unit_kind(&binding.catalog_revision, &binding.offer_key)?,
     );
     purchase_recovery::platform_sent();
+    if service_session::sold(&binding.catalog_revision, &binding.offer_key) {
+        let ids = service_session::ids(&answer)?;
+        return service_session::settle(owner, admitted, platform, binding, ids)
+            .await
+            .map(Resume::Completed);
+    }
     let (order_id, operation_id) = delivery_ids(&answer)?;
     deliver(owner, platform, admitted, binding, &answer.operation_ids[0], product,
     ).await?;

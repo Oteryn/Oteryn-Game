@@ -59,6 +59,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     async fn newhaven_kit_has_room(
         &self,
+        actor: ExactActorRef,
         fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
         choice: Option<u8>,
     ) -> Option<()> {
@@ -69,7 +70,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let native = self.active_generation?.native_gameplay()?;
             let weights = super::item_ref_admission::NativeItemWeights(native);
             let capacity = weights.loop_facts(&backpack.backpack.definition)?.container_capacity?.min(20);
-            let equipment = super::equipment_move::read_current_equipment(self, fence.game_session_id).await?;
+            let equipment = self.worn_equipment(actor, fence.game_session_id).await?;
             let kit = newhaven_starter_items(wire::VOCATIONS[usize::from(choice - 1)])?;
             let needed = kit.iter().filter(|item| match item.destination {
                 NewhavenStarterDestination::Quiver => false,
@@ -100,7 +101,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let actor = admitted.runtime_actor?;
         let session = admitted.game_session_id;
-        let initial = self.npc_vocation_fence(session).await?;
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let initial = match self.npc_vocation_fence_within(session, &budget).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return None,
+            // This request has written nothing: the player may ask again.
+            Err(_) => return Some(oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec()),
+        };
         if initial.connection_generation.get() != admitted.continuity.connection_generation
             || admitted.item_fence?.character_id != initial.character_id
         {
@@ -138,7 +145,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map_or(0, |index| (index + 1) as u8);
             let offered = progress && before.vocation() == NO_VOCATION;
             if offered {
-                self.newhaven_kit_has_room(initial, choice).await?;
+                self.newhaven_kit_has_room(actor, initial, choice).await?;
             }
             if choice.is_none() || choice == Some(chosen) {
                 if chosen != 0
@@ -177,7 +184,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
         }
-        let fence = self.npc_vocation_fence(session).await?;
+        let fence = match self.npc_vocation_fence_within(session, &budget).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return None,
+            // This request has written nothing: the player may ask again.
+            Err(_) => return Some(oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec()),
+        };
         if !same_authority(&initial, &fence) {
             return None;
         }
@@ -332,7 +344,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok()?;
         let _permit = self.optional_spell_lane_permit().await?;
         let _slot = self.revision_sequencer.acquire(fence.character_id).await;
-        let current = self.npc_vocation_fence(session).await?;
+        let current = self.npc_vocation_fence(session).await.ok()??;
         if !same_authority(&retained.fence, &current)
             || current.expected_character_revision != character_revision
             || build != retained.request.after

@@ -14,7 +14,7 @@ async fn finalize(
     authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
     node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
 ) -> Result<bool, crate::durability::DurabilityError> {
-    let page = root.finalize_character_service_deletion_page(authority, node, None).await?;
+    let page = root.finalize_character_service_deletion_page(authority, node, None, &Default::default()).await?;
     assert_eq!(page.failed, 0);
     Ok(page.finalized != 0)
 }
@@ -500,6 +500,11 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             if race {
                 stage.set("lease advancement between selection and finalization");
                 let mut lease_writer = h.pool.begin().await?;
+                // The Bazaar admission guard (0994) refuses any write of an eligible
+                // guard row while the root is pending deletion; only the race is simulated.
+                sqlx::query("SET LOCAL session_replication_role = replica")
+                    .execute(&mut *lease_writer)
+                    .await?;
                 let changed = sqlx::query(
                     "UPDATE game_durability_admission_character_guards
                      SET lease_generation=lease_generation+1

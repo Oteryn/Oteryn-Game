@@ -23,6 +23,7 @@ mod overview;
 mod raid_warnings;
 #[path = "cyclopedia/respawn.rs"]
 mod respawn;
+pub(super) use respawn::RespawnInitRefusal;
 #[path = "cyclopedia/speed.rs"]
 mod speed;
 #[path = "cyclopedia/step.rs"]
@@ -384,7 +385,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if action == MapAction::Find && slot.cursor(self.root, self.character).await.is_err() {
             return GuildReply::Unavailable;
         }
-        match slot
+        // The refresh below reads the row this command commits, not the copy before it.
+        let writing = self.states.owner_copies.writing(
+            super::owner_copy::Whose::Session(admitted.game_session_id),
+            super::owner_copy::Part::Discovery,
+        );
+        let committed = slot
             .cyclopedia(
                 self.root,
                 self.character,
@@ -393,8 +399,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 request,
                 &Premium(self.premium_coordinator),
             )
-            .await
-        {
+            .await;
+        drop(writing);
+        match committed {
             Ok(commit) => {
                 let Ok(mut result) = wire::decode_retained_result(&commit.bytes) else {
                     return GuildReply::Unavailable;

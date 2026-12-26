@@ -2,7 +2,8 @@
 mod exercise;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use exercise::{
-    EXERCISE_COMMIT_BARRIER, EXERCISE_READBACK_BARRIER, ExerciseCommitBarrier,
+    EXERCISE_COMMIT_BARRIER, EXERCISE_READBACK_BARRIER, EXERCISE_SESSION_READ_BARRIER,
+    ExerciseCommitBarrier,
 };
 mod multi_statue;
 pub(super) mod wire;
@@ -10,7 +11,9 @@ use super::capabilities::OfferedCapability;
 use super::connection::join_recovery::retain_entry_refusal;
 use super::connection::{AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
 use super::{ComposedFreshAdmission, item_view::ItemKey};
-use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::character_progression::{
+    CharacterProgressionError, CurrentCharacterGameplayFence,
+};
 use crate::durability::exercise_training::ExerciseDummyKey;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -185,26 +188,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
             return;
         }
-        let build = match self
+        let (build, stamina) = match self
             .root
-            .read_character_build_state(self.character, item.character_id)
+            .read_training_admission_projection(self.character, item.character_id)
             .await
         {
             Ok(value) => value,
-            Err(error) => {
-                retain_entry_refusal("loop_training_build", format_args!("{error:?}"));
-                admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
-                return;
-            }
-        };
-        let stamina = match self
-            .root
-            .read_hunting_stamina(self.character, item.character_id)
-            .await
-        {
-            Ok(value) => value,
-            Err(error) => {
-                retain_entry_refusal("loop_training_stamina", format_args!("{error:?}"));
+            Err((step, error)) => {
+                retain_entry_refusal(step, format_args!("{error:?}"));
                 admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
                 return;
             }
@@ -613,14 +604,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await
             .ok()?;
-        let Some(gameplay) = self.training_fence(fence).await else {
+        // Both reads precede the logout this command starts: each waits for a busy holder, and
+        // one that still fails refuses the statue instead of ending the connection.
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let Ok(Some(gameplay)) = budget
+            .retry_durability("offline_training_fence", || {
+                self.training_fence_durable(fence)
+            })
+            .await
+        else {
             return Some(TrainingResult::REFUSED);
         };
-        let pvp = self
-            .root
-            .read_pvp_state(self.character, self.holder, gameplay)
+        let Ok(Ok(pvp)) = budget
+            .retry_durability("offline_training_pvp", || async {
+                match self
+                    .root
+                    .read_pvp_state(self.character, self.holder, gameplay)
+                    .await
+                {
+                    Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            })
             .await
-            .ok()?;
+        else {
+            return Some(TrainingResult::REFUSED);
+        };
         if pvp.is_some_and(|state| state.readmission_clock.has_running_lock()) {
             return Some(TrainingResult::REFUSED);
         }

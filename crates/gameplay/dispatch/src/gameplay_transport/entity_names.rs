@@ -130,6 +130,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let sources = {
             let runtime = self.runtime.lock().await;
             let house = runtime.house_observer(observer).ok()?;
+            // The entity read looks around the observer. An actor that left this area since the
+            // spatial read above is looked up in the whole Channel.
+            let around = runtime
+                .read_actor_position(observer)
+                .ok()
+                .map(|at| at.position());
+            let reach =
+                u16::try_from(crate::movement::interest::VisibilitySettings::REFERENCE.reach())
+                    .unwrap_or(u16::MAX);
             let mut players = Vec::new();
             let mut hirelings = Vec::new();
             if let Some((session, _)) = house {
@@ -139,15 +148,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 hirelings = runtime.house_hireling_entities(observer, session).ok()?;
             } else {
+                let census = around.map_or_else(
+                    || runtime.positioned_melee_player_census(),
+                    |at| runtime.positioned_players_near(at, reach, true),
+                );
                 players.extend(
-                    runtime
-                        .positioned_melee_census()
+                    census
                         .ok()?
                         .into_iter()
-                        .filter_map(|(actor, _, session)| session.map(|session| (actor, session))),
+                        .map(|(actor, _, session)| (actor, session)),
                 );
             }
-            let visible = runtime.visible_entities();
+            let visible = around.map_or_else(
+                || runtime.visible_entities(),
+                |at| runtime.visible_entities_near(at, reach),
+            );
             let mut sources = Vec::new();
             for entity in &selected.entities {
                 let same = |actor: ExactActorRef| {
@@ -156,18 +171,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let source = match entity.kind {
                     EntityKind::Player => {
-                        Source::Player(players.iter().find(|(actor, _)| same(*actor))?.1)
+                        let near = players.iter().find(|(actor, _)| same(*actor));
+                        Source::Player(match near {
+                            Some((_, session)) => *session,
+                            None if house.is_some() => return None,
+                            None => {
+                                let all = runtime.positioned_melee_player_census().ok()?;
+                                all.iter().find(|(actor, ..)| same(*actor))?.2
+                            }
+                        })
                     }
                     EntityKind::Npc => {
-                        let name = if let Some(entry) =
-                            hirelings.iter().find(|entry| same(entry.actor))
-                        {
-                            entry.name.as_str()
-                        } else {
-                            let actor = visible.npcs.iter().find(|entry| same(entry.actor))?.actor;
-                            let key = runtime.npc_key(actor)?;
-                            self.states.chat.npc_talk()?.display_name(key)?
-                        };
+                        let name =
+                            if let Some(entry) = hirelings.iter().find(|entry| same(entry.actor)) {
+                                entry.name.as_str()
+                            } else {
+                                let near = visible.npcs.iter().find(|entry| same(entry.actor));
+                                let actor = match near {
+                                    Some(entry) => entry.actor,
+                                    None => {
+                                        let all = runtime.visible_players_and_npcs().npcs;
+                                        all.iter().find(|entry| same(entry.actor))?.actor
+                                    }
+                                };
+                                let key = runtime.npc_key(actor)?;
+                                self.states.chat.npc_talk()?.display_name(key)?
+                            };
                         Source::Name(EntityDisplayName::new(name).ok()?)
                     }
                     EntityKind::Creature | EntityKind::Corpse | EntityKind::GroundItem => continue,

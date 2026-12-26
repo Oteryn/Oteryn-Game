@@ -155,7 +155,7 @@
           "y": 31522,
           "floor": -11
         },
-        "unique": null,
+        "unique": 6283,
         "action": null,
         "appearance": 1983,
         "ordinal": 1
@@ -176,35 +176,7 @@
         }
       ],
       "premium_required": true,
-      "completes": true,
-      "effects": {
-        "item_reward": {
-          "item": "oteryn:item.tibia.i2867",
-          "count": 1,
-          "contents": [
-            {
-              "item": "oteryn:item.tibia.i3035",
-              "count": 13
-            },
-            {
-              "item": "oteryn:item.tibia.i3003",
-              "count": 1
-            },
-            {
-              "item": "oteryn:item.tibia.i3457",
-              "count": 1
-            },
-            {
-              "item": "oteryn:item.tibia.i268",
-              "count": 1
-            },
-            {
-              "item": "oteryn:item.tibia.i239",
-              "count": 2
-            }
-          ]
-        }
-      }
+      "completes": true
     },
     {
       "quest": "oteryn:quest.tinder_box_quest_chyllfroest",

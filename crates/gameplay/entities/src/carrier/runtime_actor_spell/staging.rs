@@ -11,6 +11,18 @@ struct EffectStaging {
     cloak_blood: Vec<super::super::soul_war_native_health_events::CommittedCloakBloodEvent>,
 }
 
+impl ChannelActorCarrier {
+    /// Every actor on the health pool of `actor`, itself included. A spell must reserve
+    /// and publish all of them: the damage ledger stages the hit on each member.
+    fn linked_health_members(&self, actor: ExactActorRef) -> Option<Vec<ExactActorRef>> {
+        self.encounter_hooks
+            .as_ref()
+            .and_then(|hooks| hooks.linked_members(actor))
+            .map(Vec::from)
+            .or_else(|| self.linked_encounter_roster(actor).map(<[_]>::to_vec))
+    }
+}
+
 impl ChannelRuntimeV1 {
     #[allow(
         clippy::expect_used,
@@ -234,10 +246,7 @@ impl ChannelRuntimeV1 {
                 OwnerCombatChange::Damage { .. }
                     | OwnerCombatChange::DamageWithHealing { .. }
                     | OwnerCombatChange::Heal { .. }
-            ) && let Some(members) = next
-                .encounter_hooks
-                .as_ref()
-                .and_then(|hooks| hooks.linked_members(effect.target))
+            ) && let Some(members) = next.linked_health_members(effect.target)
             {
                 // A previous effect in this same cast can have killed the whole pool.
                 // Its linked lethal remains staged while later shard targets do no work.
@@ -348,10 +357,7 @@ impl ChannelRuntimeV1 {
                     self.stage_creature_effect(batch, effect, index, next, &digest, deferred)?;
                 if matches!(effect.change, OwnerCombatChange::Heal { .. })
                     && let Some(result) = health_receipt
-                    && let Some(members) = next
-                        .encounter_hooks
-                        .as_ref()
-                        .and_then(|hooks| hooks.linked_members(effect.target))
+                    && let Some(members) = next.linked_health_members(effect.target)
                 {
                     for actor in members.into_iter().filter(|actor| *actor != effect.target) {
                         let sibling = next.validate_ref(&self.continuity, actor.0)?;

@@ -11,11 +11,20 @@ use oteryn_gameplay_combat_rules::attack::ranged::{
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
 use oteryn_gameplay_progression::hit_training::HitBlock;
 
+mod from_memory;
+pub(super) use from_memory::install_queued_shot;
+use from_memory::{DecidedShot, ShotReads};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ScriptedArrow {
     Poison,
     Burst,
     Diamond,
+    Shatterstorm,
+    Firestorm,
+    Terrastorm,
+    Froststorm,
+    Thunderstorm,
 }
 
 #[derive(Debug, Clone)]
@@ -47,7 +56,29 @@ impl ScriptedArrow {
         match self {
             Self::Poison => 0,
             Self::Burst => 1,
-            Self::Diamond => 2,
+            Self::Diamond
+            | Self::Shatterstorm
+            | Self::Firestorm
+            | Self::Terrastorm
+            | Self::Froststorm
+            | Self::Thunderstorm => 2,
+        }
+    }
+
+    fn is_area(self) -> bool {
+        self.radius() > 0
+    }
+
+    // Crystal *storm_arrow.lua: the script's combat type is the element of the whole hit,
+    // whatever the ammunition item authors.
+    fn element(self) -> Option<Element> {
+        match self {
+            Self::Poison | Self::Burst | Self::Diamond => None,
+            Self::Shatterstorm => Some(Element::Physical),
+            Self::Firestorm => Some(Element::Fire),
+            Self::Terrastorm => Some(Element::Earth),
+            Self::Froststorm => Some(Element::Ice),
+            Self::Thunderstorm => Some(Element::Energy),
         }
     }
 
@@ -57,10 +88,12 @@ impl ScriptedArrow {
             && dx.max(dy) <= self.radius()
             // Crystal diamond_arrow.lua:1–7 excludes the four outer corners.
             && (self != Self::Diamond || dx + dy < 4)
+            // Crystal *storm_arrow.lua:2-8 masks the 13 squares within two steps.
+            && (self.element().is_none() || dx + dy <= 2)
     }
 
     // Crystal combat.cpp:229–237 and weapons.cpp:984–1018 implement the
-    // skill formula for Poison and Burst. Diamond supplies its own skill callback.
+    // skill formula for Poison, Burst and the storm arrows. Diamond supplies its own skill callback.
     fn bounds(self, inputs: &FormulaInputs) -> (u32, u32) {
         match self {
             Self::Diamond => {
@@ -71,7 +104,13 @@ impl ScriptedArrow {
                     * f64::from(inputs.attack_value);
                 (level as u32, (distance + level) as u32)
             }
-            Self::Poison | Self::Burst => {
+            Self::Poison
+            | Self::Burst
+            | Self::Shatterstorm
+            | Self::Firestorm
+            | Self::Terrastorm
+            | Self::Froststorm
+            | Self::Thunderstorm => {
                 let distance = (0.09_f32 * inputs.attack_factor as f32)
                     * inputs.attack_skill as f32
                     * inputs.attack_value as f32;
@@ -101,6 +140,11 @@ impl ScriptedArrow {
             Self::Poison => "formula:poison-arrow",
             Self::Burst => "formula:burst-arrow",
             Self::Diamond => "formula:diamond-arrow",
+            Self::Shatterstorm => "formula:shatterstorm-arrow",
+            Self::Firestorm => "formula:firestorm-arrow",
+            Self::Terrastorm => "formula:terrastorm-arrow",
+            Self::Froststorm => "formula:froststorm-arrow",
+            Self::Thunderstorm => "formula:thunderstorm-arrow",
         };
         Some((i64::from(damage), revision))
     }
@@ -114,7 +158,7 @@ fn area_candidates(
     radius: u32,
     now: SemanticTimeMicros,
 ) -> Vec<(ExactActorRef, MovementLocalPosition)> {
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_entities_near(center, u16::try_from(radius).unwrap_or(u16::MAX));
     visible
         .creatures
         .iter()
@@ -150,11 +194,12 @@ pub(super) fn possible_area_targets(
     room: &QualifiedNativeEntryRoom,
     now: SemanticTimeMicros,
 ) -> Vec<ExactActorRef> {
-    let Some(arrow @ (ScriptedArrow::Burst | ScriptedArrow::Diamond)) = selected
+    let Some(arrow) = selected
         .weapon
         .ranged
         .as_ref()
         .and_then(|ranged| ranged.scripted_arrow())
+        .filter(|arrow| arrow.is_area())
     else {
         return Vec::new();
     };
@@ -407,11 +452,10 @@ pub(super) fn loadout(
                     0,
                 ),
                 ProjectV2RangedWeapon::Wand(magic) | ProjectV2RangedWeapon::Rod(magic) => (
-                    // TibiaWiki BR supplies the Eldritch wands' attack ranges.
-                    // The pinned Canary entries omit this field and default to one cell.
+                    // TibiaWiki (fandom) `range` 4 and Crystal items.xml supply the Eldritch
+                    // wands' attack ranges; the pinned Canary entries omit this field.
                     match weapon.definition.production_key.as_str() {
-                        "oteryn:item.tibia.i36668" => 4,
-                        "oteryn:item.tibia.i36669" => 6,
+                        "oteryn:item.tibia.i36668" | "oteryn:item.tibia.i36669" => 4,
                         _ => magic.range_cells,
                     },
                     RangedDamage::Magic {
@@ -503,6 +547,11 @@ impl RangedLoadout {
             "oteryn:item.tibia.i3448" => Some(ScriptedArrow::Poison),
             "oteryn:item.tibia.i3449" => Some(ScriptedArrow::Burst),
             "oteryn:item.tibia.i35901" => Some(ScriptedArrow::Diamond),
+            "oteryn:item.tibia.i53168" => Some(ScriptedArrow::Shatterstorm),
+            "oteryn:item.tibia.i53169" => Some(ScriptedArrow::Firestorm),
+            "oteryn:item.tibia.i53170" => Some(ScriptedArrow::Terrastorm),
+            "oteryn:item.tibia.i53171" => Some(ScriptedArrow::Froststorm),
+            "oteryn:item.tibia.i53172" => Some(ScriptedArrow::Thunderstorm),
             _ => None,
         }
     }
@@ -630,8 +679,35 @@ impl RangedLoadout {
             RangedDamage::Magic { .. } => Some(true),
         }
     }
+    /// The `(physical, elemental, element)` parts of a roll. A storm arrow puts the whole
+    /// roll in its own element.
     pub(super) fn split(&self, damage: i64) -> Option<(i64, i64, Element)> {
-        self.damage.split(damage)
+        match self.scripted_arrow().and_then(ScriptedArrow::element) {
+            Some(Element::Physical) => Some((damage, 0, Element::Physical)),
+            Some(element) => Some((0, damage, element)),
+            None => self.damage.split(damage),
+        }
+    }
+
+    /// The elemental storm arrow this shot fires, if any.
+    fn storm_element(&self) -> Option<Element> {
+        self.scripted_arrow()
+            .and_then(ScriptedArrow::element)
+            .filter(|element| *element != Element::Physical)
+    }
+
+    /// Whether the elemental slot holds the shot's only primary damage (wands, rods and
+    /// elemental storm arrows).
+    pub(super) fn elemental_primary(&self) -> bool {
+        matches!(self.damage, RangedDamage::Magic { .. }) || self.storm_element().is_some()
+    }
+
+    /// The element of the shot's primary damage, which colours its damage text.
+    pub(super) fn primary_element(&self) -> oteryn_protocol_oteryn::damage_element::DamageElement {
+        analyser_element(match self.damage {
+            RangedDamage::Magic { element, .. } => element,
+            RangedDamage::Distance { .. } => self.storm_element().unwrap_or(Element::Physical),
+        })
     }
 }
 
@@ -722,9 +798,11 @@ use crate::durability::spell_item_transaction as items;
 use crate::durability::spell_items_abi::{
     SourceCasterOrigin, SpellFieldOrigin, SpellItemOperation, SpellItemTransactionRequest,
 };
-use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::spell_owner_commit::{SpellCommitWindow, SpellLanePermit};
 use crate::gameplay_transport::actor_spell::{ChannelSpellStates, native_combat_cast};
+use crate::gameplay_transport::pvp_live::PreparedPvpTarget;
 use crate::spell::cast::PlayerSpellState;
+use oteryn_gameplay_combat_rules::attack::target::{MELEE_RANGE, TargetValidity};
 
 #[derive(Debug, Clone)]
 pub(in crate::gameplay_transport) struct PendingShot {
@@ -735,6 +813,24 @@ pub(in crate::gameplay_transport) struct PendingShot {
     paid: PlayerSpellState,
     request: SpellItemTransactionRequest,
     impact: ShotImpact,
+    /// The shooter's claim of [`ChannelAttackStates::claim_shot`] while the shot is being paid.
+    in_flight: Option<Arc<()>>,
+}
+
+impl PendingShot {
+    /// A shot that consumes no item has no durable payment.
+    pub(super) fn is_free(&self) -> bool {
+        self.request.operations.is_empty()
+    }
+}
+
+/// The answer of one shot payment.
+pub(super) enum ShotPayment {
+    Paid,
+    /// Proven uncommitted: nothing was paid.
+    Refused,
+    /// The payment may be durable. The lane resolves it.
+    Unknown,
 }
 
 #[cfg(test)]
@@ -747,6 +843,7 @@ struct ShotReadPause {
 #[cfg(test)]
 thread_local! {
     static PAUSE_SHOT_READ: std::cell::RefCell<Option<ShotReadPause>> = const { std::cell::RefCell::new(None) };
+    static PAUSE_SHOT_PAYMENT: std::cell::RefCell<Option<ShotReadPause>> = const { std::cell::RefCell::new(None) };
     static LOSE_SHOT_ACK: std::cell::Cell<Option<GameSessionId>> = const { std::cell::Cell::new(None) };
 }
 
@@ -770,6 +867,22 @@ pub(in crate::gameplay_transport) fn pause_shot_read_for(
     });
 }
 
+/// Holds the payment of the session's next shot before its transaction starts.
+#[cfg(test)]
+pub(in crate::gameplay_transport) fn pause_shot_payment_for(
+    session: GameSessionId,
+    entered: tokio::sync::oneshot::Sender<()>,
+    resume: tokio::sync::oneshot::Receiver<()>,
+) {
+    PAUSE_SHOT_PAYMENT.with(|pause| {
+        *pause.borrow_mut() = Some(ShotReadPause {
+            session,
+            entered,
+            resume,
+        });
+    });
+}
+
 fn park(attempt: PendingShot) -> Box<dyn std::any::Any + Send> {
     Box::new(native_combat_cast::UnresolvedSpellCommit::Ranged(Box::new(
         attempt,
@@ -781,6 +894,108 @@ use oteryn_gameplay_durability::durability::native_world_read::{
     NativeWorldReadError, PreparedProjectileMap,
 };
 
+/// Whether `actor` still controls its Character in the session, connection, lease and Channel
+/// ownership of `fence`. A pending write fence on the actor refuses it as well.
+fn shooter_holds(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    fence: CurrentCharacterItemFence,
+) -> bool {
+    fence.game_session_id == session
+        && states.current_cooldown_transport(actor, session, fence.connection_generation.get())
+        && runtime.binding().runtime_scope() == fence.runtime_scope
+        && runtime.binding().scope_generation() == fence.scope_ownership_generation
+        && runtime
+            .bound_attacker_lease(actor, session)
+            .is_ok_and(|lease| {
+                lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                    && lease.generation() == fence.character_lease_generation
+            })
+}
+
+/// The players one staged shot may hit. They are captured with the shot under the runtime and
+/// spell-state guards; their PvP legality is read without a guard.
+pub(super) struct ShotPlayers {
+    /// The player the shot aims at. Its refusal costs nothing; another one leaves the blast.
+    aimed: Option<ExactActorRef>,
+    prepared: Vec<(ExactActorRef, PreparedPvpTarget)>,
+}
+
+impl ShotPlayers {
+    /// `None` when the aimed player may not be attacked now.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn capture(
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        objects: &crate::world_runtime::LocalObjectRuntime,
+        room: &QualifiedNativeEntryRoom,
+        entry: &ActorAttack,
+        selected: &SelectedSwing,
+        staged: &StagedShot,
+        now: SemanticTimeMicros,
+    ) -> Option<Self> {
+        let aimed = (!runtime.contains_live_creature(selected.target)).then_some(selected.target);
+        let mut prepared = Vec::new();
+        let others = staged
+            .candidates
+            .iter()
+            .map(|(actor, _)| *actor)
+            .filter(|actor| Some(*actor) != aimed && !runtime.contains_live_creature(*actor));
+        for actor in aimed.into_iter().chain(others) {
+            let player = (!states.player_hidden_from(runtime, entry.actor, actor, now))
+                .then(|| {
+                    PreparedPvpTarget::capture(
+                        runtime,
+                        states,
+                        room,
+                        objects,
+                        (entry.actor, entry.session),
+                        actor,
+                    )
+                })
+                .flatten();
+            match player {
+                Some(player) => prepared.push((actor, player)),
+                None if aimed == Some(actor) => return None,
+                None => {}
+            }
+        }
+        Some(Self { aimed, prepared })
+    }
+
+    /// Rechecks the read players under the guards. `false` when the aimed player changed; any
+    /// other changed or refused player leaves the blast.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn recheck(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        objects: &crate::world_runtime::LocalObjectRuntime,
+        room: &QualifiedNativeEntryRoom,
+        equipment: &super::drain::PvpEquipment,
+        now: SemanticTimeMicros,
+        attempt: &mut PendingShot,
+    ) -> bool {
+        let shooter = attempt.actor;
+        let current = |target: ExactActorRef| {
+            self.prepared.iter().any(|(actor, player)| {
+                *actor == target
+                    && player.current_for(runtime, states, room, objects)
+                    && !states.player_hidden_from(runtime, shooter, target, now)
+                    && equipment
+                        .get(&target.placement_identity())
+                        .is_none_or(|read| read.matches_runtime(runtime, target))
+            })
+        };
+        if let ShotImpact::Area(targets) = &mut attempt.impact {
+            targets.retain(|target| runtime.contains_live_creature(*target) || current(*target));
+        }
+        self.aimed.is_none_or(current)
+    }
+}
+
 pub(super) struct StagedShot {
     map: PreparedProjectileMap,
     from: MovementPositionSnapshot,
@@ -790,6 +1005,8 @@ pub(super) struct StagedShot {
     area: Option<(ScriptedArrow, bool)>,
     candidates: Vec<(ExactActorRef, MovementLocalPosition)>,
     projectile: Option<EquippedItem>,
+    /// The Ground in memory when the shot was staged.
+    facts: Option<Arc<crate::durability::monster_turn_facts::MonsterTurnFacts>>,
 }
 
 impl StagedShot {
@@ -811,20 +1028,8 @@ impl StagedShot {
             && entry.weapon.as_ref().is_some_and(|weapon| {
                 weapon.matches_level(Some(self.before.character_facts().level))
             })
-            && fence.game_session_id == entry.session
-            && states.current_cooldown_transport(
-                entry.actor,
-                entry.session,
-                fence.connection_generation.get(),
-            )
-            && runtime.binding().runtime_scope() == fence.runtime_scope
-            && runtime.binding().scope_generation() == fence.scope_ownership_generation
-            && runtime
-                .bound_attacker_lease(entry.actor, selected.swing.lineage.game_session_id())
-                .is_ok_and(|lease| {
-                    lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                        && lease.generation() == fence.character_lease_generation
-                })
+            && selected.swing.lineage.game_session_id() == entry.session
+            && shooter_holds(runtime, states, entry.actor, entry.session, fence)
             && states
                 .get(runtime, entry.actor, entry.session)
                 .is_some_and(|state| {
@@ -847,7 +1052,7 @@ impl StagedShot {
             })
     }
 
-    async fn tile(
+    async fn stored_tile(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         authority: &items::SpellItemAuthority,
@@ -869,16 +1074,7 @@ impl StagedShot {
             cells.spell_tiles().lookup(cells.scope(), cell),
             Err(SpellTileLookupError::Absent)
         ) {
-            return Ok(Some((
-                TileFlags {
-                    projectile: false,
-                    solid: false,
-                    floor_change: false,
-                    protection: false,
-                    present: false,
-                },
-                false,
-            )));
+            return Ok(Some((native_combat_cast::OUTSIDE_MAP, false)));
         }
         match self.map.read_tile(tx, authority, room, position).await {
             Ok(Some((tile, actual))) => Ok(Some((

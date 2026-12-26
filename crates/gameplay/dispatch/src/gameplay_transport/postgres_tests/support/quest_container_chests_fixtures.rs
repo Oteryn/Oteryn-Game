@@ -24,10 +24,66 @@ use std::sync::Arc;
 
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
+/// Pythius must be defeated before his chest opens; the full journey earns the track.
+/// The quest is Premium (the-hidden-city-of-beregar.json, `admission`).
+pub(super) const FIREWALKER_CLAIM: &str =
+    "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.firewalker_boots";
+/// The authored World callback owns that chest, so its mint is claimed under this key.
+const FIREWALKER_CALLBACK: &str = "oteryn:quest-callback/beregar/firewalker-boots";
+const PYTHIUS_DEFEATED: &str =
+    "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_defeated";
+
 #[path = "quest_container_chests/forgemaster.rs"]
 pub(super) mod forgemaster;
 
 pub(super) use forgemaster::AccessPolicy as ForgemasterAccessPolicy;
+
+/// The Channel keeps a session's command stream across transports. A fresh test owner has
+/// none, so a session that already ran commands gets its stream back, with each earlier
+/// command terminal. The next command has no record here: only durable truth can replay it.
+fn continue_command_stream(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &super::AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+
+    let next = admitted.continuity.next_command_id;
+    if next == 1 {
+        return Ok(());
+    }
+    let generation = admitted.continuity.connection_generation;
+    let mut opened = *admitted;
+    opened.continuity.next_command_id = 1;
+    let mut stream = SessionCommandStream::open(Some(&owner.states.command_ingress), &opened)
+        .ok_or("continued command stream")?;
+    for command in 1..next {
+        // The last earlier result carries the session's current server sequence.
+        let sequence = admitted
+            .continuity
+            .server_sequence
+            .checked_sub(next - 1 - command)
+            .filter(|sequence| *sequence > 0)
+            .ok_or("earlier result sequence")?;
+        assert!(matches!(
+            stream.begin(command, generation, sequence - 1, false),
+            Ok(CommandAction::Execute)
+        ));
+        let result = oteryn_protocol_oteryn::encode_command_result(
+            generation,
+            sequence,
+            command,
+            CommandStatus::Accepted,
+            &[],
+        )
+        .map_err(debug)?;
+        stream
+            .terminalize(command, &result)
+            .ok_or("earlier terminal result")?;
+    }
+    drop(stream);
+    assert!(owner.states.command_ingress.resumable(admitted));
+    Ok(())
+}
 
 async fn assert_qa_lantern_uses(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
@@ -1069,7 +1125,14 @@ fn scenario_case(
         }
         let paradox_reward = super::source_quest_rewards_fixtures::paradox_reward(claim);
         let premium_chest = super::source_quest_rewards_fixtures::premium_chest(claim);
-        let early_premium = if paradox_reward || premium_chest || strong_potions {
+        let firewalker = claim == FIREWALKER_CLAIM;
+        let claim_key = if firewalker {
+            FIREWALKER_CALLBACK
+        } else {
+            claim
+        };
+        let needs_early_premium = paradox_reward || premium_chest || strong_potions || firewalker;
+        let early_premium = if needs_early_premium {
             super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?
         } else {
             None
@@ -1103,10 +1166,12 @@ fn scenario_case(
                 "{claim}"
             );
         }
-        {
+        // `discover` walks on a clock moved ahead; later owners share the same runtime and
+        // must not take its clock back.
+        let clock_origin = {
             let mut owner = deps.owner(&harness, &authority);
             owner.premium_coordinator = early_premium.as_ref();
-            if premium_chest || strong_potions {
+            if premium_chest || strong_potions || firewalker {
                 owner.admit_premium(id(40), admitted.game_session_id);
             }
             if let Some(shard) = &authored_shard {
@@ -1156,6 +1221,19 @@ fn scenario_case(
                 )
                 .await?;
             }
+            if firewalker {
+                super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+                    &harness,
+                    &owner,
+                    &admitted,
+                    &[(PYTHIUS_DEFEATED.to_owned(), 1)],
+                    1,
+                )
+                .await?;
+            }
+            // `discover` selects the item capabilities. A join with them refuses the stale
+            // fence before the USE is read, so the stale probe keeps the earlier selection.
+            let probe_capabilities = admitted.continuity.selected_capabilities;
             if strong_potions {
                 use crate::gameplay_transport::capabilities::SelectedCapabilities;
                 admitted.continuity.selected_capabilities =
@@ -1167,6 +1245,7 @@ fn scenario_case(
                 .await?;
             }
             let mut stale = admitted;
+            stale.continuity.selected_capabilities = probe_capabilities;
             let mut stale_fence = fence;
             stale_fence.character_lease_generation += 1;
             stale.item_fence = Some(stale_fence);
@@ -1183,7 +1262,8 @@ fn scenario_case(
                 count, 0,
                 "stale authority cannot reserve any part of the reward"
             );
-        }
+            owner.clock_origin
+        };
         let full = matches!(case, Case::Full | Case::FullNoCollectRetry);
         if full || matches!(case, Case::Weight) {
             // Establish real durable before-state through the existing leaf
@@ -1213,19 +1293,35 @@ fn scenario_case(
                     child_weight += u64::from(child.weight.ok_or("native child weight")?)
                         * u64::try_from(*count)?;
                 }
-                // This admitted chain helmet is already in the native chest
-                // closure; the giant sword has no native profile in this pin.
-                let helmet = generation_item_facts(native, &definition("oteryn:item.tibia.i3352"))
-                    .map_err(debug)?;
-                let helmet_weight = u64::from(helmet.weight.ok_or("native burden weight")?);
+                // The carrier has room for more chain helmets than backpack slots, so
+                // plate armors (a native quest reward) take the bulk.
+                let burden = |key: &str| -> TestResult<_> {
+                    let item = generation_item_facts(native, &definition(key)).map_err(debug)?;
+                    let weight = u64::from(item.weight.ok_or("native burden weight")?);
+                    Ok((item, weight))
+                };
+                let (plate, plate_weight) = burden("oteryn:item.tibia.i3357")?;
+                let (helmet, helmet_weight) = burden("oteryn:item.tibia.i3352")?;
+                let (platinum, platinum_weight) = burden("oteryn:item.tibia.i3035")?;
                 let coin_weight = u64::from(coin.weight.ok_or("native coin weight")?);
-                assert!(helmet_weight > 0 && coin_weight > 0 && child_weight > 0);
+                assert!(plate_weight > 0 && helmet_weight > 0 && platinum_weight > 0);
+                assert!(coin_weight > 0 && child_weight > 0);
                 let budget = capacity
                     .checked_sub(backpack_weight + root_weight)
                     .ok_or("capacity for root")?;
+                let plates = budget / plate_weight;
+                let budget = budget % plate_weight;
                 let helmets = budget / helmet_weight;
-                let mut coins = (budget % helmet_weight) / coin_weight;
-                let carried = backpack_weight + helmets * helmet_weight + coins * coin_weight;
+                let budget = budget % helmet_weight;
+                // Platinum weighs ten gold coins, so gold only tops up what remains.
+                let mut platinums = budget / platinum_weight;
+                let budget = budget - platinums * platinum_weight;
+                let mut coins = budget / coin_weight;
+                let carried = backpack_weight
+                    + plates * plate_weight
+                    + helmets * helmet_weight
+                    + platinums * platinum_weight
+                    + coins * coin_weight;
                 assert!(carried <= capacity, "the before-state itself must fit");
                 assert!(carried + root_weight <= capacity, "the empty root must fit");
                 assert!(
@@ -1238,7 +1334,13 @@ fn scenario_case(
                     } if (1..=100).contains(&maximum) => u64::from(maximum),
                     _ => return Err("native coin stack maximum".into()),
                 };
-                let mut burdens = vec![(helmet, 1); usize::try_from(helmets)?];
+                let mut burdens = vec![(plate, 1); usize::try_from(plates)?];
+                burdens.extend(vec![(helmet, 1); usize::try_from(helmets)?]);
+                while platinums > 0 {
+                    let count = platinums.min(100);
+                    burdens.push((platinum.clone(), u32::try_from(count)?));
+                    platinums -= count;
+                }
                 while coins > 0 {
                     let count = coins.min(maximum);
                     burdens.push((coin.clone(), u32::try_from(count)?));
@@ -1394,7 +1496,7 @@ fn scenario_case(
                 } else {
                     target.clone()
                 };
-            let premium = if paradox_reward || premium_chest || strong_potions {
+            let premium = if needs_early_premium {
                 early_premium
             } else {
                 super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?
@@ -1404,6 +1506,7 @@ fn scenario_case(
             // A new owner then starts at the same command to prove durable replay.
             for cold_replay in [false, true] {
                 let mut owner = deps.owner(&harness, &authority);
+                owner.clock_origin = clock_origin;
                 owner.premium_coordinator = premium.as_ref();
                 if let Some(shard) = &authored_shard {
                     assert!(
@@ -1425,6 +1528,7 @@ fn scenario_case(
                     &owner, &admitted, claim,
                 )
                 .await?;
+                continue_command_stream(&owner, &admitted)?;
                 phase("owner_admission");
                 if matches!(case, Case::TreasureOccurrence) {
                     use super::cyclopedia_fixtures::support::exchange;
@@ -1522,11 +1626,14 @@ fn scenario_case(
                         [
                             (CommandStatus::Accepted, UseDisposition::Committed),
                             (CommandStatus::DuplicateReplay, UseDisposition::Committed),
-                            // A World-owned legacy chest refuses a repeated use
-                            // with its "it is empty" answer; a RewardClaim chest
+                            // A World-owned chest refuses a repeated use with
+                            // its "it is empty" answer; a RewardClaim chest
                             // reports NothingToUse.
-                            if !outfox
-                                && super::source_quest_rewards_fixtures::legacy_world_owned(claim)?
+                            if firewalker
+                                || !outfox
+                                    && super::source_quest_rewards_fixtures::legacy_world_owned(
+                                        claim,
+                                    )?
                             {
                                 (CommandStatus::Rejected, UseDisposition::Rejected)
                             } else {
@@ -1572,7 +1679,7 @@ fn scenario_case(
                     (SELECT count(*) FROM game_reward_claim_mint_receipts), \
                     (SELECT count(*) FROM game_item_audit_outbox WHERE item_instance_id=encode($2,'hex')::uuid OR item_instance_id IN (SELECT item_instance_id FROM game_item_nested_entries WHERE parent_item_instance_id=encode($2,'hex')::uuid)), \
                     (SELECT count(DISTINCT created_xact_id::text) FROM game_item_audit_outbox WHERE item_instance_id=encode($2,'hex')::uuid OR item_instance_id IN (SELECT item_instance_id FROM game_item_nested_entries WHERE parent_item_instance_id=encode($2,'hex')::uuid))")
-                    .bind(claim).bind(root.item_instance_id.as_slice()).fetch_one(&harness.pool).await?;
+                    .bind(claim_key).bind(root.item_instance_id.as_slice()).fetch_one(&harness.pool).await?;
                 if hunter {
                     let track: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key='oteryn:quest-progress/quest/u7_8/hunter_outfits/elane_crossbow'")
                         .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&harness.pool).await?;
@@ -1787,7 +1894,7 @@ fn scenario_case(
                 "UPDATE game_reward_claim_mint_reservations SET contents_plan=contents_plan-0 WHERE claim_production_key=$1"
             };
             let changed = sqlx::query(mutation)
-                .bind(claim)
+                .bind(claim_key)
                 .execute(&harness.pool)
                 .await;
             assert!(

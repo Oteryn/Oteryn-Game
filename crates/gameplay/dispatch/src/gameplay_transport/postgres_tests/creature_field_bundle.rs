@@ -346,6 +346,7 @@ async fn exercise(harness: &Harness, case: FieldCase, live_field: bool) -> TestR
                             condition.provenance().source_kind ==
                                 oteryn_gameplay_foundation::foundation::condition::ConditionSourceKind::Field
                         ));
+                        assert_scope_read_matches_cell_read(&mut map, native).await?;
                     }
                     FieldCase::BundleZones => {}
                 }
@@ -937,4 +938,42 @@ fn dependencies(
     second_tile_pz: bool,
 ) -> TestResult<(Dependencies, [ExactActorRef; 2])> {
     bundle_creature_dependencies(original, active, pin, second_tile_pz, None)
+}
+
+/// The one read of the whole scope names the field cells the exact-cell read names,
+/// and hands back to it when the scope holds more ground than it may visit.
+async fn assert_scope_read_matches_cell_read(
+    map: &mut CurrentMonsterMap<'_, '_>,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> Result<(), DurabilityError> {
+    use crate::durability::spell_item_transaction::{
+        read_creature_field_positions_in_transaction as cells,
+        read_creature_field_scope_positions_in_transaction as scope,
+    };
+    let keys = native
+        .item_profiles()
+        .filter(|record| record.attributes.field_condition.is_some())
+        .flat_map(|record| {
+            [
+                record.authoring.item.key.as_str(),
+                record.production_definition.production_key.as_str(),
+            ]
+        })
+        .collect::<Vec<_>>();
+    let refused = |_| DurabilityError::Unavailable;
+    let (tx, authority) = map
+        .scope_transaction()
+        .ok_or(DurabilityError::Unavailable)?;
+    let whole = scope(tx, authority, &keys, 4096).await.map_err(refused)?;
+    let whole = whole.ok_or(DurabilityError::Unavailable)?;
+    assert!(!whole.is_empty(), "the live Ground field must be found");
+    let named = cells(tx, authority, &whole, &keys).await.map_err(refused)?;
+    assert_eq!(named.len(), whole.len());
+    let none = scope(tx, authority, &["no field"], 4096)
+        .await
+        .map_err(refused)?;
+    assert_eq!(none, Some(Vec::new()));
+    let over = scope(tx, authority, &keys, 0).await.map_err(refused)?;
+    assert_eq!(over, None);
+    Ok(())
 }

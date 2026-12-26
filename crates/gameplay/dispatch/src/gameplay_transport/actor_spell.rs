@@ -43,6 +43,9 @@ pub use crate::monster_combat_lane::native_invisibility::{
 pub use crate::monster_combat_lane::native_invisibility::{SelfInvisibleSource, SelfSpeedSource};
 use oteryn_gameplay_combat_rules::elite_bounty;
 
+/// The pending commit that only the training checkpoint's background owner settles.
+pub(super) const PENDING_TRAINING: &str = "training";
+
 #[path = "actor_movement.rs"]
 pub(super) mod actor_movement;
 #[path = "familiar_cast.rs"]
@@ -85,6 +88,7 @@ pub(in crate::gameplay_transport) use native_combat_cast::{
         current_revision as current_rune_revision, source_context as rune_source_context,
     },
 };
+pub(in crate::gameplay_transport) use world_item_cast::grants_items;
 #[path = "spell_periodic.rs"]
 mod spell_periodic;
 #[path = "training_save.rs"]
@@ -98,8 +102,8 @@ mod owner_commit;
 mod stance_cast;
 pub(in crate::gameplay_transport) use owner_commit::DamageSplit;
 pub use owner_commit::{
-    CheckedOwnerBatch, PlayerBatchPreflight, check_owner_batch, commit_owner_batch,
-    install_owner_batch, stage_player_batch, stage_player_batch_with_attack,
+    CheckedOwnerBatch, PlayerBatchPreflight, check_committed_owner_batch, check_owner_batch,
+    commit_owner_batch, install_owner_batch, stage_player_batch, stage_player_batch_with_attack,
     stage_player_batch_with_magnitude,
 };
 
@@ -130,10 +134,13 @@ use crate::spell::cast::{CastContext, CharacterCastFacts, PlayerSpellState, cast
 #[derive(Debug)]
 pub struct ChannelSpellStates {
     pub(super) pale_count_access: Option<super::raid_live_world::PaleCountAccess>,
+    /// A player keeps at most one cast of each kind with an unknown durable outcome.
+    pub(super) player_limit: super::ChannelPlayerLimit,
     #[cfg(test)]
     pub(super) drunk_seed_fixture: Option<[u8; 32]>,
     pub(super) encounter_phases: super::encounter_phases::Registry,
     pub(super) herald_field_schedule: super::herald_fire_fields::HeraldFieldSchedule,
+    pub(super) welter_brood: super::monster_ai_cycle::companion::welter::WelterBrood,
     pub(super) maior_attempt: std::sync::Mutex<Option<super::quest_callbacks::maior::Attempt>>,
     pub(super) timira_ending: std::sync::Mutex<Option<super::quest_callbacks::timira::Ending>>,
     pub(super) phosphorus_trial: std::sync::Mutex<Option<super::quest_callbacks::phosphorus::Trial>>,
@@ -154,7 +161,10 @@ pub struct ChannelSpellStates {
     pub(in crate::gameplay_transport) pending_gourmet: Vec<super::item_use::gourmet::PendingUse>,
     pub(in crate::gameplay_transport) pending_hireling_lamps: Vec<super::hireling::PendingLampUse>,
     pub(super) prey: Vec<super::prey::LivePrey>,
-    pub(in crate::gameplay_transport) elite_bounties: Vec<(ExactActorRef, GameSessionId, String)>,
+    /// Admitted sessions whose Prey a busy database could not load yet.
+    pub(super) prey_deferred: Vec<super::connection::AdmittedSession>,
+    pub(in crate::gameplay_transport) elite_bounties:
+        std::collections::BTreeMap<GameSessionId, (ExactActorRef, String)>,
     pub(super) hunting_stamina: Vec<super::hunting_stamina::LiveStamina>,
     pub(in crate::gameplay_transport) owner_wake: std::sync::Arc<tokio::sync::Notify>,
     pub(super) cooldown_generations: std::collections::BTreeMap<
@@ -166,6 +176,8 @@ pub struct ChannelSpellStates {
     >,
     pub(super) cooldown_subscribers: std::collections::BTreeMap<[u8; 16], super::spell_cooldowns::Subscriber>,
     pub(in crate::gameplay_transport) actors: Vec<(ExactActorRef, GameSessionId, PlayerSpellState)>,
+    /// Where the last lookup found an actor in `actors`.
+    actor_places: ActorPlaces,
     pub(in crate::gameplay_transport) charm_states: Vec<(
         ExactActorRef,
         GameSessionId,
@@ -209,6 +221,7 @@ pub struct ChannelSpellStates {
         Option<crate::durability::native_map_items_abi::NativeMapOwnerBinding>,
     pub(in crate::gameplay_transport) next_map_initialization_pass_us: u64,
     pub(in crate::gameplay_transport) next_party_deadline_pass_us: u64,
+    pub(in crate::gameplay_transport) next_splash_expiry_pass_us: u64,
     pub(in crate::gameplay_transport) monster_summons: crate::monster_summon::NativeSummonOwner,
     pub(super) quest_combat_gates: super::quest_callbacks::personal_encounter::CombatGates,
     pub(super) soul_war_callbacks: super::soul_war_callbacks::SoulWarCallbacks,
@@ -225,6 +238,8 @@ pub struct ChannelSpellStates {
     pub(super) source_death_action: Option<super::source_death::PreparedSourceDeathAction>,
     pub(super) source_death_action_ready: bool,
     pub(super) source_death_corpse: Option<std::sync::Arc<tokio::sync::Mutex<super::source_death::PendingSourceCorpse>>>,
+    /// The held death whose hold is already reported; only the FIFO head is ever held.
+    pub(super) source_death_held: Option<crate::foundation::CreatureDeathOccurrenceKey>,
     pub(super) source_death_action_reservation: Option<oteryn_gameplay_entities::carrier::runtime_actor_source_reservation::SourceDeathActionReservation>,
     pub(in crate::gameplay_transport) rotten_waves:
         super::monster_profile_cycle::rotten_waves::RoomWaveStates,
@@ -357,14 +372,31 @@ impl<I, T> PendingSpellMarker<I, T> {
     }
 }
 
+impl ChannelSpellStates {
+    pub(super) fn for_players(player_limit: super::ChannelPlayerLimit) -> Self {
+        Self {
+            player_limit,
+            ..Self::default()
+        }
+    }
+
+    /// Whether `retained` casts of one kind with an unknown durable outcome leave no place for
+    /// a new one. They remain obligations, so a full list refuses the new cast.
+    pub(super) fn retained_casts_full(&self, retained: usize) -> bool {
+        retained >= self.player_limit.get()
+    }
+}
+
 impl Default for ChannelSpellStates {
     fn default() -> Self {
         Self {
             pale_count_access: None,
+            player_limit: Default::default(),
             #[cfg(test)]
             drunk_seed_fixture: None,
             encounter_phases: Default::default(),
             herald_field_schedule: Default::default(),
+            welter_brood: Default::default(),
             maior_attempt: Default::default(),
             timira_ending: Default::default(),
             phosphorus_trial: Default::default(),
@@ -377,11 +409,13 @@ impl Default for ChannelSpellStates {
             pending_gourmet: Vec::new(),
             pending_hireling_lamps: Vec::new(),
             prey: Vec::new(),
-            elite_bounties: Vec::new(),
+            prey_deferred: Vec::new(),
+            elite_bounties: std::collections::BTreeMap::new(),
             hunting_stamina: Vec::new(),
             analyser: Default::default(),
             owner_wake: Default::default(),
             actors: Vec::new(),
+            actor_places: ActorPlaces::default(),
             cooldown_generations: Default::default(),
             recovering_transports: Default::default(),
             cooldown_subscribers: Default::default(),
@@ -400,6 +434,7 @@ impl Default for ChannelSpellStates {
             source_map_initialized: Default::default(),
             next_map_initialization_pass_us: Default::default(),
             next_party_deadline_pass_us: Default::default(),
+            next_splash_expiry_pass_us: Default::default(),
             monster_melee: Default::default(),
             monster_spells: Default::default(),
             monster_chains: None,
@@ -419,6 +454,7 @@ impl Default for ChannelSpellStates {
             source_death_action: None,
             source_death_action_ready: false,
             source_death_corpse: None,
+            source_death_held: None,
             source_death_action_reservation: None,
             rotten_waves: Default::default(),
             next_monster_ai_pass_us: Default::default(),
@@ -494,6 +530,16 @@ impl ChannelSpellStates {
         true
     }
 
+    /// One splash expiry pass per second for the whole Channel: the caller that gets `true`
+    /// makes it.
+    pub(in crate::gameplay_transport) fn claim_splash_expiry_pass(&mut self, now_us: u64) -> bool {
+        let due = now_us >= self.next_splash_expiry_pass_us;
+        if due {
+            self.next_splash_expiry_pass_us = now_us.saturating_add(1_000_000);
+        }
+        due
+    }
+
     pub(in crate::gameplay_transport) fn charm_state(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -521,33 +567,64 @@ impl ChannelSpellStates {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
-        self.rotten_area.pending_for(actor, session)
-            || self.primal_callbacks.has_pending_step(actor, session)
-            || self
-                .rotten_blood_callbacks
-                .pending_for_player(actor, session)
-            || self.pending_item_effects.iter().any(|memo| {
-                memo.actor == actor && memo.request.command.game_session_id() == session
-            })
-            || self
-                .pending_gourmet
+        self.pending_spell_commit_kind(actor, session).is_some()
+    }
+
+    /// Names one pending commit; [`PENDING_TRAINING`] only when no other one is left.
+    pub(in crate::gameplay_transport) fn pending_spell_commit_kind(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<&'static str> {
+        let state = |pending: fn(&PlayerSpellState) -> bool| {
+            self.actors
                 .iter()
-                .any(|pending| pending.actor == actor && pending.session == session)
-            || self
-                .pending_hireling_lamps
-                .iter()
-                .any(|pending| pending.actor == actor && pending.session == session)
-            || self.enchanting_pending.contains(&(actor, session))
-            || self.has_pending_native(actor, session)
-            || self.has_pending_world_items(actor, session)
-            || self.has_pending_parameters(actor, session)
-            || self.has_pending_familiar_cast(actor, session)
-            || self.actors.iter().any(|(a, s, state)| {
-                *a == actor
-                    && *s == session
-                    && (state.pending_stance().is_some()
-                        || state.pending_training_checkpoint().is_some())
-            })
+                .any(|(a, s, state)| *a == actor && *s == session && pending(state))
+        };
+        if self.rotten_area.pending_for(actor, session) {
+            Some("rotten_area")
+        } else if self.primal_callbacks.has_pending_step(actor, session) {
+            Some("primal_step")
+        } else if self
+            .rotten_blood_callbacks
+            .pending_for_player(actor, session)
+        {
+            Some("rotten_blood")
+        } else if self
+            .pending_item_effects
+            .iter()
+            .any(|memo| memo.actor == actor && memo.request.command.game_session_id() == session)
+        {
+            Some("item_effect")
+        } else if self
+            .pending_gourmet
+            .iter()
+            .any(|pending| pending.actor == actor && pending.session == session)
+        {
+            Some("gourmet")
+        } else if self
+            .pending_hireling_lamps
+            .iter()
+            .any(|pending| pending.actor == actor && pending.session == session)
+        {
+            Some("hireling_lamp")
+        } else if self.enchanting_pending.contains(&(actor, session)) {
+            Some("enchanting")
+        } else if self.has_pending_native(actor, session) {
+            Some("native")
+        } else if self.has_pending_world_items(actor, session) {
+            Some("world_items")
+        } else if self.has_pending_parameters(actor, session) {
+            Some("parameters")
+        } else if self.has_pending_familiar_cast(actor, session) {
+            Some("familiar")
+        } else if state(|state| state.pending_stance().is_some()) {
+            Some("stance")
+        } else if state(|state| state.pending_training_checkpoint().is_some()) {
+            Some(PENDING_TRAINING)
+        } else {
+            None
+        }
     }
     /// Account evidence is only data. Resolve the actual present controlled actor
     /// and exact current player revision independently before applying its transition.
@@ -728,7 +805,7 @@ impl ChannelSpellStates {
             ));
         }
         self.elite_bounties
-            .retain(|(actor, session, _)| runtime.player_control_facts(*actor, *session).is_ok());
+            .retain(|session, (actor, _)| runtime.player_control_facts(*actor, *session).is_ok());
         self.actors.retain(|(present, session, _)| {
             runtime.player_control_facts(*present, *session).is_ok()
                 || runtime
@@ -1291,7 +1368,9 @@ impl ChannelSpellStates {
     }
 
     /// Compare-commit (SPELL-D3): `next` replaces the state only as the direct successor of the
-    /// current revision, so one write carries the heal and the whole anchor payment.
+    /// current revision, so one write carries the heal and the whole anchor payment. A player
+    /// that an unresolved spell or PvP batch holds is refused, as [`Self::get_mut`] refuses it:
+    /// that batch installs the successor of the state it staged.
     pub(in crate::gameplay_transport) fn commit(
         &mut self,
         runtime: &ChannelRuntimeV1,
@@ -1313,6 +1392,7 @@ impl ChannelSpellStates {
         if runtime
             .player_control_facts(actor, game_session_id)
             .is_err()
+            || runtime.spell_batch_pending(actor)
         {
             return false;
         }
@@ -1335,9 +1415,63 @@ impl ChannelSpellStates {
     }
 
     fn index(&self, actor: ExactActorRef, game_session_id: GameSessionId) -> Option<usize> {
-        self.actors
-            .iter()
-            .position(|(present, session, _)| *present == actor && *session == game_session_id)
+        let named = |(present, session, _): &(ExactActorRef, GameSessionId, _)| {
+            *present == actor && *session == game_session_id
+        };
+        if let Some(place) = self.actor_places.of(actor)
+            && self.actors.get(place).is_some_and(named)
+        {
+            return Some(place);
+        }
+        let found = self.actors.iter().position(named)?;
+        self.actor_places.keep(actor, found);
+        Some(found)
+    }
+
+    /// The entry of `actor`, whatever session it names. An actor has one: each owner that adds an
+    /// entry first drops those whose session is no longer the actor's.
+    pub(in crate::gameplay_transport) fn entry_of(
+        &self,
+        actor: ExactActorRef,
+    ) -> Option<&(ExactActorRef, GameSessionId, PlayerSpellState)> {
+        self.actor_places
+            .of(actor)
+            .and_then(|place| self.actors.get(place))
+            .filter(|entry| entry.0 == actor)
+            .or_else(|| self.actors.iter().find(|entry| entry.0 == actor))
+    }
+}
+
+/// A place in [`ChannelSpellStates::actors`] for each low part of an actor's local id. It is only a
+/// hint: `actors` may have changed since, so a reader asks the entry there whose it is.
+#[derive(Debug)]
+struct ActorPlaces(Box<[std::sync::atomic::AtomicU32]>);
+
+impl Default for ActorPlaces {
+    fn default() -> Self {
+        Self(
+            (0..4096)
+                .map(|_| std::sync::atomic::AtomicU32::new(0))
+                .collect(),
+        )
+    }
+}
+
+impl ActorPlaces {
+    fn cell(&self, actor: ExactActorRef) -> Option<&std::sync::atomic::AtomicU32> {
+        let id = usize::try_from(actor.actor_local_id()).ok()?;
+        self.0.get(id.checked_rem(self.0.len())?)
+    }
+
+    fn of(&self, actor: ExactActorRef) -> Option<usize> {
+        let place = self.cell(actor)?.load(std::sync::atomic::Ordering::Relaxed);
+        usize::try_from(place).ok()
+    }
+
+    fn keep(&self, actor: ExactActorRef, place: usize) {
+        if let (Some(cell), Ok(place)) = (self.cell(actor), u32::try_from(place)) {
+            cell.store(place, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 }
 
@@ -2083,6 +2217,24 @@ pub fn condition_gated_cast(
     let (spell, _) = book.source_indexed(intent.spell)?;
     let state = states.get(runtime, actor, game_session_id)?;
     cast_condition_gate(runtime, actor, game_session_id, state, spell, now)
+}
+
+/// Whether a fresh cast must stop at the Channel owner's gates: a staff mute, a chat mute or a
+/// condition gate. A cast asks before it starts, and again once it holds the guards after its
+/// reads, because each of the three may begin while the guards are free.
+pub(super) fn fresh_cast_stopped(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    (actor, session): (ExactActorRef, GameSessionId),
+    intent: &SpellCastIntent,
+    staff_mute_end: u64,
+    now: SemanticTimeMicros,
+) -> bool {
+    super::staff::staff_mute_end_is_active(staff_mute_end)
+        || owner.states.chat.muted_cast(session, now).is_some()
+        || condition_gated_cast(runtime, states, owner.spells, actor, session, intent, now)
+            .is_some()
 }
 
 pub(super) fn cast_condition_gate(
@@ -3095,9 +3247,6 @@ impl ChannelSpellStates {
         let mut damage = 0u32;
         let mut public_cause = None;
         let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
-        let candidates = catalogue
-            .map(|_| runtime.visible_entities().creatures)
-            .unwrap_or_default();
         let mut reflections: Vec<(ExactActorRef, u32)> = Vec::new();
         let mut minor = None;
         let mut minor_outcomes = Vec::new();
@@ -3137,16 +3286,15 @@ impl ChannelSpellStates {
                     let source = catalogue.and_then(|_| {
                         let label = tick.provenance.source.as_deref()?;
                         let field = crate::durability::spell_items_abi::DurableCreatureFieldOrigin::from_condition_source(label);
-                        candidates.iter().find(|candidate| {
-                            if let Some(field) = &field {
-                                candidate.actor.placement_identity() == field.actor_placement
-                                    && candidate.generation == field.actor_generation
-                                    && candidate.actor.scope_generation().get() == field.source_scope_generation
+                        match &field {
+                            Some(field) => runtime.placed_actor_named(field.actor_placement).filter(|actor| {
+                                actor.actor_local_generation() == field.actor_generation
+                                    && actor.scope_generation().get() == field.source_scope_generation
                                     && field.content_digest == runtime.content_pin().server_artifact_digest()
-                            } else {
-                                label == format!("creature:{}", hex(&candidate.actor.placement_identity()))
-                            }
-                        }).map(|candidate| candidate.actor)
+                            }),
+                            None => super::task_board::bounty_talisman::placement_label(label)
+                                .and_then(|identity| runtime.placed_actor_named(identity)),
+                        }
                     });
                     let source = source.filter(|source| {
                         runtime.companion_snapshot(*source).is_ok_and(|snapshot| {

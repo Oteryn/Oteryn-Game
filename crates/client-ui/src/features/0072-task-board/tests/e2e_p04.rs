@@ -701,7 +701,7 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
     let confirmation = WeeklyDeliveryConfirmation::open(&readmission, slot)
         .ok_or("eligible live delivery click did not open confirmation")?;
     assert_eq!(
-        confirmation.prompt(),
+        confirmation.prompt(None),
         format!(
             "Do you really want to deliver {required}x item {}?",
             master.available_item

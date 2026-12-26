@@ -2,10 +2,11 @@
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
+use super::ordinary::{self, Role};
+
 use crate::content::ProjectV2DialogueKeyword;
 use crate::content::npc_catalogue::service::NpcBankDialogue;
 
-pub(super) const ROTEM_GREETING: &str = "Welcome to the Adventurers' Guild, my friend.";
 pub(super) const REVISION_MATERIAL: &str = "literal-contacts:v5;chip:literal;mayor_pocaro:literal;wayland_smythers:literal;minzy:name,job,story;rascalio:name,job;rascalio-greet:Be greeted, |PLAYERNAME|!;regional:literal;rotem_valos:promotion,promotions,advancement,greet";
 pub(super) const REGIONAL_SOURCE: &str =
     include_str!("../../../../../content/npcs/six-region-talk.json");
@@ -51,17 +52,26 @@ pub(super) struct RegionalMessages {
     pub(super) keywords: Vec<ProjectV2DialogueKeyword>,
 }
 
-pub(super) fn regional_messages(key: &str, dialogue: &NpcBankDialogue) -> Option<RegionalMessages> {
+fn parse(text: &str) -> Option<RegionalDocument> {
+    let document: RegionalDocument = serde_json::from_str(text).ok()?;
+    (document.schema == "OTERYN_REGIONAL_NPC_TALK/v1"
+        && document.source_revision == "201189f871d23597b82caf88fd611454a2ddefb8")
+        .then_some(document)
+}
+
+fn document() -> Option<&'static RegionalDocument> {
     static REGIONAL: OnceLock<Option<RegionalDocument>> = OnceLock::new();
-    let document = REGIONAL
-        .get_or_init(|| {
-            let document: RegionalDocument = serde_json::from_str(REGIONAL_SOURCE).ok()?;
-            (document.schema == "OTERYN_REGIONAL_NPC_TALK/v1"
-                && document.source_revision == "201189f871d23597b82caf88fd611454a2ddefb8")
-                .then_some(document)
-        })
-        .as_ref()?;
-    let source = document.contacts.get(key)?;
+    REGIONAL.get_or_init(|| parse(REGIONAL_SOURCE)).as_ref()
+}
+
+pub(super) fn check() -> Result<(), &'static str> {
+    document()
+        .map(|_| ())
+        .ok_or("six-region-talk.json is invalid")
+}
+
+pub(super) fn regional_messages(key: &str, dialogue: &NpcBankDialogue) -> Option<RegionalMessages> {
+    let source = document()?.contacts.get(key)?;
     Some(RegionalMessages {
         greet: source
             .greet
@@ -87,148 +97,11 @@ pub(super) fn regional_messages(key: &str, dialogue: &NpcBankDialogue) -> Option
 /// Crystal focus messages and literal topics from the regional placement pass.
 /// Stateful greeting predicates retain their existing owners.
 pub(super) fn regional(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:npc.a_bearded_woman"
-            | "oteryn:npc.a_confused_frog"
-            | "oteryn:npc.a_fading_memory"
-            | "oteryn:npc.a_frog"
-            | "oteryn:npc.a_ghostly_woman"
-            | "oteryn:npc.a_prisoner"
-            | "oteryn:npc.a_weakened_forest_fury"
-            | "oteryn:npc.a_wrinkled_bonelord"
-            | "oteryn:npc.alkestios"
-            | "oteryn:npc.altar"
-            | "oteryn:npc.aneus"
-            | "oteryn:npc.appaloosa"
-            | "oteryn:npc.arkarra"
-            | "oteryn:npc.ashari"
-            | "oteryn:npc.aurita"
-            | "oteryn:npc.bloodshade_sacrifice"
-            | "oteryn:npc.boveas"
-            | "oteryn:npc.brewmaster_bhaan"
-            | "oteryn:npc.budrik"
-            | "oteryn:npc.captain_marie_denise_banner"
-            | "oteryn:npc.captain_tiberius"
-            | "oteryn:npc.caramellia"
-            | "oteryn:npc.ceiron"
-            | "oteryn:npc.chief_grarkharok"
-            | "oteryn:npc.chrak"
-            | "oteryn:npc.commander_stone"
-            | "oteryn:npc.costello"
-            | "oteryn:npc.cruleo"
-            | "oteryn:npc.curos"
-            | "oteryn:npc.dancing_fairy"
-            | "oteryn:npc.dragon_ancestor_spirit"
-            | "oteryn:npc.dreadeye"
-            | "oteryn:npc.drunken_sailor"
-            | "oteryn:npc.dukosch"
-            | "oteryn:npc.eclesius"
-            | "oteryn:npc.edowir"
-            | "oteryn:npc.elliott"
-            | "oteryn:npc.elyen_ravenlock"
-            | "oteryn:npc.enpa_rudra"
-            | "oteryn:npc.erayo"
-            | "oteryn:npc.falonzo"
-            | "oteryn:npc.farhilorn_of_the_winter_court"
-            | "oteryn:npc.frafnar"
-            | "oteryn:npc.frosty"
-            | "oteryn:npc.gate_guardian"
-            | "oteryn:npc.ghost_of_a_priest"
-            | "oteryn:npc.gnomad"
-            | "oteryn:npc.gnomadness"
-            | "oteryn:npc.gnomargery"
-            | "oteryn:npc.gnomaticus"
-            | "oteryn:npc.gnombold"
-            | "oteryn:npc.gnomelvis"
-            | "oteryn:npc.gnomeral"
-            | "oteryn:npc.gnomercy"
-            | "oteryn:npc.gnomerik"
-            | "oteryn:npc.gnomespector"
-            | "oteryn:npc.gnomewart"
-            | "oteryn:npc.gnomilly"
-            | "oteryn:npc.gnominer"
-            | "oteryn:npc.gnominus"
-            | "oteryn:npc.gnomish_operative_gt_m_01"
-            | "oteryn:npc.gnomish_operative_raiders"
-            | "oteryn:npc.gnomish_operative_resonating"
-            | "oteryn:npc.gnomish_operative_volcano"
-            | "oteryn:npc.gnomole"
-            | "oteryn:npc.gnomus"
-            | "oteryn:npc.grombur"
-            | "oteryn:npc.grumpy_stone"
-            | "oteryn:npc.guide_kunibert"
-            | "oteryn:npc.hardek"
-            | "oteryn:npc.harlow_vengoth"
-            | "oteryn:npc.hawkyr"
-            | "oteryn:npc.hoggle"
-            | "oteryn:npc.izsh"
-            | "oteryn:npc.jack_fate_goroma"
-            | "oteryn:npc.jacob"
-            | "oteryn:npc.jerom"
-            | "oteryn:npc.lazaran"
-            | "oteryn:npc.lorbas"
-            | "oteryn:npc.loria"
-            | "oteryn:npc.lothar"
-            | "oteryn:npc.maelyrra"
-            | "oteryn:npc.morla"
-            | "oteryn:npc.muhad"
-            | "oteryn:npc.nilsor"
-            | "oteryn:npc.nina"
-            | "oteryn:npc.nokmir"
-            | "oteryn:npc.noodles"
-            | "oteryn:npc.oblivion"
-            | "oteryn:npc.oblivis"
-            | "oteryn:npc.ocelus"
-            | "oteryn:npc.oldrak"
-            | "oteryn:npc.omrabas"
-            | "oteryn:npc.palomino"
-            | "oteryn:npc.petaloid"
-            | "oteryn:npc.pukosch"
-            | "oteryn:npc.pythius_the_rotten"
-            | "oteryn:npc.rapanaio_boat"
-            | "oteryn:npc.rehon"
-            | "oteryn:npc.romir"
-            | "oteryn:npc.rotem_valos"
-            | "oteryn:npc.rottin_wood"
-            | "oteryn:npc.s_zallar_m_andar"
-            | "oteryn:npc.sane_mage"
-            | "oteryn:npc.shirtalis_of_the_summer_court"
-            | "oteryn:npc.skjaar"
-            | "oteryn:npc.sprout_sentinel"
-            | "oteryn:npc.steward_volkmar"
-            | "oteryn:npc.tehlim"
-            | "oteryn:npc.telas_golem"
-            | "oteryn:npc.thanita"
-            | "oteryn:npc.the_beggar_king"
-            | "oteryn:npc.the_bone_master"
-            | "oteryn:npc.the_crone"
-            | "oteryn:npc.the_dream_master"
-            | "oteryn:npc.the_silent_oarsman"
-            | "oteryn:npc.thorwulf"
-            | "oteryn:npc.tomruk_the_ruddy"
-            | "oteryn:npc.tooth_fairy"
-            | "oteryn:npc.torkada"
-            | "oteryn:npc.ulala"
-            | "oteryn:npc.undal"
-            | "oteryn:npc.vanys"
-            | "oteryn:npc.wyda"
-            | "oteryn:npc.wyrdins_apprentice"
-            | "oteryn:npc.xorlosh"
-            | "oteryn:npc.zizzle"
-            | "oteryn:npc.ztiss"
-    )
+    ordinary::has(key, Role::Regional)
 }
 
 pub(super) fn admitted(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:npc.chip"
-            | "oteryn:npc.mayor_pocaro"
-            | "oteryn:npc.wayland_smythers"
-            | "oteryn:npc.minzy"
-            | "oteryn:npc.rascalio"
-    )
+    ordinary::has(key, Role::LoreContact)
 }
 
 pub(super) fn keyword_allowed(
@@ -237,11 +110,9 @@ pub(super) fn keyword_allowed(
 ) -> bool {
     admitted(key)
         && super::literal_keyword(keyword)
-        && match key {
-            "oteryn:npc.minzy" => matches!(keyword.key.as_str(), "name" | "job" | "story"),
-            "oteryn:npc.rascalio" => matches!(keyword.key.as_str(), "name" | "job"),
-            _ => true,
-        }
+        && ordinary::row(key)
+            .and_then(|row| row.lore_topics.as_ref())
+            .is_none_or(|topics| topics.contains(&keyword.key))
 }
 
 pub(super) fn add_promotion_alias(keywords: &mut Vec<ProjectV2DialogueKeyword>) {
@@ -254,9 +125,7 @@ pub(super) fn add_promotion_alias(keywords: &mut Vec<ProjectV2DialogueKeyword>) 
 }
 
 pub(super) fn greeting(key: &str) -> Option<&'static str> {
-    // Explicit Oteryn adaptation: the retained greeting asserts a Cook quest mission.
-    // Its neutral prefix also suits the event occurrence, without inventing quest state.
-    (key == "oteryn:npc.rascalio").then_some("Be greeted, |PLAYERNAME|!")
+    ordinary::row(key)?.lore_greeting.as_deref()
 }
 
 #[cfg(test)]
@@ -265,6 +134,13 @@ mod tests {
     use super::*;
     use crate::foundation::speech::ChatPosition;
     use crate::npc_talk::{NpcTalkBook, TalkNpc, talk};
+
+    #[test]
+    fn a_malformed_document_is_refused() {
+        assert_eq!(check(), Ok(()));
+        assert!(parse("{").is_none());
+        assert!(parse("{}").is_none());
+    }
 
     fn model() -> crate::content::NpcServiceModel {
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content"));
@@ -363,15 +239,17 @@ mod tests {
     }
 
     #[test]
-    fn regional_merchants_charge_the_pinned_crystal_prices() {
+    fn regional_merchants_charge_the_pinned_prices() {
         let model = model();
         let book = NpcTalkBook::from_model(&model);
         for (npc, item, price) in [
-            ("oteryn:npc.allen", "oteryn:item.tibia.i32477", 40),
-            ("oteryn:npc.bezil", "oteryn:item.tibia.i3308", 6),
-            ("oteryn:npc.iwar", "oteryn:item.tibia.i32481", 40),
-            ("oteryn:npc.nydala", "oteryn:item.tibia.i32490", 40),
-            ("oteryn:npc.ukea", "oteryn:item.tibia.i32486", 40),
+            // Bed halves: TibiaWiki item pages (`npcprice`). Machete: client capture
+            // item-cyclopedia-capture-1.
+            ("oteryn:npc.allen", "oteryn:item.tibia.i32477", 20),
+            ("oteryn:npc.bezil", "oteryn:item.tibia.i3308", 35),
+            ("oteryn:npc.iwar", "oteryn:item.tibia.i32481", 100),
+            ("oteryn:npc.nydala", "oteryn:item.tibia.i32490", 100),
+            ("oteryn:npc.ukea", "oteryn:item.tibia.i32486", 20),
         ] {
             let offer = book
                 .get(npc)

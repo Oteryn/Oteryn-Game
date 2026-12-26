@@ -3,17 +3,17 @@
 //! Every read runs under the reconciled Character authority, so a restored or
 //! unreconciled store never publishes.
 
-use crate::durability::db::commit_semantic_read;
 use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
 };
+use super::db::publisher_pass::{publisher_failure, report_publisher_failure};
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
-use super::{DB_PASS_DEADLINE, DurabilityRoot};
+use super::{DB_PASS_DEADLINE, DurabilityError, DurabilityRoot};
 use crate::native_admission_source::account_characters::{
     AccountSnapshot, Availability, CharacterSummary, MAX_CHARACTERS, ProjectionStore,
     WatermarkFacts,
 };
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
 use std::time::Duration;
 
 type Result<T> = std::result::Result<T, CharacterAuthorityError>;
@@ -42,6 +42,24 @@ SELECT h.account_id::text AS account_id, e.projection_epoch, p.projection_revisi
                       WHERE account_id = h.account_id AND lifecycle<>4 AND NOT game_account_closure_detached(character_id) ORDER BY character_id LIMIT $1) r ON true \
  ORDER BY r.character_id";
 
+/// The clock is the one before the snapshot, so a change that the snapshot misses is never older
+/// than the watermark allows.
+async fn watermark_facts_in(
+    tx: &mut Transaction<'_, Postgres>,
+) -> std::result::Result<Result<WatermarkFacts>, DurabilityError> {
+    let row = sqlx::query("SELECT e.projection_epoch, (SELECT min(created_at) FROM game_character_account_projection_outbox) AS oldest, floor(extract(epoch FROM transaction_timestamp()) * 1000)::bigint AS now_ms FROM game_character_account_projection_epoch e WHERE e.epoch_scope = 1")
+        .fetch_one(&mut **tx).await?;
+    let projection_epoch = match positive(row.try_get("projection_epoch")?) {
+        Ok(v) => v,
+        Err(e) => return Ok(Err(e)),
+    };
+    Ok(Ok(WatermarkFacts {
+        projection_epoch,
+        oldest_undelivered_ms: row.try_get("oldest")?,
+        now_ms: row.try_get("now_ms")?,
+    }))
+}
+
 /// `AVAILABLE` for the only admissible lifecycle; any other lifecycle is not
 /// admissible, so it is listed as `UNAVAILABLE` (§2.1). A deleted Character has
 /// no root and is not listed.
@@ -68,16 +86,12 @@ impl DurabilityRoot {
     ) -> Result<Option<AccountSnapshot>> {
         let recovery = authority.record_for(self)?;
         let limit = i64::try_from(MAX_CHARACTERS + 1).unwrap_or(i64::MAX);
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.run_publisher_look(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
                     let rows = sqlx::query(SNAPSHOT)
                         .bind(limit)
-                        .fetch_all(&mut *tx)
+                        .fetch_all(&mut **tx)
                         .await?;
-                    commit_semantic_read(tx, deadline).await?;
                     let Some(first) = rows.first() else {
                         return Ok(Ok(None));
                     };
@@ -132,7 +146,7 @@ impl DurabilityRoot {
             return Err(CharacterAuthorityError::Rejected);
         };
         let account = account_id.to_owned();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_publisher_pass().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             sqlx::query("DELETE FROM game_character_account_projection_outbox WHERE account_id = $1::uuid AND projection_epoch <= $2 AND projection_revision <= $3")
@@ -147,24 +161,34 @@ impl DurabilityRoot {
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<WatermarkFacts> {
-        let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            let row = sqlx::query("SELECT e.projection_epoch, (SELECT min(created_at) FROM game_character_account_projection_outbox) AS oldest, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now_ms FROM game_character_account_projection_epoch e WHERE e.epoch_scope = 1")
-                .fetch_one(&mut *tx).await?;
-            commit_semantic_read(tx, deadline).await?;
-            let projection_epoch = match positive(row.try_get("projection_epoch")?) {
-                Ok(v) => v,
-                Err(e) => return Ok(Err(e)),
-            };
-            Ok(Ok(WatermarkFacts {
-                projection_epoch,
-                oldest_undelivered_ms: row.try_get("oldest")?,
-                now_ms: row.try_get("now_ms")?,
-            }))
-        })).await?
+        self.read_account_characters_watermark_facts(authority, false)
+            .await
     }
+
+    async fn read_account_characters_watermark_facts(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        wait_for_busy: bool,
+    ) -> Result<WatermarkFacts> {
+        let recovery = authority.record_for(self)?;
+        if wait_for_busy {
+            self.run_publisher_look(recovery, |tx| Box::pin(watermark_facts_in(tx)))
+                .await?
+        } else {
+            self.run_look_once(recovery, |tx| Box::pin(watermark_facts_in(tx)))
+                .await?
+        }
+    }
+}
+
+fn failed(operation: &'static str, error: &CharacterAuthorityError) {
+    let reason = match error {
+        CharacterAuthorityError::Unavailable(error) => publisher_failure(error),
+        CharacterAuthorityError::Rejected => "rejected",
+        CharacterAuthorityError::Conflict => "conflict",
+        CharacterAuthorityError::NameUnavailable => "name_unavailable",
+    };
+    report_publisher_failure("account_characters", operation, reason);
 }
 
 /// The publisher's store over one reconciled Character authority.
@@ -178,7 +202,7 @@ impl ProjectionStore for AccountCharactersStore<'_, '_, '_, '_> {
         self.root
             .next_account_characters_snapshot(self.authority)
             .await
-            .map_err(|_| ())
+            .map_err(|error| failed("next_snapshot", &error))
     }
     async fn clear(
         &mut self,
@@ -194,13 +218,13 @@ impl ProjectionStore for AccountCharactersStore<'_, '_, '_, '_> {
                 projection_revision,
             )
             .await
-            .map_err(|_| ())
+            .map_err(|error| failed("clear", &error))
     }
     async fn watermark_facts(&mut self) -> std::result::Result<WatermarkFacts, ()> {
         self.root
-            .account_characters_watermark_facts(self.authority)
+            .read_account_characters_watermark_facts(self.authority, true)
             .await
-            .map_err(|_| ())
+            .map_err(|error| failed("watermark_facts", &error))
     }
 }
 

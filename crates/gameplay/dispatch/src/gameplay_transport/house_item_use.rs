@@ -38,6 +38,16 @@ pub(super) struct PendingHouseClue {
     recovered: Option<NoveltyEffects>,
 }
 
+/// An item without a known sight fact shows like the same item in the bundle world. A missing
+/// fact never hides the House map.
+pub(super) fn house_item_blocks_projectile(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    key: &str,
+) -> bool {
+    crate::map::boot::native_item_definition(Some(native), key)
+        .is_none_or(|item| item.blocks_projectile)
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_house_event_item(
         &self,
@@ -476,6 +486,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }) else {
             return Ok(());
         };
+        if result.disposition == UseDisposition::Committed
+            && let Ok(effects) = serde_json::from_value::<NoveltyEffects>(result.effects.clone())
+            && novelty_items::is_decoration_kit(&format!(
+                "oteryn:item.tibia.i{}",
+                effects.source_item_id
+            ))
+        {
+            let ground = effects.ground.as_ref();
+            let position = ground.map_or(states.pending_house_clues[index].position, |ground| {
+                MovementLocalPosition {
+                    x: ground.x,
+                    y: ground.y,
+                    floor: ground.floor,
+                }
+            });
+            states.publish_novelty_visuals(&runtime, actor, position, &effects);
+        }
         let memo = &states.pending_house_clues[index];
         if result.disposition == UseDisposition::Committed
             && result.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT
@@ -534,7 +561,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// The existing domain-17 planner reads actual HouseInterior custody; Channel
     /// Ground overlays and their mutation eligibility are not imported into it.
+    /// As for the Channel map, a busy holder is waited for outside the lane: the first
+    /// snapshot fails closed, a live poll keeps its cursors and reports "unchanged".
     pub(super) async fn observe_house_item_map(
+        &self,
+        admitted: AdmittedSession,
+        view: &mut SessionMapView,
+        items: &mut SessionItemView,
+    ) -> Option<Result<Option<MapUpdate>, MapViewError>> {
+        use super::{AdmissionRefusal, AdmissionRetryBudget};
+        let initial = view.awaiting_snapshot();
+        let retry = if initial {
+            AdmissionRetryBudget::for_initial_read(self.root)
+        } else {
+            AdmissionRetryBudget::for_command(self.root)
+        };
+        loop {
+            let attempt = super::without_holder_wait(async {
+                Ok(self
+                    .observe_house_item_map_in_lane(admitted, view, items)
+                    .await)
+            })
+            .await;
+            match attempt {
+                Ok(update) => return update,
+                Err(_) => {
+                    if !retry
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return if initial { None } else { Some(Ok(None)) };
+                    }
+                }
+            }
+        }
+    }
+
+    async fn observe_house_item_map_in_lane(
         &self,
         admitted: AdmittedSession,
         view: &mut SessionMapView,
@@ -542,7 +605,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<Result<Option<MapUpdate>, MapViewError>> {
         let actor = admitted.runtime_actor?;
         let fence = admitted.item_fence?;
-        let _lane = self.optional_spell_lane_permit().await?;
+        // A busy holder flags the attempt, which `observe_house_item_map` repeats.
+        let _lane =
+            super::flag_lane_checkout(self.try_spell_lane_permit().await.checkout_outcome())?;
         let (context, content_generation, index) = {
             let runtime = self.runtime.lock().await;
             (
@@ -561,6 +626,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .settle_house_timed_decorations(self.holder, fence, context.house().clone())
             .await
+            .map_err(super::flag_checkout)
             .ok()?
         {
             return None;
@@ -571,6 +637,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .read_house_action_items(self.holder, context.clone())
             .await
+            .map_err(super::flag_checkout)
             .ok()??;
         // The custody read can wait while a remote assignment changes generations.
         // Re-prove the named-House owner before exposing its historical items.
@@ -578,6 +645,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .house_action_current(self.holder, &context)
             .await
+            .map_err(super::flag_checkout)
             .ok()?
         {
             return None;
@@ -609,12 +677,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 floor: i8::try_from(floor).ok()?.checked_neg()?,
             };
             let reference = super::item_ref_admission::definition_ref(index, &item.definition)?;
-            let policy = native
-                .item_policy(
-                    &item.definition.production_key,
-                    &item.definition.revision_ref,
-                )?
-                .record();
             entries.push(HouseMapEntry {
                 position,
                 item: item.item_instance_id,
@@ -626,7 +688,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &item.definition.production_key,
                         None,
                     ),
-                    blocks_projectile: policy.attributes.blocks_projectile?,
+                    blocks_projectile: house_item_blocks_projectile(
+                        native,
+                        &item.definition.production_key,
+                    ),
                     pickupable: false,
                     bound: false,
                     count: item.quantity,
@@ -637,6 +702,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(base_changes) = self
             .house_base_decoration_facts_checked(&context, map.overlay.base().digest())
             .await
+            .map_err(super::flag_checkout)
             .ok()?
         else {
             // Access changed while the player was inside. Publish no House map update.

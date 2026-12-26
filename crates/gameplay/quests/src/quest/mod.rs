@@ -41,11 +41,14 @@ pub mod committed_actions;
 pub mod completion_sets;
 #[cfg(test)]
 mod composed_capture_tests;
+pub mod creature_steps;
 pub mod crystal_warlord;
 pub mod cults_of_tibia;
 pub mod dark_trails;
 pub mod death_objectives;
 pub mod deepling_boss_access;
+mod definition_pins;
+mod definition_predecessors;
 pub mod distinct_targets;
 pub mod dreamer_carrot;
 pub mod dreamer_death_ring;
@@ -54,6 +57,7 @@ pub mod dreamer_puzzles;
 pub mod elemental_arrival;
 pub mod elemental_spheres;
 pub mod elvenbane;
+mod embedded_catalogues;
 pub mod falcon;
 pub mod fire_feathered_native;
 pub mod goblin_merchant;
@@ -80,6 +84,7 @@ pub mod log;
 mod m07_offering_counter_tests;
 pub mod make_believe;
 pub mod map_marks;
+mod mechanic_tables;
 pub mod monk_shrines;
 pub mod native_kill_goals;
 pub mod native_kills;
@@ -107,6 +112,7 @@ pub mod soul_war_dialogue;
 pub mod source_deaths;
 pub mod source_world_objects;
 pub mod spike_visits;
+pub mod step_hazards;
 mod targuna_arrival;
 pub mod targuna_ram;
 pub mod task_board;
@@ -779,6 +785,30 @@ impl QuestStateCatalogue {
             return Err("reward fixture collision or bound".into());
         }
         rewards.push(callback);
+        Ok(catalogue)
+    }
+
+    /// Admit a fixture-only world callback to both the dispatcher and the locked writer.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_fixture_world_callback(
+        &self,
+        track: QuestTrack,
+        callback: world_callbacks::Callback,
+    ) -> Result<Self, String> {
+        world_callbacks::validate_callbacks(std::slice::from_ref(&callback))?;
+        let transition = world_callbacks::primary_transition(&callback)?;
+        let mut catalogue = self
+            .with_quest(vec![track], vec![transition])
+            .map_err(|error| format!("{error:?}"))?;
+        let bindings = catalogue
+            .authored_bindings
+            .as_mut()
+            .ok_or("admitted runtime bindings required for a world fixture")?;
+        let world = &mut std::sync::Arc::make_mut(bindings).world;
+        if world.iter().any(|existing| existing.key == callback.key) {
+            return Err("world fixture collision".into());
+        }
+        world.push(callback);
         Ok(catalogue)
     }
 

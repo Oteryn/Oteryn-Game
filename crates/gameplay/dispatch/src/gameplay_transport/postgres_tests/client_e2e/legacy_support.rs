@@ -170,7 +170,8 @@ fn body(case: Case, admin: String) -> TestResult {
             Some(recovery)
         } else {
             prepare_current_session(&h).await?;
-            if matches!(case, Case::P22c) {
+            // Both cases resume a lost session, which needs current source evidence.
+            if matches!(case, Case::P22c | Case::DepotSearchRollback) {
                 Some(super::super::house_transfer_fixtures::RecoverySource::start(&h).await?)
             } else {
                 None
@@ -538,7 +539,7 @@ fn body(case: Case, admin: String) -> TestResult {
             SpellPremiumCoordinator, purchase_fixture,
         };
         let market_premium = matches!(case, Case::E05 | Case::E06);
-        let premium = if market_premium || matches!(case, Case::P14 | Case::P21) {
+        let premium = if market_premium || matches!(case, Case::P14 | Case::P21 | Case::S14a) {
             let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
             h.root
                 .latch_premium_activation(
@@ -675,7 +676,8 @@ fn body(case: Case, admin: String) -> TestResult {
             ));
         }
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
-        if matches!(case, Case::E10 | Case::Store) {
+        // E11 gifts coins under STORE_V1, which is offered only with a Store peer.
+        if matches!(case, Case::E10 | Case::E11 | Case::Store) {
             owner.store = Some(super::super::store_fixtures::platform(
                 admitted.world_id.as_bytes(),
             ));
@@ -700,6 +702,8 @@ fn body(case: Case, admin: String) -> TestResult {
             owner.refresh_quest_session(admitted.game_session_id, true).await;
         }
         if matches!(case, Case::S14a) {
+            // Only a Premium leader may advertise a team.
+            owner.admit_premium(id(40), admitted.game_session_id);
             owner.admit_progression_session(&mut admitted).await;
             owner.admit_loop_training(&mut admitted).await;
         }
@@ -1472,6 +1476,12 @@ pub(super) async fn sell_offer(
             let cancel = request(&mut panel, Intent::CancelOffer).ok_or("cancel command")?;
             assert!(apply_result(&mut panel, &send(&mut client, &cancel).await?));
             assert_eq!(panel.feedback, Some("The server confirmed the market request"));
+        }
+        if expired {
+            // The first look finds the offer run out and asks the World worker to close it.
+            let history = request(&mut panel, Intent::History).ok_or("first history command")?;
+            assert!(apply_result(&mut panel, &send(&mut client, &history).await?));
+            owner.run_market_jobs().await;
         }
         let history = request(&mut panel, Intent::History).ok_or("history command")?;
         assert!(apply_result(&mut panel, &send(&mut client, &history).await?));

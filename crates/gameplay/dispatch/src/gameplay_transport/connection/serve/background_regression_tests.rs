@@ -669,7 +669,11 @@ fn interrupted_item_move_autowalk(
                         command::execute(&mut stream, &authority, &mut session, input)
                             .await
                             .map_err(|_| "expired item move dispatch")?;
-                        assert_move_replay(session, &authority, ItemMoveOutcome::Rejected)?;
+                        // Nothing was written, so the expired move is told as busy.
+                        assert_eq!(
+                            replayed_move(session, &authority)?,
+                            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+                        );
                     }
                     Ok(())
                 })
@@ -1986,6 +1990,21 @@ fn assert_move_replay(
     authority: &MoveOwner,
     expected: ItemMoveOutcome,
 ) -> TestResult {
+    assert_eq!(
+        oteryn_protocol_oteryn::item_view::decode_item_move_result(&replayed_move(
+            session, authority,
+        )?)
+        .map_err(|error| format!("{error:?}"))?,
+        expected,
+    );
+    Ok(())
+}
+
+/// The payload a resumed session is sent again for its first command.
+fn replayed_move(
+    session: ServeState,
+    authority: &MoveOwner,
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
     use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
 
     let mut resumed = session.admitted;
@@ -2010,12 +2029,7 @@ fn assert_move_replay(
     let reply = decode_wire_envelope(&reply)?;
     let reply = oteryn_protocol_oteryn::decode_command_result(reply.payload())?;
     assert_eq!(reply.status, CommandStatus::DuplicateReplay);
-    assert_eq!(
-        oteryn_protocol_oteryn::item_view::decode_item_move_result(reply.payload)
-            .map_err(|error| format!("{error:?}"))?,
-        expected,
-    );
-    Ok(())
+    Ok(reply.payload.to_vec())
 }
 
 #[test]
@@ -2090,6 +2104,62 @@ fn committed_mail_and_trade_results_invalidate_capacity() -> TestResult {
         })?
         .join()
         .map_err(|_| "capacity result thread")?
+}
+
+/// The publication after the result decides from the reply whether the backpack changed.
+#[test]
+fn a_placed_imbuement_still_names_its_backpack_change_after_the_result() -> TestResult {
+    use oteryn_protocol_oteryn::imbuement as wire;
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let authority = MoveOwner::default();
+                    let (mut stream, _client) = tokio::io::duplex(1 << 20);
+                    let mut admitted = admitted(false)?;
+                    let actor = admitted.runtime_actor.ok_or("actor")?;
+                    let mut session = setup::prepare(
+                        &mut stream,
+                        &mut admitted,
+                        &authority,
+                        IDLE_LIVENESS,
+                        actor,
+                        observation(),
+                        integrity::Integrity::default(),
+                    )
+                    .await
+                    .map_err(|_| "setup")?;
+                    let command = oteryn_protocol_oteryn::ClientCommandView {
+                        command_id: 1,
+                        command_type: wire::COMMAND_TYPE_IMBUEMENT,
+                        payload: &[],
+                    };
+                    for (result, changes) in [
+                        (wire::ImbuementResult::Ok, true),
+                        (wire::ImbuementResult::MaterialsMissing, false),
+                    ] {
+                        let reply = wire::encode_imbuement_reply(&wire::ImbuementReply {
+                            result,
+                            window: None,
+                        })
+                        .map_err(|error| format!("{error:?}"))?;
+                        session.sequence += 1;
+                        let mut dispatch = Dispatch::Reply(CommandStatus::Accepted, reply);
+                        result::encode(&mut session, command, &mut dispatch)
+                            .map_err(|_| "command result")?;
+                        let Dispatch::Reply(_, payload) = &dispatch else {
+                            return Err("imbuement reply".into());
+                        };
+                        assert_eq!(forge::imbuement_committed(command, payload), changes);
+                    }
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "imbuement result thread")?
 }
 
 #[test]

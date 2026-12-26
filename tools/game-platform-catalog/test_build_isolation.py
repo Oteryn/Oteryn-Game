@@ -15,6 +15,19 @@ from unittest.mock import patch
 from producer import CONTENT_AUTHORITY_ID, load_json_file, verify_snapshot
 
 
+class CatalogueBuildModeTests(unittest.TestCase):
+    def test_modes_are_exclusive(self):
+        from build import build
+
+        for modes in (
+            {"preproduction": True, "testing": True},
+            {"testing": True, "achievement_feed": True},
+            {"preproduction": True, "achievement_feed": True},
+        ):
+            with self.subTest(**modes), self.assertRaises(ValueError):
+                build(Path("."), Path("catalog.json"), **modes)
+
+
 class CatalogueBuildStorageTests(unittest.TestCase):
     def test_committed_build_fits_materialization_budget(self):
         from build import build

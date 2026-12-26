@@ -19,6 +19,62 @@ pub async fn read_in_transaction(
     authority: &SpellItemAuthority,
 ) -> Result<PartyIngressView> {
     let source = read_world_party_in_transaction(tx, authority).await?;
+    complete_view(tx, source).await
+}
+
+impl super::super::DurabilityRoot {
+    /// The same view for the owner of a sampled session who only looks at it: one snapshot on a
+    /// read connection, without the World owner, a row lock or a write. `None` when the session
+    /// no longer matches the sample; the caller checks the sample again before it answers.
+    pub async fn look_at_own_party(
+        &self,
+        recovery: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+        node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+        presence: &CurrentPartyPresence,
+    ) -> std::result::Result<Option<PartyIngressView>, DurabilityError> {
+        let record = recovery
+            .record_for(self)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let sampled = presence.sampled();
+        let node = node.clone();
+        self.run_look_in_turn(record, move |tx| {
+            Box::pin(async move {
+                let scope = sampled.runtime_scope();
+                if !crate::durability::character_progression::observe_runtime_scope_fence(
+                    tx,
+                    scope,
+                    sampled.scope_generation(),
+                    &node,
+                )
+                .await?
+                {
+                    return Ok(None);
+                }
+                let Some(character) = sampled.observe_current_character(tx).await? else {
+                    return Ok(None);
+                };
+                let view = async {
+                    let source =
+                        look_at_world_party(tx, *scope.world_id().as_bytes(), character).await?;
+                    complete_view(tx, source).await
+                }
+                .await;
+                view.map(Some).map_err(|error| match error {
+                    SpellItemError::Durability(error) => error,
+                    SpellItemError::Database(error) => error.into(),
+                    _ => DurabilityError::InvalidStoredState,
+                })
+            })
+        })
+        .await
+    }
+}
+
+/// The names and pending invitations beside a membership that `tx` has read.
+async fn complete_view(
+    tx: &mut Transaction<'_, Postgres>,
+    source: PartySnapshot,
+) -> Result<PartyIngressView> {
     if !source.is_well_formed() {
         return Err(reject("party ingress shape"));
     }
@@ -38,7 +94,7 @@ pub async fn read_in_transaction(
         Vec::new()
     };
     let rows = sqlx::query("SELECT i.party_id::text,r.name,ceil(extract(epoch FROM i.expires_at))::bigint AS expires FROM game_party_invitations i JOIN game_parties p USING(party_id) JOIN game_character_roots r ON r.character_id=p.leader_character_id WHERE i.invitee=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid AND i.expires_at>clock_timestamp() ORDER BY i.created_at,i.party_id LIMIT 20")
-        .bind(authority.character_id_bytes().as_slice()).bind(source.world.as_slice()).fetch_all(&mut **tx).await?;
+        .bind(source.character.as_slice()).bind(source.world.as_slice()).fetch_all(&mut **tx).await?;
     let invitations = rows
         .into_iter()
         .map(|row| {
@@ -235,7 +291,7 @@ impl crate::durability::DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_world_owner(&mut tx, fence.runtime_scope.world_id().as_bytes()).await?;

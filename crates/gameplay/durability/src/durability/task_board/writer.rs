@@ -7,6 +7,7 @@ use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::spell_owner_commit::SpellLanePermit;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::*;
+use crate::durability::db::pass_locks::PassKeys;
 use oteryn_gameplay_quests::quest::task_board::full::{
     TaskBoardContext, TaskBoardEffects, apply_action,
 };
@@ -37,7 +38,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| Error::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -45,7 +47,7 @@ impl DurabilityRoot {
                     lock_admission_relations(&mut tx).await?;
                     lock_command(&mut tx, fence.character_id, request.cause).await?;
                     let result = state::replay(&mut tx, fence, &request, &binding).await;
-                    tx.commit(deadline).await?;
+                    tx.commit_read(deadline).await?;
                     Ok(result)
                 })
             })
@@ -94,6 +96,7 @@ impl DurabilityRoot {
                 QuestCause::SourceThink(_)
                 | QuestCause::SourceStep(_)
                 | QuestCause::MonsterStep(_)
+                | QuestCause::NearbyUse(_)
                 | QuestCause::GroundAdd(_),
             ) => {
                 return Err(Error::AuthorityRejected);
@@ -128,7 +131,11 @@ impl DurabilityRoot {
             .map_err(|_| Error::AuthorityRejected)?;
         let node = node.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, permit| Box::pin(async move {
+        let pass = match prepared.pass {
+            Some(pass) => pass,
+            None => self.issue_semantic_pass_in_turn().await?.last(),
+        };
+        pass.run_with_context(&mut context, move |holder, deadline, permit| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -247,6 +254,9 @@ impl DurabilityRoot {
                 tx.commit(deadline).await?;
                 return Ok(Ok(outcome));
             }
+            // The Store service guards (4119) match rows by the top-level transaction id, so the
+            // delivery rows below must not be written inside the savepoint.
+            sqlx::query("RELEASE SAVEPOINT task_board_effects").execute(&mut **tx).await?;
             view.reroll_tokens = view.reroll_tokens.checked_sub(u64::from(effects.reroll_tokens_spent))
                 .and_then(|value| value.checked_add(u64::from(effects.reroll_tokens_granted)))
                 .ok_or(DurabilityError::InvalidStoredState)?;

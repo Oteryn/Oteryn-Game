@@ -5,7 +5,7 @@ import json
 PATH = "tools/content-schema/native-gameplay/loot-tables.json"
 TABLES = {
     "demon_skeleton": "6edd00c3532af603eaae98151e664ead3eaa182c39ca864cdae568467571aa0b",
-    "calamary": "aa80ad8b7b5520e7c38e7440e4b5032595688921355e7e6155a3fbb8994ad64c",
+    "calamary": "031d3e63937b977641bac5c4fcafafe8e1723ad17a7c3c14d06841c2af624a69",
     "seacrest_serpent": "7b62d0d1c332fb7b55da1b6146c7268cf8049876384010bd6809b951d99c91d8",
 }
 CORPSES = {5963: 10, 13853: 18, 21893: 36}

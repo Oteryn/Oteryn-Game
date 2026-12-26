@@ -1,9 +1,32 @@
 use super::*;
 use oteryn_gameplay_spell_rules::dispatch_plans::cast_legality::reach_refusal;
 
+/// Whether the cast asks the PvP rule about the players it hits. Direct damage and the
+/// single-target paralyze rune share the real PvP legality owner.
+pub(super) fn judges_players(
+    spell: &SpellDefinition,
+    profile: &crate::spell::executable_catalog::OperationalProfile,
+) -> bool {
+    spell.aggressive
+        && spell.chain.is_none()
+        && profile.dependencies.effects.iter().all(|e| {
+            e.operation == "damage"
+                || (matches!(
+                    spell.carrier,
+                    crate::spell::Carrier::Rune { item: 3165, .. }
+                ) && e.operation == "condition"
+                    && e.condition.as_ref().is_some_and(|c| c.kind == "paralyze"))
+        })
+        && profile
+            .dependencies
+            .abilities
+            .iter()
+            .all(|a| a.chain.is_none())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn qualify_targets(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut CastReads<'_, '_>,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     authority: &SpellItemAuthority,
     runtime: &ChannelRuntimeV1,
@@ -15,7 +38,7 @@ pub(super) async fn qualify_targets(
     profile: &crate::spell::executable_catalog::OperationalProfile,
     actor: ExactActorRef,
     named: Option<(ExactActorRef, &ParameterSpellCastIntent)>,
-    pvp_modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    pvp: SpellPvp<'_>,
     players: &[(ExactActorRef, GameSessionId, PlayerSpellState)],
     creatures: &[crate::foundation::CompanionSnapshot],
     spatial: SpatialPhase,
@@ -30,6 +53,7 @@ pub(super) async fn qualify_targets(
         chain_creatures,
         sight_origin,
         tiles,
+        hit_tiles,
         sight,
         attack_target_actor,
         attack_target_tile,
@@ -37,30 +61,21 @@ pub(super) async fn qualify_targets(
     } = spatial;
     let mut pvp_targets = Vec::new();
     let mut equipment = Vec::new();
-    // Direct damage and the single-target paralyze rune share the real PvP legality owner.
-    let basic_pvp = spell.aggressive
-        && spell.chain.is_none()
-        && profile.dependencies.effects.iter().all(|e| {
-            e.operation == "damage"
-                || (matches!(
-                    spell.carrier,
-                    crate::spell::Carrier::Rune { item: 3165, .. }
-                ) && e.operation == "condition"
-                    && e.condition.as_ref().is_some_and(|c| c.kind == "paralyze"))
-        })
-        && profile
-            .dependencies
-            .abilities
-            .iter()
-            .all(|a| a.chain.is_none());
+    let basic_pvp = judges_players(spell, profile);
     if basic_pvp {
         for (target, session, _) in players {
-            if *target == actor {
+            // Who stands elsewhere is not hit, so nothing is read about them.
+            let hit = chain_creatures.iter().any(|c| {
+                c.id == u64::from(target.actor_local_id()) && hit_tiles.contains(&c.position)
+            });
+            if *target == actor || !hit {
                 continue;
             }
+            let Some(tx) = reads.stored() else {
+                return reject();
+            };
             if let Ok(facts) = crate::gameplay_transport::pvp_live::legal_player(
-                tx, owner.root, authority, runtime, states, room, objects, actor, *target,
-                pvp_modes,
+                tx, owner.root, authority, runtime, states, room, objects, actor, *target, pvp,
             )
             .await
             {
@@ -95,7 +110,9 @@ pub(super) async fn qualify_targets(
                     .iter()
                     .find(|summon| u64::from(summon.actor.actor_local_id()) == candidate.id)?;
                 let master = summon.state.master?;
-                let summon_tile = tiles.get(&candidate.position)?;
+                let summon_tile = tiles
+                    .get(&candidate.position)
+                    .filter(|_| hit_tiles.contains(&candidate.position))?;
                 let (_, _, owner) = players.iter().find(|(player, session, _)| {
                     *player == master.actor && *session == master.session
                 })?;
@@ -129,6 +146,9 @@ pub(super) async fn qualify_targets(
             use crate::spell::world_execution::qualified_combat_tile_in_transaction;
             use oteryn_gameplay_combat_rules::pvp::{PvpActor, PvpTarget};
 
+            let Some(tx) = reads.stored() else {
+                return reject();
+            };
             let source_tile = qualified_combat_tile_in_transaction(
                 tx,
                 authority,
@@ -178,9 +198,9 @@ pub(super) async fn qualify_targets(
                     on_no_pvp_tile: source_tile.1,
                     post_login_immune: facts.post_login_immune,
                     black_skull: facts.actor_black,
-                    secure_mode: pvp_modes.modes.secure,
+                    secure_mode: pvp.modes.modes.secure,
                     expert_mode: crate::gameplay_transport::pvp_expert::effective_mode(
-                        pvp_modes.expert,
+                        pvp.modes.expert,
                         facts.actor_black,
                     ),
                 };

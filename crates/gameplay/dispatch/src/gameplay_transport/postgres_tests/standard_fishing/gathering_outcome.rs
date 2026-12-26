@@ -190,7 +190,7 @@
             assert!(!tile.entries.iter().any(|e| {
                 e.source.key()
                     == crate::map::view::MapEntryKey::Base(
-                        crate::map::view::placement_key(target_pos, u8::from(!desert_terrain))
+                        crate::map::view::placement_key(target_pos, u8::from(!desert))
                             .unwrap_or(0),
                     )
             }));
@@ -290,7 +290,12 @@
             (3483 | 9306, 7236, Some(7158 | 3580 | 7159)) => {
                 Some("oteryn:achievement/exquisite_taste")
             }
-            (3483 | 9306, 7236, Some(3578)) => Some("oteryn:achievement/here_fishy_fishy"),
+            // A "fish" (3578; Northern Pike is 3580) counts at every water with either rod, as in
+            // Crystal 201189f8 fishing.lua:314 and mechanical_fishing.lua:372; baitless dirty water
+            // is a loot table with no grant.
+            (3483 | 9306, _, Some(3578)) if !baitless_dirty_loot => {
+                Some("oteryn:achievement/here_fishy_fishy")
+            }
             _ => None,
         };
         let achievement = super::achievement_granters::assert_gathering(&harness, earned).await?;

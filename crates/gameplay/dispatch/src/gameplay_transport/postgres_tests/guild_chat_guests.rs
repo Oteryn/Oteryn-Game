@@ -36,17 +36,7 @@ async fn scenario(admin: String) -> TestResult {
     reset();
     let h = Harness::create_with_admission_seed(admin, "guild_guests", true, false).await?;
     prepare_current_session(&h).await?;
-    // Rebuild the historical guild fixture and reinstall the guest FK and cleanup trigger.
-    sqlx::query("DROP TABLE IF EXISTS game_guild_chat_guests")
-        .execute(&h.pool)
-        .await?;
     guild::prepare(&h.pool).await?;
-    sqlx::raw_sql(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../apps/game-server/migrations/3772_guild_chat_guests.sql"
-    )))
-    .execute(&h.pool)
-    .await?;
     let (second_node, second) = world::admit_second_node(&h).await?;
     let guild_id = crate::domain::guild::GuildId::from_bytes(guild::sid(90, 3)).map_err(debug)?;
     let leader_character =
@@ -132,6 +122,11 @@ async fn scenario(admin: String) -> TestResult {
     .ok_or("guild by-name selection")?;
     assert_eq!(
         disposition(&owner, &mut vice, &named("Nobody Known")).await?,
+        ChatDisposition::NotAllowed
+    );
+    // One byte passes the wire and no character can have it.
+    assert_eq!(
+        disposition(&owner, &mut vice, &named("N")).await?,
         ChatDisposition::NotAllowed
     );
     let guests = || {

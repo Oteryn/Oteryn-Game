@@ -55,6 +55,36 @@ mod public_cause;
 pub use public_cause::PublicDeathCause;
 
 type Result<T> = std::result::Result<T, CharacterProgressionError>;
+
+fn decode_respawn(
+    row: &sqlx::postgres::PgRow,
+) -> std::result::Result<ConsumedRespawn, DurabilityError> {
+    let id: String = row.try_get("death_occurrence_id")?;
+    Ok(ConsumedRespawn {
+        occurrence: PlayerDeathOccurrence::from_bytes(uuid_text(&id)?)
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
+        respawn_position: row.try_get("respawn_position")?,
+    })
+}
+
+/// The pending respawn as of the caller's snapshot, without a lock.
+pub(super) async fn observe_pending_respawn(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+) -> std::result::Result<Option<ConsumedRespawn>, DurabilityError> {
+    sqlx::query(
+        "SELECT death_occurrence_id::text, respawn_position \
+           FROM game_character_pending_respawns \
+          WHERE character_id = encode($1,'hex')::uuid",
+    )
+    .bind(character.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .as_ref()
+    .map(decode_respawn)
+    .transpose()
+}
+
 const DEATH_BINDING_VERSION: u8 = 1;
 const DEATH_BUILD_BINDING_VERSION: u8 = 2;
 const DEATH_BINDING_DOMAIN: &[u8] = b"oteryn:character-death";
@@ -374,7 +404,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let mut context = (Some(place), std::marker::PhantomData::<F>);
 
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -498,7 +528,8 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
 
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -526,14 +557,7 @@ impl DurabilityRoot {
                     .await?;
                     let consumed = match row {
                         None => None,
-                        Some(row) => {
-                            let id: String = row.try_get("death_occurrence_id")?;
-                            Some(ConsumedRespawn {
-                                occurrence: PlayerDeathOccurrence::from_bytes(uuid_text(&id)?)
-                                    .map_err(|_| DurabilityError::InvalidStoredState)?,
-                                respawn_position: row.try_get("respawn_position")?,
-                            })
-                        }
+                        Some(row) => Some(decode_respawn(&row)?),
                     };
                     if let (Some(placed), Some(_)) = (placed, &consumed) {
                         let key = LastPositionKey {
@@ -566,7 +590,10 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        // Every step of a settlement asks this first, so it waits its turn. Under the spell
+        // lane, which forbids the wait, it stays one attempt.
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

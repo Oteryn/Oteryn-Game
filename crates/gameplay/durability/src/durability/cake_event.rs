@@ -1,7 +1,6 @@
 //! Cake's annual world phase. Existing world/reset owners call these helpers
 //! inside their already fenced physical transaction; no new identity registry.
 use super::DurabilityError;
-use crate::durability::db::commit_semantic_read;
 use crate::foundation::WorldId;
 use sqlx::{Postgres, Transaction};
 
@@ -192,7 +191,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut permit = permit;
-        self.try_issue_semantic_pass()?.run_with_context(&mut permit, move|holder,deadline,permit|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut permit, move|holder,deadline,permit|Box::pin(async move {
             let mut tx=begin_type2_transaction(holder,deadline).await?;
             if let Some((matches_character, receipt)) = read_cake_bite_receipt(&mut tx, fence, request.command).await? {
                 if !cake_bite_matches(matches_character, &receipt, &fence, &request).map_err(super::command_replay::receipt_read_error)?
@@ -286,8 +285,18 @@ impl DurabilityRoot {
         };
         let sources =
             serde_json::to_value(sources).map_err(|_| DurabilityError::InvalidStoredState)?;
+        // Without an event year there is nothing to settle, project or return.
+        let year = self
+            .run_unfenced_look(move |tx| Box::pin(latest_year(tx, world_id)))
+            .await?;
+        if year.is_none() {
+            return Ok(CakeProjection {
+                states: Vec::new(),
+                restore: false,
+            });
+        }
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             lock_admission_relations(&mut tx).await?;
             if !fence_is_live(&mut tx,&fence,&node).await?{return Err(DurabilityError::Unavailable)}
@@ -367,11 +376,10 @@ impl DurabilityRoot {
     /// NPC spawning reads the latest annual occurrence, including the period
     /// after the seasonal catalogue key ends. Only the reset owner changes it.
     pub async fn cake_brutus_present(&self, world: WorldId) -> Result<bool, DurabilityError> {
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;
+        self.run_unfenced_look(move |tx|Box::pin(async move {
             let present:bool=sqlx::query_scalar("SELECT coalesce((SELECT p.brutus_present FROM game_cake_world_progress w LEFT JOIN game_cake_phases p USING(world_id,event_year) WHERE w.world_id=encode($1,'hex')::uuid ORDER BY w.event_year DESC LIMIT 1),false)")
-                .bind(world.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-            commit_semantic_read(tx,deadline).await?;Ok(present)
+                .bind(world.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+            Ok(present)
         })).await
     }
     /// Expiry uses the same database clock that opens the seven-day bonus. The
@@ -380,16 +388,13 @@ impl DurabilityRoot {
         &self,
         world: WorldId,
     ) -> Result<Option<CakeWorldBonus>, DurabilityError> {
-        self.try_issue_background_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let bonus = active_world_bonus_in_transaction(&mut tx, world).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(bonus)
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let bonus = active_world_bonus_in_transaction(tx, world).await?;
+                Ok(bonus)
             })
-            .await
+        })
+        .await
     }
 }
 
@@ -437,7 +442,7 @@ impl DurabilityRoot {
             .chain(position.y.to_be_bytes())
             .chain(i32::from(position.floor).to_be_bytes())
             .collect();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -473,15 +478,12 @@ impl DurabilityRoot {
 
 impl DurabilityRoot {
     pub async fn current_cake_year(&self, world: WorldId) -> Result<Option<i32>, DurabilityError> {
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let year = latest_year(&mut tx, world).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(year)
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let year = latest_year(tx, world).await?;
+                Ok(year)
             })
-            .await
+        })
+        .await
     }
 }

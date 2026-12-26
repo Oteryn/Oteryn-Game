@@ -330,7 +330,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             == Some(fence.connection_generation.get());
         let shrine_required = kind == wire::COMMAND_TYPE_DAILY_REWARD_CLAIM
             && (!opened || !reachable);
-        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let query = matches!(
+            kind,
+            wire::COMMAND_TYPE_DAILY_REWARD_QUERY | wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY
+        );
+        // A wall query writes nothing and has no earlier view to fall back on: it waits for a
+        // busy holder longer than one command window, without the lane other casts need.
+        let permit = (!query).then_some(permit);
+        let budget = if query {
+            super::AdmissionRetryBudget::for_initial_read(self.root)
+        } else {
+            super::AdmissionRetryBudget::for_command(self.root)
+        };
         let view = loop {
             match self
                 .root
@@ -360,10 +371,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.states
             .resting_areas
             .install(command.game_session_id, actor, view.streak);
-        if matches!(
-            kind,
-            wire::COMMAND_TYPE_DAILY_REWARD_QUERY | wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY
-        ) {
+        if query {
             let wall = wire::DailyRewardWall {
                 lane_day: view.lane_day,
                 streak: view.streak,
@@ -478,6 +486,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 claim_refusal(selected_capabilities, RefusalDetail::AuthorityChanged)
             }
             Err(DailyRewardClaimError::InstantAccessUnavailable) => refusal(4),
+            Err(DailyRewardClaimError::Durability(error)) => {
+                super::flag_checkout(error);
+                refusal(5)
+            }
             Err(_) => refusal(5),
         }
     }

@@ -85,7 +85,7 @@ fn bindings() -> TestResult<Bindings> {
         "players":[{"from":ENTRY,"to":LANDING}],
         "monsters":[{"position":BOSS,"creature":RAT},{"position":ADD,"creature":RAT}],
         "room_min":LANDING,"room_max":ADD,
-        "personal_exit":{"after_ms":600000,"destination":EXIT}
+        "return_after_ms":600000,"return_position":EXIT
     });
     let stages = quest["stages"].as_array_mut().ok_or("stages")?;
     stages[0] =
@@ -236,7 +236,9 @@ fn scenario() -> TestResult {
             owner.clock_origin = clock_at(due)?;
             owner.drain_quest_encounter_deadlines().await;
             let retry = owner.states.quest_callbacks.next_encounter_due_us().ok_or("retry deadline")?;
-            assert!(retry > due);
+            // A blocked return keeps its due deadline and is retried on the next owner turn
+            // (quest_callbacks/encounter.rs `expire_returns`).
+            assert_eq!(retry, due);
             {
                 let mut runtime = owner.runtime.lock().await;
                 assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), local(LANDING));

@@ -3,7 +3,7 @@ use super::*;
 use crate::durability::character_last_position::{
     FinalLastPosition, LastPositionKey, LastPositionWrite, upsert_last_position,
 };
-use crate::durability::character_progression::assert_item_only_fence;
+use crate::durability::character_progression::{assert_item_only_fence, observe_item_only_fence};
 use crate::durability::db::commit_semantic_read;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use oteryn_gameplay_quests::quest::{QuestComparison, QuestEffect, QuestEffectKind, QuestTransition};
@@ -47,18 +47,14 @@ impl DurabilityRoot {
     ) -> StoredResult<Option<u32>> {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::CommitRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            assert_item_only_fence(&mut tx, &fence, &node).await?
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            observe_item_only_fence(tx, &fence, &node).await?
                 .map_err(|_| DurabilityError::CommitRejected)?;
-            let town = match origin(&mut tx, fence.character_id).await? {
+            let town = match origin(tx, fence.character_id).await? {
                 None | Some(-1) => None,
                 Some(value) => Some(u32::try_from(value).ok()
                     .filter(|town| *town > 0).ok_or(DurabilityError::InvalidStoredState)?),
             };
-            commit_semantic_read(tx, deadline).await?;
             Ok(town)
         })).await
     }
@@ -97,7 +93,7 @@ impl DurabilityRoot {
 
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::CommitRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

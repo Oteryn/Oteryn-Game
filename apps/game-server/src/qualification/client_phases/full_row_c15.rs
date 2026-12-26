@@ -41,8 +41,8 @@ async fn progress(client: &mut DevClientSession) -> TestResult<Progress> {
     decode_progress(&reply.payload, general_stats::selected(client))
 }
 
-fn decode_progress(payload: &[u8], vocation_selected: bool) -> TestResult<Progress> {
-    if general_stats::validate(payload, vocation_selected).is_err()
+fn decode_progress(payload: &[u8], selection: general_stats::Selection) -> TestResult<Progress> {
+    if general_stats::validate(payload, selection).is_err()
         || payload.first() != Some(&(character::CharacterTab::GeneralStats as u8))
         || payload[33] > 1
     {
@@ -176,7 +176,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if after.xp <= before.xp || after.level < before.level || !first_hunt_debit_valid(before.stamina, after.stamina) {
         return Err(format!("step-3 kill settlement mismatch: before={before:?} after={after:?}").into());
     }
-    logout(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     drop(client);
 
     verdict::Harness::global().bounded_wait(tokio::time::Instant::now() + Duration::from_secs(780), "offline-recovery");
@@ -269,8 +269,8 @@ mod tests {
         })
         .encode()
         .map_err(|error| format!("encode fixture: {error:?}"))?;
-        assert_eq!(decode_progress(&payload, false)?, Progress { xp: 123, level: 7, stamina: 2_519 });
-        assert!(decode_progress(&payload[..41], false).is_err());
+        assert_eq!(decode_progress(&payload, general_stats::Selection::default())?, Progress { xp: 123, level: 7, stamina: 2_519 });
+        assert!(decode_progress(&payload[..41], general_stats::Selection::default()).is_err());
         Ok(())
     }
 }

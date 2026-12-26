@@ -474,7 +474,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseWriterError::NotCurrent)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;cause_lock(&mut tx,request.command).await?;
             if let Some(row)=reservation(&mut tx,request.command).await? {
@@ -510,9 +510,12 @@ impl DurabilityRoot {
         let frozen = candidate.frozen.clone();
         let charge = frozen.clone();
         let charge_recovery = recovery.clone();
-        let replay = self
-            .try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        // The holder stays checked out for the write the charge pays for: a queued
+        // waiter in between would leave the unit spent on nothing.
+        let (replay, pass) = self
+            .issue_semantic_pass_in_turn()
+            .await?
+            .run_then_keep(&mut (), move |holder, deadline, _| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &charge_recovery).await?;
@@ -534,10 +537,11 @@ impl DurabilityRoot {
             })
             .await??;
         if let Some(receipt) = replay {
+            pass.release().await?;
             return Ok(HouseItemOutcome::AlreadyCommitted(receipt));
         }
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        pass.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_type2_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;cause_lock(&mut tx,frozen.request.command).await?;
             match receipt(&mut tx,frozen.request.command,&frozen.binding).await? {
                 Ok(Some(r))=>{tx.commit(deadline).await?;return Ok(Ok(HouseItemOutcome::AlreadyCommitted(r)));},Err(e)=>return Ok(Err(e)),_=>{}
@@ -567,7 +571,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseWriterError::NotCurrent)?;
         let frozen = candidate.frozen.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

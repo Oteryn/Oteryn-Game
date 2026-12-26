@@ -192,18 +192,19 @@ pub(super) async fn execute(
         LoopMoveReplay::Moved => DepotOutcome::Moved,
         LoopMoveReplay::Conflicting => DepotOutcome::Rejected,
     };
-    let mut page = admission
-        .root
-        .read_depot_page(
-            admission.character,
-            fence.character_id,
-            town,
-            intent.box_number,
-            intent.page,
-        )
-        .await
-        .ok()?;
-    if replay == LoopMoveReplay::Absent && intent.action != DepotAction::Browse {
+    // Only a move takes its item from the page; any other request shows it.
+    let moves = replay == LoopMoveReplay::Absent && intent.action != DepotAction::Browse;
+    let (root, character) = (admission.root, admission.character);
+    let (owner, chest, number) = (fence.character_id, intent.box_number, intent.page);
+    let mut page = if moves {
+        root.read_depot_page(character, owner, town, chest, number)
+            .await
+    } else {
+        root.look_at_depot_page(character, owner, town, chest, number)
+            .await
+    }
+    .ok()?;
+    if moves {
         let item = match intent.action {
             DepotAction::Deposit(_) => match selected_item {
                 Some(ItemKey::Instance(item)) => Some(item),
@@ -274,34 +275,39 @@ pub(super) async fn execute(
             DepotOutcome::Stale
         };
         if outcome == DepotOutcome::Moved {
-            page = admission
-                .root
-                .read_depot_page(
-                    admission.character,
-                    fence.character_id,
-                    town,
-                    intent.box_number,
-                    intent.page,
-                )
-                .await
-                .ok()?;
             admission
                 .states
                 .attack
                 .lock()
                 .await
                 .forget_weapon(actor, command.game_session_id);
+            // The move is durable: a busy holder must not turn it into an unknown outcome.
+            let Ok(moved) = super::AdmissionRetryBudget::for_command(admission.root)
+                .retry_command_guard(async || {
+                    root.look_at_depot_page(character, owner, town, chest, number)
+                        .await
+                })
+                .await
+            else {
+                return Some(empty(intent, DepotOutcome::Moved));
+            };
+            page = moved;
         }
     }
     // The page read (including a post-commit refresh) can wait while reconnect
     // displaces this connection. Retain the lane and recheck the full session
     // fence before publishing any current town/page identities. A committed
     // move still keeps its terminal result, without granting an open view.
-    let current = super::FreshAdmissionStore::from_root(admission.root.clone())
-        .current_session_at(command.game_session_id)
+    let Ok((current, _)) = super::AdmissionRetryBudget::for_command(admission.root)
+        .retry_command_guard(async || {
+            super::FreshAdmissionStore::from_root(admission.root.clone())
+                .current_session_at(command.game_session_id)
+                .await
+        })
         .await
-        .ok()?
-        .0;
+    else {
+        return (outcome == DepotOutcome::Moved).then(|| empty(intent, outcome));
+    };
     if current.session_state() != super::GameSessionState::Active
         || super::item_fence_of(current) != Some(fence)
         || admission

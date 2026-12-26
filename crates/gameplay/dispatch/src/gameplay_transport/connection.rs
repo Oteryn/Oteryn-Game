@@ -21,7 +21,7 @@ pub(super) use serve::{
     ItemUseContention, regression_item_use_with_busy_holder, regression_world_use_with_busy_holder,
 };
 mod routing;
-pub(super) use routing::receipt::{original_wire, probed_wire};
+pub(super) use routing::receipt::{original_wire, probed, probed_wire};
 #[cfg(test)]
 pub(super) async fn route_wheel_gift_status_for_test(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
@@ -79,7 +79,20 @@ pub(super) async fn test_world_object_use_route(
         command_type: wire::COMMAND_TYPE_USE_INTENT,
         payload: &payload,
     };
-    match routing::use_item::route(
+    // USE routing binds its wire to the reserved command, as the serving ingress does.
+    let sequence = command_id.checked_sub(1).ok_or("command id")?;
+    admitted.continuity.next_command_id = command_id;
+    admitted.continuity.server_sequence = sequence;
+    let mut stream =
+        super::session_ingress::SessionCommandStream::open(owner.session_commands(), &admitted)
+            .ok_or("world-object USE ingress")?;
+    if !matches!(
+        stream.begin_command(command, &admitted, sequence, false),
+        Ok(super::session_ingress::CommandAction::Execute)
+    ) {
+        return Err("reserve world-object USE".into());
+    }
+    let reply = match routing::use_item::route(
         owner,
         actor,
         &mut admitted,
@@ -90,11 +103,24 @@ pub(super) async fn test_world_object_use_route(
     )
     .await
     {
-        Ok(Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload)) => Ok(payload),
-        Ok(Dispatch::Use(outcome)) => wire::encode_use_result(outcome.disposition)
-            .map_err(|error| format!("{error:?}").into()),
-        _ => Err("missing world-object USE outcome".into()),
-    }
+        Ok(Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload)) => payload,
+        Ok(Dispatch::Use(outcome)) => {
+            wire::encode_use_result(outcome.disposition).map_err(|error| format!("{error:?}"))?
+        }
+        _ => return Err("missing world-object USE outcome".into()),
+    };
+    let result = oteryn_protocol_oteryn::encode_command_result(
+        admitted.continuity.connection_generation,
+        command_id,
+        command_id,
+        crate::foundation::CommandStatus::Accepted,
+        &reply,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    stream
+        .terminalize(command_id, &result)
+        .ok_or("retain world-object USE outcome")?;
+    Ok(reply)
 }
 
 #[cfg(test)]
@@ -340,32 +366,34 @@ tokio::task_local! {
     pub(super) static AFTER_COMMAND_INPUT_GUARDS: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
-pub(super) async fn with_connection_trace<F: Future>(trace: [u8; 16], future: F) -> F::Output {
-    with_connection_trace_state(trace, false, future).await
-}
-
-pub(super) async fn with_selected_connection_trace<F: Future>(
+pub(super) fn with_connection_trace<F: Future>(
     trace: [u8; 16],
     future: F,
-) -> F::Output {
-    with_connection_trace_state(trace, true, future).await
+) -> impl Future<Output = F::Output> {
+    with_connection_trace_state(trace, false, future)
 }
 
-async fn with_connection_trace_state<F: Future>(
+pub(super) fn with_selected_connection_trace<F: Future>(
+    trace: [u8; 16],
+    future: F,
+) -> impl Future<Output = F::Output> {
+    with_connection_trace_state(trace, true, future)
+}
+
+/// Boxed before the scopes wrap it (`crate::durability::with_holder_deadline`).
+fn with_connection_trace_state<F: Future>(
     trace: [u8; 16],
     enabled: bool,
     future: F,
-) -> F::Output {
-    CONNECTION_TRACE
-        .scope(
-            ConnectionTraceContext {
-                trace,
-                enabled: std::cell::Cell::new(enabled),
-            },
-            // LOGDBG-C: the durable passes this connection issues carry its trace.
-            crate::durability::with_holder_trace(trace, future),
-        )
-        .await
+) -> impl Future<Output = F::Output> {
+    CONNECTION_TRACE.scope(
+        ConnectionTraceContext {
+            trace,
+            enabled: std::cell::Cell::new(enabled),
+        },
+        // LOGDBG-C: the durable passes this connection issues carry its trace.
+        crate::durability::with_holder_trace(trace, Box::pin(future)),
+    )
 }
 
 fn connection_trace() -> Option<[u8; 16]> {
@@ -874,6 +902,42 @@ pub(super) fn report_admission_refusal(refusal: AdmissionRefusal) {
     oteryn_error_codes::emit("oteryn-game-server", &line);
 }
 
+/// Names one step before a session exists that no retry can complete: the stored state or this
+/// node's content must change first. Step and reason only, never a player identity.
+pub(super) fn report_permanent_admission_failure(step: &'static str, reason: &'static str) {
+    let trace = diagnostic_connection_trace().map(super::format_connection_trace);
+    let mut line = oteryn_error_codes::Line::new(
+        oteryn_error_codes::Level::Error,
+        "admission",
+        "admission_permanent_failure",
+    )
+    .field("step", oteryn_error_codes::FieldValue::Token(step))
+    .field("reason", oteryn_error_codes::FieldValue::Token(reason));
+    if let Some(trace) = trace.as_deref() {
+        line = line.trace(trace);
+    }
+    oteryn_error_codes::emit("oteryn-game-server", &line);
+}
+
+/// The refusal of such a step: named for the operator, silent for the client as before.
+pub(super) fn refuse_permanently(step: &'static str, reason: &'static str) -> AdmissionRefusal {
+    report_permanent_admission_failure(step, reason);
+    AdmissionRefusal::Unavailable
+}
+
+/// Splits a durable step for the admission retry loop: a failure that can pass is the error the
+/// budget retries, a permanent one is a value that ends the loop with its fixed log token.
+pub(super) fn settle_admission_step<T>(
+    result: Result<T, crate::durability::DurabilityError>,
+) -> Result<Result<T, &'static str>, AdmissionRefusal> {
+    match result {
+        Ok(value) => Ok(Ok(value)),
+        Err(error) => error
+            .permanent_reason()
+            .map_or(Err(AdmissionRefusal::Unavailable), |reason| Ok(Err(reason))),
+    }
+}
+
 /// The terminal outcome of one `ACCOUNT_ACHIEVEMENTS_QUERY` (display contract §3.3, §4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccountAchievementsReply {
@@ -1054,12 +1118,23 @@ enum LivenessEnd {
 
 /// Server-authoritative probe/ack state: only the receipt of the current probe's ack at this
 /// server counts; a late ack of an older probe restores nothing.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 struct Liveness {
     missed_limit: u32,
     last_sent: u64,
     awaiting: Option<u64>,
     missed: u32,
+    /// Last probe sent on this socket before the current scope.
+    scope_start: u64,
+    previous: Option<PreviousScope>,
+}
+
+/// The scope this socket served just before the current one. Its probes are numbered after
+/// `after`, up to and including the current scope's `scope_start`.
+#[derive(Debug, Clone, Copy)]
+struct PreviousScope {
+    generation: u64,
+    after: u64,
 }
 
 impl Liveness {
@@ -1069,7 +1144,38 @@ impl Liveness {
             last_sent: 0,
             awaiting: None,
             missed: 0,
+            scope_start: 0,
+            previous: None,
         }
+    }
+
+    /// The state for the scope that follows on this socket; `generation` is the one the ended
+    /// scope used. The probes keep counting: the ack of a probe sent just before the handoff
+    /// may arrive after it. The misses count on too, so handoffs do not extend the time a
+    /// silent client keeps control; the next tick counts a probe still unanswered here, once.
+    fn handed_off(self, generation: u64) -> Self {
+        Self {
+            scope_start: self.last_sent,
+            previous: Some(PreviousScope {
+                generation,
+                after: self.scope_start,
+            }),
+            ..self
+        }
+    }
+
+    /// Whether `envelope` is the late ack of a probe that the immediately previous scope of
+    /// this socket really sent, under that scope's generation. The caller drops it: it proves
+    /// nothing about the current scope, neither life nor an applied sequence.
+    fn answers_previous_scope(
+        &self,
+        envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
+    ) -> bool {
+        self.previous.is_some_and(|scope| {
+            envelope
+                .liveness_ack(scope.generation)
+                .is_ok_and(|ack| ack.probe_id > scope.after && ack.probe_id <= self.scope_start)
+        })
     }
 
     /// One cadence tick: an unanswered previous probe is missed. Returns the next probe ID.
@@ -1096,7 +1202,9 @@ impl Liveness {
         ack: oteryn_protocol_oteryn::LivenessAckView,
     ) -> Result<(), FoundationProtocolError> {
         self.ack(ack.probe_id)?;
-        if let Some(applied) = ack.last_applied_server_sequence
+        // The sequence of an ack from before the handoff counted another scope's frames.
+        if ack.probe_id > self.scope_start
+            && let Some(applied) = ack.last_applied_server_sequence
             && applied <= admitted.continuity.server_sequence
         {
             authority.npc_replies_acknowledged(admitted.game_session_id, applied);
@@ -1104,12 +1212,13 @@ impl Liveness {
         Ok(())
     }
 
-    /// An ack of a probe never sent is a protocol violation.
+    /// An ack of a probe never sent is a protocol violation. One of a probe from before the
+    /// handoff is no sign of life.
     fn ack(&mut self, probe_id: u64) -> Result<(), FoundationProtocolError> {
         if probe_id == 0 || probe_id > self.last_sent {
             return Err(FoundationProtocolError::InvalidWireIdentifier);
         }
-        if self.awaiting == Some(probe_id) {
+        if probe_id > self.scope_start && self.awaiting == Some(probe_id) {
             self.awaiting = None;
             self.missed = 0;
         }
@@ -1343,7 +1452,7 @@ where
                         current_server_sequence: continuity.server_sequence,
                         next_command_id: continuity.next_command_id,
                         schema_revision: SERVER_SCHEMA_REVISION,
-                        selected_capabilities: continuity.selected_capabilities.as_slice(),
+                        selected_capabilities: &continuity.selected_capabilities.to_vec(),
                     },
                     proof.as_deref(),
                 )
@@ -1513,7 +1622,7 @@ where
         current_server_sequence: 0,
         next_command_id: 1,
         schema_revision: SERVER_SCHEMA_REVISION,
-        selected_capabilities: selected.as_slice(),
+        selected_capabilities: &selected.to_vec(),
     };
     let Some(proof) = optional_reconnect_proof(authority, admitted, deadline).await else {
         return Err(join_unavailable(stream, admitted, 0).await);
@@ -1583,7 +1692,7 @@ pub(in crate::gameplay_transport) async fn retained_fresh_capability_selection<
     retained: &[u32],
 ) -> Option<SelectedCapabilities> {
     let selected = fresh_capability_selection(authority, retained).await?;
-    (selected.as_slice() == retained).then_some(selected)
+    selected.is_exactly(retained).then_some(selected)
 }
 
 /// Test observation of a current actor's optional offer. Production Fresh/
@@ -2325,6 +2434,12 @@ async fn optional_reconnect_proof(
     let now = tokio::time::Instant::now();
     let allowance =
         (deadline.saturating_duration_since(now) / 8).min(std::time::Duration::from_millis(200));
+    #[cfg(test)]
+    let allowance = if PATIENT_RECONNECT_PROOF.try_with(|()| ()).is_ok() {
+        deadline.saturating_duration_since(now)
+    } else {
+        allowance
+    };
     if let Ok(Ok(proof)) = tokio::time::timeout_at(
         now + allowance,
         crate::durability::with_holder_deadline(
@@ -2348,6 +2463,8 @@ async fn optional_reconnect_proof(
 tokio::task_local! {
     pub(super) static STALL_OPTIONAL_JOIN_STAGE: ();
     pub(super) static OMIT_OPTIONAL_JOIN_ENRICHMENT: ();
+    /// The proof gets the whole join deadline: a case about its use needs one on a slow host too.
+    pub(super) static PATIENT_RECONNECT_PROOF: ();
 }
 
 /// Reserve the greater part of the remaining shared budget for required

@@ -76,13 +76,13 @@ fn forge_transfer_fee_paid_from_bank() -> TestResult {
 #[test]
 fn forge_fee_split_carried_then_bank() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("forge_fee_split_carried_then_bank", || {
-        support::scenario(Case::TransferFee { carried: 50_000, bank: 7_950_000 })
+        support::scenario(Case::TransferFee { carried: 50_000, bank: 19_950_000 })
     })
 }
 
 #[test]
 fn forge_fee_insufficient_when_total_short() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("forge_fee_insufficient_when_total_short", || {
-        support::scenario(Case::TransferFee { carried: 50_000, bank: 7_949_999 })
+        support::scenario(Case::TransferFee { carried: 50_000, bank: 19_949_999 })
     })
 }

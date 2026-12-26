@@ -1,5 +1,10 @@
 //! Advisory branch classification reads the same bounded custody as the writer.
-use crate::durability::db::commit_semantic_read;
+use crate::durability::character_progression::assert_gameplay_fence;
+use crate::durability::character_authority::assert_recovery_fence;
+use crate::durability::db::pass_locks::PassKeys;
+use crate::durability::db::{
+    begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
+};
 use super::*;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -29,15 +34,17 @@ pub(super) fn uses_winterberry_gate(request: &NpcProgramRequest) -> bool {
         && request.message.eq_ignore_ascii_case("yes")
 }
 
-/// These existing source participants cannot publish an optimistic reply/topic.
+/// These existing source participants cannot publish an optimistic reply/topic. A talk whose
+/// words reach no custody rule has nothing to compare and answers from held facts.
 pub fn requires_current_inventory(request: &NpcProgramRequest, source: &NpcRuleCatalog) -> bool {
-    uses_winterberry_gate(request)
-        || hot_cuisine_m42::owns(request)
-        || fathers_burden::owns(request)
-        || marlin_trophy::owns(request)
-        || source.outfit_exchange_keys(&request.npc).is_some()
-        || source.item_exchange_keys(&request.npc).is_some()
-        || source.equipped_storage_requirements(&request.npc).is_some()
+    hot_cuisine_m42::owns(request)
+        || (source.needs_custody(&request.npc, &request.message)
+            && (uses_winterberry_gate(request)
+                || fathers_burden::owns(request)
+                || marlin_trophy::owns(request)
+                || source.outfit_exchange_keys(&request.npc).is_some()
+                || source.item_exchange_keys(&request.npc).is_some()
+                || source.equipped_storage_requirements(&request.npc).is_some()))
 }
 
 /// Prefetch the supported owners before the runtime/NPC identity recheck.
@@ -91,7 +98,8 @@ impl DurabilityRoot {
         let node = node.clone();
         let npc = npc.to_owned();
         let mut participant = content;
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
             .run_with_context(&mut participant, move |holder, deadline, content| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

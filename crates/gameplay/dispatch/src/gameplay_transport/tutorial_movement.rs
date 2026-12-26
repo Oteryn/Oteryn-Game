@@ -24,6 +24,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         witness: Option<MovementWitness>,
     ) -> (StepOutcome, Option<Duration>) {
         if self.states.newhaven_travel.held(session) {
+            operator_event("event=step_rejected_newhaven_travel");
             return (StepOutcome::rejected(), None);
         }
         if !self.tutorial_enabled().await {
@@ -37,6 +38,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .vocation(session)
             .is_ok_and(|pending| pending.is_none())
         {
+            operator_event("event=step_rejected_tutorial_vocation");
             return (StepOutcome::rejected(), None);
         }
         let here = {
@@ -47,6 +49,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     runtime.borrow_movement_position().read(actor) != Ok(expected)
                 })
             {
+                operator_event("event=step_rejected_stale_position");
                 return (StepOutcome::rejected(), None);
             }
             runtime
@@ -55,18 +58,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(|at| at.position())
         };
         let Some(here) = here else {
+            operator_event("event=step_rejected_stale_position");
             return (StepOutcome::rejected(), None);
         };
-        let Ok(Some(fence)) = self.current_quest_fence(session).await else {
-            return (StepOutcome::rejected(), None);
-        };
-        if self.reconcile_tutorial_position(fence, here).await.is_err() {
-            return (StepOutcome::rejected(), None);
-        }
         let (dx, dy) = direction.delta();
-        if (here.x + dx, here.y + dy, here.floor) == ISLET_HOLE
-            && super::tutorial_session::tutorial_cell(here)
+        let into_hole = (here.x + dx, here.y + dy, here.floor) == ISLET_HOLE
+            && super::tutorial_session::tutorial_cell(here);
+        // Without a transition to settle, the step below proves the session itself.
+        if into_hole
+            || self
+                .states
+                .tutorial_sessions
+                .step_owes_progress(session, here)
         {
+            let fence = match self.current_quest_fence_durable(session).await {
+                Ok(Some(fence)) => fence,
+                Ok(None) => {
+                    operator_event("event=step_rejected_tutorial_fence");
+                    return (StepOutcome::rejected(), None);
+                }
+                Err(error) => {
+                    if let Some(busy) = checkout_outcome(&error) {
+                        return park_step(busy);
+                    }
+                    operator_event("event=step_rejected_tutorial_fence");
+                    return (StepOutcome::rejected(), None);
+                }
+            };
+            match self.reconcile_tutorial_position_durable(fence, here).await {
+                Ok(()) => {}
+                Err(LaneStepError::Busy(busy)) => return park_step(busy),
+                Err(LaneStepError::Unavailable) => {
+                    operator_event("event=step_rejected_tutorial_progress");
+                    return (StepOutcome::rejected(), None);
+                }
+            }
+        }
+        if into_hole {
             self.states
                 .tutorial_sessions
                 .notice(session, TutorialNotice::StatusText(HOLE_TEXT.into()));
@@ -96,6 +124,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 // Ordinary movement released its lane. The kit helper takes that same lane
                 // for its equipment mutation; admission retries a temporarily refused grant.
+                // A step writes worn items only here, so the command's own drop does not cover it.
+                let _ = self.save_before_stored_items(&fence.item_fence()).await;
+                if self.states.owes_worn(session) {
+                    return outcome;
+                }
+                let _writing = self.states.server_item_write(
+                    session,
+                    super::owner_copy::Part::Worn,
+                    super::channel_journal::Unsaved::Overtake,
+                );
                 let _ = self.grant_newhaven_starter(fence.item_fence()).await;
             }
         }

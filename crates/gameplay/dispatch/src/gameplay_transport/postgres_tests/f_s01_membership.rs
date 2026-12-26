@@ -975,7 +975,7 @@ async fn capture_shared_rat_kill(
         owner.admit_progression_session(player).await;
         let actor = player.runtime_actor.ok_or("combat actor")?;
         let session = player.game_session_id;
-        let (facts, build) = super::party_xp_fixtures::initialize_build(
+        let (facts, build) = super::character_build_fixtures::initialize_build(
             owner,
             session,
             vocation,
@@ -1011,7 +1011,7 @@ async fn capture_shared_rat_kill(
         let actor = player.runtime_actor.ok_or("attacking actor")?;
         let session = player.game_session_id;
         let (target, health_before) = {
-            let runtime = owner.runtime.lock().await;
+            let mut runtime = owner.runtime.lock().await;
             let entry = runtime
                 .visible_entities()
                 .creatures
@@ -1026,6 +1026,40 @@ async fn capture_shared_rat_kill(
                 identity: entry.actor.placement_identity(),
                 generation: entry.generation,
             };
+            // The members before this one hit the same cave rat: whatever their swings rolled,
+            // every activity swing starts on a full bar.
+            let health = runtime
+                .companion_snapshot(entry.actor)
+                .map_err(debug)?
+                .maximum_health;
+            runtime
+                .set_test_creature_health(entry.actor, health)
+                .map_err(debug)?;
+            let command = if index == 0 {
+                31
+            } else {
+                // The activity swing must hurt the cave rat and leave it alive, with a critical
+                // hit (10% extra) included; the rat has no defence to soften the swing.
+                let states = owner.states.spell_states.lock().await;
+                let state = states
+                    .get(&runtime, actor, session)
+                    .ok_or("activity attacker")?;
+                let damage = super::character_build_fixtures::fixture_fist_damage(
+                    &runtime,
+                    (actor, session),
+                    state,
+                    entry.actor,
+                    owner.owner_now(),
+                )?;
+                let survivable = 1..=health * 10 / 11 - 1;
+                (1..1000)
+                    .find(|&command| {
+                        damage(command).is_some_and(|(blocked, unblocked)| {
+                            survivable.contains(&blocked) && survivable.contains(&unblocked)
+                        })
+                    })
+                    .ok_or("survivable activity swing")?
+            };
             assert_eq!(
                 owner.states.attack.lock().await.set_target(
                     &runtime,
@@ -1034,14 +1068,10 @@ async fn capture_shared_rat_kill(
                     session,
                     owner.owner_now(),
                     Some(entity),
-                    31,
+                    command,
                 ),
                 AttackIntentDisposition::Ok,
             );
-            let health = runtime
-                .companion_snapshot(entry.actor)
-                .map_err(debug)?
-                .health;
             (entry.actor, health)
         };
         for attempt in 1..=256 {

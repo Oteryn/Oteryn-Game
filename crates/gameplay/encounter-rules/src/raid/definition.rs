@@ -116,7 +116,7 @@ impl RaidDefinition {
         Ok(sequence)
     }
 
-    pub(super) fn deadline(&self, fired_at_ms: i64) -> Result<i64, RaidError> {
+    pub fn deadline(&self, fired_at_ms: i64) -> Result<i64, RaidError> {
         let last_wave = self.waves.iter().map(|w| w.delay_ms).max().unwrap_or(0);
         let last_announcement = self
             .announcement_sequence(fired_at_ms)?

@@ -10,6 +10,21 @@ use tokio::io::AsyncWriteExt;
 
 pub(super) const TRANSFER_TEST_HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
 
+/// Keep the durability holder busy for `hold`, then give it back.
+pub(super) fn hold_holder(
+    root: &crate::durability::DurabilityRoot,
+    hold: std::time::Duration,
+) -> TestResult<tokio::task::JoinHandle<Result<(), crate::durability::DurabilityError>>> {
+    let pass = crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())
+        .map_err(super::fixture::debug)?;
+    Ok(tokio::spawn(pass.run(move |_holder, _deadline| {
+        Box::pin(async move {
+            tokio::time::sleep(hold).await;
+            Ok(())
+        })
+    })))
+}
+
 // Initial authority fixture: the composition owns these two guards before the
 // transfer. The runtime readiness still comes from the native assignment API.
 // Negative cases above never derive their current facts from the transfer record.
@@ -547,6 +562,18 @@ pub(super) async fn prepare_transfer_scene(
     crate::content::NativeEntryMovementCells,
     Dependencies,
 )> {
+    prepare_transfer_scene_starting_at(h, (32309, 32805, 7)).await
+}
+
+/// [`prepare_transfer_scene`] with another Channel entry start than the House entrance.
+pub(super) async fn prepare_transfer_scene_starting_at(
+    h: &Harness,
+    entry_start: (i32, i32, i16),
+) -> TestResult<(
+    crate::content::ContentActivationController,
+    crate::content::NativeEntryMovementCells,
+    Dependencies,
+)> {
     let base = Dependencies::new()?;
     let (controller, native_pin) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -563,7 +590,7 @@ pub(super) async fn prepare_transfer_scene(
         native_pin.identity().client_artifact_digest(),
         native_pin.frame_binding().digest(),
         [4; 32],
-        (32309, 32805, 7),
+        entry_start,
     );
     // House recovery reads equipment under the same current Content activation
     // as the runtime; publishing only an in-memory pin cannot satisfy that read.
@@ -927,4 +954,21 @@ pub(super) async fn drive(
         }
     }
     Ok((next, status, payload))
+}
+
+pub(super) async fn seed_house_transfer_imbuement(h: &Harness) -> TestResult {
+    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,8,'oteryn:imbuement.featherweight','r1',1,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
+        .bind(id(70).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(super) async fn house_transfer_imbuement_remaining(h: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar("SELECT remaining_ms FROM game_item_imbuements WHERE item_instance_id=encode($1,'hex')::uuid AND slot=0")
+        .bind(id(70).as_slice()).fetch_one(&h.pool).await?)
 }

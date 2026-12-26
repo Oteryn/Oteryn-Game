@@ -181,17 +181,32 @@ impl DurabilityRoot {
 
     /// Sample the same transaction timestamp used by quest elapsed-time predicates.
     pub async fn read_quest_clock(&self) -> StoredResult<i64> {
-        let root = self.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let now = root.quest_transaction_seconds(&mut tx).await?;
-                    super::super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(now)
+        if !self.has_read_connections() {
+            let root = self.clone();
+            return self
+                .issue_semantic_pass_in_turn()
+                .await?
+                .run(move |holder, deadline| {
+                    Box::pin(async move {
+                        let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                        let now = root.quest_transaction_seconds(&mut tx).await?;
+                        super::super::db::commit_semantic_read(tx, deadline).await?;
+                        Ok(now)
+                    })
                 })
+                .await;
+        }
+        let mut root = self.clone();
+        self.run_pooled_read(&mut root, |connection, deadline, root| {
+            Box::pin(async move {
+                let mut tx =
+                    super::super::db::begin_observation_transaction(connection, deadline).await?;
+                let now = root.quest_transaction_seconds(&mut tx).await?;
+                super::super::db::commit_semantic_read(tx, deadline).await?;
+                Ok(now)
             })
-            .await
+        })
+        .await
     }
 
     async fn quest_transaction_seconds(
@@ -744,7 +759,8 @@ impl DurabilityRoot {
                 .map_err(|_| CharacterProgressionError::InvalidInput)?;
         let world_callbacks = oteryn_gameplay_quests::quest::world_callbacks::resolved_callbacks(&catalogue)
             .map_err(|_| CharacterProgressionError::InvalidInput)?;
-        self.commit_quest_inner_resolved(
+        // Every quest writer holds this future, so the transaction stays on the heap.
+        Box::pin(self.commit_quest_inner_resolved(
             authority,
             node,
             fence,
@@ -765,7 +781,7 @@ impl DurabilityRoot {
             source_action,
             reward_callbacks,
             world_callbacks,
-        )
+        ))
         .await
     }
 
@@ -1104,6 +1120,16 @@ impl DurabilityRoot {
             &source_action,
             Some(super::QuestSourceAction::RottenArea(_))
         );
+        // Another player's committed Use or step credits this Character without a World context.
+        let nearby_credit = context.is_none()
+            && source_action.is_none()
+            && matches!(request.cause, QuestCause::NearbyUse(_))
+            && world_callbacks.iter().any(|callback| {
+                callback.key == request.transition_key
+                    && (callback.effects.credit_radius.is_some()
+                        || callback.effects.gathering.is_some()
+                        || callback.effects.blast_room.is_some())
+            });
         if source_key != soul_input
             || area_key != area_input
             || source_action
@@ -1115,6 +1141,7 @@ impl DurabilityRoot {
                     if matches!(input.as_ref(), super::soul_war_source::SoulWarSourceAction::Step(_))
             ) && !soul_step
             || matches!(request.cause, QuestCause::SourceStep(_)) != soul_step
+            || matches!(request.cause, QuestCause::NearbyUse(_)) != nearby_credit
             || matches!(request.cause, QuestCause::MonsterStep(_))
             || oteryn_gameplay_quests::quest::world_callbacks::escort::rules()
                 .map_err(|_| CharacterProgressionError::InvalidInput)?
@@ -1181,7 +1208,7 @@ impl DurabilityRoot {
         if native_claim && (context.is_none() || !matches!(request.cause, QuestCause::Use(_))) {
             return Err(CharacterProgressionError::InvalidInput);
         }
-        let essence_key = oteryn_gameplay_quests::quest::rotten_blood::ESSENCES
+        let essence_key = oteryn_gameplay_quests::quest::rotten_blood::essences()
             .iter()
             .any(|source| source.transition == request.transition_key);
         if essence_key != essence.is_some()
@@ -1404,7 +1431,8 @@ impl DurabilityRoot {
             world_handover,
         );
         let quest_root = self.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, (context, grizzly_gate, grizzly_boss, grizzly_policy, reward_admission, world_handover)| {
                 Box::pin(async move {
                     let mut request = request;
@@ -2204,7 +2232,7 @@ impl DurabilityRoot {
                                 "SELECT reward_occurrence_id::text \
                                    FROM game_character_quest_xp_obligations \
                                   WHERE character_id = encode($1,'hex')::uuid \
-                                  ORDER BY reward_occurrence_id",
+                                  ORDER BY game_character_quest_xp_obligations.reward_occurrence_id",
                             )
                             .bind(id)
                             .fetch_all(&mut *tx)
@@ -2673,6 +2701,11 @@ impl DurabilityRoot {
                         for change in &mut changes {
                             change.after = change.before;
                         }
+                        // A receipt names only tracks it writes. A miss keeps the stored
+                        // tracks at their values and creates no row for the others.
+                        if changes.iter().any(|change| stored.contains_key(&change.track)) {
+                            changes.retain(|change| stored.contains_key(&change.track));
+                        }
                     }
                     if !chance_missed
                         && let Some(world) = &callback
@@ -3098,8 +3131,7 @@ impl DurabilityRoot {
                     if let Some(input)=&flame {
                         super::rotten_flame::record(&mut tx,fence,input,&binding).await?;
                     }
-                    // Miss receipts retain the checked values for replay and feedback.
-                    for change in changes.iter().filter(|_| !chance_missed) {
+                    for change in &changes {
                         let written = sqlx::query(
                             "INSERT INTO game_character_quest_tracks(character_id, track_key, \
                                quest_key, value, committed_character_revision) \

@@ -5,6 +5,7 @@ use crate::durability::item_transfer::ItemWeightLookup;
 use crate::gameplay_transport::{
     ComposedFreshAdmission, connection::AdmittedSession, item_ref_admission::NativeItemWeights,
 };
+use std::time::Duration;
 
 pub(super) async fn suspend(
     pool: &sqlx::PgPool,
@@ -45,12 +46,27 @@ pub(super) async fn prepare(
             .ok_or("native items")?;
         let weights = NativeItemWeights(native);
         let house = owner.resident_origin(admitted).await;
-        let (boosted, carried) = owner
-            .root
-            .read_inventory_capacity(owner.character, owner.holder, fence, house, &weights)
-            .await
-            .map_err(debug)?
-            .ok_or("fenced capacity")?;
+        // The serving connection's cadence shares the one durability holder. This direct read
+        // has no command retry, so a refused checkout is repeated at the holder's return.
+        let (boosted, carried) = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                match owner
+                    .root
+                    .read_inventory_capacity(owner.character, owner.holder, fence, house, &weights)
+                    .await
+                {
+                    Err(error) if error.is_holder_unavailable() => {}
+                    result => return result.map_err(debug),
+                }
+                let now = tokio::time::Instant::now();
+                owner
+                    .root
+                    .wait_holder_retry(now, now + Duration::from_millis(25))
+                    .await;
+            }
+        })
+        .await??
+        .ok_or("fenced capacity")?;
         // Tier 3 adds floor(15% of base). Solve for the original centi-ounce capacity.
         let base = (boosted * 100).div_ceil(115);
         assert_eq!(boosted, base + base * 15 / 100);
@@ -61,8 +77,11 @@ pub(super) async fn prepare(
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
             .await?;
+        // Arrows take most of the rest after the armors: coins alone would need more
+        // stacks than the backpack has slots, and a full backpack hides the weight refusal.
         for (key, max_stack) in [
             ("oteryn:item.tibia.i3357", 1),
+            ("oteryn:item.tibia.i3447", 100),
             ("oteryn:item.tibia.i3031", 100),
         ] {
             let weight = u64::from(

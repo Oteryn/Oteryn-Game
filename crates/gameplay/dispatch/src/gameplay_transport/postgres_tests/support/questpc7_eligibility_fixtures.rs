@@ -484,9 +484,15 @@ async fn make_believe_contacts(
         admitted,
         commands,
         async |index, reply| {
+            // Pocaro enlists only after the Salgadara stage; before it "help" is refused.
+            let expected = if words[index].1 == "help" {
+                NpcIntentDisposition::Rejected
+            } else {
+                NpcIntentDisposition::Ok
+            };
             assert_eq!(
                 decode_npc_intent_result(reply).map_err(debug)?,
-                NpcIntentDisposition::Ok,
+                expected,
                 "Make Believe NPC command {index}",
             );
             let receipts = sqlx::query_scalar::<_, String>(

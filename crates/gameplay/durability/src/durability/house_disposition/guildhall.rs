@@ -19,7 +19,8 @@ pub(super) async fn candidates(
     let discover_recovery = recovery.clone();
     let mut context = permit;
     let candidates = root
-        .try_issue_semantic_pass()?
+        .issue_semantic_pass_in_turn()
+        .await?
         .run_with_context(&mut context, move |holder, deadline, permit| {
             Box::pin(async move {
                 let mut tx = super::super::spell_item_transaction::begin_spell_owner_transaction(
@@ -36,12 +37,6 @@ pub(super) async fn candidates(
                 )
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
-                // Discovery runs on every sweep, even in a World with no Guildhalls.
-                // PostgreSQL can spend more time compiling the eligibility query than
-                // executing it while this transaction holds the shared holder.
-                sqlx::query("SET LOCAL jit = off")
-                    .execute(&mut *tx)
-                    .await?;
                 let result = job(&mut tx, &discover_node, "candidates", &discover_p).await?;
                 let candidates = result
                     .as_array()
@@ -76,7 +71,8 @@ pub(super) async fn advance(
 
     let node = node.clone();
     p["house"] = house.into();
-    root.try_issue_semantic_pass()?
+    root.issue_semantic_pass_in_turn()
+        .await?
         .run_with_context(&mut context, move |holder, deadline, permit| {
             Box::pin(async move {
                 let mut tx =

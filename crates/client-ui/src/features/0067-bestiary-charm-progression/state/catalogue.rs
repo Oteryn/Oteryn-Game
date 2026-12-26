@@ -26,6 +26,8 @@ pub struct CreatureSearch {
     pub eligible: Option<std::collections::BTreeSet<u16>>,
     pub cards: Vec<oteryn_client_runtime::charm_progression::catalogue::Card>,
     pub next: Option<u16>,
+    /// Refusals of the page at `next`; it is asked for at most twice.
+    pub refusals: u8,
 }
 impl Catalogue {
     pub fn clear_detail(&mut self) {

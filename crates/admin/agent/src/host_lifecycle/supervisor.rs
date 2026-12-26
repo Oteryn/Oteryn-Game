@@ -253,7 +253,8 @@ async fn serve_connection(
             PgConnectOptions::new()
                 .socket(&config.postgres_socket)
                 .username(&config.postgres_user)
-                .database(&config.postgres_database),
+                .database(&config.postgres_database)
+                .options([("jit", "off")]),
         );
     let receipt = receipt_key()?;
     let receipt_id = serde_json::to_value(&config.receipt_key_id)?;

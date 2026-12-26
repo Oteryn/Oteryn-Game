@@ -142,7 +142,7 @@ pub async fn read_character_inbox(
                 ordinal::text AS ordinal \
            FROM game_item_character_inbox_locations \
           WHERE character_id = encode($1,'hex')::uuid \
-          ORDER BY ordinal",
+          ORDER BY game_item_character_inbox_locations.ordinal",
     )
     .bind(character_id.as_slice())
     .fetch_all(connection)
@@ -191,7 +191,7 @@ pub async fn read_character_inbox_deliveries(
                 ordinal::text AS ordinal \
            FROM game_character_inbox_deliveries \
           WHERE item_instance_id = encode($1,'hex')::uuid \
-          ORDER BY ordinal",
+          ORDER BY game_character_inbox_deliveries.ordinal",
     )
     .bind(item_instance_id.as_slice())
     .fetch_all(connection)

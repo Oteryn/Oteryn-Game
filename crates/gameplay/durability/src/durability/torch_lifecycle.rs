@@ -12,6 +12,10 @@ use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::{CommandRef, MovementLocalPosition};
 use oteryn_protocol_oteryn::world_object::{MAX_USE_INTENT_BYTES, UseDisposition};
 
+mod queued;
+pub(super) use queued::read_times;
+pub use queued::{QueuedTorch, TorchTime, plan_torch};
+
 pub struct TorchUse {
     pub command: CommandRef,
     pub item: Option<[u8; 16]>,
@@ -43,7 +47,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
             super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
             let session = fence.game_session_id.as_bytes().as_slice();

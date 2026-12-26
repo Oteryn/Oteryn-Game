@@ -29,7 +29,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let character = self
             .root
-            .read_current_character(self.character, admitted.item_fence?.character_id)
+            .observe_current_character(self.character, admitted.item_fence?.character_id)
             .await
             .ok()?;
         if character.account_id.as_bytes() != &controller.account_id
@@ -67,8 +67,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
-        let Ok((current, _)) = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(admitted.game_session_id)
+        let Ok(current) = FreshAdmissionStore::from_root(self.root.clone())
+            .observe_current_session(admitted.game_session_id)
             .await
         else {
             return false;
@@ -79,10 +79,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
-        self.runtime
-            .lock()
-            .await
+        // A player in a House is held there and not on the Channel map.
+        let runtime = self.runtime.lock().await;
+        runtime
             .player_control_facts(actor, admitted.game_session_id)
+            .or_else(|_| runtime.house_player_control_facts(actor, admitted.game_session_id))
             .is_ok_and(|facts| facts.control_loss.is_none())
     }
 

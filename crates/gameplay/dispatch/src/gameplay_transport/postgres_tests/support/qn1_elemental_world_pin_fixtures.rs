@@ -191,7 +191,7 @@ pub(super) async fn exercise(
         return arrival::exercise(owner, harness, actor, fence).await;
     }
     let binding = runtime.binding();
-    let recipe = &oteryn_gameplay_quests::quest::elemental_arrival::RECIPES[1];
+    let recipe = &oteryn_gameplay_quests::quest::elemental_arrival::recipes()[1];
     let clock = crate::durability::item_loop_move::ElementalSummonClock {
         intent: crate::durability::item_loop_move::ElementalSummonIntent {
             transaction_id: [9; 16],

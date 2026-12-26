@@ -2,6 +2,7 @@
 use super::{
     game_ui::{ItemDragSource, modal::ModalGuard},
     owner::HostOwner,
+    ui::window_layout::WindowId,
 };
 use bevy::{
     camera::NormalizedRenderTarget,
@@ -325,6 +326,7 @@ fn maintain(
     >,
     environment: Environment,
     mut focus: MessageReader<WindowFocused>,
+    saved: Query<(), With<WindowId>>,
 ) {
     let context = environment.current();
     // Drain the whole frame so a queued loss cannot cancel a fresh press next frame.
@@ -339,7 +341,11 @@ fn maintain(
             continue;
         };
         if state.context.is_some_and(|previous| previous != context) {
-            transform.translation = Val2::ZERO;
+            // A window with a saved position keeps it: the window layout would persist a
+            // zero. It is clamped from the next frame's geometry, this one is stale.
+            if !saved.contains(entity) {
+                transform.translation = Val2::ZERO;
+            }
             state.gesture = None;
             state.context = Some(context);
             continue;

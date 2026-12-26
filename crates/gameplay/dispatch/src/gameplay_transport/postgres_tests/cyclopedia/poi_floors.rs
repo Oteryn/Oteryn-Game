@@ -113,6 +113,7 @@ async fn scenario(admin: String, name: &str, check_hidden_window: bool) -> TestR
     owner.movement_cells = (&cells).into();
     owner.active_generation = Some(generation);
     deps.initialize(&owner).await;
+    super::super::first_step_statics::load_first_step_statics(&owner)?;
     let (current, _) =
         crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
             .current_session_at(deps.admitted.game_session_id)
@@ -121,7 +122,9 @@ async fn scenario(admin: String, name: &str, check_hidden_window: bool) -> TestR
     admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-
+    // The STEP PvP refresh requires the lease that a normal first entry binds.
+    deps.bind_lease(admitted.item_fence.ok_or("current item fence")?)
+        .await?;
     eprintln!("POSTGRES_STARTED W12 {name}");
     super::super::maintain_ready(owner.root).await?;
     let outcome = regression_routed_step(&owner, admitted, deps.actor, StepDirection::East).await?;

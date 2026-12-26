@@ -3,9 +3,8 @@ use super::account_achievement::{
     AchievementCatalogueLookup, AchievementGrantRequest, AchievementSourceEvent,
     FencedGrantingCharacter, record_achievement_grant,
 };
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_authority::ReconciledCharacterAuthority;
 use super::character_progression::CurrentCharacterGameplayFence;
-use super::db::{begin_semantic_transaction, commit_semantic_read};
 use super::quest_state::QuestTransitionRequest;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::CharacterId;
@@ -116,16 +115,13 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let transition = transition.to_owned();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
             let row = sqlx::query("SELECT item_source_id,claim_key,content_revision FROM game_character_monk_reward_entitlements WHERE character_id=encode($1,'hex')::uuid AND transition_key=$2 AND state='PENDING'")
-                .bind(character.as_bytes().as_slice()).bind(transition).fetch_optional(&mut *tx).await?;
+                .bind(character.as_bytes().as_slice()).bind(transition).fetch_optional(&mut **tx).await?;
             let result = row.map(|row| -> Result<PendingMonkReward, DurabilityError> { Ok(PendingMonkReward {
                 item_source_id: u32::try_from(row.try_get::<i32,_>("item_source_id")?).map_err(|_| DurabilityError::InvalidStoredState)?,
                 claim_key: row.try_get("claim_key")?, content_revision: row.try_get("content_revision")?,
             }) }).transpose()?;
-            commit_semantic_read(tx, deadline).await?;
             Ok(result)
         })).await
     }

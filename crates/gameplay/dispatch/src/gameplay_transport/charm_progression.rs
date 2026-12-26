@@ -11,7 +11,7 @@ mod catalogue;
 mod metadata;
 use std::sync::LazyLock;
 
-use super::charm::native::{CharmConnectionContent, NativeCharmProgressionPort};
+use super::charm::native::{CharmConnectionContent, NativeCharmProgressionPort, receipt_outcome};
 use super::guild_intent::GuildReply;
 use super::{
     AdmissionRetryBudget, ComposedFreshAdmission, capabilities::OfferedCapability,
@@ -21,10 +21,11 @@ use crate::content::ProjectEvidenceLimits;
 use crate::domain::bestiary::BestiaryRace;
 use crate::durability::DurabilityError;
 use crate::durability::charm_state::{
-    BestiaryCharmEntry, BestiaryCharmFacts, CharmCommandOccurrence, CharmRemoveFee, CharmStateError,
+    BestiaryCharmEntry, BestiaryCharmFacts, CharacterCharmState, CharmCommandOccurrence,
+    CharmRemoveFee, CharmStateError,
 };
 use crate::durability::item_fee_burn::FeeChangeFacts;
-use crate::foundation::CommandId;
+use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::charm::{
     CharmAssignDisposition, CharmAssignIntent, CharmUnlockStageIntent,
 };
@@ -256,6 +257,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return GuildReply::Rejected;
         }
+        // Resume settles a lost command from this occurrence's receipt.
+        self.states.command_ingress.bind_use_receipt(
+            CommandRef::new(admitted.game_session_id, id),
+            payload,
+            super::session_ingress::UseReceipt::Charm(fence),
+        );
         let derive =
             |tag: &[u8]| super::npc_trade_command::derived(tag, admitted.game_session_id, id.get());
         let backpack = if matches!(
@@ -338,23 +345,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(error) if error.is_holder_unavailable() => return busy_reply(),
             _ => return GuildReply::Unavailable,
         };
-        let Ok(content) = CharmConnectionContent::new(
-            revision,
-            self.imported_charms.catalogue().clone(),
-            bestiary.races.clone(),
-            self.imported_charms,
-        ) else {
+        let Some(content) = self.charm_content(revision, bestiary).await else {
             return GuildReply::Unavailable;
         };
-        let ready = {
-            let runtime = self.runtime.lock().await;
-            super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_some()
-                && self
-                    .active_generation
-                    .and_then(|active| active.native_gameplay())
-                    .is_some()
-        };
-        let content = content.with_runtime_consumers(ready);
         let facts = bestiary
             .facts
             .clone()
@@ -382,9 +375,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(error) if error.is_holder_unavailable() => return busy_reply(),
             _ => return GuildReply::Rejected,
         };
-        let Ok(occurrence) =
-            CharmCommandOccurrence::from_bytes(derive(b"charm-progression:occurrence"))
-        else {
+        let Some(occurrence) = command_occurrence(admitted.game_session_id, id) else {
             return GuildReply::Rejected;
         };
         // Only a failed holder checkout can re-enter the action. The same wire
@@ -451,6 +442,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (outcome, fee_gold) = match action_result {
             Ok(value) => value,
             Err(error) if error.is_holder_unavailable() => return busy_reply(),
+            Err(DurabilityError::CommitOutcomeUnknown) => {
+                // The write may have committed: neither a refusal nor busy is true. Keep the
+                // original open for `recover_charm_progression` and stop its old assignments.
+                super::command_write::record_unresolved();
+                self.install_charm_views(admitted, actor, fence.character_id, None)
+                    .await;
+                return GuildReply::Unavailable;
+            }
             Err(_) => return GuildReply::Rejected,
         };
         let views = budget
@@ -463,25 +462,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         // Read after CHARM-3's commit/reconciliation, then install only on the same live session.
         // If the read failed, discard the old assignment rather than continuing a removed effect.
-        {
-            let runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
-            states.charm_states.retain(|(present, held, _)| {
-                runtime.player_control_facts(*present, *held).is_ok()
-                    && !(*present == actor && *held == admitted.game_session_id)
-            });
-            if let Ok(Ok(views)) = &views {
-                states.install_charm_state(
-                    &runtime,
-                    actor,
-                    admitted.game_session_id,
-                    crate::durability::charm_state::CombatCharmState::new(
-                        fence.character_id,
-                        views.combat_state.clone(),
-                    ),
-                );
-            }
-        }
+        let combat = match &views {
+            Ok(Ok(views)) => Some(views.combat_state.clone()),
+            _ => None,
+        };
+        self.install_charm_views(admitted, actor, fence.character_id, combat)
+            .await;
         let views = match views {
             Ok(Ok(views)) => views,
             Err(error)
@@ -512,6 +498,151 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => GuildReply::Unavailable,
         }
     }
+
+    async fn charm_content(
+        &self,
+        revision: String,
+        bestiary: &Bestiary,
+    ) -> Option<CharmConnectionContent> {
+        let content = CharmConnectionContent::new(
+            revision,
+            self.imported_charms.catalogue().clone(),
+            bestiary.races.clone(),
+            self.imported_charms,
+        )
+        .ok()?;
+        let ready = {
+            let runtime = self.runtime.lock().await;
+            super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_some()
+                && self
+                    .active_generation
+                    .and_then(|active| active.native_gameplay())
+                    .is_some()
+        };
+        Some(content.with_runtime_consumers(ready))
+    }
+
+    async fn install_charm_views(
+        &self,
+        admitted: AdmittedSession,
+        actor: crate::foundation::ExactActorRef,
+        character: crate::domain::CharacterId,
+        state: Option<CharacterCharmState>,
+    ) {
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        states.charm_states.retain(|(present, held, _)| {
+            runtime.player_control_facts(*present, *held).is_ok()
+                && !(*present == actor && *held == admitted.game_session_id)
+        });
+        if let Some(state) = state {
+            states.install_charm_state(
+                &runtime,
+                actor,
+                admitted.game_session_id,
+                crate::durability::charm_state::CombatCharmState::new(character, state),
+            );
+        }
+    }
+
+    /// Settle a lost command from its own receipt before the resumed stream opens. An absent
+    /// receipt proves that nothing was written, so the original is refused.
+    pub(super) async fn recover_charm_progression(
+        &self,
+        lost: &AdmittedSession,
+        reference: CommandRef,
+        payload: &[u8],
+    ) -> Option<()> {
+        wire::decode_charm_progression_request(payload).ok()?;
+        let (actor, fence, bestiary) = (lost.runtime_actor?, lost.item_fence?, bestiary()?);
+        let occurrence = command_occurrence(lost.game_session_id, reference.command_id())?;
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let revision = budget
+            .retry_durability("charm_recovery_progression", || async {
+                match self.root.read_character_progression(self.character, fence.character_id).await {
+                    Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            })
+            .await
+            .ok()?
+            .ok()??
+            .context
+            .content;
+        let content = self.charm_content(revision, bestiary).await?;
+        let facts = bestiary
+            .facts
+            .clone()
+            .with_premium_gate(self.session_premium_gate(lost.game_session_id).await);
+        let recovered = budget
+            .retry_durability("charm_recovery_receipt", || async {
+                match self
+                    .root
+                    .recover_charm_command(
+                        self.character,
+                        fence.character_id,
+                        occurrence,
+                        content.request(),
+                        facts.clone(),
+                    )
+                    .await
+                {
+                    Err(CharmStateError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            })
+            .await
+            .ok()?
+            .ok()?;
+        let ingress = &self.states.command_ingress;
+        let Some((receipt, snapshot)) = recovered else {
+            // The unknown outcome stopped the assignments, and nothing changed them: put the
+            // stored ones back. A failed read leaves them stopped, as at admission.
+            let state = budget
+                .retry_durability("charm_recovery_state", || async {
+                    match self
+                        .root
+                        .read_character_charm_state(self.character, fence.character_id)
+                        .await
+                    {
+                        Err(CharmStateError::Unavailable(error)) => Err(error),
+                        result => Ok(result),
+                    }
+                })
+                .await
+                .ok()
+                .and_then(|state| state.ok());
+            self.install_charm_views(*lost, actor, fence.character_id, state)
+                .await;
+            return ingress.complete_reconciled(reference, true, &[]);
+        };
+        let views = content.project(snapshot).ok()?;
+        let state = views.combat_state.clone();
+        self.install_charm_views(*lost, actor, fence.character_id, Some(state))
+            .await;
+        let (outcome, fee_gold) = receipt_outcome(receipt);
+        let reply = wire::encode_charm_progression_reply(&CharmProgressionReply {
+            outcome,
+            fee_gold,
+            bestiary: views.bestiary,
+            charms: views.charms,
+        })
+        .ok()?;
+        ingress.complete_reconciled(reference, false, &reply)
+    }
+}
+
+/// The receipt identity of one charm command of a session.
+fn command_occurrence(
+    session: crate::foundation::GameSessionId,
+    command: CommandId,
+) -> Option<CharmCommandOccurrence> {
+    CharmCommandOccurrence::from_bytes(super::npc_trade_command::derived(
+        b"charm-progression:occurrence",
+        session,
+        command.get(),
+    ))
+    .ok()
 }
 
 fn busy_reply() -> GuildReply {

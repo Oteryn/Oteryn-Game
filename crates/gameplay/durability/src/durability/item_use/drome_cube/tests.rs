@@ -87,3 +87,25 @@ fn cube_request_binding_covers_wire_source_unit_and_output() {
     assert_ne!(binding, changed.binding());
     assert_eq!(binding, original.binding());
 }
+
+/// A command replayed after a server upgrade is the same command: the binding of a row written by
+/// an earlier build (`oteryn-game-server/0.1.0`) must match a request of any later build.
+#[test]
+fn request_binding_of_an_earlier_build_matches_every_later_build() {
+    let hex = |binding: [u8; 32]| -> String {
+        binding.iter().map(|byte| format!("{byte:02x}")).collect()
+    };
+    let mut upgraded = request();
+    for build in [
+        "oteryn-game-server/0.1.0",
+        crate::durability::character_authority::SERVER_BUILD_ID,
+        "9.9.9+stable.rel.g0123456789ab",
+    ] {
+        upgraded.server_build_id = build.into();
+        assert_eq!(
+            hex(upgraded.binding()),
+            "f9db895f1f78e3c7607d664cf2c0054f57f2ecb64d35cd399c3c97cb60abcf12",
+            "{build}"
+        );
+    }
+}

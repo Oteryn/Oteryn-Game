@@ -236,7 +236,7 @@ impl DurabilityRoot {
             permit.check_scope(fence.runtime_scope)?;
         }
         let mut context = (native, content, window, permit, drop);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
             // The same lock serializes probes and commits, including a cancelled acknowledgement.
@@ -274,7 +274,7 @@ impl DurabilityRoot {
                 tx.commit(deadline).await?;
                 return Ok(Some(result));
             }
-            if probe { tx.commit(deadline).await?; return Ok(None); }
+            if probe { tx.commit_read(deadline).await?; return Ok(None); }
             if assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(request.command), context.1.loop_content_digest()).await.is_err() {
                 return Ok(Some(UseDisposition::Rejected));
             }
@@ -1258,6 +1258,7 @@ async fn write<C: ItemLoopContent>(
             // Crystal data-crystal/scripts/lib/register_actions.lua:418-444
             // counts successful scythe and sickle harvests. The Global sickle
             // operates on 5463, per data/scripts/actions/tools/sickle.lua:4-7.
+            (_, 231, Some(231), Some(3042)) => (None, Some(achievement_granters::GOLD_DIGGER)),
             (_, 3653, Some(3651), Some(3605)) => (None, Some(achievement_granters::HAPPY_FARMER)),
             (_, 5463, Some(5462), Some(5466)) | (_, 5464, Some(5463), Some(5466)) => {
                 (None, Some(achievement_granters::NATURAL_SWEETENER))

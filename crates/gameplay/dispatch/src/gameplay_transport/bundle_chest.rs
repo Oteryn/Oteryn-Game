@@ -74,6 +74,40 @@ pub(super) fn resolve_reward_chest<'a>(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Whether a reward claim is bound to this object. Content alone decides it.
+    pub(super) fn bears_reward(
+        &self,
+        map: &crate::map::boot::BundleMap,
+        target: &WorldObjectTarget,
+    ) -> bool {
+        #[cfg(test)]
+        if self
+            .states
+            .quest_callbacks
+            .reward_claims_fixture
+            .get()
+            .is_some()
+        {
+            return true;
+        }
+        let Some((generation, native)) = self
+            .active_generation
+            .and_then(|generation| Some((generation, generation.native_gameplay()?)))
+        else {
+            return false;
+        };
+        let source = MapViewSource {
+            overlay: &map.overlay,
+            facts: &map.facts,
+            content_generation: generation.identity().client_artifact_digest(),
+            reset_epoch: self.reset_epoch,
+        };
+        bind_embedded_reward_claims(map.overlay.base().as_ref(), &|item| {
+            reward_item_admitted(native, item)
+        })
+        .is_ok_and(|report| resolve_reward_chest(&source, target, &report).is_some())
+    }
+
     /// `None` leaves an unbound object to the existing door owner. Content binds
     /// the exact position and appearance with a source UID or authored ordinal.
     pub(super) async fn use_bundle_chest(
@@ -87,6 +121,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(result);
         }
         if let Some(result) = self.use_falcon_chest(actor, command, map, target).await {
+            return Some(result);
+        }
+        if let Some(result) = self
+            .use_arena_prize_chest(actor, command, map, target)
+            .await
+        {
             return Some(result);
         }
         #[cfg(test)]
@@ -339,6 +379,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         fence,
                         command_ref,
                         claim_ref.clone(),
+                        claim.cooldown_hours,
                     )
                     .await
                 {

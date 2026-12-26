@@ -7,7 +7,6 @@ use crate::content::native_gameplay::{
 };
 use crate::foundation::{ChannelRuntimeV1, GameSessionId, MovementLocalPosition, WorldId};
 use crate::gameplay_transport::last_position::AdmissionPosition;
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
@@ -31,7 +30,7 @@ fn heal_monster_restores_a_nearby_masterless_monster_postgres() -> TestResult {
         admin,
         "heal_monster_area",
         "oteryn:creature.orc_cult_priest",
-        Some((1, 100, 300)),
+        Some((9, 100, 300)),
     )
 }
 
@@ -44,7 +43,7 @@ fn heal_monster_9x9_reaches_beyond_the_short_heal_postgres() -> TestResult {
         admin,
         "heal_monster_large_area",
         "oteryn:creature.mezlon_the_defiler_stop",
-        Some((5, 1, 1000)),
+        Some((13, 1, 1000)),
     )
 }
 
@@ -101,6 +100,8 @@ fn fixture_input(caster: &str) -> TestResult<NativeGameplayInput> {
         // Isolate the exercised spell and hold positions. Keep source cast schedules and formulas.
         behavior.movement.can_walk = false;
         behavior.attacks.clear();
+        // A source Item Ability must stay bound to a scheduled slot, so it leaves with its attack.
+        record.source_item_abilities.clear();
         record.monster_melee = None;
         if key == CANDY_HORROR {
             // Crystal 201189f data-global/monster/magicals/candy_horror.lua and
@@ -160,15 +161,35 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let mut deps = Dependencies::new()?;
     deps.room = pin.qualified_room().clone();
+    // The source room is a Bundle map (the wave publishes its cues there): open ground in the
+    // same coordinates.
+    let map = crate::map::spell_tiles::tests::movement_arena::world();
+    let cells = map
+        .movement_cells(deps.room.movement_cells())
+        .map_err(debug)?;
+    deps.room = deps
+        .room
+        .bundle_view(
+            cells,
+            map.frame_binding_digest(world),
+            map.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: 2,
+                y: 11,
+                floor: 7,
+            },
+        )
+        .ok_or("source bundle room")?;
+    let floor = deps.room.entry_start().floor;
     deps.combat_room = Some(deps.room.clone());
     let content = ChannelContentPin::from_activation(
         world,
         pin.activation_sequence(),
         active.identity().server_artifact_digest(),
         active.identity().client_artifact_digest(),
-        pin.frame_binding().digest(),
+        deps.room.frame_binding().digest(),
         deps.room.map_revision_digest(),
-        (2, 11, -7),
+        (2, 11, floor),
     );
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
         world,
@@ -182,8 +203,25 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
         content,
     )
     .map_err(debug)?;
-    native
-        .install_companion_policies(&mut runtime)
+    // Keep the creatures ordinary: a Forge population tick restores full health and scales it.
+    let ordinary = native
+        .policies()
+        .policies()
+        .iter()
+        .map(|policy| {
+            let mut policy = policy.as_ref().clone();
+            policy.forge_difficulty = None;
+            policy
+        })
+        .collect();
+    runtime
+        .install_companion_policies(
+            crate::content::creature_policy::CompiledCreaturePolicies::from_active_artifact(
+                native.policies().source_digest(),
+                ordinary,
+            )
+            .map_err(debug)?,
+        )
         .map_err(debug)?;
     let session = deps.admitted.game_session_id;
     let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
@@ -193,7 +231,11 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
         .initialize_source_pinned_lab_player_position(
             deps.actor,
             session,
-            MovementLocalPosition { x: 3, y, floor: -7 },
+            MovementLocalPosition {
+                x: if heal.is_some() { 11 } else { 3 },
+                y,
+                floor,
+            },
         )
         .map_err(debug)?;
     let far_wave_player = if heal.is_none() {
@@ -204,24 +246,27 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
             .initialize_source_pinned_lab_player_position(
                 actor,
                 session,
-                MovementLocalPosition { x: 4, y, floor: -7 },
+                MovementLocalPosition { x: 4, y, floor },
             )
             .map_err(debug)?;
         Some((actor, session))
     } else {
         None
     };
-    let caster_x = if heal.is_some() { 0 } else { 1 };
+    // A heal area reaches up to six cells around its caster. Keep every cell at x >= 0: a cell
+    // outside the World coordinates is not a missing tile but an unreadable one, and it
+    // refuses the whole cast.
+    let caster_x = if heal.is_some() { 8 } else { 1 };
     let mut placements = vec![(caster_x, caster)];
     if heal.is_some() {
-        placements.extend([(1, RECIPIENT), (5, RECIPIENT)]);
+        placements.extend([(9, RECIPIENT), (13, RECIPIENT)]);
     }
     let spawns = placements
         .into_iter()
         .map(|(x, key)| {
             let health =
                 u64::try_from(runtime.companion_policy(key).map_err(debug)?.maximum_health)?;
-            Ok(((x, y, -7), 60_000, key.to_owned(), health, false))
+            Ok(((x, y, floor), 60_000, key.to_owned(), health, false))
         })
         .collect::<TestResult<Vec<_>>>()?;
     let count = spawns.len();
@@ -312,9 +357,9 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
                 player_health, initial_health,
                 "area heals skip wounded players"
             );
-            if x == 1 {
+            if x == 9 {
                 assert_eq!(
-                    health_at(5)?,
+                    health_at(13)?,
                     1,
                     "the short heal cannot reach the far monster"
                 );

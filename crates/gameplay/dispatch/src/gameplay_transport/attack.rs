@@ -24,10 +24,12 @@ pub(super) use activity_transfer::PreparedActivityAttackStates;
 
 mod attack_chase_search;
 pub(super) mod charm_combat;
+pub(super) mod creature_blow;
 mod cyclopedia;
 mod drain;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use drain::CLEAR_RANGED_TARGET_AFTER_PAYMENT;
+mod entries;
 pub(super) mod equipped_offence;
 pub(super) use equipped_offence::HitModifiers;
 #[path = "attack/house_transfer.rs"]
@@ -40,6 +42,7 @@ pub(super) use player_block::PvpBlock;
 pub(in crate::gameplay_transport) mod ranged;
 mod shared_experience;
 pub(super) mod skill_training;
+mod swing_inputs;
 mod transcendence;
 
 use crate::foundation::encode_state_delta;
@@ -130,7 +133,14 @@ pub struct CombatContinuity {
     pub mode_intents: IntentWindow,
     pub(super) expert_revision: u64,
     pub(super) expert_sent: Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes>,
+    /// When the stored facts behind the sent expert modes are read again without a change here.
+    expert_recheck: Option<Instant>,
 }
+
+/// How long the shown modes may miss a new black skull, which only restricts Red Fist.
+const BLACK_SKULL_RECHECK: Duration = Duration::from_secs(5);
+/// How long the shown modes may miss a new World PvP type.
+const WORLD_TYPE_RECHECK: Duration = Duration::from_secs(60);
 
 impl CombatContinuity {
     pub const FRESH: Self = Self {
@@ -140,7 +150,36 @@ impl CombatContinuity {
         mode_intents: IntentWindow::EMPTY,
         expert_revision: 0,
         expert_sent: None,
+        expert_recheck: None,
     };
+
+    /// Whether the expert modes need a new read of the World PvP type and the skull. `held` is
+    /// the tuple this process keeps: a change of it that was not sent has not been checked yet.
+    pub(super) fn expert_read_due(
+        &self,
+        held: Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes>,
+        now: Instant,
+    ) -> bool {
+        held.is_none()
+            || held != self.expert_sent
+            || self.expert_recheck.is_none_or(|due| now >= due)
+    }
+
+    /// `modes` were checked against the stored facts at `now`.
+    pub(super) fn expert_read(
+        &mut self,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        now: Instant,
+    ) {
+        use oteryn_protocol_oteryn::pvp_expert::ExpertMode;
+        self.expert_recheck = Some(
+            now + if modes.expert == ExpertMode::RedFist {
+                BLACK_SKULL_RECHECK
+            } else {
+                WORLD_TYPE_RECHECK
+            },
+        );
+    }
 
     /// The domain 10 snapshot above every revision this session has seen; recorded only by
     /// [`Self::snapshot_sent`] once transmitted.
@@ -191,13 +230,21 @@ pub use oteryn_gameplay_combat_rules::resolution::WEAPON_REFRESH_MICROS;
 
 pub use oteryn_gameplay_combat_rules::resolution::SwingWeapon;
 
-/// The swing weapon read from the equipment owner under `content_digest` at `read_at`.
+/// The swing weapon read from the equipment owner under `content_digest`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct WeaponFacts {
     weapon: SwingWeapon,
     item_key: Option<String>,
     ranged: Option<Arc<ranged::RangedLoadout>>,
     content_digest: [u8; 32],
+}
+
+/// Where a held swing weapon comes from. It holds until this equipment moves, at any age.
+#[derive(Debug, Clone, Copy)]
+struct WeaponSource {
+    gear: super::owner_copy::GearMark,
+    /// The state of the owner copies it was taken from; absent for a read that no copy keeps.
+    inputs: Option<super::owner_copy::Note>,
     read_at: SemanticTimeMicros,
 }
 
@@ -244,10 +291,12 @@ struct ActorAttack {
     finished_primary: Option<(ExactActorRef, CommandRef)>,
     /// CHASE-1: the chase route towards the held target (runtime-only).
     chase: ChaseState,
-    /// The last swing weapon read; a swing waits while it is missing or stale.
+    /// The last swing weapon read; a swing waits while it is missing.
     weapon: Option<WeaponFacts>,
     /// Bumped by every equipment move, so a read that raced one is not stored.
     weapon_epoch: u64,
+    /// Absent only while no read has stored a swing weapon.
+    weapon_source: Option<WeaponSource>,
     shared_experience_activity: Option<SharedExperienceActivity>,
     /// SHIELD-DEFENCE-1: the player's block budget, created at the first creature hit.
     defence_blocks: Option<BlockBudget>,
@@ -255,9 +304,26 @@ struct ActorAttack {
     last_offensive_action: Option<SemanticTimeMicros>,
     transcendence_tick_us: Option<u64>,
     imbuement_fight: Option<Arc<super::imbuement_clock::LiveImbuements>>,
+    /// When a pass last took this entry's due swing; `None` for a target no pass has seen.
+    visited_us: Option<u64>,
 }
 
 impl ActorAttack {
+    fn forget_weapon(&mut self) {
+        self.weapon = None;
+        self.weapon_source = None;
+        self.weapon_epoch = self.weapon_epoch.wrapping_add(1);
+    }
+
+    /// Forgets a swing weapon whose worn equipment or quiver moved: no swing uses it again.
+    fn settle_weapon(&mut self, copies: &super::owner_copy::OwnerCopies) {
+        if self.weapon_source.is_some_and(|source| {
+            copies.gear_state(self.session, source.gear) == super::owner_copy::GearState::Moved
+        }) {
+            self.forget_weapon();
+        }
+    }
+
     fn settle_held_target(
         &mut self,
         runtime: &ChannelRuntimeV1,
@@ -314,6 +380,28 @@ impl ActorAttack {
         self.clear_target();
         self.finished_primary = finished;
     }
+
+    /// Gives back the swing of a shot whose payment was refused. A target chosen while the
+    /// payment ran stays, and a hit taken meanwhile keeps its in-fight deadline.
+    fn return_unpaid_swing(
+        &mut self,
+        (before, before_ordinal): (&AttackState<ExactActorRef, CommandRef>, u16),
+        (taken, taken_ordinal): (&AttackState<ExactActorRef, CommandRef>, u16),
+        interval_micros: u64,
+    ) {
+        if self.next_ordinal != taken_ordinal
+            || self.state.held_target_lineage() != taken.held_target_lineage()
+            || self.state.next_due(interval_micros) != taken.next_due(interval_micros)
+        {
+            return;
+        }
+        let in_fight_until = self.state.in_fight_until();
+        self.state = before.clone();
+        if let Some(until) = in_fight_until {
+            self.state.record_hit(until, 0);
+        }
+        self.next_ordinal = before_ordinal;
+    }
 }
 
 /// CHASE-1: how soon a step that found its actor's clock held by another connection's step in
@@ -333,7 +421,7 @@ enum StepClock {
 /// The Channel owner's attack entries. Locked after `runtime` and `spell_states`, never before.
 #[derive(Debug, Default)]
 pub struct ChannelAttackStates {
-    entries: Vec<ActorAttack>,
+    entries: entries::AttackEntries,
     /// Drawn player impacts waiting for the spell lane to publish the exact swing.
     pending_pvp: std::collections::VecDeque<drain::PvpSwing>,
     /// At most one source-qualified Bless selection per pending player death.
@@ -351,9 +439,35 @@ pub struct ChannelAttackStates {
     /// its connection, so a client step and a chase step share one clock and a replaced or
     /// resumed connection keeps it. Only held clocks are kept.
     step_clocks: Vec<(ExactActorRef, StepClock)>,
+    /// The paid shot each player actor has in flight. The attempt owns the claim, so it ends
+    /// with the attempt on every exit: installed, released, resolved after a park, or dropped.
+    shots_in_flight: Vec<(ExactActorRef, Weak<()>)>,
+    /// Swings that found the write connection busy, for the scope's owner.
+    starved: Arc<drain::StarvedSwings>,
+    /// Due swings that the passes left without a hit or a miss, to name the step that holds them.
+    skips: Arc<drain::SwingSkips>,
 }
 
 impl ChannelAttackStates {
+    /// Whether a shot of `actor` waits for its payment or for the lane to resolve it.
+    pub(super) fn shot_in_flight(&self, actor: ExactActorRef) -> bool {
+        self.shots_in_flight
+            .iter()
+            .any(|(shooter, claim)| *shooter == actor && claim.strong_count() > 0)
+    }
+
+    /// Claims the one shot `actor` may have in flight, or `None` while an earlier one is.
+    fn claim_shot(&mut self, actor: ExactActorRef) -> Option<Arc<()>> {
+        self.shots_in_flight
+            .retain(|(_, claim)| claim.strong_count() > 0);
+        if self.shot_in_flight(actor) {
+            return None;
+        }
+        let claim = Arc::new(());
+        self.shots_in_flight.push((actor, Arc::downgrade(&claim)));
+        Some(claim)
+    }
+
     pub(super) fn holds_swing(
         &self,
         (runtime, states): (&ChannelRuntimeV1, &super::actor_spell::ChannelSpellStates),
@@ -609,10 +723,7 @@ fn target_facts(
         .map_err(|_| Reason::ObservationUnavailable)?;
 
     let creature = runtime.contains_live_creature(target);
-    if !creature
-        && runtime
-            .knows_creature_death(target.placement_identity(), target.actor_local_generation())
-    {
+    if !creature && runtime.knows_death_of(target) {
         return Err(Reason::Dead);
     }
     let snapshot = runtime
@@ -644,7 +755,7 @@ fn target_facts(
         companion.state.master.is_none() && !companion.state.policy.is_familiar
     } else {
         if !runtime
-            .visible_entities()
+            .visible_players_and_npcs()
             .players
             .iter()
             .any(|p| p.actor == target)
@@ -669,9 +780,7 @@ fn target_facts(
 
 impl ChannelAttackStates {
     fn index(&self, actor: ExactActorRef, session: GameSessionId) -> Option<usize> {
-        self.entries
-            .iter()
-            .position(|entry| entry.actor == actor && entry.session == session)
+        self.entries.position(actor, session)
     }
 
     /// Drop the entries whose actor is no longer controlled by its session's slot, and the
@@ -696,40 +805,53 @@ impl ChannelAttackStates {
     }
 
     /// The equipment epoch of `actor` when it holds a target whose swing weapon is missing,
-    /// read under another digest or older than [`WEAPON_REFRESH_MICROS`]; `None` when no read
-    /// is due.
+    /// read under another digest or level, or taken from equipment that moved or from a copy
+    /// that was dropped. Only a weapon that no proof watches is also read again after
+    /// [`WEAPON_REFRESH_MICROS`]. `None` when no read is due.
     fn weapon_read_due(
-        &self,
+        &mut self,
         actor: ExactActorRef,
         session: GameSessionId,
         digest: &[u8; 32],
         level: Option<u32>,
         now: SemanticTimeMicros,
+        copies: &super::owner_copy::OwnerCopies,
     ) -> Option<u64> {
-        let entry = &self.entries[self.index(actor, session)?];
+        use super::owner_copy::GearState;
+        let index = self.index(actor, session)?;
+        let entry = &mut self.entries[index];
         entry.state.target()?;
-        let fresh = entry.weapon.as_ref().is_some_and(|facts| {
-            &facts.content_digest == digest
-                && facts.matches_level(level)
-                && now
-                    .elapsed_since(facts.read_at)
-                    .is_ok_and(|age| age < WEAPON_REFRESH_MICROS)
-        });
+        entry.settle_weapon(copies);
+        let read = entry
+            .weapon
+            .as_ref()
+            .is_some_and(|facts| &facts.content_digest == digest && facts.matches_level(level));
+        let fresh = read
+            && entry.weapon_source.is_some_and(|source| {
+                source.inputs.is_none_or(|note| copies.unmoved(note))
+                    && (copies.gear_state(session, source.gear) == GearState::Watched
+                        || now
+                            .elapsed_since(source.read_at)
+                            .is_ok_and(|age| age < WEAPON_REFRESH_MICROS))
+            });
         (!fresh).then_some(entry.weapon_epoch)
     }
 
-    /// Store a swing weapon read that began at `epoch`; dropped when a move came since.
+    /// Store a swing weapon read that began at `epoch`; dropped when a move came since. A read
+    /// that fails stores nothing: the last weapon stays while its equipment has not moved.
     fn store_weapon(
         &mut self,
         actor: ExactActorRef,
         session: GameSessionId,
         epoch: u64,
         facts: WeaponFacts,
+        source: WeaponSource,
     ) {
         if let Some(index) = self.index(actor, session) {
             let entry = &mut self.entries[index];
             if entry.weapon_epoch == epoch {
                 entry.weapon = Some(facts);
+                entry.weapon_source = Some(source);
             }
         }
     }
@@ -737,9 +859,7 @@ impl ChannelAttackStates {
     /// An equipment move of `actor`: its swing weapon must be read again.
     pub fn forget_weapon(&mut self, actor: ExactActorRef, session: GameSessionId) {
         if let Some(index) = self.index(actor, session) {
-            let entry = &mut self.entries[index];
-            entry.weapon = None;
-            entry.weapon_epoch = entry.weapon_epoch.wrapping_add(1);
+            self.entries[index].forget_weapon();
         }
     }
 
@@ -784,12 +904,14 @@ impl ChannelAttackStates {
                     chase: ChaseState::default(),
                     weapon: None,
                     weapon_epoch: 0,
+                    weapon_source: None,
                     shared_experience_activity: None,
                     defence_blocks: None,
                     momentum_tick_us: None,
                     last_offensive_action: None,
                     transcendence_tick_us: None,
                     imbuement_fight: None,
+                    visited_us: None,
                 });
                 self.entries.len() - 1
             }
@@ -855,7 +977,7 @@ impl ChannelAttackStates {
         {
             return AttackIntentDisposition::Rejected;
         }
-        let visible = runtime.visible_entities();
+        let visible = runtime.visible_entities_naming(actor, target_ref.identity);
         let named = |actor: ExactActorRef, generation: u64| {
             actor.placement_identity() == target_ref.identity && generation == target_ref.generation
         };
@@ -903,6 +1025,7 @@ impl ChannelAttackStates {
                 entry.target_ref = Some(target_ref);
                 entry.target_set_at = now;
                 entry.next_ordinal = 0;
+                entry.visited_us = None;
                 // RANGED0-RL-08: only a target change clears the route and the refused cells;
                 // reselecting the held target keeps them for their TTL.
                 if previous != Some(creature) {
@@ -1660,7 +1783,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
     /// Read the swing weapon of this connection's `actor` from the equipment owner when its
     /// held target's swings need one ([`ChannelAttackStates::weapon_read_due`]). A failed read
-    /// stores nothing, so the swings wait (fail closed).
+    /// stores nothing: the swings go on with the last weapon while its equipment has not moved,
+    /// and wait without one.
     pub(in crate::gameplay_transport) async fn refresh_attack_weapon(
         &self,
         actor: ExactActorRef,
@@ -1703,17 +1827,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
             (runtime.content_pin().server_artifact_digest(), level)
         };
-        let Some(epoch) = self.states.attack.lock().await.weapon_read_due(
+        let copies = &self.states.owner_copies;
+        let due = self.states.attack.lock().await.weapon_read_due(
             actor,
             session,
             &digest,
             level,
             requested_at,
-        ) else {
+            copies,
+        );
+        let Some(epoch) = due else {
             return;
         };
-        let Some(equipment) = super::equipment_move::read_current_equipment(self, session).await
-        else {
+        let Some(before) = copies.gear(session) else {
+            return;
+        };
+        let inputs = if copies.note(session).proven() {
+            let Some(inputs) = self.swing_inputs(actor, session, true).await else {
+                return;
+            };
+            Some(inputs)
+        } else {
+            None
+        };
+        let equipment = match &inputs {
+            Some(inputs) => Some(inputs.worn.equipment().clone()),
+            None => super::equipment_move::read_current_equipment(self, session).await,
+        };
+        let Some(equipment) = equipment else {
             return;
         };
         let read_at = now.unwrap_or_else(|| self.owner_now());
@@ -1721,7 +1862,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         }
         let weights = super::item_ref_admission::NativeItemWeights(content);
-        let quiver_entries = if equipment.items.iter().any(|item| {
+        let quiver_entries = if let Some(inputs) = &inputs {
+            inputs.quiver.as_ref().clone()
+        } else if equipment.items.iter().any(|item| {
             matches!(item.slot, 6 | 10)
                 && crate::durability::item_loop_move::ItemLoopContent::is_quiver(
                     &weights,
@@ -1753,7 +1896,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return;
             };
-            entries
+            copies.after_shots(session, entries)
         } else {
             Vec::new()
         };
@@ -1782,7 +1925,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .map(|value| value.canonical_item_key)
                 })
         });
-        if let Some(catalogue) = self.proficiency_catalogue.as_ref()
+        if inputs.is_none()
+            && let Some(catalogue) = self.proficiency_catalogue.as_ref()
             && let Ok((current, _)) =
                 crate::durability::fresh_admission::FreshAdmissionStore::from_root(
                     self.root.clone(),
@@ -1815,6 +1959,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 owner.install_track(key, track);
             }
         }
+        // The combined read or its copy installed the stored tracks already.
+        if inputs.as_ref().is_some_and(|inputs| inputs.tracked)
+            && let Some(catalogue) = self.proficiency_catalogue.as_ref()
+            && let Some(key) = item_key.as_deref()
+            && let Ok(mut sessions) = self.states.proficiencies.lock()
+            && let Some(owner) = sessions.get_mut(&session)
+            && owner.track(key).is_none()
+            && let Some(track) = catalogue.empty_track(key)
+        {
+            owner.install_track(key, track);
+        }
+        let gear = match &inputs {
+            // A write since the copies were taken: the next turn reads again.
+            Some(inputs) => match copies.gear_of(inputs.note) {
+                Some(gear) => gear,
+                None => return,
+            },
+            None => before,
+        };
         self.states.attack.lock().await.store_weapon(
             actor,
             session,
@@ -1824,10 +1987,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 item_key,
                 ranged,
                 content_digest: digest,
+            },
+            WeaponSource {
+                gear,
+                inputs: inputs.as_ref().map(|inputs| inputs.note),
                 read_at,
             },
         );
-        let _ = self.refresh_cyclopedia_combat(actor, session, None).await;
+        // The Cyclopedia's combat page follows the worn equipment; its own reads would otherwise
+        // repeat for every swing.
+        if inputs.is_none_or(|inputs| inputs.equipment_read) {
+            let _ = self.refresh_cyclopedia_combat(actor, session, None).await;
+        }
     }
 }
 
@@ -1872,7 +2043,7 @@ mod sees_tests {
             .ok_or("target resolution")?
             .1;
         let before_players = facts
-            .split_once(".visible_entities()")
+            .split_once(".visible_players_and_npcs()")
             .ok_or("player census")?
             .0;
         assert!(before_players.contains("contains_live_creature(target)"));

@@ -8,6 +8,7 @@ mod attack_chase_budget_tests;
 mod attack_player_block_tests;
 mod distance_accuracy_tests;
 mod momentum_tests;
+mod swing_claim_tests;
 
 use super::*;
 use crate::content::native_gameplay::{
@@ -425,6 +426,30 @@ impl Owner {
 }
 
 #[test]
+fn a_shot_claim_admits_one_shot_per_actor_and_ends_with_its_attempt() {
+    let mut owner = owner();
+    let (player, rat) = (owner.player, {
+        let visible = owner.runtime.visible_entities();
+        visible.creatures.first().expect("the rat is visible").actor
+    });
+    assert!(!owner.attack.shot_in_flight(player));
+    let claim = owner.attack.claim_shot(player).expect("the first shot");
+    // The lane resolves a parked attempt through a clone of it.
+    let parked = Arc::clone(&claim);
+    assert!(owner.attack.claim_shot(player).is_none());
+    assert!(
+        owner.attack.claim_shot(rat).is_some(),
+        "another actor is free"
+    );
+    drop(claim);
+    assert!(owner.attack.shot_in_flight(player));
+    assert!(owner.attack.claim_shot(player).is_none());
+    drop(parked);
+    assert!(!owner.attack.shot_in_flight(player));
+    assert!(owner.attack.claim_shot(player).is_some());
+}
+
+#[test]
 fn quiver_selection_expires_on_level_change_before_the_next_swing() {
     use crate::durability::character_equipment::EquipmentSnapshot;
     use crate::durability::item_mint::TypedDefinitionRef;
@@ -465,6 +490,8 @@ fn quiver_selection_expires_on_level_change_before_the_next_swing() {
         .unwrap()
         .unwrap();
     assert_eq!(ranged.projectile.as_ref(), Some(&quiver[1]));
+    let copies = crate::gameplay_transport::owner_copy::OwnerCopies::default();
+    let gear = copies.gear(owner.session).unwrap();
     let entry = owner
         .attack
         .entry(&owner.runtime, owner.player, owner.session)
@@ -474,12 +501,21 @@ fn quiver_selection_expires_on_level_change_before_the_next_swing() {
         item_key: None,
         ranged: Some(ranged),
         content_digest: digest,
+    });
+    entry.weapon_source = Some(WeaponSource {
+        gear,
+        inputs: None,
         read_at: at(T0),
     });
-    let due = |level| {
-        owner
-            .attack
-            .weapon_read_due(owner.player, owner.session, &digest, Some(level), at(T0))
+    let mut due = |level| {
+        owner.attack.weapon_read_due(
+            owner.player,
+            owner.session,
+            &digest,
+            Some(level),
+            at(T0),
+            &copies,
+        )
     };
     assert!(due(149).is_none());
     assert!(due(150).is_some());
@@ -538,7 +574,6 @@ fn diamond_arrow_takes_a_scripted_swing_below_and_at_level_150() {
         item_key: Some(loadout.weapon.definition.production_key.clone()),
         ranged: Some(loadout),
         content_digest: digest,
-        read_at: at(T0),
     });
     let constants = AttackConstants::checked_in().unwrap();
     for (level, intervals_elapsed) in [(149, 0), (150, 1)] {
@@ -1051,6 +1086,57 @@ fn global_parity_creature_resistance_precedes_armor_and_mitigation() {
 }
 
 #[test]
+fn a_companion_spell_meets_armour_only_where_it_says_so() {
+    use crate::player_lethal::PlayerHitKind;
+    use oteryn_gameplay_content::content::creature_policy::{
+        CreatureExactRatio, CreatureResistance,
+    };
+    use oteryn_gameplay_progression::hit_training::HitBlock;
+    let percent = |numerator| CreatureExactRatio {
+        numerator,
+        denominator: 1,
+    };
+    let policies = rat_policy([1; 32]);
+    let mut policy = (*policies.policies()[0]).clone();
+    policy.armor = Some(2);
+    policy.mitigation = Some(percent(10));
+    policy.resistances = vec![
+        CreatureResistance {
+            damage_type: "physical".into(),
+            percent: percent(50),
+        },
+        CreatureResistance {
+            damage_type: "fire".into(),
+            percent: percent(-20),
+        },
+    ];
+    policy.damage_immunities = vec!["death".into()];
+    let armoured = |damage: i64, _: bool, armor: u32| {
+        Some((damage - i64::from(armor / 2), HitBlock::Unblocked))
+    };
+    let land = |kind, armor| creature_blow::unblocked_damage(&policy, 200, kind, armor, armoured);
+    // 200 -> 100 after resistance -> 99 after armour -> 89 after mitigation.
+    assert_eq!(
+        land(PlayerHitKind::Physical, true),
+        Some((HitBlock::Unblocked, 89))
+    );
+    // Without the armour flag 200 -> 180 after mitigation -> 90 after resistance.
+    assert_eq!(
+        land(PlayerHitKind::Physical, false),
+        Some((HitBlock::Unblocked, 90))
+    );
+    // Fire never meets armour: 180, and a fifth more by weakness.
+    assert_eq!(
+        land(PlayerHitKind::Fire, true),
+        Some((HitBlock::Unblocked, 216))
+    );
+    assert_eq!(
+        land(PlayerHitKind::Death, false),
+        Some((HitBlock::Immunity, 0))
+    );
+}
+
+#[test]
 fn global_parity_legacy_fight_mode_messages_leave_swing_damage_unchanged() {
     use crate::spell::Vocation;
     use crate::spell::cast::{CharacterCastFacts, SwingSkills};
@@ -1085,7 +1171,6 @@ fn global_parity_legacy_fight_mode_messages_leave_swing_damage_unchanged() {
             item_key: None,
             ranged: None,
             content_digest: [0; 32],
-            read_at: at,
         },
         swing: oteryn_gameplay_combat_rules::attack::target::Swing {
             target: player,
@@ -1159,6 +1244,34 @@ fn each_intent_window_admits_twenty_five_per_second_and_survives_a_reconnect() {
             .iter()
             .any(Option::is_some)
     );
+}
+
+#[test]
+fn expert_modes_are_read_again_only_for_a_change_or_after_their_recheck_time() {
+    use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
+    let start = Instant::now();
+    let modes = |expert| ExpertFightModes {
+        modes: FightModes::DEFAULT,
+        expert,
+    };
+    let (dove, red) = (modes(ExpertMode::Dove), modes(ExpertMode::RedFist));
+    let mut continuity = CombatContinuity::FRESH;
+    assert!(continuity.expert_read_due(Some(dove), start), "never read");
+    for (sent, recheck) in [(red, BLACK_SKULL_RECHECK), (dove, WORLD_TYPE_RECHECK)] {
+        continuity.expert_sent = Some(sent);
+        continuity.expert_read(sent, start);
+        let before = start + recheck - Duration::from_millis(1);
+        assert!(!continuity.expert_read_due(Some(sent), before));
+        assert!(continuity.expert_read_due(Some(sent), start + recheck));
+        // A changed tuple stays due on every tick until a read of it was sent.
+        let changed = if sent == red { dove } else { red };
+        assert!(continuity.expert_read_due(Some(changed), start));
+        assert!(continuity.expert_read_due(Some(changed), before));
+        assert!(
+            continuity.expert_read_due(None, start),
+            "no tuple held here"
+        );
+    }
 }
 
 #[test]
@@ -2338,7 +2451,6 @@ fn floor_exhaust_pauses_due_attack_without_clearing_target_or_consuming_swing() 
         item_key: None,
         weapon: SwingWeapon::Fists,
         content_digest: digest,
-        read_at: at(T0 + STAIRHOP_MICROS),
         ranged: None,
     });
     assert!(
@@ -2377,6 +2489,144 @@ fn floor_exhaust_pauses_due_attack_without_clearing_target_or_consuming_swing() 
     );
     assert_eq!(entry.next_ordinal, 1);
     assert_eq!(entry.target_ref, Some(owner.rat));
+}
+
+/// The held weapon has no age. A swing hours later still uses it, a failed read leaves it, and
+/// a named change of the worn equipment ends it before the next swing.
+#[test]
+fn a_held_weapon_swings_until_its_equipment_moves() {
+    use crate::gameplay_transport::actor_spell::{ChannelSpellStates, tests::FACTS};
+    use crate::gameplay_transport::owner_copy::{OwnerCopies, Part, Whose};
+    let mut owner = owner();
+    let (player, session) = (owner.player, owner.session);
+    let start = T0;
+    let hour = 3_600_000_000;
+    let mut states = ChannelSpellStates::default();
+    states
+        .initialize(&owner.runtime, player, session, FACTS, (0, 0), at(0))
+        .expect("player state");
+    assert_eq!(
+        owner.target(T0, Some(owner.rat), 1),
+        AttackIntentDisposition::Ok
+    );
+    let digest = owner.runtime.content_pin().server_artifact_digest();
+    let constants = AttackConstants::checked_in().expect("attack rules");
+    let copies = OwnerCopies::default();
+    let gear = copies.gear(session).expect("equipment mark");
+    let entry = owner.attack.entries.first_mut().expect("held attack");
+    entry.weapon = Some(WeaponFacts {
+        weapon: SwingWeapon::Fists,
+        item_key: None,
+        ranged: None,
+        content_digest: digest,
+    });
+    entry.weapon_source = Some(WeaponSource {
+        gear,
+        inputs: None,
+        read_at: at(start),
+    });
+    let swings = |attack: &mut ChannelAttackStates, now| {
+        let entry = attack.entries.first_mut().expect("held attack");
+        entry.settle_weapon(&copies);
+        super::drain::select_swing(
+            entry,
+            &owner.runtime,
+            &states,
+            &owner.room,
+            digest,
+            at(now),
+            constants,
+        )
+        .is_some()
+    };
+    assert!(swings(&mut owner.attack, start));
+    assert!(
+        owner
+            .attack
+            .weapon_read_due(
+                player,
+                session,
+                &digest,
+                Some(FACTS.level),
+                at(start + hour),
+                &copies
+            )
+            .is_some(),
+        "a weapon that no proof watches is read again"
+    );
+    assert!(
+        swings(&mut owner.attack, start + hour),
+        "that read did not come back: the last weapon still swings"
+    );
+    drop(copies.writing(Whose::Session(session), Part::Commanded));
+    assert!(
+        swings(&mut owner.attack, start + 2 * hour),
+        "a command that names no equipment"
+    );
+    drop(copies.writing(Whose::Session(session), Part::Worn));
+    assert!(
+        !swings(&mut owner.attack, start + 3 * hour),
+        "the equipment moved: the old weapon never swings again"
+    );
+    assert!(
+        owner
+            .attack
+            .weapon_read_due(
+                player,
+                session,
+                &digest,
+                Some(FACTS.level),
+                at(start + 3 * hour),
+                &copies
+            )
+            .is_some()
+    );
+}
+
+/// A move answered from memory names no change to the copies. The kept weapon ends by itself, a
+/// read that began before the move stores nothing, and the read after it does.
+#[test]
+fn a_move_from_memory_ends_the_kept_weapon_and_the_read_it_overtook() {
+    use crate::gameplay_transport::owner_copy::OwnerCopies;
+    let mut owner = owner();
+    let (player, session) = (owner.player, owner.session);
+    assert_eq!(
+        owner.target(T0, Some(owner.rat), 1),
+        AttackIntentDisposition::Ok
+    );
+    let digest = owner.runtime.content_pin().server_artifact_digest();
+    let copies = OwnerCopies::default();
+    let gear = copies.gear(session).expect("equipment mark");
+    let source = WeaponSource {
+        gear,
+        inputs: None,
+        read_at: at(T0),
+    };
+    let fists = || WeaponFacts {
+        weapon: SwingWeapon::Fists,
+        item_key: None,
+        ranged: None,
+        content_digest: digest,
+    };
+    let due = |attack: &mut ChannelAttackStates| {
+        attack.weapon_read_due(player, session, &digest, None, at(T0), &copies)
+    };
+    let before = due(&mut owner.attack).expect("the first read");
+    owner
+        .attack
+        .store_weapon(player, session, before, fists(), source);
+    assert_eq!(due(&mut owner.attack), None);
+
+    owner.attack.forget_weapon(player, session);
+    let after = due(&mut owner.attack).expect("the read after the move");
+    owner
+        .attack
+        .store_weapon(player, session, before, fists(), source);
+    assert_eq!(due(&mut owner.attack), Some(after));
+    owner
+        .attack
+        .store_weapon(player, session, after, fists(), source);
+    assert_eq!(due(&mut owner.attack), None);
 }
 
 #[test]

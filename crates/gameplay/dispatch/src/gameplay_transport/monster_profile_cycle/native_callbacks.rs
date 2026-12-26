@@ -58,6 +58,7 @@ pub(in crate::gameplay_transport) struct NativeCallbackState {
     teleports: teleports::NativeTeleports,
     casts: casts::NativeCasts,
     death_items: death_items::NativeDeathItems,
+    death_scripts: crate::gameplay_transport::source_death::DeathScripts,
     outburst: outburst_state::OutburstState,
     outburst_events: outburst_events::NativeOutburstEvents,
     outburst_entry: Option<outburst_entry::Entry>,
@@ -154,6 +155,7 @@ impl NativeCallbackState {
             .chain(self.smelly.next_due())
             .chain(self.outburst_events.next_due())
             .chain(self.death_items.next_due())
+            .chain(self.death_scripts.next_due())
             .min()
     }
     #[allow(
@@ -175,6 +177,7 @@ impl NativeCallbackState {
         if let Some(ghulosh) = &mut self.ghulosh {
             ghulosh.think(runtime, room, occurrences)?;
         }
+        self.death_scripts.think(active, runtime, room, occurrences);
         self.outburst_events
             .drive(
                 &mut self.outburst,
@@ -230,6 +233,7 @@ impl NativeCallbackState {
             .await?;
             return Err(());
         }
+        self.death_scripts.grow_due_trees(runtime, now);
 
         // Player condition clocks may advance while this same native proposal
         // is retained. Keep its identity, but commit the cure at execution time.
@@ -584,15 +588,52 @@ impl NativeCallbacks {
         room: &QualifiedNativeEntryRoom,
         native: &NativeGameplayState,
         action: &crate::gameplay_transport::source_death::PreparedSourceDeathAction,
-    ) -> Result<bool, ()> {
+    ) -> Result<crate::gameplay_transport::source_death::SourceDeathPreparation, ()> {
         if !action.current_for(runtime) {
             return Err(());
         }
         let Ok(mut owner) = self.owner.try_lock() else {
-            return Ok(false);
+            return Ok(crate::gameplay_transport::source_death::SourceDeathPreparation::Busy);
         };
         owner.bind_current(runtime, room, native)?;
         owner.death_items.prepare(runtime, room, native, action)
+    }
+    /// What the copied creature scripts brought since the last call. A busy owner keeps it.
+    pub(in crate::gameplay_transport) fn take_script_births(
+        &self,
+    ) -> Vec<crate::gameplay_transport::source_death::ScriptBirth> {
+        self.owner.try_lock().map_or_else(
+            |_| Vec::new(),
+            |mut owner| owner.death_scripts.take_births(),
+        )
+    }
+    /// Run a copied death script that only adds creatures; `false` while the owner is busy.
+    pub(in crate::gameplay_transport) fn run_death_script(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        room: &QualifiedNativeEntryRoom,
+        native: &NativeGameplayState,
+        begin: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
+        fixed: &[MovementLocalPosition],
+        now: u64,
+    ) -> Result<bool, ()> {
+        let Ok(mut owner) = self.owner.try_lock() else {
+            return Ok(false);
+        };
+        owner.bind_current(runtime, room, native)?;
+        let outburst_health = owner
+            .outburst
+            .charging_death_should_restore()
+            .then(|| owner.outburst.source_health());
+        owner.death_scripts.run(
+            runtime,
+            begin.definition_key(),
+            begin.actor(),
+            fixed,
+            outburst_health,
+            now,
+        );
+        Ok(true)
     }
     pub(in crate::gameplay_transport) async fn finish_source_death_action(
         &self,
@@ -959,6 +1000,7 @@ impl NativeCallbackState {
                 self.ghulosh
                     .as_ref()
                     .and_then(ghulosh::GhuloshActivity::next_due),
+                self.death_scripts.next_due(),
             ];
             let Some((family, through)) = pending
                 .into_iter()
@@ -1055,6 +1097,7 @@ impl NativeCallbackState {
                     .as_mut()
                     .ok_or(())?
                     .advance_book_return(runtime, room),
+                12 => self.death_scripts.grow_due_trees(runtime, through),
                 _ => return Err(()),
             }
             let after = match family {
@@ -1072,6 +1115,7 @@ impl NativeCallbackState {
                     .ghulosh
                     .as_ref()
                     .and_then(ghulosh::GhuloshActivity::next_due),
+                12 => self.death_scripts.next_due(),
                 _ => return Err(()),
             };
             if after.is_some_and(|due| due <= through) {

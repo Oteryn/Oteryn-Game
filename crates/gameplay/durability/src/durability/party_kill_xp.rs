@@ -171,7 +171,7 @@ pub async fn reconcile_in_transaction(
     {
         return Err(CharacterProgressionError::ConflictingOccurrence);
     }
-    let rows = sqlx::query("SELECT character_id::text,reward_occurrence_id::text,xp_awarded,bounty_dust_key,shared,party_id::text FROM game_party_kill_xp_members WHERE death_key=$1 ORDER BY character_id LIMIT 51")
+    let rows = sqlx::query("SELECT m.character_id::text,coalesce(m.reward_occurrence_id,r.group_occurrence_id)::text AS receipt_id,xp_awarded,bounty_dust_key,shared,party_id::text FROM game_party_kill_xp_members m LEFT JOIN game_character_xp_receipt_rewards r ON r.reward_occurrence_id=m.grouped_reward_id WHERE death_key=$1 ORDER BY m.character_id LIMIT 51")
         .bind(death).fetch_all(&mut **tx).await.map_err(DurabilityError::from)?;
     if rows.is_empty()
         || rows.len() > 50
@@ -192,8 +192,10 @@ pub async fn reconcile_in_transaction(
         )?)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
         let occurrence = row
-            .try_get::<Option<String>, _>("reward_occurrence_id")
+            .try_get::<Option<String>, _>("receipt_id")
             .map_err(DurabilityError::from)?;
+        // A background save pays several kills with one receipt. Its levels and total are those
+        // after all of them; what this kill paid is `gained` below.
         let xp = if let Some(id) = occurrence {
             let occurrence = super::character_progression::ExperienceRewardOccurrence::from_bytes(
                 super::character_progression::uuid_text(&id)?,
@@ -245,6 +247,41 @@ pub async fn reconcile_in_transaction(
         });
     }
     Ok(Some(result))
+}
+
+/// What a member gains from its share and the share without the scheduled event.
+pub fn member_experience(
+    [raw, neutral]: [i64; 2],
+    world_bonus: i64,
+    event_xp_rate: u32,
+    modifiers: &hunting_xp::HuntingXpModifiers,
+    premium: bool,
+) -> Result<i64> {
+    use oteryn_gameplay_characters::hunting_experience::{
+        hunting_experience, hunting_experience_for_shares,
+    };
+    if event_xp_rate == oteryn_gameplay_foundation::scheduled_events::NEUTRAL_RATE {
+        hunting_experience(
+            raw.checked_add(world_bonus)
+                .ok_or(CharacterProgressionError::InvalidInput)?,
+            modifiers.prey_percent,
+            modifiers.xp_boost_percent,
+            modifiers.stamina_minutes,
+            premium,
+            modifiers.level,
+        )
+    } else {
+        hunting_experience_for_shares(
+            raw,
+            (neutral, world_bonus),
+            modifiers.prey_percent,
+            modifiers.xp_boost_percent,
+            modifiers.stamina_minutes,
+            premium,
+            modifiers.level,
+        )
+    }
+    .map_err(|_| CharacterProgressionError::InvalidInput)
 }
 
 /// Called only inside the consuming owner's fenced transaction with all native slots held.
@@ -437,9 +474,6 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
         // Crystal world_bonus.lua:5-9 rounds the bonus on the incoming share.
         // During a scheduled event the independent world bonus uses the neutral share.
         let cake_applied = cake_bonus && member.premium;
-        use oteryn_gameplay_characters::hunting_experience::{
-            hunting_experience, hunting_experience_for_shares,
-        };
         let colours_percent = colours_xp_percent(colours, member.shared, &input.creature);
         let colours_bonus = neutral
             .checked_mul(colours_percent)
@@ -460,28 +494,13 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
             .and_then(|bonus| bonus.checked_add(lightbearer))
             .and_then(|bonus| bonus.checked_add(bewitched))
             .ok_or(CharacterProgressionError::InvalidInput)?;
-        let amount = if event_xp_rate == NEUTRAL_RATE {
-            hunting_experience(
-                raw.checked_add(world_bonus)
-                    .ok_or(CharacterProgressionError::InvalidInput)?,
-                modifiers.prey_percent,
-                modifiers.xp_boost_percent,
-                modifiers.stamina_minutes,
-                member.premium,
-                modifiers.level,
-            )
-        } else {
-            hunting_experience_for_shares(
-                raw,
-                (neutral, world_bonus),
-                modifiers.prey_percent,
-                modifiers.xp_boost_percent,
-                modifiers.stamina_minutes,
-                member.premium,
-                modifiers.level,
-            )
-        }
-        .map_err(|_| CharacterProgressionError::InvalidInput)?;
+        let amount = member_experience(
+            [raw, neutral],
+            world_bonus,
+            event_xp_rate,
+            &modifiers,
+            member.premium,
+        )?;
         let mut request = member.request;
         request.amount = oteryn_simulation_determinism::ExactI64::new(amount);
         let xp = if amount > 0 {

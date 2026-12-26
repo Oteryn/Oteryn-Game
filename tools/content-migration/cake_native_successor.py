@@ -5,6 +5,7 @@ import json
 import sys
 from pathlib import Path
 
+import creature_reference_corrections
 from bind_monster_source_definitions import CREATURES
 from import_spell_families import canonical_bytes
 
@@ -104,10 +105,14 @@ def qualify(rows, declarations, reference, packet, item_bindings):
     profiles = {identity(r['target']): r for r in declarations['authoring_profiles']}
     if len(records) != len(reference['records']) or len(profiles) != len(declarations['authoring_profiles']):
         raise ValueError('CAKE_NATIVE_CANONICAL_IDENTITY_DUPLICATE')
-    for row in staged['records']:
+    # The World carries the reviewed corrections on top of the pinned donor packet.
+    source_records, source_profiles = creature_reference_corrections.corrected(
+        staged['records'], staged['authoring_profiles'],
+        creature_reference_corrections.load_facts(ROOT))
+    for row in source_records:
         if records.get(identity(row['identity'])) != row:
             raise ValueError('CAKE_NATIVE_CANONICAL_SOURCE_RECORD_MISMATCH')
-    for row in staged['authoring_profiles']:
+    for row in source_profiles:
         if profiles.get(identity(row['target'])) != source_profile(row):
             raise ValueError('CAKE_NATIVE_CANONICAL_SOURCE_PROFILE_MISMATCH')
     cake, = [r for r in rows if identity(r['definition']['identity']) == CAKE]
@@ -131,8 +136,10 @@ def loot_successor(root, creatures, native_item_profiles=None):
     # Crystal cake_golem.lua:73 binds its real source loot, never an empty
     # stand-in. The existing loot producer copies exact canonical table entries.
     packet, _ = read_canonical(root / PACKET, root=root)
-    expected = next(r for r in packet['staged']['records']
-                    if r['identity']['family'] == 'Loot')
+    source_records, _ = creature_reference_corrections.corrected(
+        packet['staged']['records'], packet['staged']['authoring_profiles'],
+        creature_reference_corrections.load_facts(root))
+    expected = next(r for r in source_records if r['identity']['family'] == 'Loot')
     tables = []
     for path in sorted((root / 'content/loot').glob('loot-*.json')):
         # Shards are derived from the current WorldProject and can change before

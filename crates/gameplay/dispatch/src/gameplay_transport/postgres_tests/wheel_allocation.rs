@@ -291,7 +291,7 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
             room,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
         )?;
-        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+        let (consumer, clock, activation, mut denial) = purchase_fixture::current(id(40));
         h.root
             .latch_premium_activation(
                 &activation.activation_id,
@@ -300,8 +300,13 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
             )
             .await
             .map_err(debug)?;
+        // Only a known end of Premium removes installed Wheel bonuses; no evidence keeps them.
+        denial.state = crate::durability::premium_fence::EntitlementState::Expired;
+        denial.effective_until_us = denial.authority_issued_at_us;
+        let unpaid = Arc::new(crate::premium::PremiumConsumer::default());
+        unpaid.prove_for_test(denial);
         let free = SpellPremiumCoordinator::new(
-            Default::default(),
+            unpaid,
             Some(clock.clone()),
             Some(activation.clone()),
             Some(h.root.clone()),
@@ -1102,6 +1107,14 @@ async fn gift_battle_relogin(
     set_time(hit_at);
     assert_eq!(status(admitted).await?, (3, remaining.div_ceil(1_000)));
 
+    // A status read reloads the effects of a current allocation, so unallocate that too.
+    let allocation = owner
+        .states
+        .wheel_sessions
+        .lock()
+        .map_err(|_| "Wheel sessions")?
+        .remove(&session)
+        .ok_or("current Wheel allocation")?;
     let (effects, battle_until) = {
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
@@ -1117,6 +1130,12 @@ async fn gift_battle_relogin(
     let enabled_at = hit_at + 2_000_000;
     set_time(enabled_at);
     assert_eq!(status(admitted).await?, (0, 0));
+    owner
+        .states
+        .wheel_sessions
+        .lock()
+        .map_err(|_| "Wheel sessions")?
+        .insert(session, allocation);
     {
         let runtime = owner.runtime.lock().await;
         owner.states.spell_states.lock().await.get_mut(&runtime, actor, session)

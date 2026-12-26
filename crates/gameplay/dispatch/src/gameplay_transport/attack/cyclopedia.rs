@@ -47,6 +47,14 @@ async fn lock_combat_observation<'a, R, S>(
     }
 }
 
+/// A page that raced another owner is not refused: its command parks and repeats, as it does
+/// after a busy holder. A periodic refresh is skipped; the next one shows the same state.
+fn raced(requested: bool) {
+    if requested {
+        crate::gameplay_transport::flag_busy(crate::gameplay_transport::HolderBusy::deadline());
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn refresh_cyclopedia_combat(
         &self,
@@ -54,7 +62,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         expected_fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
     ) -> Result<CombatSnapshotReceipt, ()> {
-        if self.root.holder_contended() {
+        // The refresh after a swing is skipped rather than queued. A player command (with its
+        // fence) asks the holder, so the command owner sees the refusal and parks it.
+        if expected_fence.is_none() && self.root.holder_contended() {
             return Err(());
         }
         let content = self
@@ -70,6 +80,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or(())?;
         if expected_fence.is_some_and(|expected| expected != fence) {
             return Err(());
+        }
+        // A committed move whose refresh met a busy holder still owes its effects. The requested
+        // page settles that debt first, or the installed set could not match the durable one.
+        let owed = expected_fence.is_some()
+            && self
+                .states
+                .timed_items
+                .sessions
+                .lock()
+                .await
+                .get(&session)
+                .is_some_and(|clock| clock.equipment_move_refresh_pending);
+        if owed {
+            let _permit = match self.queued_spell_lane().await {
+                Ok(permit) => permit,
+                Err(error) => {
+                    crate::gameplay_transport::flag_checkout(error);
+                    return Err(());
+                }
+            };
+            if !Box::pin(self.checkpoint_timed_equipment(actor, session, false)).await {
+                return Err(());
+            }
         }
         let Some((effects, armor, defence, _, offence, equipment, _)) =
             self.read_admission_effects(session).await?
@@ -128,7 +161,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| ())?,
             equipment,
         };
-        let _permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        // Taking the lane waits for the spell state. A periodic refresh does not: its swing
+        // must not stand still behind another owner for this page.
+        if expected_fence.is_none() && self.states.spell_states.try_lock().is_err() {
+            return Err(());
+        }
+        let _permit = self
+            .optional_spell_lane_permit()
+            .await
+            .ok_or_else(|| raced(expected_fence.is_some()))?;
         let augments;
         {
             // Periodic refresh is best-effort. A requested page can await a busy lock
@@ -138,7 +179,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &self.states.spell_states,
                 expected_fence.is_some(),
             )
-            .await?;
+            .await
+            .map_err(|()| raced(expected_fence.is_some()))?;
             let lease = runtime
                 .bound_attacker_lease(actor, session)
                 .map_err(|_| ())?;
@@ -156,6 +198,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || state.equipped_armor() != armor
                 || state.equipped_defence() != defence
             {
+                raced(expected_fence.is_some());
                 return Err(());
             }
             let mode = FightMode::Offensive;
@@ -243,6 +286,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if state.equipped_element_protection(kind)
                     != effects.protections.get(&kind).copied()
                 {
+                    raced(expected_fence.is_some());
                     return Err(());
                 }
                 let ppm = match state.equipped_element_protection(kind) {
@@ -265,7 +309,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 augments,
             )
             .await
-            .map_err(|_| ())
+            .map_err(|error| {
+                // A save between the read and this record changed the equipment row.
+                if matches!(
+                    error,
+                    crate::durability::character_authority::CharacterAuthorityError::Conflict
+                ) {
+                    raced(expected_fence.is_some());
+                }
+            })
     }
 }
 
@@ -532,7 +584,7 @@ impl Observation<'_> {
         {
             out.set(Stat::ShieldingSkill, i64::from(skill))?;
         }
-        if let Some(hand) = self.state.equipped_defence() {
+        if let Some(hand) = self.state.blocking_defence() {
             out.set(Stat::DefenceEquipment, i64::from(hand.value))?;
             let constants = AttackConstants::checked_in().ok_or(TabWireError)?;
             let skill = match hand.skill_index {

@@ -51,6 +51,13 @@ impl Cycle {
         u16::try_from(elapsed / rule.wave_ms).ok()
     }
 
+    /// When the next wave starts or the cycle ends.
+    pub fn next_change_ms(self, rule: Rule, now: i64) -> Option<i64> {
+        let wave = i64::from(self.wave(rule, now)?);
+        let next = rule.wave_ms.checked_mul(wave.checked_add(1)?)?;
+        self.started_ms?.checked_add(next.min(rule.duration_ms))
+    }
+
     pub fn expire(self, rule: Rule, now: i64) -> Self {
         if self
             .started_ms
@@ -125,3 +132,21 @@ pub const HORSE_STATION: Rule = Rule {
 };
 
 pub const HORSE_STATION_STABLED: &str = "horse_station/stabled";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_running_cycle_next_changes_at_its_wave_or_its_end() {
+        let rule = HORSE_STATION;
+        assert_eq!(Cycle::default().next_change_ms(rule, 5), None);
+        let cycle = Cycle::default().start(1_000);
+        let wave = Some(1_000 + rule.wave_ms);
+        assert_eq!(cycle.next_change_ms(rule, 1_000), wave);
+        assert_eq!(cycle.next_change_ms(rule, 999 + rule.wave_ms), wave);
+        let end = 1_000 + rule.duration_ms;
+        assert_eq!(cycle.next_change_ms(rule, end - 1), Some(end));
+        assert_eq!(cycle.next_change_ms(rule, end), None);
+    }
+}

@@ -9,10 +9,14 @@ impl CreatureMotion {
         actor: ExactActorRef,
         at: MovementLocalPosition,
         static_chance: u32,
-        sight_clear: bool,
+        sight_from: impl Fn(MovementLocalPosition) -> bool,
         root: &GameplayDecisionRoot,
         admits: impl Fn(MovementLocalPosition) -> bool,
     ) -> Option<crate::movement::CardinalStep> {
+        let sight_clear = sight_from(at);
+        let dance = self.goal.dance();
+        let at_distance = matches!(dance, Some(MovementGoal::KeepDistance { at: target, distance, .. })
+            if crate::movement::path_search::chebyshev(at, target) == i64::from(distance));
         let purpose = match self.goal {
             MovementGoal::Wander { .. } => Some("AI_WANDER"),
             MovementGoal::Chase { at: target, .. }
@@ -20,6 +24,7 @@ impl CreatureMotion {
             {
                 Some("AI_DANCE")
             }
+            _ if at_distance => Some("AI_DANCE"),
             _ => None,
         };
         let draw = match purpose {
@@ -35,11 +40,14 @@ impl CreatureMotion {
             .ok()?,
             None => 0,
         };
-        if matches!(self.goal, MovementGoal::KeepDistance { at: target, distance, .. }
-            if sight_clear && crate::movement::path_search::chebyshev(at, target) == i64::from(distance))
+        // A follower that is at its distance dances with or without sight; a wild creature
+        // without sight searches a way to it first.
+        if let Some(dance) = dance
+            && at_distance
+            && (sight_clear || matches!(self.goal, MovementGoal::Follow { .. }))
         {
             self.route = None;
-            return None;
+            return dance.dance_step(at, static_chance, draw, sight_from, admits);
         }
         if (!matches!(self.goal, MovementGoal::KeepDistance { .. }) || sight_clear)
             && let Some(step) = self.goal.local_step(at, static_chance, draw, &admits)
@@ -47,11 +55,13 @@ impl CreatureMotion {
             self.route = None;
             return Some(step);
         }
-        if matches!(self.goal, MovementGoal::Chase { at: target, .. } if crate::movement::path_search::chebyshev(at, target) <= 1)
+        if self.follows_closely(at)
+            || matches!(self.goal, MovementGoal::Chase { at: target, .. } if crate::movement::path_search::chebyshev(at, target) <= 1)
             || !matches!(
                 self.goal,
                 MovementGoal::Chase { .. }
                     | MovementGoal::KeepDistance { .. }
+                    | MovementGoal::Follow { .. }
                     | MovementGoal::WalkBack { .. }
             )
         {
@@ -61,8 +71,6 @@ impl CreatureMotion {
             self.route = None;
         }
         let node = self.route.as_ref()?.steps().get(self.cursor)?.node();
-        crate::ai_think::movement_goal::CARDINALS
-            .get(usize::try_from(node).ok()?)
-            .copied()
+        crate::ai_think::movement_goal::route_step(node)
     }
 }

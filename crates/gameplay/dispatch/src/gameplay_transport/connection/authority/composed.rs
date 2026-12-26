@@ -77,6 +77,17 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .item_fence
             .filter(|fence| fence.game_session_id == admitted.game_session_id)
             .ok_or(crate::durability::DurabilityError::Unavailable)?;
+        // The routes of USE and of Quick Loot answer from memory first in a session with a list.
+        // Before every owner that reads the database they look for the receipt themselves.
+        if matches!(
+            command.command_type,
+            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+                | oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT
+                | oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT_V2
+        ) && self.journal_of(&fence).is_some()
+        {
+            return Ok(None);
+        }
         let id = crate::foundation::CommandId::new(command.command_id)
             .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
         let reference = crate::foundation::CommandRef::new(admitted.game_session_id, id);
@@ -141,6 +152,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return enabled;
         }
         crate::gameplay_transport::world_spatial::step_wait_receipts_enabled()
+    }
+
+    fn drop_owner_copies(&self, session: GameSessionId) {
+        if let Some(journal) = self.states.journal.get() {
+            // A command that was answered from memory changed nothing that a kill reads.
+            if journal.end_command(session) {
+                self.states.kill_copies.forget(session);
+            }
+        }
+        self.states.owner_copies.after_command(session);
     }
 
     async fn staff_refresh(&self, admitted: AdmittedSession) -> bool {
@@ -707,10 +728,26 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .map(|name| crate::domain::character_name::CharacterName::parse(name))
             .collect::<Result<Vec<_>, _>>()
             .ok()?;
-        self.root
+        match self
+            .root
             .read_console_levels(self.character, *self.world_id.as_bytes(), names)
             .await
-            .ok()
+        {
+            Ok(levels) => Some(levels),
+            Err(error) => {
+                if let CharacterAuthorityError::Unavailable(error) = &error
+                    && let Some(busy) = checkout_outcome(error)
+                {
+                    // The client asks on its own: waiting here would hold the player's next frames.
+                    park_command(busy);
+                } else {
+                    operator_event(&format!(
+                        "event=chat_console_levels_refused error={error:?}"
+                    ));
+                }
+                None
+            }
+        }
     }
 
     async fn chat_intent(
@@ -1009,7 +1046,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         command: connection::UseCommand,
         intent: oteryn_protocol_oteryn::npc_service::NpcTalkIntent,
     ) -> npc_command::NpcTalkOutcome {
-        let mut outcome = self.vocation_talk(actor, command, intent).await;
+        let conversations = &self.states.npc_conversations;
+        let dialogue = conversations.dialogue_snapshot(command.game_session_id);
+        let outcome = self.vocation_talk(actor, command, intent.clone()).await;
+        let mut outcome = conversations.refuse_unissued_talk(dialogue, command, &intent, outcome);
         if let Some(name) = self.states.chat.speaker_name(command.game_session_id)
             && let Some(conversation) = &mut outcome.conversation
         {
@@ -1261,6 +1301,21 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         view: &item_view::SessionItemView,
     ) -> Option<item_view::InventoryItems> {
+        if let Some(known) =
+            item_ref_admission::join_inventory_from_memory(self, actor, admitted, view).await
+        {
+            return Some(known);
+        }
+        // A resumed session may have actions that are not saved yet.
+        if !self.save_drops_near(admitted.game_session_id).await {
+            return None;
+        }
+        if let Some(fence) = admitted.item_fence
+            && self.save_before_a_stored_read(&fence).await
+                == item_use::from_memory::StoredItems::Behind
+        {
+            return None;
+        }
         item_ref_admission::observe_join_inventory(self, actor, admitted, view).await
     }
 
@@ -1702,7 +1757,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         let is_house = match crate::durability::holder_deadline() {
             Some(deadline) => match tokio::time::timeout_at(deadline, is_house).await {
                 Ok(is_house) => is_house,
-                Err(_) => return (StepOutcome::rejected(), None),
+                Err(_) => {
+                    return crate::gameplay_transport::paced_movement::unmoved_step_at_deadline();
+                }
             },
             None => is_house.await,
         };
@@ -2066,6 +2123,107 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.complete_carried_use(actor, command, item, None).await
     }
 
+    async fn use_object_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+    ) -> Option<UseOutcome> {
+        self.use_map_object_from_memory(actor, command, intent, source, target)
+            .await
+    }
+
+    async fn use_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        source: item_use::from_memory::CarriedUse,
+    ) -> Option<UseOutcome> {
+        // A use with an unknown COMMIT is settled by its own owner first.
+        if self.item_use_pending(actor, command.game_session_id).await {
+            return None;
+        }
+        self.use_carried_from_memory(actor, command, source).await
+    }
+
+    async fn use_rune_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+        source: rune_use_bridge::CarriedRuneSource,
+        visible: bool,
+        field_runes: bool,
+    ) -> Option<UseOutcome> {
+        // As above.
+        if self.item_use_pending(actor, command.game_session_id).await {
+            return None;
+        }
+        self.use_carried_rune(actor, command, intent, source, visible, field_runes)
+            .await
+    }
+
+    async fn move_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        request: item_move::LoopMove,
+    ) -> Option<item_move::LoopMoveResult> {
+        self.move_carried_from_memory(actor, command, request).await
+    }
+
+    async fn equip_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        request: item_move::EquipmentMove,
+    ) -> Option<item_move::LoopMoveResult> {
+        self.equip_carried_from_memory(actor, command, request)
+            .await
+    }
+
+    async fn loot_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        corpse: item_view::ItemKey,
+        entry: item_view::ItemKey,
+    ) -> Option<item_move::LoopMoveResult> {
+        self.take_corpse_entry_from_memory(actor, command, corpse, entry)
+            .await
+    }
+
+    async fn moved_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+    ) -> bool {
+        self.repeats_move_from_memory(actor, command).await
+    }
+
+    async fn before_stored_items(
+        &self,
+        admitted: AdmittedSession,
+    ) -> item_use::from_memory::StoredItems {
+        if !self.save_drops_near(admitted.game_session_id).await {
+            return item_use::from_memory::StoredItems::Behind;
+        }
+        match admitted.item_fence {
+            Some(fence) => self.save_before_stored_items(&fence).await,
+            None => item_use::from_memory::StoredItems::NothingRemembered,
+        }
+    }
+
+    async fn remembered_inventory(
+        &self,
+        game_session_id: GameSessionId,
+        view: &item_view::SessionItemView,
+    ) -> item_use::from_memory::Remembered<item_view::InventoryItems> {
+        self.inventory_from_memory(game_session_id, view).await
+    }
+
     async fn use_backpack_consumable(
         &self,
         actor: ExactActorRef,
@@ -2169,6 +2327,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => None,
         };
+        // The tool proves its corpse by the stored rows.
+        if let Some(corpse) = corpse
+            && !self.states.corpse_is_stored(corpse).await
+        {
+            return Ok(Some(UseOutcome::rejected()));
+        }
         if corpse.is_some() || matches!(source, Some(item_view::ItemKey::Instance(_))) {
             return self
                 .use_carried_quest_item(actor, command, &intent, source, corpse, views, false)
@@ -2255,6 +2419,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(legacy_error);
         }
+        // One pass answers for all owners below. A holder that is busy to the end parks the
+        // command, as the first receipt read of a USE always did.
+        if let Err(error) = self.admit_carried_use(command, source).await {
+            crate::gameplay_transport::command_write::record_prewrite_read_error(&error);
+            return Ok(Some(UseOutcome::rejected()));
+        }
         if let Some(outcome) = self
             .use_dream_catcher(actor, command, &intent, source, visible_target)
             .await
@@ -2291,15 +2461,19 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
+        // A carried quest item that could not read its receipt returns before any write,
+        // so a read failure it recorded on a clean command stays a read failure.
+        let before = current_write();
         if let Some(outcome) = self
             .use_carried_item_disguise(actor, command, &intent, source)
             .await
-            .map_err(legacy_error)?
+            .map_err(|()| match current_write() {
+                failure @ WriteState::ReceiptReadFailed(_) if before.is_not_issued() => failure,
+                _ => legacy_error(()),
+            })?
         {
             return Ok(Some(outcome));
         }
-        // A carried quest item that could not read its receipt returns before any write,
-        // so a read failure it recorded on a clean command stays a read failure.
         let before = current_write();
         if let Some(outcome) = self
             .use_carried_quest_item(actor, command, &intent, source, None, None, visible_target)
@@ -2311,10 +2485,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
+        let before = current_write();
         if let Some(outcome) = self
             .use_cosmetic_item_impl(actor, command, intent.clone(), source)
             .await
-            .map_err(legacy_error)?
+            .map_err(|()| match current_write() {
+                failure @ WriteState::ReceiptReadFailed(_) if before.is_not_issued() => failure,
+                _ => legacy_error(()),
+            })?
         {
             return Ok(Some(outcome));
         }
@@ -2386,6 +2564,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<Option<UseOutcome>, ()> {
         if let Some(outcome) = self
             .use_mimar_crystal(actor, command, &intent, source)
+            .await?
+        {
+            return Ok(Some(outcome));
+        }
+        if let Some(outcome) = self
+            .use_fight_item(actor, command, &intent, (source, target))
             .await?
         {
             return Ok(Some(outcome));
@@ -2547,6 +2731,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
             .unwrap_or(false)
         {
+            record_entry_decision("unplayable", 1, started.elapsed(), "stamina_extension");
             return false;
         }
         let started = tokio::time::Instant::now();
@@ -2944,6 +3129,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn held_expert_modes(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes> {
+        Some(self.states.attack.lock().await.expert_modes(actor, session))
+    }
+
     async fn observe_expert_modes(
         &self,
         actor: ExactActorRef,
@@ -2993,6 +3186,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.tick_actor_combat(actor, game_session_id).await
     }
 
+    fn take_rune_cast(&self, game_session_id: GameSessionId) -> bool {
+        self.states.take_rune_cast(game_session_id)
+    }
+
+    async fn settle_cast_rewards(&self, game_session_id: GameSessionId) {
+        self.drain_committed_cast_rewards(game_session_id).await;
+    }
+
     async fn reconnect_controller_current(&self, admitted: AdmittedSession) -> bool {
         self.reconnect_controller_is_current(admitted).await
     }
@@ -3023,6 +3224,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn enter_input(&self, session: GameSessionId) -> Option<input_gate::InputPermit<'_>> {
+        if self.stands_still() {
+            return None;
+        }
         let permit = self.enter_receipt_recovery().await?;
         if !tokio::time::timeout(
             std::time::Duration::from_secs(10),

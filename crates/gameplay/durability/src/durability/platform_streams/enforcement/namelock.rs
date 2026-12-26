@@ -15,7 +15,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -48,6 +49,25 @@ pub(in crate::durability) async fn lift_after_rename(
     character: &str,
     rename_operation: &str,
 ) -> Result<(), DurabilityError> {
+    lift(tx, character, Some(rename_operation), None).await
+}
+
+/// The Store delivery `store_operation` renamed the Character. Its delivery row
+/// follows in the same transaction.
+pub(in crate::durability) async fn lift_after_store_rename(
+    tx: &mut Tx<'_>,
+    character: &str,
+    store_operation: &str,
+) -> Result<(), DurabilityError> {
+    lift(tx, character, None, Some(store_operation)).await
+}
+
+async fn lift(
+    tx: &mut Tx<'_>,
+    character: &str,
+    rename_operation: Option<&str>,
+    store_operation: Option<&str>,
+) -> Result<(), DurabilityError> {
     sqlx::query(
         "WITH lifted AS (
              UPDATE game_platform_enforcement_streams SET state='REVOKED'
@@ -55,11 +75,12 @@ pub(in crate::durability) async fn lift_after_rename(
              RETURNING sanction_stream_id, decision_revision
          )
          INSERT INTO game_enforcement_namelock_rename_receipts
-             (sanction_stream_id, decision_revision, rename_operation_id)
-         SELECT sanction_stream_id, decision_revision, $2::uuid FROM lifted",
+             (sanction_stream_id, decision_revision, rename_operation_id, store_operation_id)
+         SELECT sanction_stream_id, decision_revision, $2::uuid, $3::uuid FROM lifted",
     )
     .bind(character)
     .bind(rename_operation)
+    .bind(store_operation)
     .execute(&mut **tx)
     .await?;
     Ok(())

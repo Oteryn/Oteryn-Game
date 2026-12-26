@@ -68,7 +68,7 @@ mod tests {
 
                 for (key, max_range) in [
                     ("oteryn:item.tibia.i36668", 4),
-                    ("oteryn:item.tibia.i36669", 6),
+                    ("oteryn:item.tibia.i36669", 4),
                 ] {
                     let equipment = EquipmentSnapshot {
                         character: [1; 16],

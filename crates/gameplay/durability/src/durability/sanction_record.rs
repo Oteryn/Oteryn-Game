@@ -1,13 +1,11 @@
 //! N009: the admitted Character's own sanction record from Game's read-only projection of
 //! Platform-owned decisions (migration 2800, `PLATFORM_SANCTION_LOYALTY_EXPORT_V1`). The read
 //! is fenced like any session read and never writes, enforces or derives a sanction.
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::assert_session_fence;
-use super::db::{begin_semantic_transaction, lock_admission_relations};
+use super::character_authority::ReconciledCharacterAuthority;
+use super::character_progression::observe_session_fence;
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
-use crate::durability::db::commit_semantic_read;
 use oteryn_protocol_oteryn::sanction_record as wire;
 use sqlx::Row;
 
@@ -62,41 +60,35 @@ impl DurabilityRoot {
         let node = node.clone();
         let limit = i64::try_from(wire::MAX_RECORDS + 1)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &record).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    let Ok(account) = assert_session_fence(&mut tx, &fence, &node).await? else {
-                        return Ok(None);
-                    };
-                    let rows = sqlx::query(OWN_RECORDS_SQL)
-                        .bind(&account)
-                        .bind(fence.character_id.as_bytes().as_slice())
-                        .bind(limit)
-                        .fetch_all(&mut *tx)
-                        .await?
-                        .into_iter()
-                        .map(|row| {
-                            Ok(StoredSanction {
-                                kind: row.try_get("kind")?,
-                                character_scope: row.try_get("character_scope")?,
-                                revoked: row.try_get("revoked")?,
-                                reason_code: row.try_get("reason_code")?,
-                                starts_at_ms: row.try_get("starts_at_ms")?,
-                                ends_at_ms: row.try_get("ends_at_ms")?,
-                                reason_text: row.try_get("reason_text")?,
-                            })
+        self.run_look_in_turn(record, move |tx| {
+            Box::pin(async move {
+                let Ok(account) = observe_session_fence(tx, &fence, &node).await? else {
+                    return Ok(None);
+                };
+                let rows = sqlx::query(OWN_RECORDS_SQL)
+                    .bind(&account)
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(limit)
+                    .fetch_all(&mut **tx)
+                    .await?
+                    .into_iter()
+                    .map(|row| {
+                        Ok(StoredSanction {
+                            kind: row.try_get("kind")?,
+                            character_scope: row.try_get("character_scope")?,
+                            revoked: row.try_get("revoked")?,
+                            reason_code: row.try_get("reason_code")?,
+                            starts_at_ms: row.try_get("starts_at_ms")?,
+                            ends_at_ms: row.try_get("ends_at_ms")?,
+                            reason_text: row.try_get("reason_text")?,
                         })
-                        .collect::<Result<Vec<_>, sqlx::Error>>()?;
-                    let bytes =
-                        encode_own_record(rows).ok_or(DurabilityError::InvalidStoredState)?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Some(bytes))
-                })
+                    })
+                    .collect::<Result<Vec<_>, sqlx::Error>>()?;
+                let bytes = encode_own_record(rows).ok_or(DurabilityError::InvalidStoredState)?;
+                Ok(Some(bytes))
             })
-            .await
+        })
+        .await
     }
 }
 

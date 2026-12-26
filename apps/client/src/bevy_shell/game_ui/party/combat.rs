@@ -64,6 +64,7 @@ impl Artwork {
 pub(super) fn controls(
     commands: &mut Commands,
     skin: &Skins,
+    kept: &mut Vec<(Kind, Entity)>,
     root: Entity,
     generation: u64,
     serial: u64,
@@ -88,6 +89,7 @@ pub(super) fn controls(
             let entry = button(
                 commands,
                 skin,
+                kept,
                 line,
                 Control {
                     generation,
@@ -113,6 +115,7 @@ pub(super) fn controls(
         let entry = button(
             commands,
             skin,
+            kept,
             line,
             Control {
                 generation,
@@ -170,13 +173,17 @@ pub(super) fn row(
         commands.entity(parent).add_child(portrait);
     }
     let details = commands
-        .spawn(Node {
-            flex_direction: FlexDirection::Column,
-            flex_grow: 1.,
-            min_width: px(0.),
-            row_gap: px(2.),
-            ..default()
-        })
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                flex_grow: 1.,
+                min_width: px(0.),
+                row_gap: px(2.),
+                ..default()
+            },
+            // The row is the pick target; its rebuilt content never takes a press.
+            Pickable::IGNORE,
+        ))
         .id();
     commands.entity(parent).add_child(details);
     let caption = label(

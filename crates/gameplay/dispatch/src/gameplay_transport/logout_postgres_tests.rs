@@ -285,8 +285,8 @@ fn nbeof_lifecycle_reads_keep_holder_preference_postgres() -> TestResult {
         owner.active_generation = Some(active);
         enter(&owner, &dependencies).await?;
 
-        // A fresh actor has no training checkpoint to replay. Its native save
-        // still reads the current session and Character before discovering that.
+        // A fresh actor has no due training checkpoint, so its native save needs
+        // no durable read and completes while the holder is busy.
         let before = revision(&harness).await?;
         let before_build_receipts: i64 =
             sqlx::query_scalar("SELECT count(*) FROM game_character_build_receipts")
@@ -294,29 +294,19 @@ fn nbeof_lifecycle_reads_keep_holder_preference_postgres() -> TestResult {
                 .await?;
         let held =
             crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
-        let mut training = Box::pin(owner.save_spell_training(
-            dependencies.actor,
-            dependencies.admitted.game_session_id,
-            true,
-        ));
-        let polled = std::future::poll_fn(|cx| {
-            std::task::Poll::Ready(std::future::Future::poll(training.as_mut(), cx))
-        })
-        .await;
-        assert!(
-            polled.is_pending(),
-            "native training reads must await the holder"
+        assert_eq!(
+            owner
+                .save_spell_training(
+                    dependencies.actor,
+                    dependencies.admitted.game_session_id,
+                    true,
+                )
+                .await,
+            TrainingSave::NotApplicable
         );
         assert!(owner.runtime.try_lock().is_ok());
         assert!(owner.states.spell_states.try_lock().is_ok());
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        assert!(matches!(
-            crate::gameplay_transport::fixture_checkout(
-                owner.root.checkout_background_semantic_pass()
-            ),
-            Err(DurabilityError::RootNotReady)
-        ));
-        assert_eq!(training.await, TrainingSave::NotApplicable);
         assert_eq!(revision(&harness).await?, before);
 
         // Cancelling an owner that is still waiting releases only its demand.
@@ -580,6 +570,14 @@ fn nbeof_training_readback_waits_without_replaying_write_postgres() -> TestResul
             } else {
                 assert!(pending.is_none());
             }
+            drop((states, runtime));
+            if !stale {
+                // A step refuses an actor without its bound Character lease.
+                let fence =
+                    super::death_ml_loss_composed_fixtures::current_fence(&owner, session).await?;
+                dependencies.bind_lease(fence.item_fence()).await?;
+                a_step_settles_a_retained_checkpoint(&owner, &harness, actor, session).await?;
+            }
         }
 
         drop(owner);
@@ -587,6 +585,84 @@ fn nbeof_training_readback_waits_without_replaying_write_postgres() -> TestResul
         drop(seal);
         harness.cleanup().await
     })
+}
+
+/// C06: a background save that ends after its commit leaves the checkpoint pending. A step then
+/// finishes it, without a second write, instead of being refused until the next cadence.
+async fn a_step_settles_a_retained_checkpoint(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    use crate::gameplay_transport::AdmissionRetryBudget;
+    use crate::gameplay_transport::actor_spell::TRAINING_READBACK_BARRIER;
+    use oteryn_gameplay_progression::hit_training::SkillFamily;
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let formula = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .and_then(|native| native.training_formula())
+        .ok_or("training formula")?;
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        states
+            .get_mut(&runtime, actor, session)
+            .ok_or("actor")?
+            .train_skill(SkillFamily::Sword, owner.owner_now().get(), formula, |_| 1)
+            .map_err(debug)?;
+    }
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    {
+        let budget = AdmissionRetryBudget::for_foreground_root(&session, owner.root)?;
+        let saving = Box::pin(TRAINING_READBACK_BARRIER.scope(
+            Arc::clone(&barrier),
+            owner.save_spell_training_with_budget(actor, session, true, &budget),
+        ));
+        tokio::select! {
+            result = saving => return Err(format!("save ended before readback: {result:?}").into()),
+            () = barrier.0.notified() => {}
+        }
+    }
+    let receipts = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_build_receipts")
+            .fetch_one(&harness.pool)
+            .await
+    };
+    let committed = receipts().await?;
+    assert_eq!(
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .pending_spell_commit_kind(actor, session),
+        Some("training")
+    );
+    let step = owner
+        .ordinary_paced_step(
+            actor,
+            session,
+            crate::gameplay_transport::world_spatial::StepDirection::East,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .pending_spell_commit_kind(actor, session),
+        None,
+        "the step settles the checkpoint it waits for: {step:?}"
+    );
+    assert_eq!(receipts().await?, committed, "the write is not repeated");
+    Ok(())
 }
 
 #[test]
@@ -848,51 +924,57 @@ fn logout_pvp_refresh_stage_has_typed_outcome() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("logout-pvp-refresh", || {
-        let mut result = Ok(());
-        let mut reply = None;
-        let lines = oteryn_error_codes::capture(|| {
-            result = super::fixture::run(async |admin| {
-                use crate::gameplay_transport::connection::{
-                    FreshAdmissionAuthority, with_connection_trace,
-                };
+    use super::kill_reward_e2e_fixtures::scenario_thread;
+    scenario_thread::run_with_stack(
+        "logout-pvp-refresh",
+        scenario_thread::LARGE_STACK_BYTES,
+        || {
+            let mut result = Ok(());
+            let mut reply = None;
+            let lines = oteryn_error_codes::capture(|| {
+                result = super::fixture::run(async |admin| {
+                    use crate::gameplay_transport::connection::{
+                        FreshAdmissionAuthority, with_connection_trace,
+                    };
 
-                reset();
-                let h = Harness::create_with_admission_seed(admin, "logout_pvp_kind", true, false)
-                    .await?;
-                prepare_current_session(&h).await?;
-                let seal = h.recovery.seal_current().map_err(debug)?;
-                let authority = h
-                    .root
-                    .open_character_authority(&seal)
-                    .await
-                    .map_err(debug)?;
-                let deps = Dependencies::new()?;
-                let owner = deps.owner(&h, &authority);
-                enter(&owner, &deps).await?;
-                set_pvp_readable(&h, false).await?;
-                reply = Some(
-                    with_connection_trace(id(81), owner.logout_command(deps.admitted, 1)).await,
-                );
-                set_pvp_readable(&h, true).await?;
-                assert_eq!(session_state(&h, &deps).await?, GameSessionState::Active);
-                drop(owner);
-                drop(authority);
-                drop(seal);
-                h.cleanup().await?;
-                Ok(())
+                    reset();
+                    let h =
+                        Harness::create_with_admission_seed(admin, "logout_pvp_kind", true, false)
+                            .await?;
+                    prepare_current_session(&h).await?;
+                    let seal = h.recovery.seal_current().map_err(debug)?;
+                    let authority = h
+                        .root
+                        .open_character_authority(&seal)
+                        .await
+                        .map_err(debug)?;
+                    let deps = Dependencies::new()?;
+                    let owner = deps.owner(&h, &authority);
+                    enter(&owner, &deps).await?;
+                    set_pvp_readable(&h, false).await?;
+                    reply = Some(
+                        with_connection_trace(id(81), owner.logout_command(deps.admitted, 1)).await,
+                    );
+                    set_pvp_readable(&h, true).await?;
+                    assert_eq!(session_state(&h, &deps).await?, GameSessionState::Active);
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    h.cleanup().await?;
+                    Ok(())
+                });
             });
-        });
-        result?;
-        assert!(
-            lines.iter().any(|line| line.contains("event=logout_busy")
-                && line.contains("stage=pvp_refresh kind=storage")
-                && line.contains("trace=51020304-0506-7008-800a-0b0c0d0e0f51")),
-            "{lines:?}"
-        );
-        assert_eq!(reply, Some(LogoutReply::Result(LogoutResult::Busy)));
-        Ok(())
-    })
+            result?;
+            assert!(
+                lines.iter().any(|line| line.contains("event=logout_busy")
+                    && line.contains("stage=pvp_refresh kind=storage")
+                    && line.contains("trace=51020304-0506-7008-800a-0b0c0d0e0f51")),
+                "{lines:?}"
+            );
+            assert_eq!(reply, Some(LogoutReply::Result(LogoutResult::Busy)));
+            Ok(())
+        },
+    )
 }
 
 async fn set_pvp_readable(h: &Harness, readable: bool) -> TestResult {
@@ -1274,7 +1356,7 @@ fn a_retained_familiar_logout_save_neither_blocks_a_later_logout_nor_the_loss() 
 }
 
 #[test]
-fn an_uncommitted_unknown_logout_becomes_an_ordinary_loss() -> TestResult {
+fn an_uncommitted_unknown_logout_is_finished_by_its_transport_loss() -> TestResult {
     run(async |admin| {
         reset();
         let harness =
@@ -1296,30 +1378,28 @@ fn an_uncommitted_unknown_logout_becomes_an_ordinary_loss() -> TestResult {
             LogoutReply::Unknown
         );
         sqlx::query("ALTER TABLE logout_fixture_unavailable_positions RENAME TO game_character_last_positions").execute(&harness.pool).await?;
+        // The failed release can retire its holder; the loss below is a single attempt.
+        harness.root.await_ready().await?;
         assert_eq!(
             session_state(&harness, &dependencies).await?,
             GameSessionState::Active
         );
         assert!(actor_present(&owner, &dependencies).await);
 
-        // The connection closed with no result: the lifecycle lifts the kept fence and records
-        // the transport loss as for any closed client.
-        let controller = dependencies.admitted.controller.ok_or("controller")?;
+        // The connection closed with no result. The logout had passed its actor end, so its kept
+        // fence is not lifted: the transport loss finishes that logout (`finish_kept_logout`)
+        // before an ordinary loss could be recorded.
         assert_eq!(
             owner
-                .commit_control_loss(
-                    dependencies.admitted.game_session_id,
-                    dependencies.actor,
-                    controller,
-                )
+                .lose_control_for_cause(dependencies.admitted, std::time::Duration::ZERO, None)
                 .await,
-            ControlLossResult::Recorded
+            ControlLossResult::Terminal
         );
         assert_eq!(
             session_state(&harness, &dependencies).await?,
-            GameSessionState::Reconnectable
+            GameSessionState::Terminal
         );
-        assert!(actor_present(&owner, &dependencies).await);
+        assert!(!actor_present(&owner, &dependencies).await);
         drop(owner);
         drop(authority);
         drop(seal);

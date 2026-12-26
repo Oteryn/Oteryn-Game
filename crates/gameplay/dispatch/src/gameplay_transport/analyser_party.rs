@@ -189,7 +189,7 @@ pub(super) fn project(
     requester: &ItemDefinitionIndex,
     prices: &[Price],
 ) -> Option<Vec<u8>> {
-    let census = runtime.positioned_actor_census().ok()?;
+    let census = runtime.positioned_player_census().ok()?;
     if members.len() != projected.members.len() {
         return None;
     }
@@ -197,7 +197,7 @@ pub(super) fn project(
     let mut rows = Vec::new();
     for ((id, name), member) in members.iter().zip(&projected.members) {
         let snapshot = census.iter().find_map(|(actor, _, session)| {
-            let session = (*session)?;
+            let session = *session;
             let lease = runtime.bound_attacker_lease(*actor, session).ok()?;
             if lease.character_id().as_bytes() != id {
                 return None;

@@ -41,7 +41,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let transition = transition.to_owned();
         let mut context = weights;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, weights| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, weights| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

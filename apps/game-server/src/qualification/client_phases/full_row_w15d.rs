@@ -5,8 +5,8 @@
 //! one shrine mission against the node's real Platform admissions.
 //!
 //! Concrete player scenario (The Way of the Monk, Shrine of Guidance):
-//! 1. Log in with the node-boot character, walk from its saved position to an adjacent reachable
-//!    tile at (32454, 32292, 7), and identify the authored shrine from the served bundle.
+//! 1. Log in with a dedicated Monk whose declared seed is questline 3 and a placement near the
+//!    shrine, walk to an adjacent tile at (32454, 32292, 7), and identify the authored shrine from the served bundle.
 //! 2. Send native USE for that shrine. Expect an accepted/committed reply plus quest-log state
 //!    advancement; the callback requires level 6, questline 3, and guidance 0 and sets guidance 1.
 //! 3. Send USE again with the server's current object revision. Expect a rejected reply and no
@@ -43,14 +43,29 @@ impl Row {
     }
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
+    character_prep::indexed_with_dedicated_character(
+        row,
+        clients,
+        "NODE_BOOT_W15D_ACCOUNT",
+        async |clients, fixture| report(clients, fixture).await,
+    )
+    .await;
+}
+
+async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
+    character_prep::declare_seeded(
+        "W15d.full",
+        "level-100-monk,pilgrimage-questline-3,guidance-shrine-placement",
+        "Prove one shrine mission; its predecessors are proven by the dispatch journeys",
+    );
     let mut row = Row {
         started: std::time::Instant::now(),
         step: "admission",
     };
     let result = verdict::indexed_timeout(
         Duration::from_secs(180),
-        verdict::observe(journey(&mut row, clients)),
+        verdict::observe(journey(&mut row, clients, fixture)),
     )
     .await;
     match result {
@@ -69,7 +84,13 @@ async fn quest_line(
 ) -> TestResult<journal::QuestLine> {
     let command = journal::encode_quest_log_query(&journal::QuestLogQuery::Quest { quest_index })
         .map_err(|error| format!("quest line command: {error:?}"))?;
-    let result = journal::send(client.session_mut(), &command).await?;
+    let result = character_prep::command_unless_busy(
+        client,
+        journal::CAPABILITY_QUEST_LOG_V1,
+        journal::COMMAND_TYPE_QUEST_LOG_QUERY,
+        &command,
+    )
+    .await?;
     if result.status != CommandStatus::Accepted {
         return Err(format!("quest line reply status={:?}", result.status).into());
     }
@@ -118,7 +139,11 @@ fn shrine_revision(base: u64, published: Option<u64>) -> TestResult<u64> {
     published.filter(|revision| *revision > base).ok_or_else(|| format!("repeat-use needs a newer published shrine revision, base={base} observed={published:?}").into())
 }
 
-async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+async fn journey(
+    row: &mut Row,
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin: serde_json::Value =
         serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -143,8 +168,34 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_world(clients, 0xd4).await?;
+    let client = connect_world(clients, 0xd4).await?;
+    let mut client = provisioning::provision_profile(client, clients, 1, 100, "monk").await?;
+    full_e2ef5::player_logout(&mut client).await?;
+    drop(client);
+    // The journal lists the quest only once its start track is set (production START sets both).
+    character_prep::seed_quest_track(
+        clients,
+        1,
+        monk_shrines::QUEST,
+        monk_shrines::START_TRACK,
+        1,
+    )
+    .await?;
+    character_prep::seed_quest_track(
+        clients,
+        1,
+        monk_shrines::QUEST,
+        monk_shrines::PILGRIMAGE_TRACK,
+        3,
+    )
+    .await?;
+    let mut client = connect_world(clients, 0xd6).await?;
     row.step = "walk-to-guidance-shrine";
+    let start = character_prep::interaction_start(world, SHRINE, 1)
+        .ok_or("no fixture approach to guidance shrine")?;
+    fixture
+        .relocate(clients, &mut client, start, "guidance-shrine")
+        .await?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         at.floor == SHRINE.floor
             && at.x.abs_diff(SHRINE.x).max(at.y.abs_diff(SHRINE.y)) <= 1

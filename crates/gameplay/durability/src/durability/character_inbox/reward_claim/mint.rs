@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::durability::character_authority::SERVER_BUILD_ID;
+use crate::durability::db::FinalSemanticPass;
 use crate::durability::item_mint::{TypedDefinitionRef, uuid_text};
 use crate::durability::item_mint_audit::{
     self as common, AuditError, OneItemStateV1, OneItemTypedDefinitionRevisionV1,
@@ -262,7 +263,8 @@ impl DurabilityRoot {
         let node = node.clone();
         let query_plan = plan.clone();
         let (event_id, occurred_at, used) = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -342,18 +344,21 @@ impl DurabilityRoot {
 
     /// Charge the existing persistent retry budget before an owner composes the
     /// frozen mint into its own already fenced value transaction.
-    pub(crate) async fn charge_reward_claim_inbox_mint(
+    /// The holder stays checked out for the one pass the unit pays for, so a queued
+    /// waiter cannot take it in between and leave the unit spent on nothing.
+    pub(in crate::durability) async fn charge_reward_claim_inbox_mint(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         candidate: &mut RewardClaimInboxMintCandidate,
-    ) -> Result<(), RewardClaimInboxError> {
+    ) -> Result<FinalSemanticPass, RewardClaimInboxError> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| RewardClaimInboxError::AuthorityRejected)?;
         let charge = candidate.frozen.clone();
-        let used = self
-            .try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        let (used, pass) = self
+            .issue_semantic_pass_in_turn()
+            .await?
+            .run_then_keep(&mut (), move |holder, deadline, _| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
@@ -382,7 +387,7 @@ impl DurabilityRoot {
             })
             .await??;
         candidate.work_units_used = used;
-        Ok(())
+        Ok(pass)
     }
 
     /// Perform the actual fresh mint, Inbox placement and registered audit, then
@@ -507,7 +512,8 @@ impl DurabilityRoot {
         {
             return Ok(RewardClaimInboxOutcome::AlreadyCommitted(positions));
         }
-        self.charge_reward_claim_inbox_mint(authority, candidate)
+        let pass = self
+            .charge_reward_claim_inbox_mint(authority, candidate)
             .await?;
         let frozen = candidate.frozen.clone();
         self.with_inbox_authority(
@@ -515,6 +521,7 @@ impl DurabilityRoot {
             node,
             authority_kind,
             candidate.plan(),
+            Some(pass),
             owner,
             move |context, owner| {
                 Box::pin(async move {

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.darashia_dragon_quest",
+  "coverage": "journey",
+  "scope": "Pyramid top, five floors down on foot, and the chest once. The quest has no entry callback.",
+  "level": 40,
+  "start": [33265, 32277, -7],
+  "steps": [
+    {"walk": [33233, 32280, -12], "reach": 1},
+    {"claim": [33233, 32280, -12], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i3052", "quantity": 1}]}
+  ],
+  "end": {"completes": false, "tracks": {}}
+}

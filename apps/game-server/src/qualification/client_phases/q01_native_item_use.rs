@@ -250,7 +250,7 @@ fn disposition(reply: &GatedCommandResult) -> TestResult<UseDisposition> {
         )
         .into());
     }
-    oteryn_protocol_oteryn::world_object::decode_use_result(&reply.payload)
+    crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("Q01 USE result: {error:?}").into())
 }
 

@@ -8,8 +8,9 @@ pub(super) async fn guild(client: &mut oteryn_dev_client::DevClientSession) -> T
     let command = ui::request(&mut panel, ui::Intent::RefreshOwn).ok_or("guild request")?;
     let reply = guild::send(client.session_mut(), &command).await?;
     ui::apply_result(&mut panel, &reply);
-    if panel.pending {
-        return Err("guild reducer remained pending".into());
+    // The reducer records a refused query as feedback.
+    if panel.pending || panel.feedback.is_some() {
+        return Err(format!("guild own query failed: {:?}", panel.feedback).into());
     }
     evidence("mechanic=guild client_codec=real reducer=real state=loaded");
     Ok(())

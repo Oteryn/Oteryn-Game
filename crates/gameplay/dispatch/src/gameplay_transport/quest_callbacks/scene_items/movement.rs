@@ -224,12 +224,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .position(|cell| board[cell].0 != board[first].0)?;
                     sources.swap(0, other);
                 }
-                sources
-                    .into_iter()
+                // Every move is one custody write in a single bounded pass. An item
+                // whose tile already shows the shuffled appearance stays there.
+                let moves: Vec<_> = sources
+                    .iter()
+                    .map(|from| board[from].0)
                     .zip(destinations)
-                    .filter(|(from, to)| from != to)
-                    .map(|(from, to)| (board[&from].1, tile(from), tile(to)))
-                    .collect()
+                    .filter(|(wanted, to)| *wanted != board[to].0)
+                    .collect();
+                let mut free = std::collections::BTreeMap::<_, Vec<_>>::new();
+                for (_, cell) in &moves {
+                    free.entry(board[cell].0).or_default().push(*cell);
+                }
+                moves
+                    .into_iter()
+                    .map(|(wanted, to)| {
+                        let from = free.get_mut(&wanted)?.pop()?;
+                        Some((board[&from].1, tile(from), tile(to)))
+                    })
+                    .collect::<Option<_>>()?
             }
         };
         if !items.is_empty() {

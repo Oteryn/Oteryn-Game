@@ -1,0 +1,172 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "quest": "oteryn:quest.awash_world_change",
+      "personal": {
+        "shared_world_only": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dronk.lua",
+          "line": 53
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.authored.bank_robbery_mini_world_change",
+      "personal": {
+        "unavailable": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
+          "line": 1881
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.bored_mini_world_change",
+      "personal": {
+        "unavailable": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
+          "line": 1882
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+      "personal": {
+        "unavailable": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
+          "line": 2263
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.chyllfroest_mini_world_change",
+      "personal": {
+        "unavailable": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
+          "line": 2149
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.deeplings_worldchange",
+      "personal": "counter",
+      "counter_helper": "oteryn:quest.deeplings_native_shared"
+    },
+    {
+      "quest": "oteryn:quest.authored.demon_wars_world_change",
+      "personal": {
+        "shared_world_only": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
+          "line": 1821
+        }
+      },
+      "offered_callbacks": [
+        "oteryn:quest-reward/demon-wars/briefing",
+        "oteryn:quest-reward/demon-wars/report"
+      ]
+    },
+    {
+      "quest": "oteryn:quest.authored.devovorga_s_essence_mini_world_change",
+      "personal": {
+        "unavailable": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
+          "line": 1963
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.authored.down_the_drain_mini_world_change",
+      "personal": {
+        "unavailable": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
+          "line": 1884
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.authored.fire_from_the_earth_mini_world_change",
+      "personal": {
+        "unavailable": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
+          "line": 1885
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.fury_gates_mini_world_change",
+      "personal": {
+        "shared_world_only": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/fury_gates.lua",
+          "line": 18
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.authored.hive_born_world_change",
+      "personal": {
+        "unavailable": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
+          "line": 1886
+        }
+      },
+      "counter_helper": "oteryn:quest.hive_native_shared"
+    },
+    {
+      "quest": "oteryn:quest.authored.hive_outpost_mini_world_change",
+      "personal": {
+        "unavailable": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
+          "line": 2271
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.horse_station_world_change",
+      "personal": {
+        "shared_world_only": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/globalevents/spawn/horse_station_world_change.lua",
+          "line": 58
+        }
+      },
+      "offered_callbacks": [
+        "oteryn:quest-reward/horse-station/appaloosa/rent",
+        "oteryn:quest-reward/horse-station/palomino/rent"
+      ]
+    },
+    {
+      "quest": "oteryn:quest.authored.insectoid_invasion_world_change",
+      "personal": {
+        "shared_world_only": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
+          "line": 1880
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.authored.jungle_camp_mini_world_change",
+      "personal": {
+        "unavailable": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
+          "line": 2272
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.authored.kingsday_mini_world_change",
+      "personal": {
+        "unavailable": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
+          "line": 1888
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.authored.lumberjack_mini_world_change",
+      "personal": {
+        "unavailable": {
+          "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua",
+          "line": 1893
+        }
+      }
+    }
+  ]
+}

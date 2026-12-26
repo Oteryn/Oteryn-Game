@@ -143,7 +143,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let (world, channel) = scope_of(&fence).map_err(|_| DurabilityError::InvalidStoredState)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:terrain-command:' || encode($1,'hex') || ':' || $2,0))")
@@ -246,6 +246,12 @@ impl DurabilityRoot {
                         &mut tx, fence.character_id, rule.key, rule.total, "oteryn:terrain-tool", &event,
                     ).await?;
                 }
+                if let Some(rule) = oteryn_gameplay_progression::achievement_granters::stone_pile(&mutation.tool_key, mutation.before, mutation.after) {
+                    let event = [fence.game_session_id.as_bytes().as_slice(), &command.command_id().get().to_be_bytes()].concat();
+                    super::account_achievement::add_progress(
+                        &mut tx, fence.character_id, rule.key, rule.total, "oteryn:terrain-tool", &event,
+                    ).await?;
+                }
                 if let Some(shared_deadline) = voice_period {
                     // Preserve the original ground in the existing terrain deadline chain,
                     // but all extractions share the FIRST use's absolute one-hour timer.
@@ -302,7 +308,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
             if !fence_is_live(&mut tx, &fence, &node).await? { return Err(DurabilityError::Unavailable); }
@@ -402,8 +408,8 @@ pub(super) async fn apply_map_in_transaction(
     apply_object_in_transaction(tx, fence, command, intent, scope, None, mutation).await
 }
 
-async fn apply_object_in_transaction(
-    tx: &mut super::item_mint_audit::Type2Transaction<'_>,
+pub(super) async fn apply_object_in_transaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
     intent: &[u8],
@@ -433,7 +439,7 @@ async fn apply_object_in_transaction(
             .map_err(|_| DurabilityError::InvalidStoredState)?,
     );
     let taken: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_map_item_mint_receipts WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND base_bundle_digest=$3 AND placement_key=$4::text::numeric AND reset_epoch=$5::text::numeric)")
-        .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(&placement[..32]).bind(placement_key.to_string()).bind(reset_epoch.to_string()).fetch_one(&mut ***tx).await?;
+        .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(&placement[..32]).bind(placement_key.to_string()).bind(reset_epoch.to_string()).fetch_one(&mut **tx).await?;
     if taken {
         return Ok(false);
     }
@@ -449,6 +455,6 @@ async fn apply_object_in_transaction(
                 .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(&mutation.placement)
                 .bind(&scope.map_revision).bind(scope.content_generation.as_slice()).bind(scope.reset_epoch)
                 .bind(mutation.expected_revision).bind(i64::from(mutation.before)).bind(i64::from(mutation.after))
-                .bind(states).bind(delays).fetch_one(&mut ***tx).await?;
+                .bind(states).bind(delays).fetch_one(&mut **tx).await?;
     Ok(applied)
 }

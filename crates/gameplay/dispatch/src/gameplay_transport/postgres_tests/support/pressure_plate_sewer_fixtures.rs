@@ -145,6 +145,32 @@ pub(super) async fn exercise(
             StepDisposition::Moved
         );
         assert_eq!(sewers(owner, position)?, 1);
+        if name.ends_with("use-existing") {
+            // Crystal's teleport ignores a creature that already stands on the landing.
+            use crate::foundation::{
+                MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements,
+            };
+            owner
+                .runtime
+                .lock()
+                .await
+                .place_npcs(
+                    &NpcPlacementTable {
+                        npcs: vec![NpcPlacements {
+                            key: "oteryn:npc.eva".into(),
+                            placements: vec![NpcPlacement {
+                                x: position.x,
+                                y: position.y,
+                                floor: -15,
+                                direction: MovementFacing::South,
+                            }],
+                        }],
+                    },
+                    |_| true,
+                    true,
+                )
+                .map_err(debug)?;
+        }
         let drop_down = use_sewer(owner, admitted, step_id + 1, position);
         let (reply, payload) = if name.ends_with("-busy") {
             super::vertical_move_fixtures::queue_movement_policy(owner, drop_down).await?

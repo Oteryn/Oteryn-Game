@@ -99,7 +99,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let mut client = connect_character(clients, 0xcb, MONK_CHARACTER)
         .await
         .map_err(|error| admission_error("initial-admission", error))?;
@@ -117,8 +117,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut builders_ok = true;
     for expected in 1..=5 {
         let attempt = async {
-            select_melee_target(&mut client, world, &metadata.spawns).await?;
-            cast(&mut client, &book, "exori infir pug", Some(expected)).await
+            cast_at_rat(&mut client, world, &metadata.spawns, &book, "exori infir pug", Some(expected)).await
         }.await;
         if let Err(error) = attempt {
             verdict::record_error(error.as_ref());
@@ -131,9 +130,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         row.pass("builders-to-five", client.actor_vitals());
     }
     let spender = async {
-        select_melee_target(&mut client, world, &metadata.spawns).await?;
         require_spender_harmony(&client, 5)?;
-        cast(&mut client, &book, "exori infir nia", Some(0)).await
+        cast_at_rat(&mut client, world, &metadata.spawns, &book, "exori infir nia", Some(0)).await
     }.await;
     match spender {
         Ok(reply) => row.pass("spender-to-zero", reply),
@@ -143,9 +141,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     // The native rules permit a zero-Harmony spender at normal mana cost.
     // Require an actual successful cast with no Harmony change.
     let zero_spender = async {
-        select_melee_target(&mut client, world, &metadata.spawns).await?;
         require_spender_harmony(&client, 0)?;
-        cast(&mut client, &book, "exori infir nia", Some(0)).await
+        cast_at_rat(&mut client, world, &metadata.spawns, &book, "exori infir nia", Some(0)).await
     }.await;
     match zero_spender {
         Ok(outcome) => row.pass("zero-spender-path", outcome),
@@ -170,8 +167,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("fresh admission lost the chosen Monk vocation".into());
     }
     let fresh_builder = async {
-        select_melee_target(&mut fresh, world, &metadata.spawns).await?;
-        cast(&mut fresh, &book, "exori infir pug", Some(1)).await
+        cast_at_rat(&mut fresh, world, &metadata.spawns, &book, "exori infir pug", Some(1)).await
     }.await;
     match fresh_builder {
         Ok(reply) if fresh.actor_vitals().is_some_and(|v| v.serene) => {
@@ -213,17 +209,85 @@ async fn select_melee_target(
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
     use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
-    travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
-    let here = client.world_spatial().actor_position;
-    let target = client.world_entities().and_then(|entities| entities.iter().find(|entry| {
-        entry.kind == oteryn_dev_client::EntityKind::Creature && entry.position.floor == here.floor
-            && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
-    })).map(|entry| entry.entity).ok_or("no adjacent living creature for targeted Monk spell")?;
-    let attack = client.session_mut().attack_target(Some(&target)).await?;
-    if attack.disposition != AttackIntentDisposition::Ok {
-        return Err(format!("targeted Monk spell could not select attack target: {attack:?}").into());
+    const TARGETS: usize = 5;
+    for attempt in 1..=TARGETS {
+        let start = tile(client.world_spatial().actor_position)?;
+        travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
+        let here = client.world_spatial().actor_position;
+        let protected = world
+            .base()
+            .tile(start.x, start.y, start.floor)
+            .is_some_and(|at| at.protection_zone());
+        if protected || start.floor != tile(here)?.floor {
+            // Leaving the protection zone or changing the floor pauses aggression for a moment.
+            client
+                .service_liveness(Duration::from_micros(crate::spell::STAIRHOP_MICROS))
+                .await?;
+        }
+        let target = client.world_entities().and_then(|entities| entities.iter().find(|entry| {
+            entry.kind == oteryn_dev_client::EntityKind::Creature && entry.position.floor == here.floor
+                && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
+        })).map(|entry| entry.entity).ok_or("no adjacent living creature for targeted Monk spell")?;
+        let attack = client.session_mut().attack_target(Some(&target)).await?;
+        if attack.disposition == AttackIntentDisposition::Ok {
+            return Ok(());
+        }
+        // The last hit can kill the rat just before the client sees it leave. Only then does
+        // the player pick the next one.
+        let until = tokio::time::Instant::now() + Duration::from_secs(5);
+        while !gone(client, target) && tokio::time::Instant::now() < until {
+            client.service_liveness(Duration::from_millis(50)).await?;
+        }
+        if attempt == TARGETS
+            || attack.disposition != AttackIntentDisposition::TargetNotVisible
+            || !gone(client, target)
+        {
+            return Err(format!("targeted Monk spell could not select attack target: {attack:?}").into());
+        }
+        evidence(&format!("row=C11.full target-lost attempt={attempt} command=select"));
     }
-    Ok(())
+    Err("C11 selection has no attempt left".into())
+}
+
+fn gone(client: &DevClientSession, target: oteryn_dev_client::EntityRef) -> bool {
+    !client
+        .world_entities()
+        .is_some_and(|entities| entities.iter().any(|entry| entry.entity == target))
+}
+
+/// Cast at a rat in melee range. A rat that dies or walks off before the cast answers
+/// TargetRequired and costs nothing, so the player picks the next one.
+async fn cast_at_rat(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    book: &crate::spell::SpellBook,
+    words: &str,
+    harmony: Option<u32>,
+) -> TestResult<oteryn_dev_client::CastOutcome> {
+    use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
+    const TARGETS: usize = 5;
+    for attempt in 1..=TARGETS {
+        select_melee_target(client, world, spawns).await?;
+        let before = client
+            .actor_vitals()
+            .copied()
+            .ok_or("C11 pre-cast vitals absent")?;
+        let outcome = send_cast(client, book, words).await?;
+        client.session_mut().attack_target(None).await?;
+        if attempt < TARGETS
+            && outcome.status == CommandStatus::Accepted
+            && outcome.disposition == SpellCastDisposition::TargetRequired
+            && outcome.actor_vitals_delta.is_none()
+        {
+            evidence(&format!(
+                "row=C11.full target-lost attempt={attempt} command={words}"
+            ));
+            continue;
+        }
+        return check_cast(book, words, before, outcome, harmony);
+    }
+    Err("C11 cast has no attempt left".into())
 }
 
 async fn send_cast(
@@ -239,18 +303,13 @@ async fn send_cast(
         )
         .await?)
 }
-async fn cast(
-    client: &mut DevClientSession,
+fn check_cast(
     book: &crate::spell::SpellBook,
     words: &str,
+    before: oteryn_protocol_oteryn::actor_spell::ActorVitals,
+    outcome: oteryn_dev_client::CastOutcome,
     harmony: Option<u32>,
 ) -> TestResult<oteryn_dev_client::CastOutcome> {
-    let before = client
-        .actor_vitals()
-        .copied()
-        .ok_or("C11 pre-cast vitals absent")?;
-    let outcome = send_cast(client, book, words).await?;
-    client.session_mut().attack_target(None).await?;
     let spell = book.spoken(words).ok_or("C11 spell absent")?.spell;
     let crate::spell::ManaCost::Fixed(cost) = spell.mana else {
         return Err("C11 non-fixed mana".into());
@@ -332,7 +391,7 @@ async fn logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResul
     walk_town_actions(client, world, &safe).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
     loop {
-        let reply = logout_once(client).await?.0;
+        let reply = fixture_logout_retrying_busy(client).await?.0;
         match reply {
             Some(LogoutResult::Accepted) => return Ok(()),
             Some(LogoutResult::InFight { .. }) if tokio::time::Instant::now() < deadline => {

@@ -1,0 +1,20 @@
+{
+  "id": "NET03-NODE-CONNECTIONS",
+  "owner_contract": "../architecture/reviews/OTERYN_GAME_NEXT_WAVE_FIRST_SLICE_LIMITS_DECISION_2026-08-25.md",
+  "resource": "all open gameplay connections of one node, the players online included",
+  "unit": "connections",
+  "hard_maximum": 512,
+  "configurable_range": {
+    "minimum": 2,
+    "maximum": 512
+  },
+  "failure_category": "CAPACITY_EXCEEDED",
+  "allocation_impact": "check before accepting a connection; at the limit the listener stops accepting and the connection waits in the listen backlog",
+  "client_visible": false,
+  "boundary_tests": [
+    "hard maximum accepted",
+    "hard maximum + 1 not accepted until a connection ends",
+    "a player online holds no NET03-PREADMISSION-CONNECTIONS place"
+  ],
+  "notes": "Twice the configured pre-admission connections, so as many players may be online as may log in at the same moment without taking a place from a login (the separate limit is owner decision 1 of 2026-12-22; the number 512 is the start value the Game capacity lane chose for the step of 200 players). Set through listener.max_connections. Planned values: 1000 for the step of 500 players and 2000 for 1000, each after its own measurement."
+}

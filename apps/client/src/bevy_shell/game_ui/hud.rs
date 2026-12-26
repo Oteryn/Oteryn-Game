@@ -143,6 +143,8 @@ struct MonkRow;
 struct MonkLabel;
 #[derive(Component)]
 struct SereneIcon;
+#[derive(Component)]
+struct HarmonyIcon;
 mod layout;
 use layout::setup;
 fn button(
@@ -318,7 +320,7 @@ fn project(
     mut monk: (
         Query<&mut Text, With<MonkLabel>>,
         Query<&mut Node, (With<MonkRow>, Without<VitalFill>)>,
-        Query<&mut Visibility, With<SereneIcon>>,
+        Query<(&mut Visibility, Has<SereneIcon>), Or<(With<SereneIcon>, With<HarmonyIcon>)>>,
     ),
     mut fills: Query<(&VitalFill, &mut Node, &mut BackgroundColor), Without<MonkRow>>,
     mut actions: Query<(Entity, &mut HudAction, Has<InteractionDisabled>), Without<CombatControl>>,
@@ -347,7 +349,11 @@ fn project(
             }
         });
         // Tibia shows the current value only.
-        let next = value.map_or_else(|| "—".into(), |(current, _)| current.to_string());
+        let next = if owner.settings.preferences.resource_hud.values {
+            value.map_or_else(|| "—".into(), |(current, _)| current.to_string())
+        } else {
+            String::new()
+        };
         if text.0 != next {
             text.0 = next;
         }
@@ -375,8 +381,9 @@ fn project(
         }
     }
     let harmony = vitals
-        .filter(|v| v.harmony > 0 || v.serene)
+        .filter(|v| owner.settings.preferences.show_harmony && (v.harmony > 0 || v.serene))
         .map(|v| v.harmony.to_string());
+    let serene = owner.settings.preferences.show_serene && vitals.is_some_and(|v| v.serene);
     for mut text in &mut monk.0 {
         let next = harmony.clone().unwrap_or_default();
         if text.0 != next {
@@ -384,7 +391,7 @@ fn project(
         }
     }
     for mut node in &mut monk.1 {
-        let display = if harmony.is_some() {
+        let display = if harmony.is_some() || serene {
             Display::Flex
         } else {
             Display::None
@@ -393,13 +400,13 @@ fn project(
             node.display = display;
         }
     }
-    let serene_visibility = if vitals.is_some_and(|v| v.serene) {
-        Visibility::Inherited
-    } else {
-        Visibility::Hidden
-    };
-    for mut visibility in &mut monk.2 {
-        visibility.set_if_neq(serene_visibility);
+    for (mut visibility, is_serene) in &mut monk.2 {
+        let shown = if is_serene { serene } else { harmony.is_some() };
+        visibility.set_if_neq(if shown {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
     }
     for (kind, mut text) in &mut info {
         let next = match kind {

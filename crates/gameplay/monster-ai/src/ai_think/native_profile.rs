@@ -98,6 +98,41 @@ fn project_native_parts(
     CreatureBehaviourProfile::project_native(Some(&projected), &abilities)
 }
 
+fn companion_state(
+    runtime: &ChannelRuntimeV1,
+    native: &NativeGameplayState,
+    actor: ExactActorRef,
+) -> Result<CreatureAiState, behaviour_profile::ProfileRefusal> {
+    use crate::monster_summon::{CurrentSourceCreatureRole, current_source_creature_role};
+    use behaviour_profile::ProfileRefusal;
+    if !matches!(
+        current_source_creature_role(runtime, actor),
+        Ok(CurrentSourceCreatureRole::PlayerCompanion(..) | CurrentSourceCreatureRole::Familiar)
+    ) {
+        return Err(ProfileRefusal::Invalid);
+    }
+    let snapshot = runtime
+        .companion_snapshot(actor)
+        .map_err(|_| ProfileRefusal::Invalid)?;
+    let creature = crate::content::ProjectV2DefinitionRef {
+        family: crate::content::ProjectV2Family::Creature,
+        key: snapshot.state.policy.definition_key.clone(),
+        revision: snapshot.state.policy.definition_revision.clone(),
+    };
+    let anchor = runtime
+        .read_actor_position(actor)
+        .map_err(|_| ProfileRefusal::Invalid)?
+        .position();
+    let mut state = CreatureAiState::new(
+        actor,
+        project_native(runtime, native, &creature)?.of_companion(),
+        anchor,
+    );
+    state.creature_key = Some(creature.key);
+    state.creature_revision = Some(creature.revision);
+    Ok(state)
+}
+
 impl CreatureAiTable {
     /// Preflight the exact native Soulpit closure before an encounter debits its core.
     /// Crystal 201189f soulpit_fight.lua:67,87-88,131 accepts passive species too;
@@ -126,12 +161,15 @@ impl CreatureAiTable {
         }
         let role =
             current_source_creature_role(runtime, actor).map_err(|_| ProfileRefusal::Invalid)?;
-        if !matches!(
+        if matches!(
             role,
-            CurrentSourceCreatureRole::Ordinary
-                | CurrentSourceCreatureRole::IntrinsicMonsterSummon(_)
+            CurrentSourceCreatureRole::PlayerCompanion(..) | CurrentSourceCreatureRole::Familiar
         ) {
-            return Err(ProfileRefusal::Invalid);
+            // A convinced creature stops thinking as a wild one; its owner's orders admit it anew.
+            if !self.is_companion(actor) {
+                self.remove(actor);
+            }
+            return Ok(false);
         }
         let snapshot = runtime
             .companion_snapshot(actor)
@@ -201,6 +239,28 @@ impl CreatureAiTable {
         self.admit_current_native_state(runtime, state, now)
     }
 
+    /// Admits a creature a player owns, in place of its entry as a wild one. A passive type is
+    /// admitted too: its owner chooses what it attacks. A refusal is retried one think later.
+    pub fn admit_companion(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        native: &NativeGameplayState,
+        actor: ExactActorRef,
+        now: u64,
+    ) -> Result<(), behaviour_profile::ProfileRefusal> {
+        let state = companion_state(runtime, native, actor);
+        match state {
+            Ok(state) => {
+                self.admit_companion_state(state, now);
+                Ok(())
+            }
+            Err(refusal) => {
+                self.refuse_companion(actor, now);
+                Err(refusal)
+            }
+        }
+    }
+
     fn admit_current_native_state(
         &mut self,
         runtime: &ChannelRuntimeV1,
@@ -219,12 +279,9 @@ impl CreatureAiTable {
             .is_empty();
         let mut has_player = false;
         for (player, at, session) in runtime
-            .positioned_actor_census()
+            .positioned_player_census()
             .map_err(|_| ProfileRefusal::Invalid)?
         {
-            let Some(session) = session else {
-                continue;
-            };
             if at.context() != position.context()
                 || !targeting::sees_native(position.position(), at.position())
             {

@@ -390,7 +390,7 @@ where
                 if let Some(protocol_error) =
                     source.and_then(|source| source.downcast_ref::<FoundationProtocolError>())
                 {
-                    return Err(ServeEnd::Closed(*protocol_error));
+                    return Err(close(stream, session.admitted, *protocol_error).await);
                 }
                 if error.kind() == ErrorKind::UnexpectedEof {
                     if !prefix.is_empty() {
@@ -537,6 +537,7 @@ async fn hold_or_ack<S: AsyncWrite + Unpin>(
 ) -> Result<(), ServeEnd> {
     let frame = frame.map_err(|_| ServeEnd::Disconnected)?;
     match decode_wire_envelope(&frame) {
+        Ok(envelope) if session.liveness.answers_previous_scope(&envelope) => {}
         Ok(envelope) if envelope.message_type() == MessageType::LivenessAck => {
             if let Err(error) = envelope
                 .liveness_ack(session.generation)

@@ -330,7 +330,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|active| active.native_gameplay())
                 .and_then(|native| native.training_formula())
                 .is_some()
-            && let Ok(permit) = self.spell_lane_permit().await
+            // An unrelated spell on the lane does not hold the login: the owner clock
+            // refreshes the loyalty again on its next pass.
+            && let Ok(permit) =
+                super::super::with_fresh_command_window(self.spell_lane_permit()).await
         {
             let budget = AdmissionRetryBudget::for_command(self.root);
             let _ = budget

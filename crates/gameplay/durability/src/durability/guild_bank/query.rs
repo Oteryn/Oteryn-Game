@@ -1,5 +1,5 @@
 use super::*;
-use crate::durability::db::commit_semantic_read;
+use crate::durability::character_progression::observe_item_only_fence;
 impl DurabilityRoot {
     pub async fn query_guild_bank(
         &self,
@@ -14,28 +14,23 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let result = async {
-                        assert_recovery_fence(&mut tx, &recovery).await?;
-                        lock_admission_relations(&mut tx).await?;
-                        let account = lock_actor(&mut tx, &node, &fence).await?;
-                        answer(&mut tx, &fence, account, query, include_guildhall).await
-                    }
-                    .await;
-                    match result {
-                        Ok(reply) => {
-                            commit_semantic_read(tx, deadline).await?;
-                            Ok(Ok(reply))
-                        }
-                        Err(GuildError::Unavailable(e)) => Err(e),
-                        Err(e) => Ok(Err(e)),
-                    }
-                })
+        self.run_look_once(recovery, move |tx| {
+            Box::pin(async move {
+                let result = async {
+                    observe_item_only_fence(tx, &fence, &node)
+                        .await?
+                        .map_err(|_| GuildError::NotCurrent)?;
+                    let account = actor_account(tx, &fence).await?;
+                    answer(tx, &fence, account, query, include_guildhall).await
+                }
+                .await;
+                match result {
+                    Err(GuildError::Unavailable(e)) => Err(e),
+                    reply => Ok(reply),
+                }
             })
-            .await?
+        })
+        .await?
     }
 }
 async fn answer(
@@ -49,12 +44,11 @@ async fn answer(
         return claims(tx, fence, account, query.after_claim).await;
     };
     let world = *fence.runtime_scope.world_id().as_bytes();
-    let exists = sqlx::query(
-        "SELECT world_id::text FROM game_guilds WHERE guild_id=encode($1,'hex')::uuid FOR SHARE",
-    )
-    .bind(guild.as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+    let exists =
+        sqlx::query("SELECT world_id::text FROM game_guilds WHERE guild_id=encode($1,'hex')::uuid")
+            .bind(guild.as_slice())
+            .fetch_optional(&mut **tx)
+            .await?;
     if exists.as_ref().is_none_or(|row| {
         row.try_get::<String, _>("world_id")
             .ok()
@@ -122,7 +116,9 @@ async fn answer(
                 after: nonnegative(row.try_get("balance_after")?)?,
                 source: match row.try_get::<Option<String>, _>("war_id")? {
                     Some(war) => wire::GuildBankEntrySource::War(uuid_text(&war)?),
-                    None => wire::GuildBankEntrySource::Actor(uuid_text(&row.try_get::<String, _>("actor")?)?),
+                    None => wire::GuildBankEntrySource::Actor(uuid_text(
+                        &row.try_get::<String, _>("actor")?,
+                    )?),
                 },
             });
         }
@@ -139,7 +135,7 @@ async fn claims(
     account: [u8; 16],
     after: Option<[u8; 16]>,
 ) -> Result<GuildBankReply> {
-    let rows = sqlx::query("SELECT guild_id::text,amount FROM game_guild_disband_claims WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND amount>0 AND ($3::bytea IS NULL OR guild_id>encode($3,'hex')::uuid) ORDER BY guild_id LIMIT 101")
+    let rows = sqlx::query("SELECT guild_id::text,amount FROM game_guild_disband_claims WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND amount>0 AND ($3::bytea IS NULL OR guild_id>encode($3,'hex')::uuid) ORDER BY game_guild_disband_claims.guild_id LIMIT 101")
         .bind(account.as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(after.map(|id| id.to_vec())).fetch_all(&mut **tx).await?;
     let more = rows.len() > wire::MAX_LEDGER_ENTRIES;
     let mut reply = refused(1);

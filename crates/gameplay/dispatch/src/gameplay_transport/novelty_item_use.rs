@@ -35,6 +35,7 @@ pub(super) struct PendingItemEffect {
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static NOVELTY_PROBE_COMMIT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
+    pub(super) static BEFORE_NOVELTY_WRITE: std::cell::Cell<Option<super::logout::RetryBarrier>>;
 }
 
 pub(super) fn is_watch(key: &str) -> bool {
@@ -205,6 +206,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target: None,
             intent: encoded,
         };
+        if definition.is_none()
+            && pending_source.is_none()
+            && super::use_admission::rules_out(command, source, |definition| {
+                let key = &definition.production_key;
+                key == crate::durability::consume_transform::CRYSTAL_PACKAGE
+                    || is_watch(key)
+                    || novelty_items::rule_for_key(key).is_some()
+            })
+        {
+            return Ok(None);
+        }
         let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let content = NativeItemWeights(native).for_admission(self);
         // The original bounded USE bytes identify history even when both item and view handle
@@ -231,9 +243,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let replay = match replay {
             Ok(replay) => replay,
             Err(_) if pending_source.is_some() => return Err(()),
-            Err(_) => {
+            Err(error) => {
                 self.mark_use_receipt(command, None);
-                super::command_write::record_read_failed();
+                // A busy holder parks the command until its turn instead of refusing it.
+                super::command_write::record_prewrite_read_error(&error);
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
         };
@@ -255,6 +268,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         }
         if definition.is_none()
+            && !super::use_admission::is_fresh_and_carried(command, request.source)
             && let Some(outcome) = self
                 .use_ground_event_item(actor, command, &intent, &request, &permit)
                 .await?
@@ -262,7 +276,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome));
         }
         let mut lane = Some(permit);
-        let inventory = self
+        let inventory = match self
             .read_use_inventory(fence, async |retake| {
                 if retake {
                     lane = self.optional_spell_lane_permit().await;
@@ -273,9 +287,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             })
             .await
-            .map_err(|_| {
+        {
+            Ok(inventory) => inventory,
+            Err(crate::durability::item_use::ItemUseError::Unavailable(error))
+                if error.is_holder_unavailable() =>
+            {
+                super::command_write::record_prewrite_read_error(&error);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            Err(_) => {
                 super::command_write::record_read_failed();
-            })?;
+                return Err(());
+            }
+        };
         let permit = lane.ok_or(())?;
         if let Some(definition) = definition {
             let states = self.states.spell_states.lock().await;
@@ -375,6 +399,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             id,
         );
         let Some(plan) = plan else {
+            if novelty_items::is_special_firework(&item.definition.production_key) {
+                self.states
+                    .chat
+                    .push_quest_feedback(command.game_session_id, novelty_items::IN_A_CONTAINER);
+            }
             return Ok(Some(outcome(UseDisposition::NotPossible)));
         };
         let effects: NoveltyEffects = serde_json::from_value(plan.effects).map_err(|_| ())?;
@@ -400,7 +429,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(wanted) = intent.use_with else {
                     return Ok(Some(outcome(UseDisposition::NoTarget)));
                 };
-                let visible = runtime.visible_entities();
+                let visible = runtime.visible_players_and_npcs();
                 let Some(target) = visible.players.iter().find(|entry| {
                     entry.actor.placement_identity() == wanted.identity
                         && entry.generation == wanted.generation
@@ -446,21 +475,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(disposition)));
             }
         }
-        let receipt = self
-            .root
-            .consume_transform_detailed(
-                &permit,
-                self.character,
-                self.holder,
-                fence,
-                request.clone(),
-                native,
-                &content,
-                false,
-            )
+        #[cfg(test)]
+        if let Ok(Some(barrier)) = BEFORE_NOVELTY_WRITE.try_with(std::cell::Cell::take) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        // The reads above return the holder in the background, so another owner can have it
+        // now. A refused checkout has issued nothing: wait for the turn, do not end the session.
+        let receipt = match super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("event_item_use", || {
+                self.root.consume_transform_detailed(
+                    &permit,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request.clone(),
+                    native,
+                    &content,
+                    false,
+                )
+            })
             .await
-            .map_err(|_| ())?
-            .ok_or(())?;
+        {
+            Ok(receipt) => receipt.ok_or(())?,
+            // The connection owner waits for the turn itself and then runs the whole USE again.
+            Err(error) if error.is_holder_unavailable() => {
+                self.states
+                    .spell_states
+                    .lock()
+                    .await
+                    .release_novelty_effect(actor, &request);
+                super::command_write::record_prewrite_read_error(&error);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            Err(_) => return Err(()),
+        };
         self.finish_novelty_item(actor, &request, receipt)
             .await
             .map(Some)
@@ -472,6 +521,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         request: &ConsumeTransformRequest,
         receipt: ConsumeTransformResult,
     ) -> Result<UseOutcome, ()> {
+        if receipt.disposition != UseDisposition::Committed
+            && let Some(text) = receipt
+                .effects
+                .get("refusal")
+                .and_then(serde_json::Value::as_str)
+        {
+            self.states
+                .chat
+                .push_quest_feedback(request.command.game_session_id(), text);
+        }
         let (runtime, mut states) =
             super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
         let clue = states.pending_item_effects.iter().find_map(|memo| {
@@ -483,12 +542,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states.settle_novelty_effect(&runtime, actor, request, &receipt)?
         {
             states.publish_novelty_visuals(&runtime, actor, position, &effects);
+            self.light_firework(&effects);
             self.states.chat.publish_item_speech(
                 &runtime,
                 actor,
                 request.command.game_session_id(),
                 &effects,
             );
+            if let Some(notice) = effects
+                .personal
+                .as_ref()
+                .and_then(|personal| personal.notice.as_deref())
+            {
+                self.states
+                    .chat
+                    .push_quest_feedback(request.command.game_session_id(), notice);
+            }
             if let Some(clue) = clue {
                 self.states
                     .chat

@@ -789,6 +789,17 @@ fn required_kills(
     }
 }
 
+/// Global Weekly Tasks: Master draws from its own creature table, not from Prey stars.
+pub(in crate::quest) fn master_creatures() -> &'static BTreeSet<&'static str> {
+    static MASTER_CREATURES: OnceLock<BTreeSet<&str>> = OnceLock::new();
+    MASTER_CREATURES.get_or_init(|| {
+        include_str!("../../../../../content/quests/weekly-master-creatures.txt")
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .collect()
+    })
+}
+
 fn fill_weekly(
     board: &mut WeeklyBoard,
     expansion: bool,
@@ -798,16 +809,7 @@ fn fill_weekly(
 ) -> Result<(), TaskBoardRefusal> {
     let kill_slots = if expansion { 8 } else { 5 };
     let delivery_slots = if expansion { 9 } else { 6 };
-    // Global Weekly Tasks: Master draws from its own creature table, not from Prey stars.
-    static MASTER_CREATURES: OnceLock<BTreeSet<&str>> = OnceLock::new();
-    let master = (board.difficulty == 3).then(|| {
-        MASTER_CREATURES.get_or_init(|| {
-            include_str!("../../../../../content/quests/weekly-master-creatures.txt")
-                .lines()
-                .filter(|line| !line.starts_with('#'))
-                .collect()
-        })
-    });
+    let master = (board.difficulty == 3).then(master_creatures);
     let mut candidates: Vec<_> = creatures
         .iter()
         .filter(|creature| {
@@ -979,6 +981,49 @@ fn set_list(
     }
     *target = race.map(str::to_owned);
     Ok(())
+}
+
+/// The kills that a board still counts, see [`credit_kill`]. It may name a kill that changes
+/// nothing, but never leaves out one that does.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WantedKills {
+    any: bool,
+    races: BTreeSet<String>,
+}
+
+impl WantedKills {
+    #[must_use]
+    pub fn contains(&self, race: &str) -> bool {
+        self.any || self.races.contains(race)
+    }
+}
+
+impl TaskBoardData {
+    /// `period` is the running week, see [`settle_period`].
+    #[must_use]
+    pub fn wanted_kills(&self, period: Option<i64>) -> WantedKills {
+        let mut wanted = WantedKills::default();
+        if let Some(board) = self.weekly.as_ref().filter(|board| !board.finished) {
+            // Any kill in a later week pays this board.
+            wanted.any = period != Some(board.period) || board.any_kills < board.any_required;
+            let open = board
+                .kills
+                .iter()
+                .filter(|task| task.current < task.required);
+            wanted.races.extend(open.map(|task| task.race.clone()));
+        }
+        if self.bounty.state == BountyStatus::Active {
+            match &self.bounty.active {
+                Some(task) if task.current < task.required => {
+                    wanted.races.insert(task.race.clone());
+                }
+                Some(_) => {}
+                // The credit refuses such a board.
+                None => wanted.any = true,
+            }
+        }
+        wanted
+    }
 }
 
 fn credit_kill(

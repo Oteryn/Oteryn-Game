@@ -213,3 +213,59 @@ fn vitals_credit_refuses_foreign_sessions_and_ended_generations() {
         Some((0, 1))
     );
 }
+
+#[test]
+fn one_player_a_second_makes_the_splash_expiry_pass_of_the_channel() {
+    let mut states = ChannelSpellStates::default();
+    assert!(states.claim_splash_expiry_pass(0));
+    // Every other player of the same second leaves it.
+    assert!(!states.claim_splash_expiry_pass(0));
+    assert!(!states.claim_splash_expiry_pass(999_999));
+    assert!(states.claim_splash_expiry_pass(1_000_000));
+    assert!(!states.claim_splash_expiry_pass(1_000_001));
+}
+
+#[test]
+fn a_found_actor_place_is_the_one_a_full_scan_finds_after_every_change() {
+    let (mut runtime, first, first_session) = runtime_with_capacity(1, 6);
+    let mut players = vec![(first, first_session)];
+    for tag in 2..=5 {
+        let session = GameSessionId::decode(&uuid_v7(tag)).expect("session");
+        let reservation = runtime.reserve_fresh_session(session).expect("reserve");
+        let actor = runtime.commit_fresh_session(reservation).expect("commit");
+        players.push((actor, session));
+    }
+    let agrees = |states: &ChannelSpellStates| {
+        // Twice: the second lookup starts from the place the first one kept.
+        for _ in 0..2 {
+            for (actor, session) in &players {
+                let scanned = states
+                    .actors
+                    .iter()
+                    .position(|(held, of, _)| held == actor && of == session);
+                assert_eq!(
+                    states.entry_of(*actor).map(|entry| entry.0),
+                    scanned.map(|_| *actor)
+                );
+                assert_eq!(states.index(*actor, *session), scanned);
+            }
+        }
+        assert_eq!(states.index(players[0].0, players[1].1), None);
+    };
+    let mut states = ChannelSpellStates::default();
+    agrees(&states);
+    for (actor, session) in &players {
+        states
+            .initialize(&runtime, *actor, *session, FACTS, (0, 0), now(0))
+            .expect("initialized");
+        agrees(&states);
+    }
+    let moved = states.actors.swap_remove(1);
+    agrees(&states);
+    states.actors.insert(0, moved);
+    agrees(&states);
+    states.actors.remove(2);
+    agrees(&states);
+    states.actors.clear();
+    agrees(&states);
+}

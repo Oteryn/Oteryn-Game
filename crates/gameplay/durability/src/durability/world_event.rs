@@ -254,7 +254,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -288,7 +288,7 @@ impl DurabilityRoot {
         oteryn_gameplay_world_change::daily::DailyWorldChanges,
         oteryn_gameplay_world_change::rules::SeasonalRewards,
     ), DurabilityError> {
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             lock_admission_relations(&mut tx).await?;
             let (month, day): (i16,i16) = sqlx::query_as("SELECT c.month,c.day FROM game_world_change_calendar c JOIN game_world_reset_active a USING(world_id,reset_epoch) WHERE c.world_id=encode($1,'hex')::uuid AND c.reset_epoch=$2::text::numeric")
@@ -323,7 +323,7 @@ changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
         if epoch == 0 {
             return Ok(false);
         }
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             lock_admission_relations(&mut tx).await?;
             let current: bool = sqlx::query_scalar("SELECT game_world_reset_map_epoch_current(encode($1,'hex')::uuid,$2::text::numeric)")
@@ -351,7 +351,8 @@ changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
             return Err(DurabilityError::InvalidStoredState);
         }
         let key = key.to_owned();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -370,7 +371,7 @@ changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
         world: WorldId,
         expected_epoch: u64,
     ) -> Result<Option<(u8, u8)>, DurabilityError> {
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let day = match active_server_save_day(&mut tx, world).await? {
                 Some((epoch, _, day)) if epoch == expected_epoch => Some(day),
@@ -389,7 +390,7 @@ changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
         epoch: u64,
     ) -> Result<(u8, u8), DurabilityError> {
         let catalogue = prepare_catalogue()?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             lock_admission_relations(&mut tx).await?;
             let current: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric)")
@@ -412,27 +413,25 @@ changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
         world: WorldId,
         expected_epoch: u64,
     ) -> Result<Vec<String>, DurabilityError> {
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+        self.run_unfenced_look(move |tx| Box::pin(async move {
             let row = sqlx::query("SELECT a.reset_epoch::text,e.seasonal_calendar_revision,e.seasonal_event_keys FROM game_world_reset_active a LEFT JOIN game_world_event_epochs e USING(world_id,reset_epoch) WHERE a.world_id=encode($1,'hex')::uuid")
-                .bind(world.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
+                .bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
             let mut events = if let Some(row) = row {
                 let epoch: u64 = row.try_get::<String, _>(0)?.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
                 if epoch != expected_epoch { return Err(DurabilityError::InvalidStoredState); }
                 if epoch == 0 { Vec::new() } else {
                     let revision: i16 = row.try_get(1)?;
                     let events: Vec<String> = row.try_get(2)?;
-                    if revision == 1 && events != seasonal_for_epoch(&mut tx, world, epoch).await?
+                    if revision == 1 && events != seasonal_for_epoch(tx, world, epoch).await?
                         || revision == 0 && !events.is_empty()
                         || !matches!(revision, 0 | 1) { return Err(DurabilityError::InvalidStoredState); }
                     events
                 }
             } else if expected_epoch == 0 { Vec::new() } else { return Err(DurabilityError::InvalidStoredState); };
             if !events.iter().any(|key| key == vintage::EVENT)
-                && vintage::extends_season(&mut tx, world, expected_epoch).await? {
+                && vintage::extends_season(tx, world, expected_epoch).await? {
                 events.push(vintage::EVENT.into());
             }
-            commit_semantic_read(tx, deadline).await?;
             Ok(events)
         })).await
     }
@@ -443,15 +442,13 @@ changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
         &self,
         world: WorldId,
     ) -> Result<Option<u64>, DurabilityError> {
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+        self.run_unfenced_look(move |tx| Box::pin(async move {
             let row: Option<(String, bool)> = sqlx::query_as("SELECT a.reset_epoch::text,a.reset_epoch=0 OR EXISTS(SELECT 1 FROM game_world_event_epochs e WHERE (e.world_id,e.reset_epoch)=(a.world_id,a.reset_epoch)) FROM game_world_reset_active a WHERE a.world_id=encode($1,'hex')::uuid")
-                .bind(world.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
+                .bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
             let epoch = row.map(|(epoch, event_bound)| {
                 if !event_bound { return Err(DurabilityError::InvalidStoredState); }
                 epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)
             }).transpose()?;
-            commit_semantic_read(tx, deadline).await?;
             Ok(epoch)
         })).await
     }
@@ -474,7 +471,7 @@ changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -775,7 +772,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

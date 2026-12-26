@@ -38,13 +38,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (Some(MapUseTarget::Item(_)), Some(ItemKey::Instance(id))) if source != id => Some(id),
             _ => return Ok(None),
         };
+        if target.is_none()
+            && crate::gameplay_transport::use_admission::rules_out(
+                command,
+                Some(ItemKey::Instance(source)),
+                |definition| {
+                    definition.production_key
+                        == format!("oteryn:item.tibia.i{}", DEMONS_LULLABY.item)
+                },
+            )
+        {
+            return Ok(None);
+        }
         let permit = self.spell_lane_permit().await.map_err(|_| ())?;
         let _revision = self.revision_sequencer.acquire(fence.character_id).await;
         let inventory = self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
-            .map_err(|_| ())?;
+            // Nothing is written yet: a busy holder repeats the command, any other failed
+            // read is an ordinary refusal.
+            .map_err(|error| {
+                if let crate::durability::item_use::ItemUseError::Unavailable(error) = error {
+                    crate::gameplay_transport::command_write::record_prewrite_read_error(&error);
+                }
+            })?;
         let key = format!("oteryn:item.tibia.i{}", DEMONS_LULLABY.item);
         let is_infant = |id| {
             inventory

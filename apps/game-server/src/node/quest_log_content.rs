@@ -41,6 +41,8 @@ fn load_counted(
     if !oteryn_gameplay_dispatch::gameplay_transport::validate_quest_reward_offers() {
         return Err(BootError::ContentActivation("quest NPC offer catalogue").into());
     }
+    oteryn_gameplay_dispatch::gameplay_transport::load_step_content()
+        .map_err(|error| Refusal::content("step content", error))?;
     let lowered = load(content_revision)
         .map_err(|error| Refusal::content("quest state catalogue", format_args!("{error:?}")))?;
     let loaded = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)

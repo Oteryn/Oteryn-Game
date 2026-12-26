@@ -35,7 +35,7 @@ fn finish(
     let players = current_players(channel);
     finish_with_players(channel, batch, &players)
 }
-fn finish_with_players(
+pub(super) fn finish_with_players(
     channel: &mut Channel,
     batch: ReservedNativeThinkBatch,
     players: &[TargetCandidate],

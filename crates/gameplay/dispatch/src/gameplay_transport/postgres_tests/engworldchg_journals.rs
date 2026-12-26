@@ -1163,9 +1163,20 @@ async fn exercise_outfit_claims(
         "buying scent spent fifty Favour and left the conversation's two turn-ins"
     );
 
+    // The wire conversation above accepted "kollos" and never reported it.
+    let kollos_active = shared_world_progress::ACTIVE_TRACKS[4];
+    assert_eq!(value(h, kollos_active).await?, 1);
+    let mut mission_open = true;
+    let mut seeded = 0;
     for stage in 0..3 {
         let key = format!("oteryn:quest-callback/hive-insectoid-claim-{stage}");
         let required = hive_access::costume_claim_requirement(&key).ok_or("claim threshold")?;
+        // Most turn-ins are saved progress; the last two of each claim are played.
+        let rows = (required - 2 * points - war_exp) / points;
+        assert!(rows > 0, "{key} has turn-ins to save");
+        seed_war_turn_ins(h, report.key, seeded, rows, points).await?;
+        seeded += rows;
+        war_exp += rows * points;
         while war_exp < required {
             if war_exp + points == required {
                 move_actor(owner, actor, room).await?;
@@ -1192,11 +1203,14 @@ async fn exercise_outfit_claims(
                 NpcIntentDisposition::Ok
             );
             serial += 1;
-            assert_eq!(
-                talk(owner, admitted, orockle, serial, "kollos").await?,
-                NpcIntentDisposition::Ok
-            );
-            serial += 1;
+            if !std::mem::take(&mut mission_open) {
+                assert_eq!(value(h, kollos_active).await?, 0);
+                assert_eq!(
+                    talk(owner, admitted, orockle, serial, "kollos").await?,
+                    NpcIntentDisposition::Ok
+                );
+                serial += 1;
+            }
             for _ in 0..report.required {
                 death(owner, admitted, "oteryn:creature.kollos", serial).await?;
                 serial += 1;
@@ -1242,7 +1256,7 @@ async fn exercise_outfit_claims(
         UseDisposition::Rejected
     );
     let completed: bool =
-        sqlx::query_scalar("SELECT completed FROM game_character_quest_states WHERE quest_key=$1")
+        sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE quest_key=$1")
             .bind(hive_access::INSECTOID_QUEST)
             .fetch_one(&h.pool)
             .await?;
@@ -1253,4 +1267,66 @@ async fn exercise_outfit_claims(
         leftover + war_exp - war_exp_start
     );
     Ok(admitted.continuity.next_command_id)
+}
+
+/// Save `rows` further copies of one committed Orockle turn-in, with their Favour.
+async fn seed_war_turn_ins(
+    h: &Harness,
+    transition: &str,
+    seeded: i64,
+    rows: i64,
+    points: i64,
+) -> TestResult {
+    use oteryn_gameplay_quests::quest::{hive_access, shared_world_progress};
+
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    // The saved turn-ins extend the Character's revision chain, which must stay without a gap.
+    let inserted = sqlx::query(
+        "WITH turn_in AS (
+             SELECT * FROM game_character_quest_receipts
+              WHERE quest_key=$1 AND transition_key=$2 AND cause_kind='command'
+                AND cause_ordinal<1000000
+              LIMIT 1
+         ), root AS (
+             UPDATE game_character_roots c SET character_revision=c.character_revision+$4::bigint
+               FROM turn_in WHERE c.character_id=turn_in.character_id
+             RETURNING c.character_id, c.character_revision-$4::bigint AS revision
+         ), state AS (
+             UPDATE game_character_progression_state p
+                SET character_revision=p.character_revision+$4::bigint
+               FROM root WHERE p.character_id=root.character_id
+             RETURNING p.*
+         )
+         INSERT INTO game_character_quest_receipts
+         SELECT (jsonb_populate_record(NULL::game_character_quest_receipts,
+             to_jsonb(r) || jsonb_build_object(
+                 'cause_ordinal', 1000000 + $3::bigint + n,
+                 'original_character_revision', root.revision + n - 1,
+                 'committed_character_revision', root.revision + n,
+                 'level_before', s.level, 'level_after', s.level,
+                 'experience_before', s.total_experience,
+                 'experience_after', s.total_experience,
+                 'created_xact_id', pg_current_xact_id()::text))).*
+           FROM turn_in r JOIN root USING (character_id) JOIN state s USING (character_id),
+                generate_series(1, $4::bigint) n",
+    )
+    .bind(shared_world_progress::HIVE_QUEST)
+    .bind(transition)
+    .bind(seeded)
+    .bind(rows)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(inserted.rows_affected(), u64::try_from(rows)?);
+    let favour =
+        sqlx::query("UPDATE game_character_quest_tracks SET value=value+$2 WHERE track_key=$1")
+            .bind(hive_access::FAVOUR)
+            .bind(rows * points)
+            .execute(&mut *tx)
+            .await?;
+    assert_eq!(favour.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
 }

@@ -703,6 +703,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                         *domain_character.as_bytes(),
                         *world.as_bytes(),
                         PreyStoreProduct::PermanentSlot,
+                        false,
                     )
                     .await
                     .map_err(debug)?
@@ -712,7 +713,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 "SELECT (SELECT count(*) FROM game_account_prey_unlocks WHERE world_id=$1::uuid AND target=3),
                         (SELECT count(*) FROM game_account_prey_unlocks WHERE world_id=$2::uuid),
                         (SELECT count(*) FROM game_prey_expansion_purchases WHERE world_id=$2::uuid),
-                        (SELECT count(*) FROM store_delivery_receipts WHERE entitlement_key='permanent-prey-slot'),
+                        (SELECT count(*) FROM game_store_service_decisions WHERE outcome='COMMITTED' AND offer_key='store:permanent-prey-slot'),
                         (SELECT count(*) FROM game_store_purchase_retries WHERE world_id=$2::uuid)",
             )
             .bind(uuid(from.as_bytes()))
@@ -732,8 +733,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             assert_eq!(replayed, accepted, "Charm expansion from the destination");
             let stored: (i64, i64, Option<String>, Option<String>) = sqlx::query_as(
                 "SELECT (SELECT count(*) FROM game_character_charm_expansions),
-                        (SELECT count(*) FROM store_delivery_receipts WHERE entitlement_key='charm-expansion'),
-                        (SELECT max(world_id::text) FROM store_delivery_receipts WHERE entitlement_key='charm-expansion'),
+                        (SELECT count(*) FROM game_store_service_decisions WHERE outcome='COMMITTED' AND offer_key='store:charm-expansion'),
+                        (SELECT max(world_id::text) FROM game_store_service_decisions WHERE outcome='COMMITTED' AND offer_key='store:charm-expansion'),
                         (SELECT max(world_id::text) FROM game_charm_expansion_purchases)",
             )
             .fetch_one(&h.pool)
@@ -803,7 +804,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 "SELECT (SELECT world_id::text FROM game_prey_expansion_purchases WHERE slot_account_id IS NOT NULL),
                         (SELECT count(*) FROM game_account_prey_unlocks WHERE world_id=$1::uuid AND target=3),
                         (SELECT count(*) FROM game_account_prey_unlocks WHERE world_id=$2::uuid),
-                        (SELECT count(*) FROM store_delivery_receipts WHERE entitlement_key='permanent-prey-slot')",
+                        (SELECT count(*) FROM game_store_service_decisions WHERE outcome='COMMITTED' AND offer_key='store:permanent-prey-slot')",
             )
             .bind(uuid(from.as_bytes()))
             .bind(uuid(world.as_bytes()))

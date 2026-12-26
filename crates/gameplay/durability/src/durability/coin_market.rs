@@ -86,7 +86,7 @@ impl CoinOwner {
         let node = self.node.clone();
         let fence = self.fence;
         let world = self.world;
-        self.root.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move{
+        self.root.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
    let identity=if let Some(fence)=fence {
     let account=assert_session_fence(&mut tx,&fence,&node).await?.map_err(|_|invalid())?;
@@ -119,7 +119,7 @@ impl CoinOwner {
                    FROM game_coin_operations
                   WHERE world_id=$1::uuid AND next_attempt<=clock_timestamp()
                     AND (phase=0 OR (phase=2 AND kind='reserve' AND held_gold>0))
-                  ORDER BY next_attempt,created_at,operation_id LIMIT 1",
+                  ORDER BY next_attempt,created_at,game_coin_operations.operation_id LIMIT 1",
                 )
                 .bind(&id.world)
                 .fetch_optional(&mut *tx)
@@ -398,7 +398,7 @@ async fn view_page(tx: &mut PgConnection, id: Identity, own: bool, page: i64) ->
     let rows=rows.iter().take(100).map(|r|Ok(json!({"offer":r.try_get::<String,_>("offer_id")?,"name":r.try_get::<String,_>("name")?,"side":if r.try_get::<i16,_>("side")?==1{"buy"}else{"sell"},"amount":r.try_get::<i64,_>("amount")?,"remaining":r.try_get::<i64,_>("remaining")?,"price":r.try_get::<i64,_>("price")?,"state":r.try_get::<i16,_>("state")?,"expires":r.try_get::<i64,_>("expires")?}))).collect::<Result<Vec<_>>>()?;
     let mut recent = Vec::new();
     if own {
-        for r in sqlx::query("SELECT operation_id::text,kind,amount,phase,last_error FROM game_coin_operations WHERE account_id=$1::uuid AND world_id=$2::uuid ORDER BY created_at DESC,operation_id DESC LIMIT 100").bind(id.account()?).bind(&id.world).fetch_all(&mut *tx).await?{recent.push(json!({"operation":r.try_get::<String,_>("operation_id")?,"kind":r.try_get::<String,_>("kind")?,"amount":r.try_get::<i64,_>("amount")?,"pending":r.try_get::<i16,_>("phase")?!=1,"error":r.try_get::<String,_>("last_error")?}));}
+        for r in sqlx::query("SELECT operation_id::text,kind,amount,phase,last_error FROM game_coin_operations WHERE account_id=$1::uuid AND world_id=$2::uuid ORDER BY created_at DESC,game_coin_operations.operation_id DESC LIMIT 100").bind(id.account()?).bind(&id.world).fetch_all(&mut *tx).await?{recent.push(json!({"operation":r.try_get::<String,_>("operation_id")?,"kind":r.try_get::<String,_>("kind")?,"amount":r.try_get::<i64,_>("amount")?,"pending":r.try_get::<i16,_>("phase")?!=1,"error":r.try_get::<String,_>("last_error")?}));}
     }
     Ok(json!({"result":"ok","offers":rows,"next_offer_cursor":next,"recent_operations":recent}))
 }

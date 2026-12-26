@@ -1,5 +1,6 @@
 use super::catalogue::StoreService;
 use super::*;
+use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::store::{StoreDurabilityError, StoreServiceDelivery};
 use crate::native_admission_source::store::OperationKind;
 
@@ -11,7 +12,7 @@ pub(super) async fn visible_xp_tier(
     if !catalogue.has_xp_boost() {
         return None;
     }
-    let fence = gameplay_fence(owner, admitted).await?;
+    let fence = look_fence(owner, admitted).await.ok()?;
     owner
         .root
         .read_store_xp_tier(owner.character, owner.holder, fence)
@@ -44,17 +45,24 @@ pub(super) async fn release(
         .root
         .release_refused_store_service(owner.character, request)
         .await
+        .inspect_err(purchase_recovery::flag)
 }
 
+/// Finish a service that was bought under an older quote. The inner `None` is a request
+/// without such a service, which takes the ordinary path. The outer `None` is an error:
+/// the request may be paid, so it stays open and gets no other answer.
 pub(super) async fn resume_old_quote(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     request: &wire::StorePurchaseRequest,
     command_id: u64,
-) -> Option<wire::StorePurchaseResult> {
+) -> Option<Option<wire::StorePurchaseResult>> {
     if request.currency != "TIBIA_COIN" || request.price == 0 {
-        return None;
+        return Some(None);
     }
+    let Some(platform) = owner.store.as_ref() else {
+        return Some(None);
+    };
     let fence = gameplay_fence(owner, admitted).await?;
     let account = admitted.controller?.account_id;
     let binding = rules::PurchaseStoreOffer {
@@ -73,29 +81,53 @@ pub(super) async fn resume_old_quote(
         character_id: *fence.character_id.as_bytes(),
         binding: binding.binding_digest().to_vec(),
     };
-    let service = owner
+    let service = match owner
         .root
         .read_retained_store_service(owner.character, owner.holder, fence, journal.clone())
         .await
-        .ok()??;
-    let platform = owner.store.as_ref()?;
+    {
+        Ok(Some(service)) => service,
+        // Services need a Channel. Other goods also finish in an Instance.
+        Ok(None) | Err(StoreDurabilityError::AuthorityRejected) => return Some(None),
+        Err(error) => {
+            purchase_recovery::flag(&error);
+            return None;
+        }
+    };
+    purchase_recovery::journal(&journal, false);
+    let world = *admitted.world_id.as_bytes();
+    let currency = platform_currency(binding.currency).ok()?;
+    let unit_kind = platform_unit(service, &binding)?.0;
     let bytes = match reserve(owner, fence, journal.clone(), service)
         .await
+        .inspect_err(purchase_recovery::flag)
         .ok()??
     {
         PurchaseRequestState::Answered(bytes) => bytes,
         PurchaseRequestState::Sent => {
-            let currency = platform_currency(binding.currency).ok()?;
-            let answer =
-                request_platform_purchase(platform,&binding,&journal,*admitted.world_id.as_bytes(),currency,platform_unit(service,&binding)?.0).await?;
-            retain_platform_answer(owner,&binding,&journal,&answer,Some(fence)).await.ok()?
+            let answer = request_platform_purchase(
+                owner, platform, &binding, &journal, world, currency, unit_kind,
+            )
+            .await?;
+            retain_platform_answer(owner, &binding, &journal, &answer, Some(fence))
+                .await
+                .ok()?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&bytes).ok()?;
     let code = answer.code()?;
     if code != wire::StorePurchaseCode::Accepted {
         release(owner, journal).await.ok()?;
-        return Some(refusal(code));
+        return Some(Some(refusal(code)));
+    }
+    // A stored acceptance is a debit, also when this attempt did not send it.
+    purchase_recovery::platform(&binding, &journal, world, currency, unit_kind);
+    purchase_recovery::platform_sent();
+    if unit_kind == service_session::UNIT_KIND {
+        let ids = service_session::ids(&answer)?;
+        return service_session::settle(owner, admitted, platform, &binding, ids)
+            .await
+            .map(Some);
     }
     let ids = prey_retry::delivery_ids(&answer)?;
     deliver(
@@ -108,11 +140,11 @@ pub(super) async fn resume_old_quote(
         (ids, command_id),
     )
     .await?;
-    Some(wire::StorePurchaseResult {
+    Some(Some(wire::StorePurchaseResult {
         code,
         order_id: Some(ids.0),
         operation_id: Some(ids.1),
-    })
+    }))
 }
 
 /// The unit Platform issues for a service offer: Premium Time keeps its own unit, an
@@ -131,6 +163,7 @@ pub(super) fn platform_unit(
     let kind = match unit["unit_kind"].as_str()? {
         "ITEM" => "ITEM",
         "COSMETIC" => "COSMETIC",
+        "SERVICE" => "SERVICE",
         _ => return None,
     };
     Some((kind, unit["product_id"].as_str()?, unit["grant_key"].as_str()?))
@@ -194,6 +227,13 @@ pub(super) async fn deliver(
                 catalogue,
             )
             .await
+            .inspect_err(|error| {
+                if let CharacterProgressionError::Unavailable(error)
+                | CharacterProgressionError::TaskBoardReadFailed(error) = error
+                {
+                    purchase_recovery::flag_durable(error);
+                }
+            })
             .ok()?;
         if result.refusal.is_some() {
             return None;
@@ -204,6 +244,7 @@ pub(super) async fn deliver(
         .root
         .apply_store_service(owner.character, owner.holder, fence, delivery)
         .await
+        .inspect_err(purchase_recovery::flag)
         .ok()?;
     publish(owner, platform, operation_id, &intent, &receipt).await
 }

@@ -40,7 +40,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| super::CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
@@ -75,13 +76,11 @@ impl DurabilityRoot {
         character: CharacterId,
         limit: i64,
     ) -> StoredResult<Vec<OwedCollect>> {
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.run_unfenced_look(move |tx| {
                 Box::pin(async move {
-                    let mut tx = super::super::db::begin_observation_transaction(holder, deadline).await?;
                     let rows = sqlx::query("SELECT game_session_id::text,command_id::text,transition_key FROM game_quest_collect_outcome WHERE character_id=encode($1,'hex')::uuid AND state=1 ORDER BY decided_at LIMIT $2")
                         .bind(character.as_bytes().as_slice()).bind(limit)
-                        .fetch_all(&mut *tx).await?;
+                        .fetch_all(&mut **tx).await?;
                     let mut owed = Vec::with_capacity(rows.len());
                     for row in rows {
                         let session: String = row.try_get("game_session_id")?;
@@ -94,7 +93,6 @@ impl DurabilityRoot {
                             transition_key: row.try_get("transition_key")?,
                         });
                     }
-                    super::super::db::commit_semantic_read(tx, deadline).await?;
                     Ok(owed)
                 })
             }).await
@@ -107,7 +105,8 @@ impl DurabilityRoot {
         character: CharacterId,
         origin: CommandRef,
     ) -> StoredResult<Vec<OwedCollect>> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::super::db::begin_observation_transaction(holder, deadline).await?;
@@ -258,7 +257,8 @@ impl DurabilityRoot {
             .map_err(|_| super::CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let transition_key = transition_key.to_owned();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::begin_semantic_transaction(holder, deadline).await?;

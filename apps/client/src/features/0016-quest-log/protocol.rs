@@ -56,6 +56,7 @@ impl Outbox {
 
     pub(in crate::play) fn quest_result(&self, result: &oteryn_session::GatedCommandResult) {
         let mailbox = &mut *crate::play::mailbox::lock(&self.0);
+        mailbox.quest.request_busy = false;
         let automatic = std::mem::take(&mut mailbox.quest_automatic_pending);
         if std::mem::take(&mut mailbox.quest_pending) {
             let acknowledged_at = std::time::Instant::now();

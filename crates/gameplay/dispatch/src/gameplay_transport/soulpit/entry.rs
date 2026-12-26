@@ -163,11 +163,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(UseDisposition::TooFar)));
             }
         }
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .map_err(|_| ())?;
+        let inventory = self.use_inventory(fence).await.map_err(|_| ())?;
         let source = match intent.target {
             UseTarget::Item(_) => match source {
                 Some(ItemKey::Instance(id)) => Some(id),

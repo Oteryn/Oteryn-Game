@@ -1,8 +1,7 @@
 //! Crystal 201189f player_wheel.cpp:1634-1643: the seven live Atelier balances.
 //! Display counts are by item type, as in player.cpp:5190-5210; they are not a
 //! payment reservation and never enter the Atelier state or mutation receipt.
-use crate::durability::db::commit_semantic_read;
-use super::super::db::{begin_semantic_transaction};
+use crate::durability::character_progression::observe_gameplay_fence;
 use super::*;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -67,20 +66,16 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {
+                    if let Err(error) = observe_gameplay_fence(tx, &fence, &node).await? {
                         return Ok(Err(error));
                     }
                     let vocation: Option<String> = sqlx::query_scalar(
                         "SELECT vocation FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid",
                     )
                     .bind(fence.character_id.as_bytes().as_slice())
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(&mut **tx)
                     .await?;
                     let Some(vocation) = vocation else {
                         return Ok(Err(CharacterProgressionError::MissingProgressionState));
@@ -178,7 +173,7 @@ impl DurabilityRoot {
                     .bind(keys[0])
                     .bind(keys[1])
                     .bind(keys[2])
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut **tx)
                     .await?;
                     if !row.try_get::<bool, _>("valid")?
                         || !row.try_get::<bool, _>("pouch_valid")?
@@ -203,7 +198,6 @@ impl DurabilityRoot {
                             numeric_u64(&row, "stash_supreme")?,
                         ],
                     )?;
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(balances))
                 })
             })

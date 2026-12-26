@@ -2338,6 +2338,9 @@ def _outputs(
     forge_item_profiles.apply_corrections(root, items, starter_items)
     imbuement_item_profiles.apply_crystal_audit(root, items, starter_items)
     native_manifest = json.loads(generated[NATIVE_MANIFEST])
+    weapon_equip_requirements.apply_off_hand_group(starter_items["records"])
+    # The login kit lives in its own fragment: give it the client values too.
+    item_detail_source_facts.apply_global_item_values(starter_items, capture)
     starting_loadout_profiles.write_fragment(
         generated, native_manifest, starter_items["records"]
     )
@@ -2383,9 +2386,18 @@ def _outputs(
     import guild_bank_receipt_profiles
 
     guild_bank_receipt_profiles.apply(generated, item_path, spell_import.canonical_bytes)
+    import storm_arrow_profiles
+
+    storm_arrow_profiles.apply(
+        generated, item_path, provider_order, spell_import.canonical_bytes
+    )
     weapon_equip_requirements.apply_native(
         root, generated, spell_import.canonical_bytes, weapon_equip_requirements.SLOT_FACTS
     )
+    items = json.loads(generated[item_path])
+    weapon_equip_requirements.apply_off_hand_group(items["records"])
+    item_detail_source_facts.apply_global_item_values(items, capture)
+    generated[item_path] = spell_import.canonical_bytes(items)
     # SRX-1 keeps the historical single-line provider byte-identical. The loader
     # composes only the changed records from a separately pinned small supplement.
     import srx1_profile_updates

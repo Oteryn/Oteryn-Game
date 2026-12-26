@@ -540,6 +540,7 @@ fn plan_daily_boosted(
     // Preserve previously admitted small tables' durable boosted MINT ordinals.
     let stride = validate_tree(&table.entries, 0)?.max(16) as u32;
     for roll in 1..=extra_rolls {
+        end_gut_before(&mut ordinary.entries, roll);
         let extra = plan_roll(death_key, table_ref, &ordinary, roll)?;
         let mut remapped = vec![None; extra.entries.len()];
         // W13: each extra roll is its own donor `generateLootRoll` call, whose unique set starts
@@ -579,6 +580,16 @@ fn plan_daily_boosted(
         return Err(LootPlanError::TooManyPlanItems);
     }
     Ok(plan)
+}
+
+/// Takes the Gut Charm from the entries whose last roll with it was before the extra roll `roll`.
+fn end_gut_before(entries: &mut [LootTableEntry], roll: u8) {
+    for entry in entries {
+        if entry.details.gut_extra_rolls < roll {
+            entry.details.gut_bonus_hundredths = 0;
+        }
+        end_gut_before(&mut entry.details.children, roll);
+    }
 }
 
 fn is_surprise_bag(entry: &LootTableEntry) -> bool {
@@ -648,9 +659,9 @@ fn loot_factor_percent(draw: u64) -> u32 {
 }
 
 /// `success = draw_ppm < probability_ppm * factor / 100`, compared exactly, `draw_ppm` uniform
-/// over `0..1,000,000`: `probability_ppm == 0` never succeeds. The factor also applies at the full
-/// scale, matching Crystal 201189f8 `data/libs/functions/monstertype.lua:89-100`; therefore its
-/// 95% draw can make a nominal 100% entry miss. A Gut bonus raises the factored chance
+/// over `0..1,000,000`: `probability_ppm == 0` never succeeds. A chance of exactly the full scale
+/// is certain and takes no factor (Crystal bd77467 `data/libs/functions/monstertype.lua:91-94`: the
+/// +-5% variation must not fail a guaranteed drop). A Gut bonus raises the factored chance
 /// by `ceil(chance * bonus)` (Crystal and Canary `generateLootRoll`, `adjustedChance +=
 /// math.ceil(adjustedChance * charmChance / 100)`); the donor rounds on its 1/100,000 scale,
 /// Oteryn on the exact ppm-percent product.
@@ -680,7 +691,7 @@ fn factored_success(
 ) -> bool {
     let chance = u64::from(probability_ppm) * u64::from(factor_percent);
     let gut = (chance * u64::from(gut_bonus_hundredths)).div_ceil(10_000);
-    draw_ppm(draw) * 100 < chance + gut
+    probability_ppm == LOOT_PROBABILITY_PPM_SCALE || draw_ppm(draw) * 100 < chance + gut
 }
 
 /// Applies the configured loot-rate percentage before a table reaches the deterministic planner.
@@ -695,6 +706,12 @@ fn apply_entry_loot_rate(entries: &mut [LootTableEntry], rate_percent: u32) {
     for entry in entries {
         if let Some(probability) = entry.probability_ppm {
             let rated = u64::from(probability).saturating_mul(u64::from(rate_percent)) / 100;
+            // A guaranteed entry raised by the rate stays certain under the 95% factor.
+            let rated = if probability == LOOT_PROBABILITY_PPM_SCALE && rate_percent > 100 {
+                2_000_000
+            } else {
+                rated
+            };
             entry.probability_ppm = Some(rated.min(u64::from(LOOT_PROBABILITY_PPM_SCALE)) as u32);
             entry.details.rated_probability_ppm = (rated > u64::from(LOOT_PROBABILITY_PPM_SCALE))
                 .then(|| rated.min(2_000_000) as u32);
@@ -886,7 +903,7 @@ mod tests {
         let succeeds = |death, kind, factor| {
             factored_success(
                 deterministic_draw(death, reference, ordinal, kind),
-                LOOT_PROBABILITY_PPM_SCALE,
+                LOOT_PROBABILITY_PPM_SCALE - 1,
                 factor,
                 0,
             )
@@ -1531,7 +1548,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_chance_never_drops_and_nominal_max_chance_still_uses_donor_factor() {
+    fn zero_chance_never_drops_and_a_certain_chance_takes_no_factor() {
         let table_ref = table_ref("oteryn:loot.chance.table");
         let table = LootTableDefinition {
             algorithm: LootSelectionAlgorithm::IndependentBernoulliPpm,
@@ -1560,10 +1577,10 @@ mod tests {
                     .all(|entry| entry.purpose_key != "oteryn:item.chance.never")
             );
         }
-        // Crystal 201189f8 `data/libs/functions/monstertype.lua:89-100` applies the 95..105%
-        // factor before comparing every entry, including MAX_LOOTCHANCE.
-        assert!(!factored_success(999_999, 1_000_000, 95, 0));
-        assert!(factored_success(999_999, 1_000_000, 105, 0));
+        // Crystal bd77467 `data/libs/functions/monstertype.lua:91-94`: MAX_LOOTCHANCE never misses.
+        assert!(factored_success(999_999, 1_000_000, 95, 0));
+        // One ppm below certainty still takes the factor.
+        assert!(!factored_success(999_999, 999_999, 95, 0));
     }
 
     #[test]
@@ -1619,19 +1636,11 @@ mod tests {
     }
 
     #[test]
-    fn configured_loot_rate_above_certainty_survives_the_lowest_loot_factor() {
+    fn a_certain_entry_drops_on_every_draw_at_and_above_the_neutral_rate() {
         let reference = table_ref("oteryn:loot.rate.overflow");
-        let capped = one_entry_table("oteryn:item.rate.overflow", 1, 1, Some(1_000_000));
-        // A nominal 100% entry misses on some 95..99% factor draw.
-        let miss = (0..4096_u32)
-            .map(|actor| LootPlanDeathKey::new([7; 16], [8; 16], 1, actor, 1))
-            .find(|key| {
-                plan_creature_loot(*key, &reference, &capped)
-                    .expect("capped plan")
-                    .entries
-                    .is_empty()
-            })
-            .expect("a low factor draw misses a nominal 100% entry");
+        let certain = one_entry_table("oteryn:item.rate.overflow", 1, 1, Some(1_000_000));
+        let mut slightly_raised = certain.clone();
+        apply_configured_loot_rate(&mut slightly_raised, 101);
         let mut rated = one_entry_table("oteryn:item.rate.overflow", 1, 1, Some(600_000));
         apply_configured_loot_rate(&mut rated, 200);
         assert_eq!(rated.entries[0].probability_ppm, Some(1_000_000));
@@ -1640,13 +1649,13 @@ mod tests {
             Some(1_200_000)
         );
         // Crystal: 60% x 200% x 95% = 114% is certain.
-        assert_eq!(
-            plan_creature_loot(miss, &reference, &rated)
-                .expect("rated plan")
-                .entries
-                .len(),
-            1
-        );
+        for actor in 0..4096_u32 {
+            let key = LootPlanDeathKey::new([7; 16], [8; 16], 1, actor, 1);
+            for table in [&certain, &slightly_raised, &rated] {
+                let plan = plan_creature_loot(key, &reference, table).expect("plan");
+                assert_eq!(plan.entries.len(), 1, "actor {actor}");
+            }
+        }
     }
 
     #[test]
@@ -2164,7 +2173,7 @@ mod w22a_tests {
         assert!(factored_success(338_611, 356_433, 95, 0));
         assert!(!factored_success(338_612, 356_433, 95, 0));
         assert!(!factored_success(0, 0, 105, 0));
-        assert!(!factored_success(999_999, 1_000_000, 95, 0));
+        assert!(factored_success(999_999, 1_000_000, 95, 0));
         // The draw is reduced to ppm first.
         assert!(!factored_success(1_000_000 + 475_000, 500_000, 95, 0));
         assert!(factored_success(1_000_000 + 474_999, 500_000, 95, 0));
@@ -2298,6 +2307,43 @@ mod w22b_tests {
             widened |= boosted > base;
         }
         assert!(widened);
+        Ok(())
+    }
+
+    /// Crystal `ondroploot__base.lua:18-21` rolls with Gut and `ondroploot_boosted.lua:27`
+    /// without; the rolls a doubled loot rate adds to the base roll keep it.
+    #[test]
+    fn a_boosted_roll_has_no_gut_and_a_doubled_base_roll_has() -> Result<(), LootPlanError> {
+        let reference = super::tests::table_ref("oteryn:loot.gut.boosted");
+        let mut plain =
+            super::tests::one_entry_table("oteryn:item.gut.product", 1, 1, Some(500_000));
+        plain.algorithm = LootSelectionAlgorithm::DailyBoosted {
+            extra_rolls: 2,
+            boosted_entries: 1,
+        };
+        for kept in 0..=2_u8 {
+            let mut gut = plain.clone();
+            gut.entries[0].details.gut_bonus_hundredths = 1_200;
+            gut.entries[0].details.gut_extra_rolls = kept;
+            let mut widened = [false; 3];
+            for actor in 0..2_048_u32 {
+                let death = LootPlanDeathKey::new([5; 16], [6; 16], 1, actor, 1);
+                let rolls = |table| -> Result<Vec<u32>, LootPlanError> {
+                    Ok(plan_creature_loot(death, &reference, table)?
+                        .entries
+                        .iter()
+                        .map(|entry| entry.draw_ordinal / 16)
+                        .collect())
+                };
+                let before = rolls(&plain)?;
+                for roll in rolls(&gut)? {
+                    if !before.contains(&roll) {
+                        widened[roll as usize] = true;
+                    }
+                }
+            }
+            assert_eq!(widened, [true, kept >= 1, kept >= 2]);
+        }
         Ok(())
     }
 }

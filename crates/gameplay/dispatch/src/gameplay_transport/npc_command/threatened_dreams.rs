@@ -91,7 +91,7 @@ pub(super) fn prepare(
         command.game_session_id,
         intent,
     )?;
-    if !quest::NPCS.contains(&context.2.as_str()) {
+    if !quest::npcs().contains(&context.2.as_str()) {
         return None;
     }
     let tracks = {
@@ -304,6 +304,16 @@ pub(super) async fn apply(
                 .await;
             response(&intent, reply)
         }
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            error,
+        )) if error.is_holder_unavailable() => super::busy(
+            admission,
+            command,
+            &intent,
+            error,
+            "threatened_dreams_commit",
+            |state| state.threatened_dreams = previous.map(Pending::Topic),
+        ),
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),

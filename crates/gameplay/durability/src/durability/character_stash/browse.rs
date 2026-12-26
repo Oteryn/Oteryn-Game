@@ -43,7 +43,7 @@ impl DurabilityRoot {
         let excluded_keys: Vec<_> = catalogue.excluded_keys.iter().map(|&key| key.to_owned()).collect();
         let search = filter.search.trim().to_lowercase();
         let mut context = native;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, native| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, native| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             let rows = sqlx::query(r#"

@@ -517,6 +517,36 @@ fn amount_key(state: &mut State, key: KeyCode) {
         _ => return,
     };
 }
+/// Whether the amount dialog or a row menu still describes what it was opened on.
+fn steady(old: &StashPanel, new: &StashPanel) -> bool {
+    old.pending == new.pending
+        && old.selected == new.selected
+        && old.open == new.open
+        && old.actions_selected == new.actions_selected
+        && old.container_stow == new.container_stow
+        && old.feedback == new.feedback
+}
+fn same_amount_item(old: &StashPanel, new: &StashPanel, target: AmountTarget) -> bool {
+    match target {
+        AmountTarget::Withdraw(row) => {
+            let shown = |panel: &StashPanel| {
+                let index = *visible_rows(panel).get(row)?;
+                panel.rows.get(index).cloned()
+            };
+            shown(old).is_some_and(|item| shown(new) == Some(item))
+        }
+        AmountTarget::Stow(handle) => {
+            let carried = |panel: &StashPanel| {
+                panel
+                    .carried
+                    .iter()
+                    .find(|item| item.handle == handle)
+                    .copied()
+            };
+            carried(old).is_some_and(|item| carried(new) == Some(item))
+        }
+    }
+}
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -544,7 +574,8 @@ fn project(
             .play
             .as_ref()
             .is_some_and(|play| play.link.market_available());
-    let changed = state.generation != owner.generation() || panel != state.panel;
+    let same_session = state.generation == owner.generation();
+    let changed = !same_session || panel != state.panel;
     let loot_available = panel.is_some()
         && owner
             .play
@@ -557,18 +588,43 @@ fn project(
     if !changed && !state.dirty {
         return;
     }
+    if changed {
+        let previous = state.panel.take();
+        let kept = previous
+            .as_ref()
+            .zip(panel.as_ref())
+            .filter(|(old, new)| same_session && steady(old, new));
+        state.amount = state.amount.take().filter(|amount| {
+            kept.is_some_and(|(old, new)| same_amount_item(old, new, amount.target))
+        });
+        state.row_menu = state.row_menu.filter(|handle| {
+            kept.is_some_and(|(old, new)| {
+                let row = |panel: &StashPanel| {
+                    panel.rows.iter().find(|row| row.handle == *handle).cloned()
+                };
+                row(old).is_some_and(|item| row(new) == Some(item))
+            })
+        });
+        state.carried_menu = state.carried_menu.filter(|(index, _)| {
+            kept.is_some_and(|(old, new)| {
+                old.carried
+                    .get(*index)
+                    .is_some_and(|item| new.carried.get(*index) == Some(item))
+            })
+        });
+        state.filter = None;
+        // The amount dialog shows nothing else, so keep its editor and focus.
+        if state.amount.is_some() && !state.dirty {
+            state.panel = panel;
+            return;
+        }
+        state.confirm = None;
+    }
     if let Some(root) = state.root.take() {
         if focus.get().is_some_and(|entity| fields.contains(entity)) {
             focus.clear();
         }
         commands.entity(root).despawn();
-    }
-    if changed {
-        state.row_menu = None;
-        state.carried_menu = None;
-        state.amount = None;
-        state.filter = None;
-        state.confirm = None;
     }
     state.generation = owner.generation();
     state.revision = state.revision.wrapping_add(1);

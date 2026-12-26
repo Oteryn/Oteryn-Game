@@ -35,22 +35,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     GuildGuestIntent::Exclude { character } => {
                         GuildGuestEdit::Exclude(id(character)?)
                     }
-                    GuildGuestIntent::InviteByName { name } => GuildGuestEdit::Invite(named(name)?),
-                    GuildGuestIntent::ExcludeByName { name } => {
-                        GuildGuestEdit::Exclude(named(name)?)
-                    }
+                    // The wire admits names no character can have, such as one byte: they
+                    // answer as any other unknown name does.
+                    GuildGuestIntent::InviteByName { name } => match named(name) {
+                        Some(target) => GuildGuestEdit::Invite(target),
+                        None => return Some(result(ChatDisposition::NotAllowed)),
+                    },
+                    GuildGuestIntent::ExcludeByName { name } => match named(name) {
+                        Some(target) => GuildGuestEdit::Exclude(target),
+                        None => return Some(result(ChatDisposition::NotAllowed)),
+                    },
                     GuildGuestIntent::Send { .. } => return None,
                 };
-                let runtime = self.runtime.lock().await;
-                let fence = qualified_fence(&admitted, &runtime)?;
-                match self
-                    .root
-                    .edit_guild_chat_guest(self.character, self.holder, fence, edit)
-                    .await
-                {
-                    Ok(true) => result(ChatDisposition::Ok),
-                    Ok(false) => result(ChatDisposition::NotAllowed),
-                    Err(_) => result(ChatDisposition::ChatUnavailable),
+                let edited = retry_custody(self.root, "guild_chat_guest", || {
+                    let edit = edit.clone();
+                    async move {
+                        let runtime = self.runtime.lock().await;
+                        let Some(fence) = qualified_fence(&admitted, &runtime) else {
+                            return Ok(Err(ChatDisposition::Rejected));
+                        };
+                        custody_answer(
+                            self.root
+                                .edit_guild_chat_guest(self.character, self.holder, fence, edit)
+                                .await
+                                .map(|edited| edited.then_some(())),
+                        )
+                    }
+                })
+                .await;
+                match edited {
+                    Ok(()) => result(ChatDisposition::Ok),
+                    // `Rejected` is a lost fence: it has no answer, as below.
+                    Err(refused) => result(refused),
                 }
             }
         };

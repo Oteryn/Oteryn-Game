@@ -5,8 +5,22 @@ use crate::gameplay_transport::session_ingress::{RetainedLook, RetainedReply};
 use oteryn_protocol_oteryn::capability_tables::COMMAND_TYPE_ITEM_LOOK_INTENT;
 use routing::item_look::{self, LookViews};
 
-/// Keep backpressure from holding a serve phase beyond the existing liveness cadence.
+/// Keep backpressure from holding a serve phase beyond the existing liveness cadence. The frame
+/// is queued for the socket's own task, in order; only a peer whose queue is full waits here.
 pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
+    stream: &mut W,
+    frame: &[u8],
+) -> std::io::Result<()> {
+    tokio::time::timeout(
+        IDLE_LIVENESS.interval,
+        crate::gameplay_transport::tcp_tls::queue_frame(stream, frame),
+    )
+    .await
+    .map_err(|_| crate::gameplay_transport::tcp_tls::record_write_timeout())?
+}
+
+/// [`write_frame`] for a caller that must know that the frame was written to the socket.
+pub(super) async fn deliver_frame<W: AsyncWrite + Unpin>(
     stream: &mut W,
     frame: &[u8],
 ) -> std::io::Result<()> {
@@ -16,6 +30,14 @@ pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
     )
     .await
     .map_err(|_| crate::gameplay_transport::tcp_tls::record_write_timeout())?
+}
+
+/// Waits until every frame so far was written to the socket. The socket's task bounds each of
+/// its writes by the liveness interval, so a peer that takes nothing ends this wait too.
+pub(super) async fn delivered<W: AsyncWrite + Unpin>(stream: &mut W) -> std::io::Result<()> {
+    tokio::io::AsyncWriteExt::flush(stream)
+        .await
+        .inspect_err(crate::gameplay_transport::tcp_tls::record_write_failure)
 }
 
 pub(super) async fn stash_delta<W: AsyncWrite + Unpin>(
@@ -299,9 +321,54 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    Box::pin(finish_inner(
+    let game_session_id = session.admitted.game_session_id;
+    let settles = commits_cast(&dispatch, || authority.take_rune_cast(game_session_id))
+        .then_some(game_session_id);
+    let publication = Box::pin(finish_inner(
         stream, authority, session, command, dispatch, batch, outcome,
-    ))
+    ));
+    Box::pin(async move {
+        let published = publication.await;
+        // The kills of a committed cast settle behind its result, also when the client is gone.
+        if let Some(game_session_id) = settles {
+            authority.settle_cast_rewards(game_session_id).await;
+        }
+        published
+    })
+}
+
+/// A committed rune answers as a committed item use; `rune` tells it from a potion or a door.
+fn commits_cast(dispatch: &Dispatch, rune: impl FnOnce() -> bool) -> bool {
+    use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
+    match dispatch {
+        Dispatch::Spell(cast)
+        | Dispatch::ParameterSpell(cast, _)
+        | Dispatch::Chat(_, Some(cast)) => cast.disposition == SpellCastDisposition::Cast,
+        Dispatch::Use(used) => {
+            used.disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+                && rune()
+        }
+        _ => false,
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod commits_cast_tests {
+    use super::*;
+    use oteryn_protocol_oteryn::world_object::UseDisposition;
+
+    #[test]
+    fn only_a_committed_rune_settles_kills_after_an_item_use() {
+        let used = |disposition| {
+            Dispatch::Use(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            })
+        };
+        assert!(commits_cast(&used(UseDisposition::Committed), || true));
+        assert!(!commits_cast(&used(UseDisposition::Committed), || false));
+        assert!(!commits_cast(&used(UseDisposition::Exhausted), || true));
+    }
 }
 
 async fn finish_inner<S, A>(
@@ -760,6 +827,13 @@ where
             session.inventory_capacity_refresh_at = None;
             forge::refresh(stream, authority, session).await?;
         }
+        // A placed or cleared imbuement took its materials and gold from the backpack.
+        Dispatch::Reply(CommandStatus::Accepted, payload)
+            if session.item_view.is_some() && forge::imbuement_committed(command, &payload) =>
+        {
+            session.inventory_capacity_refresh_at = None;
+            forge::refresh(stream, authority, session).await?;
+        }
         // A Quick Loot that moved at least one item changes the open backpack
         // views and carried capacity, as an explicit item move does.
         Dispatch::Reply(CommandStatus::Accepted, payload)
@@ -895,8 +969,11 @@ where
         Dispatch::Npc(_, update, _) => {
             effects::npc(authority, stream, session, command.command_id, update).await?;
         }
-        Dispatch::Attack(_) => {
-            pvp_expert::refresh(stream, authority, session).await?;
+        Dispatch::Attack(disposition) => {
+            let expert_set = disposition == AttackIntentDisposition::Ok
+                && command.command_type
+                    == oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT;
+            pvp_expert::refresh(stream, authority, session, expert_set).await?;
             // The changed target or modes reach domain 10 right after the result.
             let Some(state) = authority
                 .observe_combat_state(session.actor, session.admitted.game_session_id)

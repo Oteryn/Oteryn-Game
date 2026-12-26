@@ -1,0 +1,575 @@
+//! The charges of a wielded weapon, as an enchanted sword has them. Crystal takes one for each
+//! creature that a swing is used on (`weapons.cpp:446-451`) and one for each cast of a spell that
+//! says so (`weapons.cpp:543-548`), and turns the weapon into what it decays to when none is left
+//! (`Game::transformItem`, `game.cpp:3084-3111`).
+//!
+//! A hit only counts here, in memory. Each round of the saver puts the count of a weapon into the
+//! list of the Channel as one entry, so a crash gives back one round and no more. The entry never
+//! takes the last charge of the row: the clock of the worn items ends the weapon when its count is
+//! saved. A weapon whose content names nothing that it turns into keeps its last charge.
+use super::channel_journal::ChannelJournal;
+use super::owner_copy::Part;
+use super::timed_item_clock::ClockCheckpointError;
+use super::timed_item_content::facts;
+use super::{ComposedFreshAdmission, channel_journal::Unsaved};
+use crate::content::native_gameplay::NativeGameplayState;
+use crate::content::{ReferenceItemField, ReferenceWeaponType};
+use crate::durability::character_equipment::{EquipmentSnapshot, EquippedItem};
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::item_timed_runtime::{SpentCharges, TimedOperation, TimedRequest};
+use crate::durability::item_timed_state::{
+    TimedDefinitionFacts, TimedExpiryTarget, TimedWriteError,
+};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::foundation::{GameSessionId, RuntimeScopeRefV1};
+use oteryn_protocol_oteryn::timed_item::TimedDisposition;
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// The spells of Crystal with `COMBAT_PARAM_USECHARGES` (`data/scripts/spells/attack/`). The one
+/// of Inflict Wound is misspelled there and does nothing.
+const SPELLS_THAT_USE_A_CHARGE: [&str; 8] = [
+    "candidate:spell/annihilation",
+    "candidate:spell/berserk",
+    "candidate:spell/brutal_strike",
+    "candidate:spell/fierce_berserk",
+    "candidate:spell/front_sweep",
+    "candidate:spell/groundshaker",
+    "candidate:spell/lesser_front_sweep",
+    "candidate:spell/whirlwind_throw",
+];
+
+pub(super) fn spell_uses_a_charge(key: &str) -> bool {
+    SPELLS_THAT_USE_A_CHARGE.contains(&key)
+}
+
+/// The melee weapon that swings, when its definition has charges. The hands are asked as by
+/// `resolution::swing_weapon`.
+fn charged_item<'a>(
+    content: &NativeGameplayState,
+    equipment: &'a EquipmentSnapshot,
+) -> Option<&'a EquippedItem> {
+    for slot in [6, 5] {
+        let Some(item) = equipment.items.iter().find(|item| item.slot == slot) else {
+            continue;
+        };
+        let semantics = &content
+            .item_policy(
+                &item.definition.production_key,
+                &item.definition.revision_ref,
+            )?
+            .record()
+            .semantics;
+        let weapon = match &semantics.weapon {
+            ReferenceItemField::NotApplicable => continue,
+            ReferenceItemField::Known(weapon) => weapon,
+            ReferenceItemField::Unknown | ReferenceItemField::Conflict => return None,
+        };
+        let ReferenceItemField::Known(kind) = weapon.weapon_type else {
+            return None;
+        };
+        match kind {
+            ReferenceWeaponType::Shield
+            | ReferenceWeaponType::Ammunition
+            | ReferenceWeaponType::Spellbook => {}
+            ReferenceWeaponType::Distance | ReferenceWeaponType::Wand => return None,
+            ReferenceWeaponType::Club
+            | ReferenceWeaponType::Sword
+            | ReferenceWeaponType::Axe
+            | ReferenceWeaponType::Fist => {
+                return matches!(semantics.charges, ReferenceItemField::Known(_)).then_some(item);
+            }
+        }
+    }
+    None
+}
+
+#[derive(Debug, Clone)]
+struct ChargedWeapon {
+    definition: TimedDefinitionFacts,
+    /// What it is when it is empty. Absent while the content does not say it.
+    turns_into: Option<TimedExpiryTarget>,
+}
+
+impl ChargedWeapon {
+    /// `None` for a weapon that also runs out by time, which belongs to the clock.
+    fn of(content: &NativeGameplayState, item: &EquippedItem) -> Option<Self> {
+        let (definition, turns_into) = facts(content, &item.definition)?;
+        (definition.full.charges().is_some() && definition.full.remaining_ms().is_none()).then_some(
+            Self {
+                definition,
+                turns_into,
+            },
+        )
+    }
+}
+
+#[derive(Debug)]
+struct Lane {
+    weapon: ChargedWeapon,
+    /// Spent, and not in the list yet.
+    spent: u32,
+    /// How often the count was put into the list.
+    marks: u64,
+    /// What the weapon has now. Absent until the row was read.
+    left: Option<u32>,
+    /// The end that was asked for. Its outcome may be unknown.
+    ending: Option<TimedRequest>,
+}
+
+impl Lane {
+    fn new(weapon: ChargedWeapon) -> Self {
+        Self {
+            weapon,
+            spent: 0,
+            marks: 0,
+            left: None,
+            ending: None,
+        }
+    }
+
+    /// What a weapon that turns into nothing never loses.
+    fn kept(&self) -> u32 {
+        u32::from(self.weapon.turns_into.is_none())
+    }
+
+    fn spend(&mut self) {
+        if self.ending.is_some() || self.left.is_some_and(|left| left <= self.kept()) {
+            return;
+        }
+        self.spent = self.spent.saturating_add(1);
+        if let Some(left) = &mut self.left {
+            *left -= 1;
+        }
+    }
+
+    /// Whether the row has something to say: it is not known, or the weapon may be empty.
+    fn asks(&self) -> bool {
+        self.left.is_none() || (self.spent == 0 && self.left == Some(0))
+    }
+
+    /// Take what the row holds, when nothing was recorded since `marks`. True: the weapon is
+    /// empty and its count is saved.
+    fn learn(&mut self, marks: u64, stored: u32) -> bool {
+        if self.marks != marks {
+            return false;
+        }
+        // The entry left the last charge of an empty weapon in the row.
+        let empty = self.left == Some(0) && stored <= 1 && self.spent == 0;
+        if !empty {
+            self.left = Some(stored.saturating_sub(self.spent).max(self.kept()));
+        }
+        empty
+    }
+}
+
+/// What the clock has to do for the worn weapon of a session.
+enum Due {
+    Nothing,
+    Read { item: [u8; 16], marks: u64 },
+    End(Box<TimedRequest>),
+}
+
+type Lanes = HashMap<[u8; 16], Lane>;
+
+/// A leaf lock, never held across an await. Only the list of the Channel is locked under it.
+#[derive(Default)]
+pub(super) struct WeaponCharges(Mutex<HashMap<GameSessionId, Lanes>>);
+
+impl WeaponCharges {
+    fn lock(&self) -> MutexGuard<'_, HashMap<GameSessionId, Lanes>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn retain(&self, present: &HashSet<GameSessionId>) {
+        self.lock().retain(|session, _| present.contains(session));
+    }
+
+    /// The player goes on in another session, maybe of another scope.
+    pub(super) fn follow(&self, old: GameSessionId, destination: &Self, new: GameSessionId) {
+        let lanes = self.lock().remove(&old);
+        if let Some(lanes) = lanes {
+            destination.lock().insert(new, lanes);
+        }
+    }
+
+    fn spend(
+        &self,
+        session: GameSessionId,
+        item: [u8; 16],
+        weapon: impl FnOnce() -> Option<ChargedWeapon>,
+    ) {
+        use std::collections::hash_map::Entry;
+        let mut sessions = self.lock();
+        match sessions.entry(session).or_default().entry(item) {
+            Entry::Occupied(lane) => lane.into_mut().spend(),
+            Entry::Vacant(lane) => {
+                if let Some(weapon) = weapon() {
+                    lane.insert(Lane::new(weapon)).spend();
+                }
+            }
+        }
+    }
+
+    /// Put what the weapons of a session lost into the list, one entry for each. What the list
+    /// does not take now goes with the next round.
+    pub(super) fn record(&self, fence: &CurrentCharacterItemFence, journal: &ChannelJournal) {
+        if let Some(lanes) = self.lock().get_mut(&fence.game_session_id) {
+            Self::record_lanes(lanes, fence, journal);
+        }
+    }
+
+    /// Put what the weapons of a session lost into the list, and only then let its command begin,
+    /// because the list takes no such entry during a command. No swing comes between the two.
+    /// False: the list did not take everything, and no command began.
+    pub(super) fn record_before_command(
+        &self,
+        fence: &CurrentCharacterItemFence,
+        journal: &ChannelJournal,
+    ) -> bool {
+        let mut sessions = self.lock();
+        let recorded = sessions
+            .get_mut(&fence.game_session_id)
+            .is_none_or(|lanes| Self::record_lanes(lanes, fence, journal));
+        if recorded {
+            journal.begin_command(fence.game_session_id);
+        }
+        recorded
+    }
+
+    /// Whether the list took every entry.
+    fn record_lanes(
+        lanes: &mut Lanes,
+        fence: &CurrentCharacterItemFence,
+        journal: &ChannelJournal,
+    ) -> bool {
+        let mut all = true;
+        for (item, lane) in lanes.iter_mut().filter(|(_, lane)| lane.spent > 0) {
+            let Some(transaction) = super::channel_journal::new_id() else {
+                all = false;
+                continue;
+            };
+            let spent = SpentCharges {
+                transaction,
+                item: *item,
+                definition: lane.weapon.definition.clone(),
+                charges: lane.spent,
+            };
+            if journal.record_beside(spent.into_queued(fence)).is_ok() {
+                lane.spent = 0;
+                lane.marks = lane.marks.saturating_add(1);
+            } else {
+                all = false;
+            }
+        }
+        all
+    }
+
+    /// The worn weapon is `item`. What is not worn any more only waits for its last entry.
+    fn due(&self, session: GameSessionId, item: Option<([u8; 16], ChargedWeapon)>) -> Due {
+        let mut sessions = self.lock();
+        let worn = item.as_ref().map(|(item, _)| *item);
+        if let Some(lanes) = sessions.get_mut(&session) {
+            lanes.retain(|item, lane| {
+                Some(*item) == worn || lane.spent > 0 || lane.ending.is_some()
+            });
+        }
+        if let Some((item, weapon)) = item {
+            sessions
+                .entry(session)
+                .or_default()
+                .entry(item)
+                .or_insert_with(|| Lane::new(weapon));
+        }
+        let Some(lanes) = sessions.get(&session) else {
+            return Due::Nothing;
+        };
+        // An end whose outcome is unknown comes first. It may have changed the worn weapon.
+        if let Some(request) = lanes.values().find_map(|lane| lane.ending.clone()) {
+            return Due::End(Box::new(request));
+        }
+        worn.and_then(|item| Some((item, lanes.get(&item)?)))
+            .filter(|(_, lane)| lane.asks())
+            .map_or(Due::Nothing, |(item, lane)| Due::Read {
+                item,
+                marks: lane.marks,
+            })
+    }
+
+    fn with<T>(
+        &self,
+        session: GameSessionId,
+        item: [u8; 16],
+        change: impl FnOnce(&mut Lane) -> T,
+    ) -> Option<T> {
+        self.lock().get_mut(&session)?.get_mut(&item).map(change)
+    }
+
+    fn forget(&self, session: GameSessionId, item: [u8; 16]) {
+        if let Some(lanes) = self.lock().get_mut(&session) {
+            lanes.remove(&item);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn unsaved(&self, session: GameSessionId, item: [u8; 16]) -> u32 {
+        self.with(session, item, |lane| lane.spent).unwrap_or(0)
+    }
+
+    /// One more use of this weapon.
+    #[cfg(test)]
+    pub(super) fn swing_again(&self, session: GameSessionId, item: [u8; 16]) {
+        self.with(session, item, Lane::spend);
+    }
+
+    /// What the content would say with a target for this weapon.
+    #[cfg(test)]
+    pub(super) fn turns_into(
+        &self,
+        session: GameSessionId,
+        item: [u8; 16],
+        target: TimedExpiryTarget,
+    ) {
+        self.with(session, item, |lane| lane.weapon.turns_into = Some(target));
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// One use of the worn weapon on one creature, or one cast that uses it. Reads only memory:
+    /// while the copy of the worn items is dropped, a use is not counted.
+    pub(super) fn spend_weapon_charge(&self, session: GameSessionId) {
+        let Some(content) = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+        else {
+            return;
+        };
+        let Some(worn) = self.states.owner_copies.worn(session) else {
+            return;
+        };
+        let equipment = worn.equipment();
+        if equipment.content_digest != content.source_digest() {
+            return;
+        }
+        if let Some(item) = charged_item(content, equipment) {
+            self.states
+                .timed_items
+                .weapon_charges
+                .spend(session, item.item_instance_id, || {
+                    ChargedWeapon::of(content, item)
+                });
+        }
+    }
+
+    /// The clock of the worn items asks once what a weapon has left, and ends one that is empty
+    /// when its count is saved. True: the worn weapon is another one now. The caller holds the
+    /// spell lane and no other guard than the clocks.
+    pub(super) async fn settle_weapon_charges(
+        &self,
+        fence: CurrentCharacterGameplayFence,
+        equipment: &EquipmentSnapshot,
+        content: &NativeGameplayState,
+    ) -> Result<bool, ClockCheckpointError> {
+        // Only a Channel admits the end of an item by its use.
+        if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
+            return Ok(false);
+        }
+        let session = fence.game_session_id;
+        let charges = &self.states.timed_items.weapon_charges;
+        let worn = charged_item(content, equipment)
+            .and_then(|item| Some((item.item_instance_id, ChargedWeapon::of(content, item)?)));
+        let request = match charges.due(session, worn) {
+            Due::Nothing => return Ok(false),
+            Due::End(request) => *request,
+            Due::Read { item, marks } => {
+                // The row is behind the count until its entry is saved.
+                if let Some(journal) = self.states.journal.get()
+                    && journal.unsaved_items().contains(&item)
+                {
+                    journal.save_early();
+                    return Ok(false);
+                }
+                let row = self
+                    .root
+                    .read_timed_row(self.character, self.holder, fence, item)
+                    .await?;
+                let request = charges.with(session, item, |lane| {
+                    let stored = row
+                        .and_then(|row| row.values)
+                        .unwrap_or(lane.weapon.definition.full)
+                        .charges()?;
+                    if !lane.learn(marks, stored) {
+                        return None;
+                    }
+                    let revision = row.map_or(0, |row| row.revision);
+                    let request =
+                        self.end_of_weapon(&fence, item, revision, content.source_digest(), lane);
+                    lane.ending = Some(request.clone());
+                    Some(request)
+                });
+                let Some(Some(request)) = request else {
+                    return Ok(false);
+                };
+                request
+            }
+        };
+        let item = request.item;
+        // The copy of the worn items is dropped with this guard, so the next swing reads them.
+        let Some(_writing) =
+            self.states
+                .server_item_write(session, Part::Worn, Unsaved::RefuseItems(&[item]))
+        else {
+            return Ok(false);
+        };
+        let ended = match self
+            .root
+            .commit_timed_action(self.character, self.holder, fence, request)
+            .await
+        {
+            Ok(result) => result.disposition == TimedDisposition::Ok,
+            Err(error @ TimedWriteError::Unavailable(_)) => return Err(error.into()),
+            // It is held no more, or the row is another. The next pass reads it again.
+            Err(_) => false,
+        };
+        charges.forget(session, item);
+        if ended {
+            self.states.tutorial_sessions.inventory_changed(session);
+        }
+        Ok(ended)
+    }
+
+    /// The last charge of `item`. The same row gives the same ids, so an unknown outcome is asked
+    /// for again and not repeated.
+    fn end_of_weapon(
+        &self,
+        fence: &CurrentCharacterGameplayFence,
+        item: [u8; 16],
+        revision: u64,
+        content_digest: [u8; 32],
+        lane: &Lane,
+    ) -> TimedRequest {
+        let binding: [u8; 32] = Sha256::new()
+            .chain_update(b"oteryn:weapon-charge-end:v1")
+            .chain_update(fence.game_session_id.as_bytes())
+            .chain_update(item)
+            .chain_update(self.holder.fact().registration_revision().to_be_bytes())
+            .chain_update(fence.connection_generation.get().to_be_bytes())
+            .chain_update(revision.to_be_bytes())
+            .finalize()
+            .into();
+        let mut transaction_id = [0; 16];
+        transaction_id.copy_from_slice(&binding[..16]);
+        transaction_id[6] = (transaction_id[6] & 15) | 0x70;
+        transaction_id[8] = (transaction_id[8] & 63) | 0x80;
+        let mut event_id = transaction_id;
+        event_id[15] ^= 1;
+        TimedRequest {
+            transaction_id,
+            content_digest,
+            event_id,
+            binding,
+            item,
+            expected_revision: revision,
+            definition: lane.weapon.definition.clone(),
+            target: lane.weapon.turns_into.clone(),
+            operation: TimedOperation::Use { elapsed_ms: 0 },
+            occurred_at_unix_ms: super::npc_trade_command::unix_ms_now(),
+        }
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use crate::domain::timed_item::TimedValues;
+    use crate::durability::item_mint::TypedDefinitionRef;
+
+    fn definition(key: &str) -> TypedDefinitionRef {
+        TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: key.into(),
+            revision_ref: "definition-r1".into(),
+        }
+    }
+
+    fn lane(turns_into: Option<&str>) -> Lane {
+        Lane::new(ChargedWeapon {
+            definition: TimedDefinitionFacts {
+                definition: definition("oteryn:item.tibia.i660"),
+                full: TimedValues::new(Some(1_000), None).unwrap(),
+                lit_continuous: false,
+            },
+            turns_into: turns_into.map(|key| TimedExpiryTarget {
+                definition: definition(key),
+                full: None,
+                lit_continuous: false,
+            }),
+        })
+    }
+
+    /// Every use counts before the row is known, and what the row holds is less by what the list
+    /// has not taken yet.
+    #[test]
+    fn uses_count_from_the_first_one() {
+        let mut lane = lane(Some("oteryn:item.tibia.i3271"));
+        lane.spend();
+        lane.spend();
+        assert_eq!((lane.spent, lane.left), (2, None));
+        assert!(lane.asks());
+        assert!(!lane.learn(0, 1_000));
+        assert_eq!(lane.left, Some(998));
+        lane.spend();
+        assert_eq!((lane.spent, lane.left), (3, Some(997)));
+    }
+
+    /// The list never takes the last charge of a row, so an empty weapon has one there.
+    #[test]
+    fn an_empty_weapon_ends_when_its_count_is_saved() {
+        let mut lane = lane(Some("oteryn:item.tibia.i3271"));
+        assert!(!lane.learn(0, 2));
+        lane.spend();
+        lane.spend();
+        lane.spend();
+        assert_eq!((lane.spent, lane.left), (2, Some(0)));
+        assert!(!lane.asks());
+        lane.spent = 0;
+        lane.marks = 1;
+        assert!(lane.asks());
+        assert!(!lane.learn(0, 2), "read before the count was recorded");
+        assert!(lane.learn(1, 1));
+    }
+
+    #[test]
+    fn a_weapon_that_turns_into_nothing_keeps_its_last_charge() {
+        let mut lane = lane(None);
+        assert!(!lane.learn(0, 2));
+        lane.spend();
+        lane.spend();
+        assert_eq!((lane.spent, lane.left), (1, Some(1)));
+        lane.spent = 0;
+        lane.marks = 1;
+        assert!(!lane.asks());
+
+        let mut hit_before_the_read = self::lane(None);
+        hit_before_the_read.spend();
+        assert!(!hit_before_the_read.learn(0, 1));
+        assert_eq!(hit_before_the_read.left, Some(1));
+    }
+
+    #[test]
+    fn a_weapon_with_more_in_its_row_goes_on() {
+        let mut lane = lane(Some("oteryn:item.tibia.i3271"));
+        lane.left = Some(0);
+        assert!(!lane.learn(0, 5));
+        assert_eq!(lane.left, Some(5));
+    }
+
+    #[test]
+    fn only_the_spells_of_the_weapon_use_a_charge() {
+        assert!(spell_uses_a_charge("candidate:spell/berserk"));
+        assert!(!spell_uses_a_charge("candidate:spell/inflict_wound"));
+        assert!(!spell_uses_a_charge("candidate:spell/shield_slam"));
+    }
+}

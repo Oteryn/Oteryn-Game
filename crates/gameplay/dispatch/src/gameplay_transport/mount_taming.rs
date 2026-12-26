@@ -468,11 +468,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = command.item_fence else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .map_err(|_| ())?;
+        // The receipt read above has just given the holder back, so another owner can
+        // hold it now. Wait for it before any write instead of refusing the USE.
+        let retry = super::AdmissionRetryBudget::for_command(self.root);
+        let inventory = super::item_craft::retry_item_use_holder(&retry, async || {
+            self.use_inventory(fence).await
+        })
+        .await
+        // Nothing is written yet: a holder busy to the end repeats the command, any other
+        // failed read is an ordinary refusal.
+        .map_err(|error| {
+            if let crate::durability::item_use::ItemUseError::Unavailable(error) = error {
+                crate::gameplay_transport::command_write::record_prewrite_read_error(&error);
+            }
+        })?;
+        drop(retry);
         let selected = inventory
             .backpack
             .iter()
@@ -692,11 +702,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // the lane. Check again before interpreting its missing tool.
             permit = Some(self.optional_spell_lane_permit().await.ok_or(reject)?);
         };
-        let inventory = match self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-        {
+        let inventory = match self.use_inventory(fence).await {
             Ok(inventory) => inventory,
             // An unresolved carried source may belong to another owner. Its
             // historical receipt must remain reachable after a scope change.
@@ -952,8 +958,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             item: ItemUseRequest {
                 kind: ItemUseKind::MountTaming,
                 command_id: command.command_id,
-                content_revision: inventory.content_revision,
-                ruleset_revision: inventory.ruleset_revision,
+                content_revision: inventory.content_revision.clone(),
+                ruleset_revision: inventory.ruleset_revision.clone(),
                 sim_revision: PROVENANCE.into(),
                 transaction_id,
                 event_id: crate::operator_files::uuid_v7().map_err(|_| reject)?,

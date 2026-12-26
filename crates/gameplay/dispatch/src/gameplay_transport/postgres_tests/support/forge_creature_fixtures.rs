@@ -19,11 +19,12 @@ pub(super) fn select_nominal_sliver_miss(
         item: sliver.item.clone(),
         min_count: 3,
         max_count: 3,
-        probability_ppm: Some(1_000_000),
+        // One ppm below certainty: a full chance takes no factor and never misses.
+        probability_ppm: Some(999_999),
         details: Default::default(),
     });
     // Reuse the first carrier slot until the real activation-spawn incarnation
-    // has an occurrence whose ordinary 100% sliver entry would miss.
+    // has an occurrence whose nearly certain ordinary sliver entry would miss.
     let position = crate::foundation::MovementLocalPosition { x: 1, y: 11, floor: -7 };
     for _ in 0..2048 {
         let probe = runtime.admit_pinned_test_creature(position).map_err(debug)?;
@@ -41,6 +42,90 @@ pub(super) fn select_nominal_sliver_miss(
         }
     }
     Err("no nominal sliver miss found".into())
+}
+
+/// The Gem Atelier draw of an influenced death (Crystal 201189f8
+/// `data/libs/functions/gematelier.lua`, 9%) follows the content digest, so any content change
+/// can put a gem into the corpse of one fixed incarnation. Reuse the next carrier slot, as
+/// above, until the next spawn drops none.
+pub(super) fn select_gemless_influenced_spawn(
+    runtime: &mut crate::foundation::ChannelRuntimeV1,
+    rewards: &crate::content::creature_reward::CreatureRewardTable,
+    position: crate::foundation::MovementLocalPosition,
+    recipient: [u8; 16],
+    kind: crate::domain::forge_creature::ForgeCreature,
+) -> TestResult {
+    for _ in 0..64 {
+        let probe = runtime
+            .admit_pinned_test_creature(position)
+            .map_err(debug)?;
+        runtime.remove_test_actor(probe).map_err(debug)?;
+        let death = crate::durability::boss_encounter::reward_chest::scoped_death_id(
+            runtime.binding().runtime_scope(),
+            probe.scope_generation().get(),
+            probe.actor_local_id(),
+            probe.actor_local_generation() + 1,
+        );
+        let gems = crate::gameplay_transport::gem_atelier_drops::roll(
+            rewards,
+            runtime.content_pin().server_artifact_digest(),
+            death,
+            recipient,
+            kind.into(),
+        )
+        .ok_or("influenced gem draw")?;
+        if gems.is_empty() {
+            return Ok(());
+        }
+    }
+    Err("no spawn incarnation without a gem".into())
+}
+
+/// The committed bootstrap mints random Character ids, so two recipients of one death draw the
+/// same Fiendish dust in one run of 31. Reuse the first carrier slot, as above, until the first
+/// activation spawn gives these two recipients distinct draws.
+pub(super) fn select_distinct_dust_draws(
+    runtime: &mut crate::foundation::ChannelRuntimeV1,
+    recipients: [[u8; 16]; 2],
+) -> TestResult {
+    use sha2::{Digest, Sha256};
+    let position = crate::foundation::MovementLocalPosition {
+        x: 1,
+        y: 11,
+        floor: -7,
+    };
+    let world = runtime.binding().runtime_scope().world_id();
+    let channel = runtime
+        .binding()
+        .runtime_scope()
+        .channel_id()
+        .ok_or("Channel")?;
+    let scope_generation = runtime.binding().scope_generation().get();
+    // A new carrier issues local id 1 at generation 1 first.
+    let mut spawn = (1_u32, 1_u64);
+    for _ in 0..64 {
+        let dust = recipients.map(|character| {
+            let digest = Sha256::new()
+                .chain_update(b"oteryn:forge-dust-recipient:v1")
+                .chain_update(world.as_bytes())
+                .chain_update(channel.as_bytes())
+                .chain_update(scope_generation.to_be_bytes())
+                .chain_update(spawn.0.to_be_bytes())
+                .chain_update(spawn.1.to_be_bytes())
+                .chain_update(character)
+                .finalize();
+            crate::domain::forge_creature::ForgeCreature::Fiendish.dust(digest[0])
+        });
+        if dust[0] != dust[1] {
+            return Ok(());
+        }
+        let probe = runtime
+            .admit_pinned_test_creature(position)
+            .map_err(debug)?;
+        runtime.remove_test_actor(probe).map_err(debug)?;
+        spawn = (probe.actor_local_id(), probe.actor_local_generation() + 1);
+    }
+    Err("no spawn incarnation with distinct dust draws".into())
 }
 
 pub(super) async fn prepare(

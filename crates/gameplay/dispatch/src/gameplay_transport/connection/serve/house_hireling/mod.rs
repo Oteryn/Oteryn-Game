@@ -194,6 +194,13 @@ impl State {
                 .await
                 .map_or_else(unavailable, Ok);
         }
+        // Generic rotation has its own capability and owner, independently of hirelings.
+        if command.command_type == oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE {
+            self.stash_rows = None;
+            return routing::item_rotate::route(authority, admitted, self.items.as_ref(), command)
+                .await
+                .map_or_else(unavailable, Ok);
+        }
         match command.command_type {
             oteryn_protocol_oteryn::guild::COMMAND_TYPE_GUILD_QUERY => {
                 self.stash_rows = None;
@@ -288,7 +295,7 @@ impl State {
         match command.command_type {
             world_object::COMMAND_TYPE_USE_INTENT => {
                 if let Ok(intent) = decode_use_intent_target(
-                    admitted.continuity.selected_capabilities.as_slice(),
+                    &admitted.continuity.selected_capabilities.to_vec(),
                     command.payload,
                 ) && matches!(intent.target, UseTarget::WorldObject(_))
                     && intent.use_with.is_none()
@@ -329,7 +336,7 @@ impl State {
                 // The House event owner classifies exact bed kits with native bed
                 // map targets; creature/rune and other map targets keep their owners.
                 let plain = decode_use_intent_target(
-                    admitted.continuity.selected_capabilities.as_slice(),
+                    &admitted.continuity.selected_capabilities.to_vec(),
                     command.payload,
                 )
                 .is_ok_and(|intent| {
@@ -739,7 +746,11 @@ impl State {
                 .await;
             let (_, revision) = match projection {
                 Ok(published) => published,
-                Err(ObservationError::HolderBusy | ObservationError::Changed { .. }) => {
+                Err(
+                    ObservationError::HolderBusy
+                    | ObservationError::SlowReads
+                    | ObservationError::Changed { .. },
+                ) => {
                     return Ok(());
                 }
                 Err(ObservationError::RespawnPending) if periodic => {

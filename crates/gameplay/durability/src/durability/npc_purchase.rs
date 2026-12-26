@@ -2,11 +2,9 @@
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
-    state_matches_root, uuid_text,
+    observe_item_only_fence, state_matches_root, uuid_text,
 };
-use super::db::{
-    begin_semantic_transaction, begin_type2_transaction, commit_semantic_read, lock_admission_relations,
-};
+use super::db::{begin_type2_transaction, lock_admission_relations};
 use super::item_fee_burn::{
     FeeBurnCause, FeeBurnError, FeeBurnRequest, FeeChangeFacts, burn_fee_in_transaction,
 };
@@ -119,24 +117,18 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let root = self.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if assert_gameplay_fence(&mut tx, &fence, &node).await?.is_err() {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let policy = super::spell_field_policy::read_world_field_policy_in_transaction(
-                        &mut tx, &root, fence.runtime_scope, fence.scope_ownership_generation.get(),
-                    ).await?;
-                    let allowed = policy.is_none_or(|policy| !policy.bind(&tx).mode().combat_type().is_retro());
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(allowed)
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if observe_item_only_fence(tx, &fence.item_fence(), &node).await?.is_err() {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let policy = super::spell_field_policy::read_world_field_policy_in_transaction(
+                    tx, &root, fence.runtime_scope, fence.scope_ownership_generation.get(),
+                ).await?;
+                Ok(policy.is_none_or(|policy| !policy.mode().combat_type().is_retro()))
             })
-            .await
+        })
+        .await
     }
 
     pub(super) async fn commit_npc_purchase<G: NpcPurchaseGate>(
@@ -152,7 +144,7 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let mut gate = gate;
-        self.try_issue_semantic_pass()?.run_with_context(&mut gate, move |holder, deadline, gate| {
+        self.issue_payment_pass().await?.run_with_context(&mut gate, move |holder, deadline, gate| {
             Box::pin(async move {
                 let mut tx = begin_type2_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -273,7 +265,7 @@ impl DurabilityRoot {
                 let fee = FeeBurnRequest { cause, fee_gold_units: price,
                     transaction_id: request.transaction_id,
                     event_id: request.event_id,
-                    occurred_at_unix_ms: request.occurred_at_unix_ms, server_build_id: "oteryn-game-server".into(), change: request.coins.clone() };
+                    occurred_at_unix_ms: request.occurred_at_unix_ms, server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(), change: request.coins.clone() };
                 match burn_fee_in_transaction(&mut tx,&fence,&fee).await {
                     Ok(_) => (),
                     Err(FeeBurnError::InsufficientFunds | FeeBurnError::ChangeDoesNotFit | FeeBurnError::CapacityExceeded) => return Ok(Ok(PurchaseOutcome::Refused(PurchaseRefusal::InsufficientFunds))),

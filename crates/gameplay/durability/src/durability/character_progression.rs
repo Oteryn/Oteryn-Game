@@ -270,7 +270,8 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
 
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -319,7 +320,8 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
 
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -346,7 +348,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -374,7 +377,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -430,25 +434,19 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    let state = read_current_progression(&mut tx, character_id).await?;
-                    let outcome = if state.is_none()
-                        && let Some(revision) = initialization_revision
-                        && !initialization::eligible(&mut tx, character_id, revision.get()).await?
-                    {
-                        Err(CharacterProgressionError::MissingProgressionState)
-                    } else {
-                        Ok(state)
-                    };
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(outcome)
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                let state = read_current_progression(tx, character_id).await?;
+                if state.is_none()
+                    && let Some(revision) = initialization_revision
+                    && !initialization::eligible(tx, character_id, revision.get()).await?
+                {
+                    return Ok(Err(CharacterProgressionError::MissingProgressionState));
+                }
+                Ok(Ok(state))
             })
-            .await?
+        })
+        .await?
     }
 }
 
@@ -626,6 +624,18 @@ pub(super) async fn assert_detached_runtime_scope_fence(
     node: &NodeIncarnationProof,
 ) -> std::result::Result<bool, DurabilityError> {
     check_runtime_scope_fence(tx, scope, generation, node, true, false).await
+}
+
+/// Whether the scope is this node's now, for an advisory copy on a read connection.
+/// It takes no lock, so what it proves may end before the copy is used: a writer
+/// always proves its own fence.
+pub(super) async fn observe_runtime_scope_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    scope: RuntimeScopeRefV1,
+    generation: ScopeOwnershipGeneration,
+    node: &NodeIncarnationProof,
+) -> std::result::Result<bool, DurabilityError> {
+    check_runtime_scope_fence(tx, scope, generation, node, false, false).await
 }
 
 async fn check_runtime_scope_fence(
@@ -1097,7 +1107,7 @@ pub(super) fn decode_receipt(
     })
 }
 
-fn decode_state(
+pub(super) fn decode_state(
     row: &sqlx::postgres::PgRow,
     character_id: CharacterId,
 ) -> std::result::Result<CharacterProgressionState, DurabilityError> {

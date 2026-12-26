@@ -49,8 +49,8 @@ impl super::DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_observation_transaction(holder, deadline).await?;
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| Box::pin(async move {
+            let mut tx = begin_observation_transaction(connection, deadline).await?;
             observe_recovery_fence(&mut tx, &recovery).await?;
             let revision = match observe_item_only_fence(&mut tx, &fence, &node).await? {
                 Ok(root) => root.revision,

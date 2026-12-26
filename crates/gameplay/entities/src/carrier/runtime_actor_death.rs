@@ -19,6 +19,14 @@ impl ChannelRuntimeV1 {
         }
     }
 
+    /// The cells a placement tries for `recorded`, in order: the cell itself, then each ring of
+    /// its floor from north clockwise. The caller decides which of them it admits.
+    pub fn placement_fallback_cells(
+        recorded: MovementLocalPosition,
+    ) -> impl Iterator<Item = MovementLocalPosition> {
+        respawn_fallback_cells(recorded)
+    }
+
     /// The map revision the durable death cell records: the pinned generation's digest.
     pub const fn map_revision_digest(&self) -> [u8; 32] {
         self.content.map_revision_digest()
@@ -124,7 +132,7 @@ const RESPAWN_FALLBACK_RADIUS: i32 = 3;
 
 /// `recorded`, then each ring of the same floor out to [`RESPAWN_FALLBACK_RADIUS`], each ring
 /// from its north cell clockwise (north is `y - 1`, east is `x + 1`).
-fn respawn_fallback_cells(
+pub(super) fn respawn_fallback_cells(
     recorded: MovementLocalPosition,
 ) -> impl Iterator<Item = MovementLocalPosition> {
     let ring = |radius: i32| {

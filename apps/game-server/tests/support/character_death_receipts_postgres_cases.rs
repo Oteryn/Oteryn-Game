@@ -895,7 +895,10 @@ fn death_receipts_are_bounded_immutable_and_untruncatable() -> TestResult {
                 "death receipt truncate",
                 "TRUNCATE game_character_death_receipts CASCADE",
             ),
-            ("blessings truncate", "TRUNCATE game_character_blessings"),
+            (
+                "blessings truncate",
+                "TRUNCATE game_character_blessings CASCADE",
+            ),
             (
                 "pending respawns truncate",
                 "TRUNCATE game_character_pending_respawns",

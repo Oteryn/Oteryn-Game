@@ -1,5 +1,5 @@
 //! INSPECT-1 bounded metadata read. This is never custody or mutation authority.
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_authority::ReconciledCharacterAuthority;
 use super::imbuement::StoredImbuement;
 use super::item_mint::TypedDefinitionRef;
 use super::{DurabilityError, DurabilityRoot};
@@ -28,16 +28,7 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &record).await?;
-                    let result = read_metadata(&mut tx, world, item).await?;
-                    super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(result)
-                })
-            })
+        self.run_look_in_turn(record, move |tx| Box::pin(read_metadata(tx, world, item)))
             .await
     }
 }
@@ -47,9 +38,9 @@ async fn read_metadata(
     world: WorldId,
     item: [u8; 16],
 ) -> Result<Option<ItemMetadata>, DurabilityError> {
-    // Lock the item against transfers/imbuement/tier writers until all metadata
-    // has been read. Primary keys bound the item/tier and three imbuement rows.
-    let row = sqlx::query("SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,COALESCE(t.tier,0)::smallint AS tier,ts.charges,CASE WHEN ts.deadline_at IS NULL THEN ts.remaining_ms ELSE GREATEST(0,ts.deadline_at-(extract(epoch FROM clock_timestamp())*1000)::bigint) END AS remaining_ms FROM game_item_instances i LEFT JOIN game_item_tiers t USING(item_instance_id) LEFT JOIN game_item_timed_states ts USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 FOR SHARE OF i")
+    // The look has one snapshot, so a transfer, imbuement or tier writer beside it cannot mix
+    // two states. Primary keys bound the item/tier and three imbuement rows.
+    let row = sqlx::query("SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,COALESCE(t.tier,0)::smallint AS tier,ts.charges,CASE WHEN ts.deadline_at IS NULL THEN ts.remaining_ms ELSE GREATEST(0,ts.deadline_at-(extract(epoch FROM clock_timestamp())*1000)::bigint) END AS remaining_ms FROM game_item_instances i LEFT JOIN game_item_tiers t USING(item_instance_id) LEFT JOIN game_item_timed_states ts USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1")
                 .bind(item.as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
     let result = if let Some(row) = row {
         let rows = sqlx::query("SELECT slot,category,tier,remaining_ms,imbuement_key,imbuement_revision FROM game_item_imbuements WHERE item_instance_id=encode($1,'hex')::uuid ORDER BY slot LIMIT 3")

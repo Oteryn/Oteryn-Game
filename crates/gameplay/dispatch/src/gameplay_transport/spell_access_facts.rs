@@ -295,8 +295,116 @@ pub struct OwnedCastRead {
     raw: crate::durability::character_equipment::RawCastDurableFacts,
     wheel: Option<(
         crate::durability::character_wheel::CurrentWheelCastRead,
-        crate::durability::character_wheel::WheelRuleset,
+        std::sync::Arc<crate::durability::character_wheel::WheelRuleset>,
     )>,
+}
+
+impl OwnedCastRead {
+    /// A read of a caster without a quiver and without a Wheel.
+    #[cfg(test)]
+    pub(super) const fn for_test(
+        raw: crate::durability::character_equipment::RawCastDurableFacts,
+    ) -> Self {
+        Self {
+            quiver_ammunition: Vec::new(),
+            raw,
+            wheel: None,
+        }
+    }
+
+    /// What a background read found about its caster, before a command asks for it.
+    pub(super) fn ahead(
+        raw: crate::durability::character_equipment::RawCastDurableFacts,
+        quiver_ammunition: Vec<EquippedItem>,
+        wheel: Option<crate::durability::character_wheel::CurrentWheelCastRead>,
+        ruleset: Option<std::sync::Arc<crate::durability::character_wheel::WheelRuleset>>,
+    ) -> Self {
+        Self {
+            quiver_ammunition,
+            raw,
+            wheel: wheel.zip(ruleset),
+        }
+    }
+
+    /// The fence that this read was made under.
+    pub(super) fn fence(&self) -> &CurrentCharacterItemFence {
+        &self.raw.fence
+    }
+
+    /// Whether the Character still wears what this read found.
+    pub(super) fn wears(
+        &self,
+        worn: &crate::durability::character_equipment::EquipmentSnapshot,
+    ) -> bool {
+        let read = &self.raw.equipment;
+        read.revision == worn.revision
+            && read.combat_mode == worn.combat_mode
+            && read.items == worn.items
+    }
+
+    /// The same facts for a later command of the session. The level is the played one, which
+    /// the stored one follows, and `quiver` is what the quiver holds by now.
+    pub(super) fn for_command(
+        &self,
+        command: CommandRef,
+        level: u32,
+        quiver: Option<&[EquippedItem]>,
+        active: &ActiveGeneration,
+    ) -> Option<Self> {
+        let native = active.native_gameplay()?;
+        let mut raw = self.raw.clone();
+        raw.command = command;
+        raw.level = level;
+        let wheel = match &self.wheel {
+            Some((read, ruleset)) => Some((read.beside(&raw)?, std::sync::Arc::clone(ruleset))),
+            None => None,
+        };
+        let quiver_ammunition = match quiver {
+            Some(quiver) if draws_from_a_quiver(native, &raw.equipment) => quiver.to_vec(),
+            _ => self.quiver_ammunition.clone(),
+        };
+        Some(Self {
+            quiver_ammunition,
+            raw,
+            wheel,
+        })
+    }
+}
+
+/// The embedded Wheel ruleset, parsed once. Absent when it cannot be read.
+pub(super) fn cast_wheel_ruleset()
+-> Option<std::sync::Arc<crate::durability::character_wheel::WheelRuleset>> {
+    static RULESET: std::sync::OnceLock<
+        Option<std::sync::Arc<crate::durability::character_wheel::WheelRuleset>>,
+    > = std::sync::OnceLock::new();
+    RULESET
+        .get_or_init(|| {
+            crate::wheel_gem_data::WheelGemData::embedded()
+                .ok()
+                .and_then(|data| data.wheel_ruleset().ok())
+                .map(std::sync::Arc::new)
+        })
+        .clone()
+}
+
+pub(super) fn draws_from_a_quiver(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    equipment: &crate::durability::character_equipment::EquipmentSnapshot,
+) -> bool {
+    equipment.items.iter().any(|item| {
+        item.slot == 5
+            && native
+                .item_policy(
+                    &item.definition.production_key,
+                    &item.definition.revision_ref,
+                )
+                .is_some_and(|policy| {
+                    matches!(
+                        policy.record().authoring.ranged,
+                        Some(ProjectV2RangedWeapon::Distance { .. })
+                    )
+                })
+    })
 }
 
 fn check_content_pin(
@@ -342,28 +450,10 @@ pub async fn read_owned_cast_facts_in_transaction(
         .read_facts_with_quiver(
             tx,
             &super::item_ref_admission::NativeItemWeights(native),
-            |equipment| {
-                equipment.items.iter().any(|item| {
-                    item.slot == 5
-                        && native
-                            .item_policy(
-                                &item.definition.production_key,
-                                &item.definition.revision_ref,
-                            )
-                            .is_some_and(|policy| {
-                                matches!(
-                                    policy.record().authoring.ranged,
-                                    Some(ProjectV2RangedWeapon::Distance { .. })
-                                )
-                            })
-                })
-            },
+            |equipment| draws_from_a_quiver(native, equipment),
         )
         .await?;
-    let ruleset = crate::wheel_gem_data::WheelGemData::embedded()
-        .ok()
-        .and_then(|data| data.wheel_ruleset().ok());
-    let wheel = match ruleset {
+    let wheel = match cast_wheel_ruleset() {
         Some(ruleset) => {
             retain_wheel_read(reader.read_wheel(tx, &ruleset).await)?.map(|read| (read, ruleset))
         }
@@ -493,7 +583,8 @@ fn qualify_current_cast_facts(
         ));
     }
     let equipment = raw.equipment.clone();
-    let build = raw.build.clone();
+    // Training that waits in the list of the Channel is not stored yet.
+    let build = state.played_build(&raw.build).clone();
     let level = raw.level;
     let binding = CastFactsBinding {
         actor,

@@ -1,5 +1,5 @@
 //! Source personal kill counters ride the existing native death queue and revision slot.
-use super::{ComposedFreshAdmission, kill_reward::PendingKillSettlement};
+use super::{ComposedFreshAdmission, kill_reward::PendingKillSettlement, owner_copy::Part};
 use crate::durability::{
     DurabilityError,
     character_progression::{CharacterProgressionError, ExperienceRewardOccurrence},
@@ -102,6 +102,21 @@ pub(super) async fn settle(
         ) {
             continue;
         }
+        let consumes_worn =
+            oteryn_gameplay_quests::quest::native_kills::counter_for(catalogue, &death.transition)
+                .and_then(|counter| counter.outfit_reward)
+                .is_some_and(|reward| !reward.consume_equipped.is_empty());
+        // The reward takes worn items. The kill is settled again later if it must wait.
+        let writing = if consumes_worn {
+            let writing = owner.states.server_item_write(
+                recipient.session,
+                Part::Worn,
+                super::channel_journal::Unsaved::RefuseAny,
+            );
+            Some(writing.ok_or(DurabilityError::Unavailable)?)
+        } else {
+            None
+        };
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
         let outcome = slot
             .commit_native_quest_kill_with_admission(
@@ -118,6 +133,7 @@ pub(super) async fn settle(
                     .and_then(|generation| generation.native_gameplay()),
             )
             .await;
+        drop(writing);
         drop(slot);
         if let Ok(QuestTransitionOutcome::Committed(receipt)) = &outcome
             && let Some((species, npc)) =
@@ -201,13 +217,7 @@ pub(super) async fn settle(
                         return Err(DurabilityError::CommitRejected);
                     }
                 }
-                if oteryn_gameplay_quests::quest::native_kills::counter_for(
-                    catalogue,
-                    &death.transition,
-                )
-                .and_then(|counter| counter.outfit_reward)
-                .is_some_and(|reward| !reward.consume_equipped.is_empty())
-                {
+                if consumes_worn {
                     owner
                         .states
                         .timed_items

@@ -1,5 +1,6 @@
 //! Tutorial step interception around the existing owner movement path.
 use super::actor_spell::ChannelSpellStates;
+use super::node_metrics::{RuntimeUser, wait_runtime};
 use super::*;
 use crate::foundation::MovementLocalPosition;
 use std::cell::Cell;
@@ -14,6 +15,7 @@ pub(super) use blocking::BlockedStepLog;
 pub(super) mod monster_trap;
 pub(super) mod special_movement;
 mod step_in_effect;
+pub(super) mod tile_mechanics;
 use special_movement::DoorClose;
 pub(super) use special_movement::door_step_out_destination;
 pub(super) mod underwater_drown;
@@ -53,7 +55,7 @@ impl MovementWitness {
         !states.is_dead(witness)
             && (runtime.contains_live_creature(witness)
                 || runtime
-                    .visible_entities()
+                    .visible_players_and_npcs()
                     .players
                     .iter()
                     .any(|player| player.actor == witness))
@@ -204,6 +206,8 @@ pub(super) struct PendingStepPublication {
     now: u64,
     optional_pvp: Option<bool>,
     phase: StepCallback,
+    /// The submitted Dawnport trial whose live install is still owed.
+    trial: Option<Box<super::vocation_choice::RetainedNpcVocation>>,
 }
 
 #[derive(Clone, Copy)]
@@ -292,6 +296,8 @@ pub(super) struct StepPublication<'a> {
     herald: Option<crate::content::bosses::activity_template::herald::HeraldRedFloors>,
     moved: &'a mut Option<StepAcknowledgement>,
     recollect_from: &'a mut Option<(MovementPositionSnapshot, u64)>,
+    /// A repeated ground read keeps the spell lane until the step is published.
+    keep_lane: bool,
     transport_generation: u64,
     actor: ExactActorRef,
     session: GameSessionId,
@@ -311,6 +317,14 @@ impl StepPublication<'_> {
         *self.recollect_from = self
             .origin
             .map(|origin| (origin, self.transport_generation));
+    }
+
+    pub(super) fn recollects(&self) -> bool {
+        self.recollect_from.is_some()
+    }
+
+    pub(super) fn keeps_lane(&self) -> bool {
+        self.keep_lane
     }
 
     pub(super) fn reserve(
@@ -398,6 +412,7 @@ impl StepPublication<'_> {
             now: self.now,
             optional_pvp: self.optional_pvp,
             phase: StepCallback::Local,
+            trial: None,
         };
         if self.hicks {
             drunk::speech(owner, runtime, self.actor, self.session, self.origin);
@@ -446,6 +461,27 @@ impl StepPublications {
             pending
                 .iter()
                 .any(|step| step.actor == actor && step.session == session)
+        })
+    }
+
+    /// Keep the trial about to commit on its STEP: a drain cancelled after the commit then
+    /// resumes with the live install. `false` when the STEP is gone.
+    pub(super) fn retain_trial(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        trial: &super::vocation_choice::RetainedNpcVocation,
+    ) -> bool {
+        self.pending.lock().is_ok_and(|mut pending| {
+            pending
+                .iter_mut()
+                .find(|step| {
+                    step.actor == actor
+                        && step.session == session
+                        && step.phase == StepCallback::Dawnport
+                })
+                .map(|step| step.trial = Some(Box::new(trial.clone())))
+                .is_some()
         })
     }
 }
@@ -605,6 +641,37 @@ impl PendingStepPublication {
     }
 }
 
+/// The answer of a step whose time ran out. A step that moved nothing met a busy store, not an
+/// obstacle: it is parked like a refused holder, so an autowalk repeats it instead of ending.
+fn step_at_deadline(moved: Option<StepAcknowledgement>) -> (StepOutcome, Option<Duration>) {
+    moved.map_or_else(
+        || {
+            operator_event("event=step_rejected_operation_deadline");
+            super::park_command(super::HolderBusy::deadline());
+            (StepOutcome::rejected(), None)
+        },
+        |acknowledgement| acknowledgement.finish(None),
+    )
+}
+
+/// [`step_at_deadline`] of a step that moved nothing, for the movement owners outside this file.
+pub(super) fn unmoved_step_at_deadline() -> (StepOutcome, Option<Duration>) {
+    step_at_deadline(None)
+}
+
+/// Whether a step whose read another owner overtook reads again: at once the first time, and
+/// behind the backoff when owners keep overtaking it.
+async fn repeats_overtaken_read(
+    retry: &AdmissionRetryBudget<'_>,
+    overtaken_before: &mut bool,
+) -> bool {
+    if std::mem::replace(overtaken_before, true) {
+        retry.retries_changed_snapshot().await
+    } else {
+        retry.repeats_changed_snapshot_at_once()
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn ordinary_paced_step(
         &self,
@@ -618,6 +685,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut moved = None;
         let result = within_operation(deadline, async {
             let mut retry = None;
+            let mut overtaken = false;
             let mut expected = expected;
             let mut expected_generation = None;
             loop {
@@ -639,8 +707,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let retry =
                     retry.get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
-                if moved.is_some() || !retry.retries_changed_snapshot().await {
+                if moved.is_some() {
                     return result;
+                }
+                if !repeats_overtaken_read(retry, &mut overtaken).await {
+                    // Other owners overtook every read: the tile itself refused nothing.
+                    return step_at_deadline(None);
                 }
                 // Requalify the entire read against the same physical step. A
                 // new transport, follow position or translation stays stale.
@@ -649,15 +721,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         })
         .await;
-        result.unwrap_or_else(|_| {
-            moved.map_or_else(
-                || {
-                    operator_event("event=step_rejected_operation_deadline");
-                    (StepOutcome::rejected(), None)
-                },
-                |acknowledgement| acknowledgement.finish(None),
-            )
-        })
+        result.unwrap_or_else(|_| step_at_deadline(moved))
     }
 
     #[allow(
@@ -675,6 +739,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         moved: &mut Option<StepAcknowledgement>,
         recollect_from: &mut Option<(MovementPositionSnapshot, u64)>,
     ) -> (StepOutcome, Option<Duration>) {
+        // Ownership of this Channel is no longer proven: it takes no step until it is again.
+        if self.states.owner_copies.holds() {
+            let busy = super::HolderBusy::deadline();
+            return super::park_step(busy);
+        }
         let settled = match self.settle_step_publications_outcome(actor, session).await {
             Ok(settled) => settled,
             Err(busy) => {
@@ -776,7 +845,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return (StepOutcome::rejected(), None);
         }
         if let Err(error) = self
-            .refresh_pvp_locks_result(actor, session, Some(generation))
+            .refresh_pvp_locks_for_step(actor, session, generation)
             .await
         {
             if let Some(busy) = super::checkout_outcome(&error) {
@@ -815,6 +884,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .rooms()
             .gate_source_world()
             .is_some_and(|room| room.source_world().is_some());
+        // Field ingress cannot qualify without its registered field-step room
+        // (field_step_ingress.rs); such Worlds keep the ordinary STEP owner.
+        let field_step_room = self.rooms().gate_field_step_ingress().is_some();
         let needs_objects = needs_field_pass || (!source_doors && self.bundle_map().is_none());
         let optional_pvp = match self.observe_special_movement_policy(actor, session).await {
             Ok(policy) => policy,
@@ -866,11 +938,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let Ok(runtime) = self.runtime.try_lock() else {
                 drop(permit);
+                let wait = wait_runtime(RuntimeUser::Step);
                 drop(
                     self.root
                         .without_holder_reservation(self.runtime.lock())
                         .await,
                 );
+                wait.over();
                 continue;
             };
             let Ok(states) = self.states.spell_states.try_lock() else {
@@ -882,6 +956,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
                 continue;
             };
+            // The commit of an earlier cast, item or training is still open: the step waits for
+            // it instead of being refused. The connection's own ticks settle the others; the
+            // training checkpoint has only its background owner, which gives way to this very
+            // command, so the step settles it.
+            if !states.is_dead(actor)
+                && let Some(kind) = states.pending_spell_commit_kind(actor, session)
+            {
+                drop((states, runtime, permit));
+                let retry = tickets
+                    .preflight
+                    .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
+                match Box::pin(self.await_pending_commit(actor, session, kind, retry)).await {
+                    Ok(()) => continue,
+                    Err(busy) => return super::park_step(busy),
+                }
+            }
             let objects = if needs_objects {
                 match self.door.try_lock() {
                     Ok(objects) => Some(objects),
@@ -903,7 +993,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .read_actor_position(actor)
                     .is_ok_and(|origin| special_movement::snow_at(map, origin.position()))
             });
-            let pass = if needs_field_pass || snow {
+            // Decided for this step before a connection is taken: only a step that may meet a
+            // blood listener, a cloak-blood cell or a player field reads the ground.
+            let no_ground_read = herald.is_none()
+                && self.bundle_map().is_some()
+                && (!field_step_room
+                    || (states.cloak_blood_cells.is_empty()
+                        && !self
+                            .active_generation
+                            .and_then(|active| active.native_gameplay())
+                            .is_some_and(|native| {
+                                super::soul_war_callbacks::qualifies_source(&runtime, native)
+                            })))
+                && self
+                    .required_capabilities
+                    .effective()
+                    .binary_search(&30)
+                    .is_err();
+            let pass = if (needs_field_pass && !no_ground_read) || snow {
                 // The fallback field path cannot use a pass for an unknown origin.
                 // Avoid parking its asynchronous return ahead of the door callback.
                 let cells = self.movement_cells();
@@ -1166,9 +1273,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Environmental StepIn callbacks survive both a missing optional field
         // capability and loss of volatile MINT hints on owner reconstruction.
         // The reader and Item writer still prove actual scoped Ground custody.
-        // Field ingress cannot qualify without its registered field-step room
-        // (field_step_ingress.rs); such Worlds keep the ordinary STEP owner.
-        let field_step_room = self.rooms().gate_field_step_ingress().is_some();
         let native_blood_listener = field_step_room
             && self
                 .active_generation
@@ -1248,6 +1352,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             herald,
             moved,
             recollect_from,
+            keep_lane: expected_generation.is_some(),
             transport_generation: generation,
             actor,
             session,
@@ -1355,6 +1460,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 let Ok(current) = FieldStepTurn::try_resume(self, &predecessor, object_revision)
                 else {
+                    // Another owner had a guard for a moment: the step is read and tried again.
+                    publication.recollect_from_origin();
                     operator_event("event=step_rejected_stale_position");
                     return (StepOutcome::rejected(), None);
                 };
@@ -1365,6 +1472,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || current.states.get(&current.runtime, actor, session)
                         != expected_state.as_ref()
                 {
+                    publication.recollect_from_origin();
                     operator_event("event=step_rejected_stale_position");
                     return (StepOutcome::rejected(), None);
                 }
@@ -1401,6 +1509,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         };
         if let Err(error) = outcome {
+            if publication.recollects() {
+                operator_event("event=step_rejected_read_overtaken");
+                return (StepOutcome::rejected(), None);
+            }
             blocking::report(
                 &self.states.blocked_step_log,
                 &error,
@@ -1560,6 +1672,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             now: self.owner_now().get(),
             optional_pvp: None,
             phase: StepCallback::Door,
+            trial: None,
         };
         if let Ok(mut pending) = self.states.step_publications.pending.lock() {
             pending.push(step);
@@ -1687,7 +1800,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Some(StepDrainResult::Complete(Some(at)));
                 }
             };
-            let mut runtime = self.runtime.lock().await;
+            let wait = wait_runtime(RuntimeUser::Step);
+            let mut runtime = wait.held(self.runtime.lock().await);
             let mut states = self.states.spell_states.lock().await;
             let mut pending = self.states.step_publications.pending.lock().ok()?;
             let Some(current) = pending.iter_mut().find(|current| current.same_step(&step)) else {
@@ -1758,7 +1872,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let mut parked = false;
             let mut retry_sql = false;
-            let mut source_world_busy = None;
+            let mut phase_busy = None;
             let callback = Box::pin(async {
                 #[cfg(test)]
                 if let Ok(Some(barrier)) = STEP_CALLBACK_BARRIER.try_with(|(phase, barrier)| {
@@ -1787,14 +1901,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     StepCallback::PersonalStepIn => {
                         self.apply_personal_step_in_effects(actor, session, step.at)
-                            .await;
+                            .await?;
                         StepCallback::SourceWorld
                     }
                     StepCallback::SourceWorld => {
                         if let Err(busy) =
                             super::soul_war_world::committed_step(self, &mut step).await
                         {
-                            source_world_busy = Some(busy);
+                            phase_busy = Some(busy);
                             return None;
                         }
                         StepCallback::Primal
@@ -1869,9 +1983,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if let (Some(origin), PublicationKind::Step(direction)) =
                             (step.origin, step.kind)
                         {
-                            step.at = self
+                            match self
                                 .citizen_step(actor, session, direction, origin, step.at)
-                                .await;
+                                .await
+                            {
+                                Ok(at) => step.at = at,
+                                Err(busy) => {
+                                    phase_busy = Some(busy);
+                                    return None;
+                                }
+                            }
                         }
                         StepCallback::Soulpit
                     }
@@ -1927,7 +2048,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     StepCallback::Dawnport => {
                         if step.origin.is_some() {
-                            self.dawnport_trial_step(actor, session, step.at).await?;
+                            self.dawnport_trial_step(actor, session, step.at, step.trial.take())
+                                .await?;
                         }
                         StepCallback::Cake
                     }
@@ -1960,7 +2082,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 callback.await
             };
-            if let Some(busy) = source_world_busy {
+            if let Some(busy) = phase_busy {
                 return Some(StepDrainResult::HolderBusy(busy));
             }
             if parked {
@@ -1984,7 +2106,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-fn movement_failure(error: crate::movement::MovementError) -> (StepOutcome, Option<Duration>) {
+pub(super) fn movement_failure(
+    error: crate::movement::MovementError,
+) -> (StepOutcome, Option<Duration>) {
     use crate::movement::MovementError;
     match error {
         MovementError::Blocked
@@ -2034,7 +2158,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         .split_once("\n#[cfg(test)]\n#[test]\nfn nbroute_step_rejections")
         .ok_or("production body")?;
     let (owner, _) = include_str!("mod.rs")
-        .split_once("\nasync fn detect_parked_command")
+        .split_once("\nfn detect_parked_command")
         .ok_or("parked step helper")?;
     let (_, park_step) = owner
         .rsplit_once("\nfn park_step(")
@@ -2043,8 +2167,8 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
     assert!(park_step.contains("(StepOutcome::rejected(), None)"));
     assert!(!park_step.contains("operator_event("));
     // q115 train 2 adds the Make-Believe arrival wait as a terminal step rejection.
-    assert_eq!(body.matches("StepOutcome::rejected()").count(), 22);
-    assert_eq!(body.matches("operator_event(").count(), 22);
+    assert_eq!(body.matches("StepOutcome::rejected()").count(), 23);
+    assert_eq!(body.matches("operator_event(").count(), 23);
 
     // A parked attempt carries a rejection-shaped placeholder. The command owner
     // consumes the park and retries it, so only terminal exits emit a rejection.
@@ -2099,7 +2223,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         }
     }
     assert!(!source_refusal);
-    assert_eq!(parked, 7);
+    assert_eq!(parked, 9);
     assert_eq!(
         terminal,
         BTreeMap::from([
@@ -2114,6 +2238,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
             ("operation_deadline", 1),
             ("pending_publication", 1),
             ("pending_spell", 1),
+            ("read_overtaken", 1),
             ("pvp_locks", 1),
             ("source_boss_publication", 2),
             ("source_map", 2),
@@ -2188,7 +2313,7 @@ impl channel_states::ChannelSessionStates {
     ) -> bool {
         use crate::map::door::DoorEntryRequirement;
         match requirement {
-            DoorEntryRequirement::MissingAction => false,
+            DoorEntryRequirement::MissingAction | DoorEntryRequirement::WalkBack => false,
             DoorEntryRequirement::Level(required) => level.is_some_and(|level| level >= required),
             DoorEntryRequirement::Storage(action) => self.door_storage_met(session, action),
         }
@@ -2249,4 +2374,47 @@ mod reward_step_receipt_tests {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_step_out_of_time_is_parked_so_an_autowalk_repeats_it() {
+    let parked = super::detect_parked_command(async { step_at_deadline(None) }).await;
+    assert!(
+        parked.is_err(),
+        "an unmoved step out of time must be repeated"
+    );
+    let moved = StepAcknowledgement {
+        outcome: StepOutcome {
+            disposition: StepDisposition::Moved,
+            ..StepOutcome::rejected()
+        },
+        duration: Duration::from_millis(400),
+        reward_receipt: None,
+    };
+    let kept = super::detect_parked_command(async { step_at_deadline(Some(moved)) }).await;
+    assert!(
+        kept.is_ok_and(
+            |(outcome, duration)| outcome.disposition == StepDisposition::Moved
+                && duration == Some(Duration::from_millis(400))
+        ),
+        "a committed step must never repeat"
+    );
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn the_first_overtaken_read_repeats_at_once_and_later_ones_back_off() {
+    let retry = AdmissionRetryBudget::for_command_with_optional_root(None);
+    let started = tokio::time::Instant::now();
+    let mut overtaken = false;
+    assert!(repeats_overtaken_read(&retry, &mut overtaken).await);
+    assert_eq!(started.elapsed(), Duration::ZERO, "nothing to wait for");
+    assert!(repeats_overtaken_read(&retry, &mut overtaken).await);
+    assert_eq!(started.elapsed(), retry.backoff);
+    // The window of the step still ends it, the first repeat included.
+    while repeats_overtaken_read(&retry, &mut overtaken).await {}
+    assert!(started.elapsed() <= super::COMMAND_HOLDER_WINDOW);
+    tokio::time::sleep(super::COMMAND_HOLDER_WINDOW).await;
+    assert!(!repeats_overtaken_read(&retry, &mut false).await);
 }

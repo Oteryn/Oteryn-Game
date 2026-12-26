@@ -63,8 +63,8 @@ fn scenario() -> TestResult {
             keys.push((u64::from(x) << 32) | (u64::from(y) << 16) | (u64::from(z) << 8) | u64::try_from(ordinal)?);
         }
         let selected = |epoch, wet| {
-            crate::durability::world_event::changes::roll(world, epoch, 0)
-                .is_ok_and(|day| RIVER.admits_day(&day, keys[0]) == wet)
+            oteryn_gameplay_world_change::recipes::Selected::roll(world.as_bytes(), epoch)
+                .is_ok_and(|day| day.active().any(|(d, _)| d.key == "river_runs_deep") == wet)
         };
         let dry = (1..100).find(|epoch| selected(*epoch, false)).ok_or("dry epoch")?;
         let wet = (dry + 1..200).find(|epoch| selected(*epoch, true)).ok_or("wet epoch")?;
@@ -120,9 +120,10 @@ fn scenario() -> TestResult {
                 }),
             };
             if index == 0 {
-                assert_eq!(craft(request.clone()).await?, Some(UseDisposition::StaleState));
+                // The desert-water gate answers first: no river is projected for a retired or dry day.
+                assert_eq!(craft(request.clone()).await?, Some(UseDisposition::NothingToUse));
                 request.gathering.as_mut().ok_or("cast")?.scope.reset_epoch = i64::try_from(dry)?;
-                assert_eq!(craft(request.clone()).await?, Some(UseDisposition::StaleState));
+                assert_eq!(craft(request.clone()).await?, Some(UseDisposition::NothingToUse));
                 request.gathering.as_mut().ok_or("cast")?.scope.reset_epoch = i64::try_from(wet)?;
                 let bait: i64 = sqlx::query_scalar(
                     "SELECT quantity FROM game_item_instances WHERE definition_production_key=$1",
@@ -160,11 +161,67 @@ fn scenario() -> TestResult {
 }
 
 async fn seed_epoch(h: &Harness, world: crate::foundation::WorldId, epoch: u64, map_revision: &str) -> TestResult {
+    let mut tx = h.pool.begin().await?;
     sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,$4,$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,make_timestamptz(2031,1,2,12,0,0,'UTC'),'2031-01')")
-        .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).bind([7_u8; 32].as_slice()).bind(map_revision).execute(&h.pool).await?;
+        .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).bind([7_u8; 32].as_slice()).bind(map_revision).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,$2::text::numeric) ON CONFLICT(world_id) DO UPDATE SET reset_epoch=excluded.reset_epoch")
-        .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).execute(&h.pool).await?;
+        .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).execute(&mut *tx).await?;
+    // Only a new reset installs the variant recipes that own the river water.
+    crate::durability::world_event::changes::finalize_reset_for_test(&mut tx, world, epoch).await?;
+    tx.commit().await?;
     let day = h.root.world_changes(world, epoch).await?;
     assert!(day.is_some());
     Ok(())
+}
+
+#[test]
+fn a_new_reset_gives_the_drain_one_daily_state() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| drain_scenario().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "drain reset scenario panicked")??;
+    Ok(())
+}
+
+fn drain_scenario() -> TestResult {
+    run(async |admin| {
+        let h =
+            Harness::create_with_admission_seed(admin, "drain_daily_state", true, false).await?;
+        super::reset();
+        prepare_current_session(&h).await?;
+        let world = Dependencies::new()?.admitted.world_id;
+        let drawn = |epoch| {
+            oteryn_gameplay_world_change::recipes::Selected::roll(world.as_bytes(), epoch)
+                .is_ok_and(|day| day.active().any(|(d, _)| d.key == "down_the_drain"))
+        };
+        let rolled = |epoch| {
+            crate::durability::world_event::changes::roll(world, epoch, 0)
+                .ok()
+                .and_then(|day| day.down_the_drain)
+        };
+        // Days on which the two draws disagree, one in each direction.
+        let mut epochs = Vec::new();
+        for want in [true, false] {
+            let epoch = (1..500)
+                .find(|epoch| drawn(*epoch) == want && rolled(*epoch) == Some(!want))
+                .ok_or("disagreeing epoch")?;
+            epochs.push((epoch, want));
+        }
+        epochs.sort_unstable();
+        let map_revision = format!("sha256:{}", "a7".repeat(32));
+        for (epoch, want) in epochs {
+            seed_epoch(&h, world, epoch, &map_revision).await?;
+            let day = h
+                .root
+                .world_changes(world, epoch)
+                .await?
+                .ok_or("stored day")?;
+            assert_eq!(day.down_the_drain, Some(want));
+        }
+        h.cleanup().await
+    })
 }

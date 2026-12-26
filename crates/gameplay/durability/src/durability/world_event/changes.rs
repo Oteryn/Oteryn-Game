@@ -326,11 +326,25 @@ pub(super) async fn record(
         selected.recipes =
             oteryn_gameplay_world_change::recipes::Selected::roll(world.as_bytes(), epoch)
                 .map_err(|_| DurabilityError::InvalidStoredState)?;
+        // The river and the drain each have one daily state: their layer and quest gate
+        // follow the recipe draw, otherwise a visit needs two independent draws to agree.
+        let drawn = |key: &str| {
+            selected
+                .recipes
+                .active()
+                .any(|(definition, _)| definition.key == key)
+        };
+        if selected.river_flowing.is_some() {
+            selected.river_flowing = Some(drawn("river_runs_deep"));
+        }
+        if selected.down_the_drain.is_some() {
+            selected.down_the_drain = Some(drawn("down_the_drain"));
+        }
     }
     let previous: Option<(String, serde_json::Value)> = sqlx::query_as(
         "SELECT reset_epoch::text, decision FROM game_world_change_days
          WHERE world_id=encode($1,'hex')::uuid AND reset_epoch<$2::text::numeric
-         ORDER BY reset_epoch DESC LIMIT 1",
+         ORDER BY game_world_change_days.reset_epoch DESC LIMIT 1",
     )
     .bind(world.as_bytes().as_slice())
     .bind(epoch.to_string())
@@ -398,7 +412,8 @@ impl DurabilityRoot {
         world: WorldId,
         epoch: u64,
     ) -> Result<Option<DailyWorldChanges>, DurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

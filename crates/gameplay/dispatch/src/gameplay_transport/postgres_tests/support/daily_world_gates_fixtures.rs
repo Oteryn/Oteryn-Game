@@ -452,6 +452,18 @@ pub(super) fn scenario_at_level(
             oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved
         );
         assert!(duration.is_some());
+        // The committed STEP never waits for a busy holder in its lane-held callbacks: it is
+        // acknowledged on the entered tile and its pending passage runs in a later drain.
+        let acknowledged_x = if owner
+            .states
+            .step_publications
+            .contains(deps.actor, session)
+        {
+            101
+        } else {
+            expected.x
+        };
+        assert!(owner.settle_step_publications(deps.actor, session).await);
         let result = deps
             .runtime
             .lock()
@@ -465,7 +477,7 @@ pub(super) fn scenario_at_level(
                 .ok_or("moved observation")?
                 .actor_position
                 .x,
-            expected.x
+            acknowledged_x
         );
         eprintln!(
             "W05B_DAILY_GATE_POSTGRES_CASE_COMPLETED action={action:?} unique={unique:?} active={active} premium_promoted_level={premium_promoted_level:?} destination={expected:?}"

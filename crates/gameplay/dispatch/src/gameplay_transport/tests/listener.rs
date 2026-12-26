@@ -88,6 +88,11 @@ fn material() -> Result<Material, Box<dyn Error>> {
 }
 
 fn bootstrap_frame() -> Vec<u8> {
+    padded_bootstrap_frame(0)
+}
+
+/// A bootstrap that carries `padding` bytes in a field the server does not know and skips.
+fn padded_bootstrap_frame(padding: usize) -> Vec<u8> {
     fn varint(output: &mut Vec<u8>, mut value: u64) {
         while value >= 0x80 {
             output.push((value as u8 & 0x7f) | 0x80);
@@ -104,6 +109,9 @@ fn bootstrap_frame() -> Vec<u8> {
     field(&mut payload, 0x2a, b"grant");
     field(&mut payload, 0x32, &CHARACTER);
     field(&mut payload, 0x3a, b"seam-test");
+    if padding > 0 {
+        field(&mut payload, (100 << 3) | 2, &vec![0; padding]);
+    }
     let mut envelope = vec![0x08, 1];
     field(&mut envelope, 0x22, &payload);
     let mut framed = (envelope.len() as u32).to_be_bytes().to_vec();
@@ -116,13 +124,21 @@ async fn admit_client(
     connector: TlsConnector,
     address: SocketAddr,
 ) -> Result<Vec<u8>, Box<dyn Error + Send + Sync>> {
+    admit_client_with(connector, address, bootstrap_frame()).await
+}
+
+async fn admit_client_with(
+    connector: TlsConnector,
+    address: SocketAddr,
+    bootstrap: Vec<u8>,
+) -> Result<Vec<u8>, Box<dyn Error + Send + Sync>> {
     let mut stream = connector
         .connect(
             ServerName::try_from("localhost")?,
             TcpStream::connect(address).await?,
         )
         .await?;
-    stream.write_all(&bootstrap_frame()).await?;
+    stream.write_all(&bootstrap).await?;
     let mut prefix = [0u8; 4];
     stream.read_exact(&mut prefix).await?;
     let mut body = vec![0; u32::from_be_bytes(prefix) as usize];
@@ -267,6 +283,12 @@ fn idle_logout_sends_tls_close_notify_through_listener() -> Result<(), Box<dyn E
 fn resource_limits_reject_values_above_registered_maxima() {
     let deadline = Duration::from_secs(1);
     assert!(ListenerLimits::new(MAX_CONNECTIONS, MAX_HANDSHAKE_UNITS, deadline).is_some());
+    let full = ListenerLimits::new(MAX_CONNECTIONS, MAX_HANDSHAKE_UNITS, deadline);
+    assert!(full.is_some_and(|limits| {
+        limits.has_room(MAX_NODE_CONNECTIONS - 1, MAX_CONNECTIONS - 1)
+            && !limits.has_room(MAX_NODE_CONNECTIONS - 1, MAX_CONNECTIONS)
+            && !limits.has_room(MAX_NODE_CONNECTIONS, 0)
+    }));
     assert!(ListenerLimits::new(MAX_CONNECTIONS + 1, MAX_HANDSHAKE_UNITS, deadline).is_none());
     assert!(ListenerLimits::new(MAX_CONNECTIONS, MAX_HANDSHAKE_UNITS + 1, deadline).is_none());
     assert!(ListenerLimits::new(0, 1, deadline).is_none());
@@ -319,6 +341,233 @@ fn resource_connection_budget_backpressures_at_limit() -> Result<(), Box<dyn Err
         drop(clients);
         Ok(())
     })
+}
+
+/// Admits at once and keeps every player online.
+struct OnlineAuthority;
+
+impl FreshAdmissionAuthority for OnlineAuthority {
+    async fn admit(
+        &self,
+        attempt: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        let mut admitted = GatedAuthority::new(true).admit(attempt).await?;
+        admitted.runtime_actor = Some(ExactActorRef::transport_fixture(
+            admitted.world_id,
+            admitted.channel_id,
+        ));
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        Ok(admitted)
+    }
+
+    async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+        Some(WorldSpatialObservation {
+            content_generation: [0x5c; 32],
+            actor_position: ActorPosition {
+                x: 0,
+                y: 0,
+                floor: 0,
+            },
+        })
+    }
+}
+
+/// The open stream of a player who is in the world.
+async fn enter_world(
+    connector: &TlsConnector,
+    address: SocketAddr,
+) -> Result<tokio_rustls::client::TlsStream<TcpStream>, Box<dyn Error>> {
+    let mut stream = connector
+        .connect(
+            ServerName::try_from("localhost")?,
+            TcpStream::connect(address).await?,
+        )
+        .await?;
+    stream.write_all(&bootstrap_frame()).await?;
+    while decode_wire_envelope(&tcp_tls::read_frame(&mut stream).await?)?.message_type()
+        != MessageType::SnapshotCommit
+    {}
+    Ok(stream)
+}
+
+#[test]
+fn an_online_player_holds_no_login_place_and_all_connections_stay_bounded()
+-> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let result = (|| -> Result<(), Box<dyn Error>> {
+                runtime()?.block_on(async {
+                    let material = material()?;
+                    let listener = TcpListener::bind("127.0.0.1:0").await?;
+                    let address = listener.local_addr()?;
+                    // One login at a time, two open connections.
+                    let limits =
+                        ListenerLimits::new(1, 1, Duration::from_secs(5)).ok_or("limits")?;
+                    let ends = Ends::default();
+                    let shutdown = CancellationToken::new();
+                    let serve = serve_listener(
+                        &listener,
+                        &material.server,
+                        limits,
+                        &OnlineAuthority,
+                        &SecureIdentifiers,
+                        &ends,
+                        &shutdown,
+                    );
+                    let check = async {
+                        let enter = || {
+                            tokio::time::timeout(
+                                Duration::from_secs(10),
+                                enter_world(&material.client, address),
+                            )
+                        };
+                        let outcome = async {
+                            let first = enter().await??;
+                            let second = enter().await??;
+                            let third = tokio::time::timeout(
+                                Duration::from_millis(500),
+                                enter_world(&material.client, address),
+                            )
+                            .await;
+                            assert!(third.is_err(), "a third connection must wait");
+                            assert!(ends.snapshot().is_empty(), "both players are online");
+                            drop(first);
+                            let next = enter().await??;
+                            drop((second, next));
+                            Ok::<_, Box<dyn Error>>(())
+                        }
+                        .await;
+                        shutdown.cancel();
+                        outcome
+                    };
+                    let ((), outcome) =
+                        tokio::time::timeout(Duration::from_secs(60), join(serve, check)).await?;
+                    outcome
+                })
+            })();
+            result.map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "online listener test panicked")?
+        .map_err(Into::into)
+}
+
+/// Admits only after its own window is spent; the callback step then meets a busy holder.
+struct SlowAdmissionAuthority {
+    released_after: Option<Duration>,
+}
+
+impl FreshAdmissionAuthority for SlowAdmissionAuthority {
+    async fn admit(
+        &self,
+        attempt: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        tokio::time::sleep(crate::durability::ROOT_RECOVERY_WINDOW + Duration::from_millis(100))
+            .await;
+        OnlineAuthority.admit(attempt).await
+    }
+
+    async fn prepare_quest_callback_resume(&self, _: &mut AdmittedSession) -> bool {
+        let started = tokio::time::Instant::now();
+        AdmissionRetryBudget::for_command_with_optional_root(None)
+            .retry_unavailable(async || match self.released_after {
+                Some(after) if started.elapsed() >= after => Ok(()),
+                _ => Err(AdmissionRefusal::Unavailable),
+            })
+            .await
+            .is_ok()
+    }
+
+    async fn observe(&self, actor: ExactActorRef) -> Option<WorldSpatialObservation> {
+        OnlineAuthority.observe(actor).await
+    }
+}
+
+/// The error code that ended the join, or none for a playable session, and the join's length.
+async fn join_after_slow_admission(
+    released_after: Option<Duration>,
+) -> Result<(Option<u32>, Duration), Box<dyn Error>> {
+    let material = material()?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let limits = ListenerLimits::new(1, 1, Duration::from_secs(5)).ok_or("limits")?;
+    let authority = SlowAdmissionAuthority { released_after };
+    let ends = Ends::default();
+    let shutdown = CancellationToken::new();
+    let serve = serve_listener(
+        &listener,
+        &material.server,
+        limits,
+        &authority,
+        &SecureIdentifiers,
+        &ends,
+        &shutdown,
+    );
+    let client = async {
+        let mut stream = material
+            .client
+            .connect(
+                ServerName::try_from("localhost")?,
+                TcpStream::connect(address).await?,
+            )
+            .await?;
+        let started = tokio::time::Instant::now();
+        stream.write_all(&bootstrap_frame()).await?;
+        loop {
+            let frame = tcp_tls::read_frame(&mut stream).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            let refused = match envelope.message_type() {
+                MessageType::SnapshotCommit => None,
+                MessageType::ProtocolError => Some(
+                    oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())?.error_code,
+                ),
+                _ => continue,
+            };
+            return Ok::<_, Box<dyn Error>>((refused, started.elapsed()));
+        }
+    };
+    let check = async {
+        let outcome = client.await;
+        shutdown.cancel();
+        outcome
+    };
+    let ((), outcome) = tokio::time::timeout(Duration::from_secs(60), join(serve, check)).await?;
+    outcome
+}
+
+#[test]
+fn a_slow_admission_leaves_the_held_session_its_own_bounded_window() -> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let result = (|| -> Result<(), Box<dyn Error>> {
+                runtime()?.block_on(async {
+                    let (released, held) = join(
+                        join_after_slow_admission(Some(Duration::from_millis(300))),
+                        join_after_slow_admission(None),
+                    )
+                    .await;
+                    let ((released, _), (held, ended_after)) = (released?, held?);
+                    assert_eq!(released, None, "a released holder makes the join playable");
+                    assert_eq!(
+                        held,
+                        Some(FoundationProtocolError::SessionJoinUnavailable.code()),
+                        "a holder that stays busy still refuses the join"
+                    );
+                    let window = crate::durability::ROOT_RECOVERY_WINDOW;
+                    assert!(
+                        ended_after >= window * 2 && ended_after < window * 3,
+                        "the held session has exactly one more window: {ended_after:?}"
+                    );
+                    Ok(())
+                })
+            })();
+            result.map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "slow admission listener test panicked")?
+        .map_err(Into::into)
 }
 
 #[test]
@@ -610,7 +859,283 @@ fn resource_loss_lifecycle_holds_no_connection_slot() -> Result<(), Box<dyn Erro
 }
 
 #[test]
-fn resource_handshake_units_bound_concurrent_admission() -> Result<(), Box<dyn Error>> {
+fn resource_handshake_units_bound_concurrent_handshakes() -> Result<(), Box<dyn Error>> {
+    runtime()?.block_on(async {
+        let material = material()?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let limits = ListenerLimits::new(4, 1, Duration::from_millis(700)).ok_or("limits")?;
+        let authority = GatedAuthority::new(true);
+        let ends = Ends::default();
+        let shutdown = CancellationToken::new();
+        // A peer that never starts TLS holds the only unit until its entry deadline.
+        let silent = TcpStream::connect(address).await?;
+        let serve = serve_listener(
+            &listener,
+            &material.server,
+            limits,
+            &authority,
+            &SecureIdentifiers,
+            &ends,
+            &shutdown,
+        );
+        let check = async {
+            settle(100).await;
+            let next = tokio::spawn(admit_client(material.client.clone(), address));
+            settle(300).await;
+            let calls_while_held = authority.calls.load(Ordering::SeqCst);
+            drop(silent);
+            let next = next.await;
+            shutdown.cancel();
+            (calls_while_held, next)
+        };
+        let ((), (calls_while_held, next)) = join(serve, check).await;
+        assert_eq!(calls_while_held, 0);
+        let accepted: Vec<u8> = next?.map_err(|error| error.to_string())?;
+        assert_eq!(
+            decode_wire_envelope(&accepted)?.message_type(),
+            MessageType::ServerAccepted
+        );
+        assert_eq!(authority.calls.load(Ordering::SeqCst), 1);
+        Ok(())
+    })
+}
+
+/// 64 peers that connect and stay silent hold every unit. A login gets one when their handshake
+/// deadline ends, long before the entry deadline.
+#[test]
+fn silent_peers_keep_a_login_out_for_the_handshake_deadline_only() -> Result<(), Box<dyn Error>> {
+    runtime()?.block_on(async {
+        let material = material()?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let limits = ListenerLimits::new(MAX_CONNECTIONS, 64, Duration::from_secs(60))
+            .and_then(|limits| limits.with_handshake_deadline(Duration::from_secs(1)))
+            .ok_or("limits")?;
+        let authority = GatedAuthority::new(true);
+        let ends = Ends::default();
+        let shutdown = CancellationToken::new();
+        let mut silent = Vec::new();
+        for _ in 0..64 {
+            silent.push(TcpStream::connect(address).await?);
+        }
+        let serve = serve_listener(
+            &listener,
+            &material.server,
+            limits,
+            &authority,
+            &SecureIdentifiers,
+            &ends,
+            &shutdown,
+        );
+        let check = async {
+            settle(200).await;
+            let login = tokio::spawn(admit_client(material.client.clone(), address));
+            settle(300).await;
+            let calls_while_held = authority.calls.load(Ordering::SeqCst);
+            let login = tokio::time::timeout(Duration::from_secs(20), login).await;
+            shutdown.cancel();
+            (calls_while_held, login)
+        };
+        let ((), (calls_while_held, login)) = join(serve, check).await;
+        assert_eq!(calls_while_held, 0);
+        let accepted: Vec<u8> = login??.map_err(|error| error.to_string())?;
+        assert_eq!(
+            decode_wire_envelope(&accepted)?.message_type(),
+            MessageType::ServerAccepted
+        );
+        drop(silent);
+        Ok(())
+    })
+}
+
+/// A client that opens its connection ahead of its first frame, as a reconnect does while the
+/// old connection still answers, holds no unit meanwhile and is served when it speaks.
+#[test]
+fn a_connection_opened_ahead_keeps_no_unit_and_may_speak_after_the_handshake_deadline()
+-> Result<(), Box<dyn Error>> {
+    runtime()?.block_on(async {
+        let material = material()?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let limits = ListenerLimits::new(4, 1, Duration::from_secs(30))
+            .and_then(|limits| limits.with_handshake_deadline(Duration::from_secs(2)))
+            .ok_or("limits")?;
+        let authority = GatedAuthority::new(true);
+        let ends = Ends::default();
+        let shutdown = CancellationToken::new();
+        let serve = serve_listener(
+            &listener,
+            &material.server,
+            limits,
+            &authority,
+            &SecureIdentifiers,
+            &ends,
+            &shutdown,
+        );
+        let check = async {
+            let connector = material.client.clone();
+            let ahead = tokio::spawn(async move {
+                let mut stream = connector
+                    .connect(
+                        ServerName::try_from("localhost")?,
+                        TcpStream::connect(address).await?,
+                    )
+                    .await?;
+                settle(3_000).await;
+                stream.write_all(&padded_bootstrap_frame(0)).await?;
+                let mut prefix = [0u8; 4];
+                stream.read_exact(&mut prefix).await?;
+                let mut body = vec![0; u32::from_be_bytes(prefix) as usize];
+                stream.read_exact(&mut body).await?;
+                Ok::<_, Box<dyn Error + Send + Sync>>(body)
+            });
+            settle(500).await;
+            let login = tokio::time::timeout(
+                Duration::from_secs(20),
+                admit_client(material.client.clone(), address),
+            )
+            .await;
+            let ahead = tokio::time::timeout(Duration::from_secs(20), ahead).await;
+            shutdown.cancel();
+            (login, ahead)
+        };
+        let ((), (login, ahead)) = join(serve, check).await;
+        for accepted in [
+            login?.map_err(|error| error.to_string())?,
+            ahead??.map_err(|error| error.to_string())?,
+        ] {
+            assert_eq!(
+                decode_wire_envelope(&accepted)?.message_type(),
+                MessageType::ServerAccepted
+            );
+        }
+        Ok(())
+    })
+}
+
+/// More peers than there are units finish TLS and then stay silent. None of them keeps a login
+/// from its unit; only the entry deadline ends them, and until then the number of connections
+/// before admission bounds them.
+#[test]
+fn peers_silent_after_tls_keep_no_login_from_its_handshake_unit() -> Result<(), Box<dyn Error>> {
+    const UNITS: usize = 4;
+    const SILENT: usize = 3 * UNITS;
+    runtime()?.block_on(async {
+        let material = material()?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        // No handshake deadline can free a unit within this test.
+        let limits = ListenerLimits::new(SILENT + 1, UNITS, Duration::from_secs(60))
+            .and_then(|limits| limits.with_handshake_deadline(Duration::from_secs(60)))
+            .ok_or("limits")?;
+        let authority = GatedAuthority::new(true);
+        let ends = Ends::default();
+        let shutdown = CancellationToken::new();
+        let serve = serve_listener(
+            &listener,
+            &material.server,
+            limits,
+            &authority,
+            &SecureIdentifiers,
+            &ends,
+            &shutdown,
+        );
+        let check = async {
+            let result = tokio::time::timeout(Duration::from_secs(30), async {
+                let mut silent = Vec::new();
+                for _ in 0..SILENT {
+                    silent.push(
+                        material
+                            .client
+                            .connect(
+                                ServerName::try_from("localhost")?,
+                                TcpStream::connect(address).await?,
+                            )
+                            .await?,
+                    );
+                }
+                let login = admit_client(material.client.clone(), address).await;
+                drop(silent);
+                login
+            })
+            .await;
+            shutdown.cancel();
+            result
+        };
+        let ((), login) = join(serve, check).await;
+        let accepted: Vec<u8> = login?.map_err(|error| error.to_string())?;
+        assert_eq!(
+            decode_wire_envelope(&accepted)?.message_type(),
+            MessageType::ServerAccepted
+        );
+        Ok(())
+    })
+}
+
+/// 200 logins are inside the admission at once with 64 handshake units: none of them waits for
+/// a unit that another login keeps while it is admitted.
+#[test]
+fn two_hundred_logins_wait_for_no_handshake_unit() -> Result<(), Box<dyn Error>> {
+    const LOGINS: usize = 200;
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let result = (|| -> Result<(), Box<dyn Error>> {
+                runtime()?.block_on(async {
+                    let material = material()?;
+                    let listener = TcpListener::bind("127.0.0.1:0").await?;
+                    let address = listener.local_addr()?;
+                    let limits = ListenerLimits::new(MAX_CONNECTIONS, 64, Duration::from_secs(20))
+                        .ok_or("limits")?;
+                    let authority = GatedAuthority::new(false);
+                    let ends = Ends::default();
+                    let shutdown = CancellationToken::new();
+                    let logins: Vec<_> = (0..LOGINS)
+                        .map(|_| tokio::spawn(admit_client(material.client.clone(), address)))
+                        .collect();
+                    let serve = serve_listener(
+                        &listener,
+                        &material.server,
+                        limits,
+                        &authority,
+                        &SecureIdentifiers,
+                        &ends,
+                        &shutdown,
+                    );
+                    let check = async {
+                        // The authority answers nobody until every login has reached it.
+                        let all_inside = tokio::time::timeout(Duration::from_secs(15), async {
+                            while authority.calls.load(Ordering::SeqCst) < LOGINS {
+                                settle(10).await;
+                            }
+                        })
+                        .await
+                        .is_ok();
+                        let inside = authority.calls.load(Ordering::SeqCst);
+                        authority.release();
+                        let mut accepted = 0;
+                        for login in logins {
+                            accepted += usize::from(matches!(login.await, Ok(Ok(_))));
+                        }
+                        shutdown.cancel();
+                        (all_inside, inside, accepted)
+                    };
+                    let ((), (all_inside, inside, accepted)) = join(serve, check).await;
+                    assert!(all_inside, "only {inside} logins reached the admission");
+                    assert_eq!(accepted, LOGINS);
+                    Ok(())
+                })
+            })();
+            result.map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "burst listener test panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
+fn a_large_entry_frame_keeps_its_handshake_unit_through_admission() -> Result<(), Box<dyn Error>> {
     runtime()?.block_on(async {
         let material = material()?;
         let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -619,7 +1144,11 @@ fn resource_handshake_units_bound_concurrent_admission() -> Result<(), Box<dyn E
         let authority = GatedAuthority::new(false);
         let ends = Ends::default();
         let shutdown = CancellationToken::new();
-        let first = tokio::spawn(admit_client(material.client.clone(), address));
+        let first = tokio::spawn(admit_client_with(
+            material.client.clone(),
+            address,
+            padded_bootstrap_frame(48 * 1024),
+        ));
         let serve = serve_listener(
             &listener,
             &material.server,
@@ -631,8 +1160,8 @@ fn resource_handshake_units_bound_concurrent_admission() -> Result<(), Box<dyn E
         );
         let check = async {
             settle(300).await;
-            // The first admission holds the only unit; the second client
-            // cannot even start TLS and reaches its entry deadline.
+            // The first admission retains a large frame, so it holds the only unit; the
+            // second client cannot even start TLS and reaches its entry deadline.
             let second = admit_client(material.client.clone(), address).await;
             let calls_while_held = authority.calls.load(Ordering::SeqCst);
             authority.release();

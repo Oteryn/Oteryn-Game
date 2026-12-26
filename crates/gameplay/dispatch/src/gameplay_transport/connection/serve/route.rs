@@ -20,7 +20,7 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
         // SPEED-1 (CONDITIONS-0 §4.3): every player step is paced. An early step waits in the
         // one-step buffer, without a result yet; one that arrived while the buffer was full is
         // refused and nothing moves.
-        match decode_step_intent_selected(session.selected_capabilities.as_slice(), command.payload)
+        match decode_step_intent_selected(&session.selected_capabilities.to_vec(), command.payload)
         {
             Err(_) => Dispatch::Step(StepOutcome::rejected(), 0),
             Ok(direction)
@@ -374,7 +374,9 @@ where
             let logout = super::super::super::logout::with_logout_command(
                 session.generation,
                 command.command_id,
-                authority.logout_command(session.admitted, command.command_id),
+                super::super::super::logout::settled_logout_reply(
+                    authority.logout_command(session.admitted, command.command_id),
+                ),
             );
             #[cfg(feature = "qualification-clock")]
             let logout = step_clock_trace::observe_logout(logout);

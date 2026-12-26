@@ -1,11 +1,17 @@
 //! Fenced service-state reads and independent delivery acknowledgement (2833).
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::db::publisher_pass::{publisher_failure, report_publisher_failure};
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
 use super::{DurabilityError, DurabilityRoot};
 use crate::native_admission_source::account_characters::WatermarkFacts;
 use crate::native_admission_source::character_services_projection::{Snapshot, Store};
 use sqlx::Row;
+
+fn failed(operation: &'static str, error: &DurabilityError) {
+    report_publisher_failure("character_services", operation, publisher_failure(error));
+}
+
 /// Publication authority is borrowed from the same reconciled root as mutations.
 pub struct CharacterServicesStore<'r, 'a, 'f, 's> {
     pub root: &'r DurabilityRoot,
@@ -16,7 +22,7 @@ impl Store for CharacterServicesStore<'_, '_, '_, '_> {
     async fn next(&mut self) -> Result<Option<Snapshot>, ()> {
         let recovery = self.authority.record_for(self.root).map_err(|_| ())?;
         let proof = self.proof.clone();
-        self.root.try_issue_semantic_pass().map_err(|_|())?.run(move |holder,deadline|Box::pin(async move {
+        self.root.issue_publisher_pass().await.map_err(|error|failed("next",&error))?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await? {return Err(DurabilityError::Unavailable);}
@@ -37,7 +43,7 @@ impl Store for CharacterServicesStore<'_, '_, '_, '_> {
                 facts:row.try_get("snapshot")?,
             })}).transpose()?;
             commit_semantic_transaction(tx,deadline).await?;Ok(row)
-        })).await.map_err(|_|())
+        })).await.map_err(|error|failed("next",&error))
     }
     async fn acknowledge(&mut self, snapshot: &Snapshot) -> Result<(), ()> {
         self.disposition(snapshot, false).await
@@ -48,19 +54,19 @@ impl Store for CharacterServicesStore<'_, '_, '_, '_> {
     async fn quarantine_feed(&mut self, epoch: u64) -> Result<(), ()> {
         let recovery = self.authority.record_for(self.root).map_err(|_| ())?;
         let proof = self.proof.clone();
-        self.root.try_issue_semantic_pass().map_err(|_|())?.run(move |holder,deadline|Box::pin(async move {
+        self.root.issue_publisher_pass().await.map_err(|error|failed("quarantine_feed",&error))?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await? {return Err(DurabilityError::Unavailable);}
             sqlx::query("UPDATE game_character_service_feed SET quarantined_epoch=projection_epoch WHERE singleton AND projection_epoch=$1::numeric")
                 .bind(epoch.to_string()).execute(&mut *tx).await?;
             commit_semantic_transaction(tx,deadline).await
-        })).await.map_err(|_|())
+        })).await.map_err(|error|failed("quarantine_feed",&error))
     }
     async fn facts(&mut self) -> Result<WatermarkFacts, ()> {
         let recovery = self.authority.record_for(self.root).map_err(|_| ())?;
         let proof = self.proof.clone();
-        self.root.try_issue_semantic_pass().map_err(|_|())?.run(move |holder,deadline|Box::pin(async move {
+        self.root.issue_publisher_pass().await.map_err(|error|failed("facts",&error))?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await? {return Err(DurabilityError::Unavailable);}
@@ -72,15 +78,16 @@ impl Store for CharacterServicesStore<'_, '_, '_, '_> {
                 .fetch_optional(&mut *tx).await?.ok_or(DurabilityError::Unavailable)?;
             let facts=WatermarkFacts {projection_epoch:u64::try_from(row.try_get::<i64,_>("projection_epoch")?).map_err(|_|DurabilityError::InvalidStoredState)?,oldest_undelivered_ms:row.try_get("oldest")?,now_ms:row.try_get::<Option<i64>,_>("now_ms")?.ok_or(DurabilityError::Unavailable)?};
             commit_semantic_transaction(tx,deadline).await?;Ok(facts)
-        })).await.map_err(|_|())
+        })).await.map_err(|error|failed("facts",&error))
     }
 }
 impl CharacterServicesStore<'_, '_, '_, '_> {
     async fn disposition(&self, snapshot: &Snapshot, quarantine: bool) -> Result<(), ()> {
         let recovery = self.authority.record_for(self.root).map_err(|_| ())?;
+        let operation = if quarantine { "quarantine" } else { "acknowledge" };
         let proof = self.proof.clone();
         let snapshot = snapshot.clone();
-        self.root.try_issue_semantic_pass().map_err(|_|())?.run(move |holder,deadline|Box::pin(async move {
+        self.root.issue_publisher_pass().await.map_err(|error|failed(operation,&error))?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await? {return Err(DurabilityError::Unavailable);}
@@ -88,6 +95,6 @@ impl CharacterServicesStore<'_, '_, '_, '_> {
             sqlx::query("UPDATE game_character_service_outbox o SET delivered_revision=CASE WHEN $5 THEN least(delivered_revision,projection_revision-1) ELSE projection_revision END,quarantined=$5 WHERE account_id=$1::uuid AND character_id=$2::uuid AND projection_epoch=$3::numeric AND ($5 OR projection_revision=$4::numeric) AND (NOT quarantined OR $5) AND projection_epoch=(SELECT projection_epoch FROM game_character_account_projection_epoch WHERE epoch_scope=1)")
                 .bind(snapshot.account_id).bind(snapshot.character_id).bind(snapshot.epoch.to_string()).bind(snapshot.revision.to_string()).bind(quarantine).execute(&mut *tx).await?;
             commit_semantic_transaction(tx,deadline).await
-        })).await.map_err(|_|())
+        })).await.map_err(|error|failed(operation,&error))
     }
 }

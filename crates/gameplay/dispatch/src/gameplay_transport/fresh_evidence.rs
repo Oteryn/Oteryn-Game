@@ -3,12 +3,20 @@
 //! The accepted source age is at most five seconds at the authorization
 //! boundary, so each attempt fetches the account-security and signing-trust
 //! observations it needs and hands them to S2 custody before composition.
+//! An acceptance is idempotent by its revision, so nothing is checkpointed
+//! before it: after an unknown commit the demand is simply made again.
 //! Nothing here interprets the facts: S2 retains them and the composition and
 //! commit decide.
 
-use crate::admission_evidence::{Failure, Request, Response, decode_response, encode_request};
+use crate::admission_evidence::{
+    Facts, Failure, Request, Response, decode_response, encode_request,
+};
 use crate::durability::DurabilityError;
 use crate::durability::DurabilityRoot;
+use crate::durability::character_authority::ReconciledCharacterAuthority;
+use crate::durability::fresh_admission_composition::{
+    FreshAdmissionSubject, ObservedFreshAdmission,
+};
 use crate::durability::native_admission_source::{
     NativeSourceOperation, NativeSourceSubject, SourceObservation,
 };
@@ -17,13 +25,13 @@ use crate::native_admission_source::descriptor::{Operation, ProducerDescriptor};
 use crate::native_admission_source::{QueuePermit, SourceError, TransientCapacity, http1_mtls};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use std::collections::HashMap;
 use std::fmt;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
-use tokio::sync::{Mutex, OwnedMutexGuard, oneshot};
-use tokio::task::JoinHandle;
-use tokio::time::Instant;
+use tokio::sync::{Mutex, OwnedMutexGuard};
+
+mod shared_trust;
 
 const FRESH_ISSUER: &str = "urn:oteryn:platform:game-admission";
 const FRESH_PROFILE: &str = "oteryn-pre-admission-v1";
@@ -34,24 +42,12 @@ const RECOVERY_ISSUER: &str = "urn:oteryn:platform:game-recovery";
 const RECOVERY_PROFILE: &str = "oteryn-reauth-recovery-v1";
 const RECOVERY_PURPOSE: &str = "existing_actor_recovery";
 
-/// Bounded wait for one of the registered active exchange slots.
-const ACTIVATION_ATTEMPTS: u32 = 100;
-const ACTIVATION_BACKOFF: Duration = Duration::from_millis(10);
-/// The two fixed durable NSRC-PENDING-PUBLICATION slots.
-const PUBLICATION_SLOTS: usize = 2;
-/// NSRC-QUEUE-WAIT bound for the node's single publication lane.
+/// NSRC-QUEUE-WAIT bound for the lane of one account.
 const PUBLICATION_QUEUE_WAIT: Duration = Duration::from_millis(1_000);
-/// NSRC-PUBLISH: one publication operation, database acquisition included.
-/// After an acceptance, the slot clear is that operation; its acquisition
-/// waits for the caller's read of the accepted evidence, so hold and clear
-/// together end within this bound and so does the task's ownership of the
-/// lane, the reservation and the completion.
-const NSRC_PUBLISH: Duration = Duration::from_millis(2_000);
-/// The part of `NSRC_PUBLISH` always left to the clear pass itself. A read
-/// that outlasts the rest only means the clear finds the holder busy and the
-/// slot, whose outcome is already definite, is released by the next
-/// reconciliation instead.
-const CLEAR_RESERVE: Duration = Duration::from_millis(1_000);
+
+/// The earliest and the latest retry of an acceptance that found the holder busy.
+const ACCEPT_RETRY_FLOOR: Duration = Duration::from_millis(50);
+const ACCEPT_RETRY_CEILING: Duration = Duration::from_millis(250);
 
 /// Why a refresh did not complete; never a statement about the account.
 ///
@@ -62,9 +58,6 @@ pub struct EvidenceUnavailable {
     step: &'static str,
     cause: &'static str,
     holder_unavailable: bool,
-    /// The cause of the last retained-slot replay of this demand that did not
-    /// release its slot, when one preceded the failure.
-    replay: Option<&'static str>,
 }
 
 impl EvidenceUnavailable {
@@ -73,7 +66,6 @@ impl EvidenceUnavailable {
             step,
             cause,
             holder_unavailable: false,
-            replay: None,
         }
     }
 
@@ -100,13 +92,6 @@ impl EvidenceUnavailable {
             ("exchange", "unavailable" | "io_timeout") | ("response", "unavailable")
         )
     }
-
-    const fn after(mut self, replay: Option<&'static str>) -> Self {
-        if self.replay.is_none() {
-            self.replay = replay;
-        }
-        self
-    }
 }
 
 impl From<SourceError> for EvidenceUnavailable {
@@ -117,11 +102,7 @@ impl From<SourceError> for EvidenceUnavailable {
 
 impl fmt::Display for EvidenceUnavailable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "step={} cause={}", self.step, self.cause)?;
-        if let Some(replay) = self.replay {
-            write!(f, " replay={replay}")?;
-        }
-        Ok(())
+        write!(f, "step={} cause={}", self.step, self.cause)
     }
 }
 
@@ -174,57 +155,36 @@ const fn response_cause(response: &Response) -> &'static str {
     }
 }
 
-/// One accepted observation whose publication slot is not cleared yet.
-///
-/// The caller reads the accepted evidence on the otherwise idle durability
-/// holder, then releases it; only then does the publication task clear the
-/// slot. Dropping it releases too, so a cancelled caller never strands the
-/// lane, and the task stops waiting and clears within `NSRC_PUBLISH` of the
-/// acceptance regardless.
-#[must_use]
-pub struct HeldEvidence {
-    release: oneshot::Sender<()>,
-    task: JoinHandle<Result<(), EvidenceUnavailable>>,
-}
-
-impl HeldEvidence {
-    /// Lets the publication task clear the slot and waits for it to end.
-    pub async fn release(self) -> Result<(), EvidenceUnavailable> {
-        let Self { release, task } = self;
-        drop(release);
-        join_publication(task).await
-    }
-}
-
 /// The Platform admission-evidence route and its registered transient capacity.
 pub struct FreshEvidenceSource {
     descriptor: ProducerDescriptor,
     capacity: TransientCapacity,
-    /// Serializes every S2 publication of this node. The guard is owned by the
-    /// spawned publication task, so a cancelled caller cannot release it while
-    /// its SQL work is still outstanding, and reconciliation never sees a live
-    /// slot of this process.
-    publication: Arc<Mutex<()>>,
-    /// Slots reserved in this process for demands between their pre-exchange
-    /// reconciliation and the end of their publication task.
-    reserved: Arc<AtomicUsize>,
+    accounts: AccountLanes,
+    /// The fresh signing trust all logins of this node share.
+    trust: shared_trust::SharedTrust,
 }
 
-/// One reserved end-to-end publication slot, released when dropped by the
-/// publication task (or by a demand that ends before submitting SQL).
-struct SlotReservation(Arc<AtomicUsize>);
-impl Drop for SlotReservation {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+/// One demand of an account at a time, from its exchange to its acceptance, so an older
+/// observation never arrives after a newer one. Other accounts do not wait.
+#[derive(Default)]
+struct AccountLanes(std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>);
+
+impl AccountLanes {
+    async fn enter(&self, account_id: &str) -> Result<OwnedMutexGuard<()>, EvidenceUnavailable> {
+        let lane = {
+            let mut lanes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            // Only the lanes somebody holds or waits for are kept.
+            lanes.retain(|_, lane| Arc::strong_count(lane) > 1);
+            Arc::clone(lanes.entry(account_id.to_owned()).or_default())
+        };
+        enter_lane(lane).await
     }
 }
 
-/// NSRC-QUEUE-WAIT: the publication lane is entered within
+/// NSRC-QUEUE-WAIT: the lane of an account is entered within
 /// `PUBLICATION_QUEUE_WAIT`, inside a join or not; a join deadline never extends it.
-async fn enter_lane(
-    publication: &Arc<Mutex<()>>,
-) -> Result<OwnedMutexGuard<()>, EvidenceUnavailable> {
-    tokio::time::timeout(PUBLICATION_QUEUE_WAIT, publication.clone().lock_owned())
+async fn enter_lane(lane: Arc<Mutex<()>>) -> Result<OwnedMutexGuard<()>, EvidenceUnavailable> {
+    tokio::time::timeout(PUBLICATION_QUEUE_WAIT, lane.lock_owned())
         .await
         .map_err(|_| EvidenceUnavailable::new("lane", "queue_wait"))
 }
@@ -234,9 +194,9 @@ impl FreshEvidenceSource {
     pub fn new(descriptor: ProducerDescriptor) -> Self {
         Self {
             descriptor,
-            capacity: TransientCapacity::new(),
-            publication: Arc::new(Mutex::new(())),
-            reserved: Arc::new(AtomicUsize::new(0)),
+            capacity: TransientCapacity::admission(),
+            accounts: AccountLanes::default(),
+            trust: shared_trust::SharedTrust::default(),
         }
     }
 
@@ -247,32 +207,66 @@ impl FreshEvidenceSource {
         custody: &NodeIncarnationProof,
         account_id: &str,
     ) -> Result<(), EvidenceUnavailable> {
-        self.refresh_account_held(root, custody, account_id)
-            .await?
-            .release()
-            .await
+        let _lane = self.accounts.enter(account_id).await?;
+        self.fetch_and_accept(
+            root,
+            custody,
+            &account_request(account_id),
+            Operation::ReadAccountSecurityV1,
+        )
+        .await
+        .map(|_| ())
     }
 
-    /// Like [`Self::refresh_account`], but returns as soon as the observation
-    /// is accepted, before its slot clear, so the caller's decision is the
-    /// next pass on the holder and reads the evidence one pass younger.
-    pub async fn refresh_account_held(
+    /// [`Self::refresh_account`], but a busy holder makes only the acceptance wait, until
+    /// `until`, and keeps the answer Platform gave. Running the whole refresh again would ask
+    /// Platform once more for every busy pass and use up its request limit for this node.
+    pub async fn refresh_account_until(
         &self,
         root: &DurabilityRoot,
         custody: &NodeIncarnationProof,
         account_id: &str,
-    ) -> Result<HeldEvidence, EvidenceUnavailable> {
-        let request = Request::Account {
-            recovery: false,
-            account_id,
-            purpose: ACCOUNT_PURPOSE,
-            scope: ACCOUNT_SCOPE,
-        };
-        self.fetch_and_accept_held(root, custody, &request, Operation::ReadAccountSecurityV1)
-            .await
+        until: tokio::time::Instant,
+    ) -> Result<(), EvidenceUnavailable> {
+        let _lane = self.accounts.enter(account_id).await?;
+        let (observation, _) = self
+            .observe(
+                &account_request(account_id),
+                Operation::ReadAccountSecurityV1,
+            )
+            .await?;
+        loop {
+            let accepted = root
+                .accept_native_source_observation(custody, observation.clone())
+                .await
+                .map_err(|error| EvidenceUnavailable::durability("accept", &error));
+            let now = tokio::time::Instant::now();
+            match accepted {
+                Err(error)
+                    if error.holder_busy()
+                        && now < until
+                        && !crate::durability::holder_wait_forbidden() =>
+                {
+                    root.wait_holder_retry(
+                        (now + ACCEPT_RETRY_FLOOR).min(until),
+                        (now + ACCEPT_RETRY_CEILING).min(until),
+                    )
+                    .await;
+                }
+                accepted => return accepted,
+            }
+        }
     }
 
-    /// Fetches the account security and the fresh signing trust of `key_id`.
+    /// The public key of `key_id`, while the shared trust answer about it is young. It reads
+    /// nothing, so a login can check its grant before the first read.
+    #[must_use]
+    pub fn young_trust_key(&self, key_id: &str) -> Option<[u8; 32]> {
+        self.trust.young_key(key_id)
+    }
+
+    /// Fetches the account security. The fresh signing trust of `key_id` is the same for every
+    /// login, so logins share one read of it (see [`shared_trust`]).
     pub async fn refresh_fresh_admission(
         &self,
         root: &DurabilityRoot,
@@ -281,12 +275,50 @@ impl FreshEvidenceSource {
         key_id: &str,
     ) -> Result<(), EvidenceUnavailable> {
         self.refresh_account(root, custody, account_id).await?;
+        self.share_trust(root, custody, key_id).await
+    }
+
+    /// The evidence and the composition of one login. The account observation belongs to this
+    /// login alone, so it is accepted, published and composed in one pass; the shared trust was
+    /// accepted before that in a pass of its own.
+    pub async fn compose_fresh_admission(
+        &self,
+        root: &DurabilityRoot,
+        character: &ReconciledCharacterAuthority<'_, '_>,
+        holder: &NodeIncarnationProof,
+        subject: &FreshAdmissionSubject,
+    ) -> Result<ObservedFreshAdmission, EvidenceUnavailable> {
+        let _lane = self.accounts.enter(&subject.account_id).await?;
+        let request = account_request(&subject.account_id);
+        // Not `try_join`: other logins wait for the trust read this one may have started.
+        let (observation, trust) = tokio::join!(
+            self.observe(&request, Operation::ReadAccountSecurityV1),
+            self.share_trust(root, holder, &subject.signing_key_id),
+        );
+        let (observation, _) = observation?;
+        trust?;
+        let now = super::unix_seconds().ok_or(EvidenceUnavailable::new("clock", "unavailable"))?;
+        root.compose_observed_fresh_admission(character, holder, subject, observation, now)
+            .await
+            .map_err(|error| EvidenceUnavailable::durability("compose", &error))
+    }
+
+    async fn share_trust(
+        &self,
+        root: &DurabilityRoot,
+        custody: &NodeIncarnationProof,
+        key_id: &str,
+    ) -> Result<(), EvidenceUnavailable> {
         let request = Request::Trust {
             recovery: false,
             key_id,
             key_purpose: FRESH_KEY_PURPOSE,
         };
-        self.fetch_and_accept(root, custody, &request, Operation::ReadFreshSigningTrustV1)
+        self.trust
+            .read_once(key_id, async || {
+                self.fetch_and_accept(root, custody, &request, Operation::ReadFreshSigningTrustV1)
+                    .await
+            })
             .await
     }
 
@@ -308,6 +340,7 @@ impl FreshEvidenceSource {
         };
         self.fetch_and_accept(root, custody, &trust, Operation::ReadRecoverySigningTrustV2)
             .await
+            .map(|_| ())
     }
 
     pub(super) async fn refresh_recovery_account(
@@ -322,6 +355,7 @@ impl FreshEvidenceSource {
             purpose: ACCOUNT_PURPOSE,
             scope: RECOVERY_PURPOSE,
         };
+        let _lane = self.accounts.enter(account_id).await?;
         self.fetch_and_accept(
             root,
             custody,
@@ -329,6 +363,7 @@ impl FreshEvidenceSource {
             Operation::ReadRecoveryAccountSecurityV2,
         )
         .await
+        .map(|_| ())
     }
 
     async fn fetch_and_accept(
@@ -337,23 +372,21 @@ impl FreshEvidenceSource {
         custody: &NodeIncarnationProof,
         request: &Request<'_>,
         operation: Operation,
-    ) -> Result<(), EvidenceUnavailable> {
-        self.fetch_and_accept_held(root, custody, request, operation)
-            .await?
-            .release()
+    ) -> Result<shared_trust::TrustedKey, EvidenceUnavailable> {
+        let (observation, key) = self.observe(request, operation).await?;
+        root.accept_native_source_observation(custody, observation)
             .await
+            .map_err(|error| EvidenceUnavailable::durability("accept", &error))?;
+        Ok(key)
     }
 
-    async fn fetch_and_accept_held(
+    /// One exchange with Platform, and the public key if it answered about a trusted key. Its
+    /// source slot is free again when this returns.
+    async fn observe(
         &self,
-        root: &DurabilityRoot,
-        custody: &NodeIncarnationProof,
         request: &Request<'_>,
         operation: Operation,
-    ) -> Result<HeldEvidence, EvidenceUnavailable> {
-        // Retained slots are reconciled before any new source work, so no
-        // exchange starts while no end-to-end publication slot is available.
-        let reservation = self.reserve_before_exchange(root, custody).await?;
+    ) -> Result<(SourceObservation, shared_trust::TrustedKey), EvidenceUnavailable> {
         let mut permit = self.activate().await?;
         let encoded =
             encode_request(request).map_err(|_| EvidenceUnavailable::new("encode", "request"))?;
@@ -370,7 +403,14 @@ impl FreshEvidenceSource {
             }
             Err(_) => return Err(EvidenceUnavailable::new("response", "undecodable")),
         };
-        let binding = PublicationBinding {
+        let key = match observation.facts {
+            Facts::Trust {
+                trusted: true,
+                public_key,
+            } => Some(public_key),
+            _ => None,
+        };
+        PublicationBinding {
             source_authority: self.descriptor.source_authority().into(),
             subject: match request {
                 Request::Account {
@@ -398,82 +438,21 @@ impl FreshEvidenceSource {
             decision_identity: observation.decision_identity.as_str().into(),
             observed_at: observation.source_observed_at,
             semantic_facts: raw,
-        };
-        let checkpoint = binding
-            .encode()
-            .ok_or(EvidenceUnavailable::new("binding", "encode"))?;
-        let lane = self.enter_publication_lane().await?;
-        let (accepted, accepted_signal) = oneshot::channel();
-        let (release, release_signal) = oneshot::channel();
-        let task = root.spawn_task(publish(
-            Publication {
-                root: root.clone(),
-                custody: custody.clone(),
-                binding,
-                checkpoint,
-                lane,
-                reservation,
-            },
-            accepted,
-            release_signal,
-        ));
-        let held = accepted_signal.await.is_ok();
-        drop(permit);
-        if held {
-            return Ok(HeldEvidence { release, task });
         }
-        drop(release);
-        match join_publication(task).await {
-            Err(unavailable) => Err(unavailable),
-            Ok(()) => Err(EvidenceUnavailable::new("publication", "not_held")),
-        }
+        .observation()
+        .map(|observation| (observation, key))
+        .ok_or(EvidenceUnavailable::new("binding", "observation"))
     }
 
-    /// Boot reconciliation (OPS-NODE-BOOT-01 D3 step 4): inside the lane,
-    /// replays every retained publication slot by its fixed identity. Returns
+    /// Boot reconciliation (OPS-NODE-BOOT-01 D3 step 4): replays every publication slot that an
+    /// earlier release left occupied, by its fixed identity. This release occupies none. Returns
     /// the number of slots still retained.
     pub async fn reconcile_retained(
         &self,
         root: &DurabilityRoot,
         custody: &NodeIncarnationProof,
     ) -> Result<usize, EvidenceUnavailable> {
-        let lane = self.enter_publication_lane().await?;
-        let (root_task, custody) = (root.clone(), custody.clone());
-        run_on_root(root, async move {
-            let _lane = lane;
-            reconcile_pending_publications(&root_task, &custody)
-                .await
-                .map(|reconciled| reconciled.retained)
-        })
-        .await
-    }
-
-    /// Reconciles retained slots inside the lane and reserves one free slot
-    /// before the lane is left, so concurrent demands never overbook.
-    async fn reserve_before_exchange(
-        &self,
-        root: &DurabilityRoot,
-        custody: &NodeIncarnationProof,
-    ) -> Result<SlotReservation, EvidenceUnavailable> {
-        let lane = self.enter_publication_lane().await?;
-        let (root_task, custody) = (root.clone(), custody.clone());
-        let reserved = self.reserved.clone();
-        run_on_root(root, async move {
-            let _lane = lane;
-            let reconciled = reconcile_pending_publications(&root_task, &custody).await?;
-            if reconciled.retained + reserved.load(Ordering::Acquire) >= PUBLICATION_SLOTS {
-                return Err(
-                    EvidenceUnavailable::new("reserve", "slots_retained").after(reconciled.replay)
-                );
-            }
-            reserved.fetch_add(1, Ordering::AcqRel);
-            Ok(SlotReservation(reserved))
-        })
-        .await
-    }
-
-    async fn enter_publication_lane(&self) -> Result<OwnedMutexGuard<()>, EvidenceUnavailable> {
-        enter_lane(&self.publication).await
+        reconcile_pending_publications(root, custody).await
     }
 
     async fn activate(&self) -> Result<QueuePermit<'_>, EvidenceUnavailable> {
@@ -481,155 +460,22 @@ impl FreshEvidenceSource {
             .capacity
             .try_queue()
             .map_err(|_| EvidenceUnavailable::new("activate", "queue_full"))?;
-        for attempt in 0..ACTIVATION_ATTEMPTS {
-            if permit.try_activate().is_ok() {
-                return Ok(permit);
-            }
-            if attempt + 1 < ACTIVATION_ATTEMPTS {
-                super::connection::join_leaf_wait(
-                    std::time::Duration::ZERO,
-                    tokio::time::sleep(ACTIVATION_BACKOFF),
-                )
-                .await
-                .ok_or_else(|| EvidenceUnavailable::new("activate", "join_wait"))?;
-                if crate::durability::holder_deadline()
-                    .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
-                {
-                    return Err(EvidenceUnavailable::new("activate", "join_deadline"));
-                }
-            }
-        }
-        Err(EvidenceUnavailable::new("activate", "no_active_slot"))
-    }
-}
-
-/// Runs publication work detached from the caller, so cancelling the caller
-/// cannot end it early or release its lane.
-async fn run_on_root<T, F>(root: &DurabilityRoot, work: F) -> Result<T, EvidenceUnavailable>
-where
-    T: Send + 'static,
-    F: Future<Output = Result<T, EvidenceUnavailable>> + Send + 'static,
-{
-    join_publication(root.spawn_task(work)).await
-}
-
-async fn join_publication<T>(
-    task: JoinHandle<Result<T, EvidenceUnavailable>>,
-) -> Result<T, EvidenceUnavailable> {
-    match task.await {
-        Ok(result) => result,
-        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
-        Err(_) => Err(EvidenceUnavailable::new("publication", "task_failed")),
-    }
-}
-
-/// What one publication task owns until it ends.
-struct Publication {
-    root: DurabilityRoot,
-    custody: NodeIncarnationProof,
-    binding: PublicationBinding,
-    checkpoint: Vec<u8>,
-    lane: OwnedMutexGuard<()>,
-    reservation: SlotReservation,
-}
-
-/// One publication inside the lane: reconcile, checkpoint, accept, hand the
-/// acceptance to the caller, clear.
-async fn publish(
-    publication: Publication,
-    accepted: oneshot::Sender<()>,
-    release: oneshot::Receiver<()>,
-) -> Result<(), EvidenceUnavailable> {
-    let Publication {
-        root,
-        custody,
-        binding,
-        checkpoint,
-        lane,
-        reservation,
-    } = publication;
-    let _lane = lane;
-    // The reserved slot is released only when this task ends; an ambiguous
-    // outcome leaves the durable slot occupied, which the next reconciliation
-    // counts as retained.
-    let _reservation = reservation;
-    // Occupied slots are reconciled by their fixed identity before any
-    // further work, so a running node recovers them without a restart. The
-    // lane guarantees their original operation has ended in this process.
-    let reconciled = reconcile_pending_publications(&root, &custody).await?;
-    let now = super::unix_seconds().ok_or(EvidenceUnavailable::new("clock", "unavailable"))?;
-    // NSRC-PENDING-PUBLICATION: the exact binding is checkpointed before
-    // SQL submission and the slot stays owned through an ambiguous outcome.
-    let slot = root
-        .checkpoint_native_source_publication(&custody, checkpoint.clone(), now)
-        .await
-        .map_err(|error| {
-            EvidenceUnavailable::durability("checkpoint", &error).after(reconciled.replay)
-        })?;
-    let submitted = binding
-        .observation()
-        .ok_or(EvidenceUnavailable::new("binding", "observation"))?;
-    let outcome = root
-        .accept_native_source_observation(&custody, submitted)
-        .await;
-    if let Err(error) = &outcome
-        && outcome_is_ambiguous(&outcome)
-    {
-        // Retained for reconciliation; never detached or reused.
-        return Err(EvidenceUnavailable::durability("accept", error).after(reconciled.replay));
-    }
-    let _ = if outcome.is_ok() {
-        // Decide-time ordering: the accepted evidence is read before this
-        // clear takes the holder. The slot already has its definite outcome.
-        let bounds = HeldClear::starting(Instant::now());
-        hand_over(accepted, release, bounds.hold_until).await;
-        root.clear_native_source_publication_by(&custody, slot, checkpoint, bounds.clear_by)
+        // Inside a join its deadline ends the wait earlier.
+        super::connection::join_leaf_wait(Duration::ZERO, permit.activate())
             .await
-    } else {
-        root.clear_native_source_publication(&custody, slot, checkpoint)
-            .await
-    };
-    outcome
-        .map_err(|error| EvidenceUnavailable::durability("accept", &error).after(reconciled.replay))
-}
-
-/// The NSRC-PUBLISH budget of the clear that follows an acceptance.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct HeldClear {
-    /// The caller's read of the accepted evidence is awaited until here.
-    hold_until: Instant,
-    /// The clear pass, acquisition included, ends by here.
-    clear_by: Instant,
-}
-
-impl HeldClear {
-    fn starting(accepted_at: Instant) -> Self {
-        let clear_by = accepted_at + NSRC_PUBLISH;
-        Self {
-            hold_until: clear_by - CLEAR_RESERVE,
-            clear_by,
-        }
+            .ok_or(EvidenceUnavailable::new("activate", "join_deadline"))?
+            .map_err(|_| EvidenceUnavailable::new("activate", "no_active_slot"))?;
+        Ok(permit)
     }
 }
 
-/// Tells the caller its observation is accepted, then waits until the caller
-/// releases it, drops it, or `hold_until` passes. Returns at once when the
-/// caller is gone.
-async fn hand_over(
-    accepted: oneshot::Sender<()>,
-    release: oneshot::Receiver<()>,
-    hold_until: Instant,
-) {
-    if accepted.send(()).is_ok() {
-        let _ = tokio::time::timeout_at(hold_until, release).await;
+const fn account_request(account_id: &str) -> Request<'_> {
+    Request::Account {
+        recovery: false,
+        account_id,
+        purpose: ACCOUNT_PURPOSE,
+        scope: ACCOUNT_SCOPE,
     }
-}
-
-/// Retained slots after one reconciliation, and the cause of its last replay
-/// that kept a slot, if any.
-struct Reconciled {
-    retained: usize,
-    replay: Option<&'static str>,
 }
 
 /// Replays every retained publication through the idempotent acceptance and
@@ -638,31 +484,24 @@ struct Reconciled {
 async fn reconcile_pending_publications(
     root: &DurabilityRoot,
     custody: &NodeIncarnationProof,
-) -> Result<Reconciled, EvidenceUnavailable> {
+) -> Result<usize, EvidenceUnavailable> {
     let pending = root
         .pending_native_source_publications(custody)
         .await
         .map_err(|error| EvidenceUnavailable::durability("pending", &error))?;
-    let mut reconciled = Reconciled {
-        retained: 0,
-        replay: None,
-    };
+    let mut retained = 0;
     for publication in pending {
         let Some(observation) = PublicationBinding::decode(&publication.operation_binding)
             .and_then(|binding| binding.observation())
         else {
-            reconciled.retained += 1;
-            reconciled.replay = Some("binding_unreadable");
+            retained += 1;
             continue;
         };
         let outcome = root
             .accept_native_source_observation(custody, observation)
             .await;
-        if let Err(error) = &outcome
-            && outcome_is_ambiguous(&outcome)
-        {
-            reconciled.retained += 1;
-            reconciled.replay = Some(durability_cause(error));
+        if outcome_is_ambiguous(&outcome) {
+            retained += 1;
             continue;
         }
         let cleared = root
@@ -672,12 +511,11 @@ async fn reconcile_pending_publications(
                 publication.operation_binding,
             )
             .await;
-        if let Err(error) = cleared {
-            reconciled.retained += 1;
-            reconciled.replay = Some(durability_cause(&error));
+        if cleared.is_err() {
+            retained += 1;
         }
     }
-    Ok(reconciled)
+    Ok(retained)
 }
 
 /// A committed outcome is definite only when the store says so: an unknown
@@ -699,8 +537,8 @@ enum BindingSubject {
     RecoveryTrust(String),
 }
 
-/// The exact immutable observation a slot owns, enough to replay the
-/// idempotent acceptance after a restart.
+/// The exact immutable observation. A slot an earlier release left occupied
+/// holds it encoded, enough to replay the idempotent acceptance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicationBinding {
     source_authority: String,
@@ -712,6 +550,8 @@ pub struct PublicationBinding {
 }
 
 impl PublicationBinding {
+    /// The form earlier releases stored in a slot.
+    #[cfg(test)]
     fn encode(&self) -> Option<Vec<u8>> {
         let (kind, id) = match &self.subject {
             BindingSubject::Account(id) => ("account", id),
@@ -805,6 +645,7 @@ impl PublicationBinding {
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
+    use tokio::time::Instant;
 
     #[test]
     fn publication_binding_round_trips_exactly_and_rejects_extras() {
@@ -916,7 +757,7 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_names_its_step_cause_and_prior_replay() {
+    fn unavailable_names_its_step_and_cause() {
         let plain = EvidenceUnavailable::durability("checkpoint", &DurabilityError::RootNotReady);
         assert_eq!(plain.to_string(), "step=checkpoint cause=root_unavailable");
         assert!(plain.holder_busy());
@@ -929,84 +770,33 @@ mod tests {
                 .holder_busy()
         );
         assert!(!EvidenceUnavailable::new("lane", "queue_wait").holder_busy());
-        let after = plain
-            .after(Some("commit_unknown"))
-            .after(Some("pass_deadline"));
-        assert_eq!(
-            after.to_string(),
-            "step=checkpoint cause=root_unavailable replay=commit_unknown"
-        );
-        assert_eq!(
-            EvidenceUnavailable::new("lane", "queue_wait")
-                .after(None)
-                .to_string(),
-            "step=lane cause=queue_wait"
-        );
-    }
-
-    fn runtime() -> Option<tokio::runtime::Runtime> {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .ok()
     }
 
     #[test]
-    fn hand_over_defers_the_clear_until_the_caller_releases() {
-        let runtime = runtime();
-        assert!(runtime.is_some());
-        let Some(runtime) = runtime else {
-            return;
-        };
-        runtime.block_on(async {
-            // Released by the caller: returns once the caller lets go.
-            let (accepted, accepted_signal) = oneshot::channel();
-            let (release, release_signal) = oneshot::channel::<()>();
-            let task = tokio::spawn(hand_over(
-                accepted,
-                release_signal,
-                Instant::now() + Duration::from_secs(60),
-            ));
-            assert!(accepted_signal.await.is_ok());
-            tokio::task::yield_now().await;
-            assert!(!task.is_finished());
-            drop(release);
-            assert!(
-                tokio::time::timeout(Duration::from_secs(5), task)
-                    .await
-                    .is_ok()
-            );
-
-            // Caller gone before the hand-over: no wait at all.
-            let (accepted, accepted_signal) = oneshot::channel();
-            let (_release, release_signal) = oneshot::channel::<()>();
-            drop(accepted_signal);
-            assert!(
-                tokio::time::timeout(
-                    Duration::from_secs(5),
-                    hand_over(
-                        accepted,
-                        release_signal,
-                        Instant::now() + Duration::from_secs(60)
-                    ),
-                )
-                .await
-                .is_ok()
-            );
-
-            // A caller that never releases is bounded by the hold.
-            let (accepted, accepted_signal) = oneshot::channel();
-            let (_release, release_signal) = oneshot::channel::<()>();
-            let started = Instant::now();
-            hand_over(
-                accepted,
-                release_signal,
-                started + Duration::from_millis(20),
-            )
-            .await;
-            assert!(accepted_signal.await.is_ok());
-            assert!(started.elapsed() >= Duration::from_millis(20));
-        });
+    fn one_account_waits_for_itself_and_for_no_other() -> std::io::Result<()> {
+        let accounts = AccountLanes::default();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()?
+            .block_on(async {
+                let first = accounts.enter("a").await;
+                assert!(first.is_ok());
+                assert!(accounts.enter("b").await.is_ok());
+                assert_eq!(
+                    accounts.enter("a").await.err(),
+                    Some(EvidenceUnavailable::new("lane", "queue_wait"))
+                );
+                let (second, ()) = tokio::join!(accounts.enter("a"), async {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    drop(first);
+                });
+                assert!(second.is_ok());
+                drop(second);
+                assert!(accounts.enter("c").await.is_ok());
+                assert_eq!(accounts.0.lock().map_or(0, |lanes| lanes.len()), 1);
+            });
+        Ok(())
     }
 
     #[test]
@@ -1031,7 +821,7 @@ mod tests {
                 let started = Instant::now();
                 let entered = crate::durability::with_holder_deadline(
                     started + join,
-                    enter_lane(&publication),
+                    enter_lane(publication.clone()),
                 )
                 .await;
                 let elapsed = started.elapsed();
@@ -1048,19 +838,5 @@ mod tests {
                 assert!(holder.await.is_ok());
             }
         });
-    }
-
-    #[test]
-    fn held_clear_ends_within_one_publication_operation() {
-        assert_eq!(NSRC_PUBLISH, Duration::from_millis(2_000));
-        assert!(CLEAR_RESERVE > Duration::ZERO && CLEAR_RESERVE < NSRC_PUBLISH);
-        let accepted_at = Instant::now();
-        let bounds = HeldClear::starting(accepted_at);
-        // Hold and clear (acquisition included) end within NSRC-PUBLISH of
-        // the acceptance, and the clear always keeps its reserve.
-        assert_eq!(bounds.clear_by, accepted_at + NSRC_PUBLISH);
-        assert!(bounds.hold_until > accepted_at);
-        assert_eq!(bounds.hold_until + CLEAR_RESERVE, bounds.clear_by);
-        assert!(bounds.hold_until - accepted_at + CLEAR_RESERVE <= NSRC_PUBLISH);
     }
 }

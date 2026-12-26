@@ -97,9 +97,10 @@ fn execute(case: Case) -> TestResult {
         let catalogue = super::quest_runtime_fixture::catalogue()?;
         owner.quest_catalogue = Some(catalogue);
         let refresh = owner.refresh_quest_session(session, false);
+        let refresh_bytes = std::mem::size_of_val(&refresh);
         assert!(
-            std::mem::size_of_val(&refresh) < 32 * 1024,
-            "XP helper must stay heap-pinned"
+            refresh_bytes < 32 * 1024,
+            "every durable call of a quest refresh must stay heap-pinned: {refresh_bytes} bytes"
         );
         drop(refresh);
         let key = super::quest_runtime_fixture::TRANSITION;
@@ -277,6 +278,23 @@ fn execute(case: Case) -> TestResult {
                     assert!(entry.copy.is_some() && entry.retry_at.is_some());
                 }
                 sqlx::query("ALTER TABLE quest_unavailable_sessions RENAME TO game_durability_reconnect_sessions").execute(&harness.pool).await?;
+                // The fence is readable and the quest state is not: the copy stays as well.
+                sqlx::query(
+                    "ALTER TABLE game_character_quest_tracks RENAME TO quest_unavailable_tracks",
+                )
+                .execute(&harness.pool)
+                .await?;
+                owner.refresh_quest_session(session, false).await;
+                {
+                    let entries = owner.states.quest_sessions.lock().map_err(debug)?;
+                    let entry = entries.get(&session).ok_or("entry")?;
+                    assert!(entry.copy.is_some() && entry.retry_at.is_some());
+                }
+                sqlx::query(
+                    "ALTER TABLE quest_unavailable_tracks RENAME TO game_character_quest_tracks",
+                )
+                .execute(&harness.pool)
+                .await?;
             }
             Case::ReplacedGeneration | Case::Removed => {
                 owner

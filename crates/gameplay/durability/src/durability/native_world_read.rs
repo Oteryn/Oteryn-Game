@@ -7,7 +7,7 @@ pub use prepared::{
     PreparedCreatureTileRead, ReadCreatureTile, observe_prepared_creature_tile,
     prepare_creature_tile_read, read_prepared_creature_tile_in_transaction,
 };
-pub use projectile::PreparedProjectileMap;
+pub use projectile::{CombatTileFacts, CombatTilePrefetch, PreparedProjectileMap};
 
 /// Borrow the actual WorldObject owner; implementations preserve its scope/content checks.
 pub trait NativeWorldObjectRead {
@@ -562,7 +562,7 @@ impl TradeSightRead {
             .record_for(root)
             .map_err(|_| DurabilityError::CommitRejected)?;
         let mut context = (self, node, room, fences);
-        root.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| {
+        root.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, context| {
             Box::pin(async move {
                 let (sight, node, room, fences) = context;
                 let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;

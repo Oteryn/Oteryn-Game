@@ -332,7 +332,8 @@ async fn combat_or_refusals(
     .bind(sqlx::types::Uuid::from_bytes(id(71)))
     .fetch_one(&h.pool)
     .await?;
-    let custody = if equip { (0, 1, 0, 1) } else { (1, 0, 0, 0) };
+    // The settling checkpoint of an equip stores the time worn since the committed placement.
+    let custody = if equip { (0, 1, 1, 1) } else { (1, 0, 0, 0) };
     assert_eq!((carried, worn, timed, receipts), custody);
     let clock_started = owner
         .states
@@ -433,6 +434,7 @@ async fn resume_equip(
     let session = admitted.game_session_id;
     let generation = admitted.continuity.connection_generation;
     let ordinal = admitted.continuity.next_command_id;
+    let equip_started = std::time::Instant::now();
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
         let (end, lost_ack) = with_lost_equipment_move_ack(serve_admitted(
@@ -529,10 +531,22 @@ async fn resume_equip(
         (equipped.slot, equipped.item.item_definition_ref),
         (EquipmentSlot::Ring, worn)
     );
+    // Reconciling the retained equip first settles the time the ring was already worn.
+    let resumed = wire::durable(&h.pool, session).await?;
+    let settled = resumed.timed[0]["remaining_ms"]
+        .as_i64()
+        .ok_or("settled ring budget")?;
+    let worn_since_equip = i64::try_from(equip_started.elapsed().as_millis())?;
+    assert!((600_000 - worn_since_equip..600_000).contains(&settled));
+    assert_eq!(resumed.timed[1].as_array().map(Vec::len), Some(1));
+    assert_eq!(resumed.timed[1][0]["remaining_ms_after"], settled);
     assert_eq!(
-        wire::durable(&h.pool, session).await?,
+        wire::Durable {
+            timed: committed.timed.clone(),
+            ..resumed
+        },
         committed,
-        "duplicate equip changes no durable state"
+        "duplicate equip changes no other durable state"
     );
 
     assert!(
@@ -573,10 +587,10 @@ async fn resume_equip(
         .as_i64()
         .ok_or("running ring budget")?;
     // https://tibia.fandom.com/wiki/Energy_Ring specifies 10 minutes of worn time.
-    assert!((600_000 - elapsed()?..=600_000 - before_tick).contains(&remaining));
+    assert!((settled - elapsed()?..=settled - before_tick).contains(&remaining));
     let advances = budget.timed[1].as_array().ok_or("advance receipts")?;
-    assert_eq!(advances.len(), 1);
-    assert_eq!(advances[0]["remaining_ms_after"], remaining);
+    assert_eq!(advances.len(), 2);
+    assert_eq!(advances[1]["remaining_ms_after"], remaining);
 
     owner.clock_origin -= Duration::from_secs(600);
     for _ in 0..2 {
@@ -593,7 +607,7 @@ async fn resume_equip(
             .fetch_one(&h.pool)
             .await?;
     assert_eq!(lifecycle, 2);
-    assert_eq!(retired.timed[1].as_array().map(Vec::len), Some(2));
+    assert_eq!(retired.timed[1].as_array().map(Vec::len), Some(3));
     assert_eq!(retired.receipts, (1, 0));
     assert_eq!(retired.placement, (0, 0, 0));
     assert_eq!(retired.equipment_revision, budget.equipment_revision + 1);

@@ -3,7 +3,10 @@ use super::*;
 use crate::durability::item_decay_retire::CorpseDecayFence;
 use crate::durability::terrain_tool::{TerrainMutation, TerrainScope};
 use crate::map::view::MapFacts;
-use oteryn_gameplay_world::terrain_tools;
+use oteryn_gameplay_world::terrain_tools::{self, SandDig};
+
+/// CONST_ME_POFF.
+const POFF: u16 = 3;
 
 fn outcome(disposition: UseDisposition) -> UseOutcome {
     UseOutcome {
@@ -173,6 +176,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             content_generation: native.source_digest(),
             reset_epoch: i64::try_from(self.reset_epoch).ok()?,
         })
+    }
+
+    /// Crystal register_actions.lua:436 shows the puff for every use on sand.
+    fn show_sand_dig(&self, sand: Option<crate::map::overlay::TilePos>) {
+        if let (Some(at), Some(map)) = (sand, self.bundle_map()) {
+            map.facts.emit_movement_effect(at, POFF);
+        }
     }
 
     pub(super) async fn use_terrain_tool(
@@ -555,14 +565,59 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     UseDisposition::Rejected
                 })));
             }
-            let catalogue = terrain_tools::crystal_core_bindings();
-            let Some(plan) =
-                terrain_tools::dispatch(&catalogue, &definition.production_key, state, action, 0)
-            else {
-                return Ok(Some(outcome(UseDisposition::NothingToUse)));
+            let sand = if state == terrain_tools::SAND
+                && terrain_tools::is_shovel(&definition.production_key)
+            {
+                let Some(roll) = gathering_roll(
+                    native.source_digest(),
+                    command.game_session_id,
+                    command.command_id,
+                    &encoded,
+                ) else {
+                    return Ok(Some(UseOutcome::rejected()));
+                };
+                // The shared draw is 1..=100_000; Crystal rolls 1..=100.
+                Some(terrain_tools::dig_sand(roll.div_ceil(1000), action))
+            } else {
+                None
             };
-            for state in std::iter::once(plan.binding.transformed)
-                .chain(plan.binding.decay.iter().map(|s| s.state))
+            if let Some(found @ (SandDig::Scarab | SandDig::Nothing)) = sand {
+                // Nothing durable changes. The roll belongs to the command, so sending it
+                // again cannot buy another one.
+                if found == SandDig::Scarab {
+                    let _ = super::super::primal_menace::spawn_creature(
+                        self,
+                        &mut runtime,
+                        "oteryn:creature.scarab",
+                        crate::foundation::MovementLocalPosition {
+                            x: i32::from(pos.x),
+                            y: i32::from(pos.y),
+                            floor: -i16::from(pos.floor),
+                        },
+                    );
+                }
+                at.map.facts.emit_movement_effect(pos, POFF);
+                return Ok(Some(outcome(UseDisposition::Committed)));
+            }
+            let binding = if sand == Some(SandDig::Coin) {
+                terrain_tools::sand_coin_binding()
+            } else {
+                let catalogue = terrain_tools::crystal_core_bindings();
+                let Some(plan) = terrain_tools::dispatch(
+                    &catalogue,
+                    &definition.production_key,
+                    state,
+                    action,
+                    0,
+                ) else {
+                    return Ok(Some(outcome(UseDisposition::NothingToUse)));
+                };
+                plan.binding.clone()
+            };
+            // Sand that stays sand adds no new state to qualify.
+            for state in std::iter::once(binding.transformed)
+                .chain(binding.decay.iter().map(|s| s.state))
+                .filter(|after| *after != state)
             {
                 let key = format!("oteryn:item.tibia.i{state}");
                 if index
@@ -584,9 +639,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     expected_revision: i64::try_from(facts.object_revision(key))
                         .map_err(|_| JamRouteError::Failed)?,
                     before: state,
-                    after: plan.binding.transformed,
-                    decay: plan
-                        .binding
+                    after: binding.transformed,
+                    decay: binding
                         .decay
                         .iter()
                         .map(|state| {
@@ -596,7 +650,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         })
                         .collect::<Result<_, _>>()?,
                 },
-                plan.binding.yield_item,
+                binding.yield_item,
+                sand.map(|_| pos),
             )
         };
         if let Some(catalogue) = &self.quest_catalogue {
@@ -671,6 +726,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let result = terrain_write_disposition(result)?;
             drop(permit);
             if result == UseDisposition::Committed {
+                self.show_sand_dig(mutation.2);
                 self.refresh_terrain_tools().await;
                 if quest_credit {
                     self.refresh_quest_session(command.game_session_id, false)
@@ -679,6 +735,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return Ok(Some(outcome(result)));
         }
+        let sand = mutation.2;
         let mutation = mutation.0;
         // The lane remains held until durable acknowledgement. The next clock/read recovers an
         // ambiguous commit from the same rows, so no speculative runtime mutation occurs.
@@ -770,6 +827,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(quest_slot);
         drop(permit);
         if result == UseDisposition::Committed {
+            self.show_sand_dig(sand);
             crate::gameplay_transport::without_command_parking(async {
                 self.refresh_terrain_tools().await;
                 if quest_credit {
@@ -842,6 +900,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(index) = native.item_index() else {
             return;
         };
+        let skinning_replacements: std::collections::BTreeSet<_> = self
+            .callback_content()
+            .iter()
+            .filter_map(|callback| {
+                let after = callback.item_on_target.as_ref()?.target_replacement?;
+                let target = callback.skinning_target()?;
+                let key = oteryn_world_bundle::bundle::placement_key(
+                    target.position.floor,
+                    target.position.x,
+                    target.position.y,
+                    target.ordinal,
+                )?;
+                Some((key, u32::from(after)))
+            })
+            .collect();
         for row in rows {
             if row.placement.len() != 40 || row.placement[..32] != map.overlay.base().digest()[..] {
                 return;
@@ -898,13 +971,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return;
             };
             // Map-authored plants may be Terrain; the pinned palette owns each successor.
-            if matches!(
-                row.item,
-                306 | 324 | 330 | 13842 | 13843 | 14029 | 14031 | 14032 | 3699 | 3700
-            ) || u16::try_from(row.item)
-                .ok()
-                .and_then(oteryn_gameplay_world_change::fishing::site_for_appearance)
-                .is_some_and(|site| site.admits_placement(key))
+            // A quest's authored replacement is projected the same way, on a fresh USE
+            // and during recovery.
+            if skinning_replacements.contains(&(key, row.item))
+                || matches!(
+                    row.item,
+                    306 | 324 | 330 | 13842 | 13843 | 14029 | 14031 | 14032 | 3699 | 3700
+                )
+                || u16::try_from(row.item)
+                    .ok()
+                    .and_then(oteryn_gameplay_world_change::fishing::site_for_appearance)
+                    .is_some_and(|site| site.admits_placement(key))
             {
                 let Some(after) = u16::try_from(row.item)
                     .ok()

@@ -73,20 +73,20 @@ impl DurabilityRoot {
             return Ok(Err(LoopMoveRefusal::Rejected));
         }
         let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        for movement in &mut moves {
-            if let Some(mint) = &mut movement.mint
-                && let Err(error) = self.charge_map_item_mint_work_unit(record.clone(), mint).await
-            {
-                return match error {
-                    MapItemMintError::Unavailable(error) => Err(error),
-                    _ => Ok(Err(LoopMoveRefusal::Rejected)),
-                };
+        let mut mints: Vec<_> = moves.iter_mut().filter_map(|movement| movement.mint.as_mut()).collect();
+        let pass = if mints.is_empty() {
+            self.issue_semantic_pass_in_turn().await?.last()
+        } else {
+            match self.charge_map_item_mint_work_units(record.clone(), &mut mints).await {
+                Ok(pass) => pass,
+                Err(MapItemMintError::Unavailable(error)) => return Err(error),
+                Err(_) => return Ok(Err(LoopMoveRefusal::Rejected)),
             }
-        }
+        };
         let node = node.clone();
         let mut commit_started = false;
         let mut context = (permit, content, &mut commit_started);
-        let result = self.try_issue_semantic_pass()?
+        let result = pass
             .run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
                 let (permit, content, commit_started) = context;
                 let mut tx = super::super::db::begin_type2_transaction(holder, deadline).await?;
@@ -117,7 +117,7 @@ impl DurabilityRoot {
                         } else {
                             apply_loop_move_with_source_policy(
                                 &mut tx, Some(permit), &record, &node, &fence, command, *content,
-                                &request, &intent, None, None, None, None, true, &[], None, exact_ground.as_ref(),
+                                &request, &intent, None, None, None, None, true, &[], None, exact_ground.as_ref(), None,
                             ).await?;
                         }
                     }
@@ -171,7 +171,8 @@ impl DurabilityRoot {
         }
         let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let mut request = request;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut request, move |holder, deadline, request| Box::pin(async move {
                 let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
                 if !super::super::character_authority::recovery_fence_is_current(&mut tx, &record, true).await? {

@@ -166,6 +166,22 @@ async fn channel_list(client: &mut DevClientSession, step: &str) -> TestResult<C
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+    // A dedicated Premium pair above the private-message level (spam.rs PRIVATE_LEVEL).
+    let (accounts, characters) = character_prep::dedicated_slots(
+        clients,
+        &[
+            (0, "NODE_BOOT_S04B_FIRST_ACCOUNT"),
+            (1, "NODE_BOOT_S04B_SECOND_ACCOUNT"),
+        ],
+    )
+    .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::prepare_build(clients, 0, 100, "knight").await?;
+    character_prep::prepare_build(clients, 1, 100, "knight").await?;
     let mut a = connect_character(clients, 0xe1, 0).await?;
     let mut b = connect_character(clients, 0xe2, 1).await?;
     let result: TestResult = async {
@@ -251,6 +267,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         if channel_list(&mut a, "channel-close-list").await?.own_channel.is_some() { return Err("channel-close:own-channel-still-listed".into()); }
         row.pass("channel-close");
 
+        // Open a channel again, so the relog has one that must not come back.
+        accepted(&mut a, ChatIntent::PrivateChannel(PrivateChannelIntent::Create), "relog-channel-create").await?;
+        channel_list(&mut a, "relog-channel-list").await?.own_channel
+            .ok_or("relog-channel-create:accepted-but-own-channel-absent")?;
         logout(&mut a).await?;
         a = connect_character(clients, 0xe3, 0).await?;
         if channel_list(&mut a, "relog-transient-list").await?.own_channel.is_some() { return Err("relog-transient:channel-replayed".into()); }

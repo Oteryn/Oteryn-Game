@@ -631,7 +631,7 @@ impl ChannelActorCarrier {
         Ok(result)
     }
 
-    pub fn encounter_slots(&self) -> &[Slot] {
+    pub fn encounter_slots(&self) -> &super::slot_store::SlotStore {
         &self.slots
     }
     pub fn encounter_actor_index(
@@ -1358,7 +1358,7 @@ impl ChannelRuntimeV1 {
         &self.carrier.slots[index]
     }
 
-    pub fn encounter_slots(&self) -> &[Slot] {
+    pub fn encounter_slots(&self) -> &super::slot_store::SlotStore {
         &self.carrier.slots
     }
 
@@ -1384,8 +1384,8 @@ impl ChannelRuntimeV1 {
             && self
                 .carrier
                 .corpse_projections
-                .iter()
-                .any(|p| p.occurrence.death_key() == Ok(key))
+                .get(ExactActorRef(key.actor))
+                .is_some_and(|death| death.occurrence.death_key() == Ok(key))
     }
 
     /// Publish an encounter's half-open vulnerability interval on an exact
@@ -1478,7 +1478,7 @@ impl ChannelRuntimeV1 {
 
 #[cfg(any(test, feature = "test-support"))]
 #[derive(Debug, PartialEq, Eq)]
-pub struct EncounterFixtureSnapshot(Box<[Slot]>);
+pub struct EncounterFixtureSnapshot(super::slot_store::SlotStore);
 
 #[cfg(any(test, feature = "test-support"))]
 impl ChannelRuntimeV1 {
@@ -1526,7 +1526,7 @@ impl ChannelRuntimeV1 {
     pub fn encounter_fixture_death_counts(&self) -> (usize, usize) {
         (
             self.carrier.corpse_projections.len(),
-            self.carrier.death_reward_occurrences.len(),
+            self.carrier.corpse_projections.reward_count(),
         )
     }
 

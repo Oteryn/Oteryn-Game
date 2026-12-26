@@ -36,6 +36,24 @@ fn bundle_step_postgres_logs_stale_origin_after_releasing_the_runtime() -> TestR
     super::item_look_fixtures::large_stack(|| scenario(false, true))
 }
 
+/// The shared fixture lands its teleport in a protection zone, where the cast owner answers
+/// `Rejected` before it reads the exhaust.
+fn unprotected_teleport_bundle() -> TestResult<(Vec<u8>, crate::map::BundlePins)> {
+    let (bytes, mut pins) = teleport_bundle();
+    let mut parsed = oteryn_world_bundle::bundle::read(&bytes)?;
+    parsed
+        .sectors
+        .iter_mut()
+        .flat_map(|sector| &mut sector.tiles)
+        .find(|tile| (tile.x, tile.y) == (5, 1))
+        .ok_or("teleport destination")?
+        .flags = 0;
+    let bytes =
+        oteryn_world_bundle::writer::write(&parsed.manifest, &parsed.sectors, &Default::default())?;
+    pins.digest = oteryn_world_bundle::bundle::read(&bytes)?.digest;
+    Ok((bytes, pins))
+}
+
 fn scenario(teleport: bool, stale_origin: bool) -> TestResult {
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "floor_exhaust", true, false).await?;
@@ -51,7 +69,7 @@ fn scenario(teleport: bool, stale_origin: bool) -> TestResult {
         let world = initial.admitted.world_id;
         let channel = initial.admitted.channel_id;
         let room = qualify_native_entry_room(world).map_err(debug)?;
-        let (bytes, load) = if teleport { teleport_bundle() } else { floor_bundle() };
+        let (bytes, load) = if teleport { unprotected_teleport_bundle()? } else { floor_bundle() };
         let bundle = crate::map::boot::boot(&bytes, &floor_pins(load), world, channel, floor_items)
             .map_err(debug)?;
         let cells = bundle

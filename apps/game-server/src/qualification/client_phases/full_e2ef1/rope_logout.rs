@@ -47,7 +47,7 @@ async fn shelter_from_rope_combat(
 ) -> TestResult {
     let ready = tokio::time::Instant::now() + fight_wait;
     let landing = tile(landing)?;
-    let spawns = oteryn_world_bundle::bundle::visit(bundle, |_, _| Ok(()))?.spawns;
+    let spawns = crate::qualification::client_world::served_walk(bundle)?.spawns;
     let spiders: Vec<_> = spawns
         .sources
         .iter()
@@ -61,19 +61,33 @@ async fn shelter_from_rope_combat(
         })
         .collect();
     // The shortest route crosses two authored Spider spawn cells. Use the
-    // same-floor path east of the rope mouth with room to pass outside melee.
-    let step = |at, direction| {
-        destination(world, at, direction).filter(|next| {
-            next.floor == landing.floor
-                && spiders
-                    .iter()
-                    .all(|spider| spider.x.abs_diff(next.x).max(spider.y.abs_diff(next.y)) > 2)
-        })
+    // same-floor path that keeps the widest distance from them the map allows.
+    let step = |clearance: u16| {
+        let spiders = &spiders;
+        move |at, direction| {
+            destination(world, at, direction).filter(|next| {
+                next.floor == landing.floor
+                    && spiders.iter().all(|spider| {
+                        spider.x.abs_diff(next.x).max(spider.y.abs_diff(next.y)) >= clearance
+                    })
+            })
+        }
     };
-    let shelter = route_with_landings(landing, |at| is_logout_rest_tile(world, at), |_| true, step)
+    let (clearance, shelter) = [3, 2, 1, 0]
+        .into_iter()
+        .find_map(|clearance| {
+            route_with_landings(
+                landing,
+                |at| is_logout_rest_tile(world, at),
+                |_| true,
+                step(clearance),
+            )
+            .map(|path| (clearance, path))
+        })
         .ok_or("M07 landing has no route to protection")?;
+    let step = step(clearance);
     evidence(&format!(
-        "E2EF1_LOGOUT_SHELTER row=M07 from={landing:?} steps={}",
+        "E2EF1_LOGOUT_SHELTER row=M07 from={landing:?} clearance={clearance} steps={}",
         shelter.len()
     ));
     walk_with_landings(client, &shelter, step).await?;
@@ -104,39 +118,39 @@ async fn shelter_from_rope_combat(
             .service_liveness_discarding_events(Duration::from_millis(250))
             .await?;
     }
-
-    let back = route_with_landings(protected, |at| at == landing, |_| true, step)
-        .ok_or("M07 shelter has no return route to the exact landing")?;
-    walk_with_landings(client, &back, step).await
+    Ok(())
 }
 
+/// Logs out on the rope landing. The landing lies beside authored spider spawns, so a character
+/// that is attacked there walks to the nearest protection zone of the same floor first and logs
+/// out in it. Returns the exact position the fresh admission has to restore.
 pub(super) async fn logout_on_rope_landing(
     client: &mut DevClientSession,
     world: &BundleWorld,
     bundle: &[u8],
     landing: ActorPosition,
-) -> TestResult {
+) -> TestResult<ActorPosition> {
     use oteryn_protocol_oteryn::logout::LogoutResult;
 
-    let mut used_shelter = false;
+    let mut saved = landing;
     tokio::time::timeout(MOVEMENT_LOGOUT_WINDOW * 3, logout_after_combat(async |wait| {
         match wait {
             LandingLogoutWait::First => {}
             LandingLogoutWait::Busy => {
                 client.session_mut().service_liveness_discarding_events(Duration::from_millis(250)).await?;
             }
-            LandingLogoutWait::Combat(wait) if !used_shelter => {
+            LandingLogoutWait::Combat(wait) if saved == landing => {
                 shelter_from_rope_combat(client, world, bundle, landing, wait).await?;
-                used_shelter = true;
+                saved = client.world_spatial().actor_position;
             }
             LandingLogoutWait::Combat(wait) => {
-                client.session_mut().service_liveness_discarding_events(wait).await?;
+                return Err(format!("M07 combat lock returned inside protection at {saved:?}: {wait:?}").into());
             }
         }
         let position = client.world_spatial().actor_position;
         let vitals = client.actor_vitals();
-        if position != landing || vitals.is_some_and(|vitals| vitals.health == 0) {
-            return Err(format!("M07 actor lost the rope landing while awaiting logout: landing={landing:?} actual={position:?} vitals={vitals:?}").into());
+        if position != saved || vitals.is_some_and(|vitals| vitals.health == 0) {
+            return Err(format!("M07 actor moved while awaiting logout: expected={saved:?} actual={position:?} vitals={vitals:?}").into());
         }
         let logout = client.session_mut().logout().await?;
         if let Some(LogoutResult::InFight { retry_after_ms }) = logout.result {
@@ -150,14 +164,15 @@ pub(super) async fn logout_on_rope_landing(
                 .map(|entity| (entity.display_name.as_ref().and_then(|name| name.as_str().ok()), entity.position))
                 .collect();
             evidence(&format!(
-                "E2EF1_LOGOUT_FIGHT row=M07 position={landing:?} retry_after_ms={retry_after_ms} vitals={:?} creatures={nearby:?}",
+                "E2EF1_LOGOUT_FIGHT row=M07 position={position:?} retry_after_ms={retry_after_ms} vitals={:?} creatures={nearby:?}",
                 client.actor_vitals(),
             ));
         }
         logout.result.ok_or_else(|| format!("M07 landing logout refused: {logout:?}").into())
     }))
     .await
-    .map_err(|_| "M07 rope landing logout exceeded its deadline")?
+    .map_err(|_| "M07 rope landing logout exceeded its deadline")??;
+    Ok(saved)
 }
 
 #[tokio::test(start_paused = true)]

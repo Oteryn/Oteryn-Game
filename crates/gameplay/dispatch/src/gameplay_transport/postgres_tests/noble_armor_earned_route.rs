@@ -1,19 +1,21 @@
 //! Skjaar's paid quiz and the map USE path for the earned crypt key.
-use super::classic_quests_fixtures::talk;
+use super::classic_quests_fixtures::{talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
 use super::quest_world_callbacks_fixtures::wire;
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
-use crate::durability::quest_state::{QuestTransitionOutcome, npc_program::NpcProgramRequest};
+use crate::durability::quest_state::{QuestCause, QuestTransitionRequest};
 use crate::foundation::{ChannelContentPin, CommandId, CommandRef, MovementLocalPosition};
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::map::{overlay::TilePos, view::MapFacts};
-use oteryn_gameplay_quests::quest::npc_rules::NpcRuleTrigger;
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use std::sync::Arc;
 
 const NPC: &str = "oteryn:npc.skjaar";
+const DONATION: &str = "oteryn:quest-reward/skjaar-quiz-donation";
+const KEY: &str = "oteryn:quest-reward/skjaar-key-3142";
 const GATE: TilePos = TilePos {
     x: 32448,
     y: 32042,
@@ -69,19 +71,32 @@ fn noble_armor_skjaar_reconnect_recovers_donation_and_key_acknowledgements() -> 
 const RESUME_CAPABILITIES: &[u32] = &[3, 4, 6, 11, 15, 18];
 
 async fn recover_skjaar_ack(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     npc: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
     expected_reply: &str,
 ) -> TestResult<u64> {
     use crate::gameplay_transport::connection::UseCommand;
-    use crate::gameplay_transport::npc_command::DROP_QUEST_NPC_ACK;
     use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
     use oteryn_protocol_oteryn::npc_service::NpcTalkIntent;
 
     let actor = admitted.runtime_actor.ok_or("live actor")?;
     let session = admitted.game_session_id;
     let id = admitted.continuity.next_command_id;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("clock")?;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "fence")?
+        .ok_or("fence")?;
+    let owner = &*owner;
+    owner
+        .states
+        .npc_conversations
+        .fixture_interrupt_quest_dialogue_commit(session, id)?;
     let commands = &owner.states.command_ingress;
     let command = CommandRef::new(session, CommandId::new(id).map_err(debug)?);
     let mut stream = SessionCommandStream::open(Some(commands), admitted).ok_or("original stream")?;
@@ -89,11 +104,11 @@ async fn recover_skjaar_ack(
         stream.begin(id, admitted.continuity.connection_generation, admitted.continuity.server_sequence, false),
         Ok(CommandAction::Execute)
     ));
-    let outcome = DROP_QUEST_NPC_ACK.scope(command, owner.npc_talk(
+    let outcome = owner.npc_talk(
         actor,
-        UseCommand { game_session_id: session, command_id: id, item_fence: admitted.item_fence },
+        UseCommand { game_session_id: session, command_id: id, item_fence: Some(fence.item_fence()) },
         NpcTalkIntent { npc_actor: npc, text: "yes".into() },
-    )).await;
+    ).await;
     assert!(outcome.unknown, "the committed reply must be held");
     admitted.continuity.next_command_id = stream.next_command_id();
     drop(stream);
@@ -102,8 +117,10 @@ async fn recover_skjaar_ack(
     *admitted = reconnect(owner, *admitted, RESUME_CAPABILITIES).await?;
     assert!(commands.original_terminalized(command));
     owner.npc_session_open(session).await;
-    let update = owner.npc_follow(actor, session, None).await.ok_or("recovered NPC update")?;
-    let reply = update.conversation.ok_or("recovered NPC conversation")?;
+    // A recovered reward callback retains its reply for the resumed connection.
+    let (recovered, reply) = owner.recovered_npc_reply(session).ok_or("recovered NPC reply")?;
+    assert_eq!(recovered, id);
+    owner.recovered_npc_reply_delivered(session, recovered);
     assert!(reply.lines.iter().any(|line| line.contains(expected_reply)), "{reply:?}");
     Ok(id)
 }
@@ -225,7 +242,9 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
             )
             .await
             .map_err(debug)?;
-        let mut entries = vec![("oteryn:item.tibia.i3035", 9)];
+        // The reconnect closes the paid conversation, so that variant pays for the quiz twice.
+        let platinum = if reconnect { 19 } else { 9 };
+        let mut entries = vec![("oteryn:item.tibia.i3035", platinum)];
         if refusals {
             let bag = crate::durability::item_mint::TypedDefinitionRef {
                 family: "Item".into(),
@@ -269,7 +288,11 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
             .ok_or("item USE capabilities")?;
         owner.admit_progression_session(&mut admitted).await;
         owner.admit_quest_session(&admitted).await;
-        deps.initialize(&owner).await;
+        if refusals {
+            deps.initialize(&owner).await;
+        } else {
+            enter_at_level_35(&owner, &admitted, &authority).await?;
+        }
         let [npc] = super::classic_quests_fixtures::install_with_offsets(
             &owner,
             &admitted,
@@ -293,13 +316,29 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
         say(&mut owner, "hi", "Why are you disturbing me?").await?;
         say(&mut owner, "key", "Would you like me to test you?").await?;
         say(&mut owner, "yes", "Are you willing to pay 1000 gold coins").await?;
-        assert_eq!(payment(&h).await?, (0, 9, if refusals { 0 } else { 150 }));
+        assert_eq!(
+            payment(&h).await?,
+            (0, platinum, if refusals { 0 } else { 150 })
+        );
         if refusals {
-            say(&mut owner, "yes", "You don't have enough money").await?;
+            // Missing payment refuses the command with the source line and closes the offer.
+            let refusal = talk_expecting(
+                &mut owner,
+                &admitted,
+                npc,
+                1050,
+                "yes",
+                NpcIntentDisposition::Rejected,
+            )
+            .await?;
+            assert_eq!(refusal, ["You don't have enough money"]);
             assert_eq!(payment(&h).await?, (0, 9, 0));
             assert_eq!(
-                super::npc_program_inventory_fixtures::topic(&owner, &admitted),
-                Some(0)
+                owner
+                    .states
+                    .npc_conversations
+                    .fixture_quest_topic(admitted.game_session_id)?,
+                0
             );
             // Adjust the same seeded coin stack without opening a new backpack slot.
             let mut fixture = h.pool.begin().await?;
@@ -313,12 +352,18 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
             say(&mut owner, "yes", "Are you willing to pay 1000 gold coins").await?;
         }
         let pay_id = if reconnect {
-            recover_skjaar_ack(&owner, &mut admitted, npc, "Dago's favourite pet").await?
+            recover_skjaar_ack(&mut owner, &mut admitted, npc, "Dago's favourite pet").await?
         } else {
             say(&mut owner, "yes", "Dago's favourite pet").await?;
             command
         };
-        let paid = if refusals { (1, 1, 0) } else { (1, 0, 50) };
+        let mut paid = if refusals {
+            (1, 1, 0)
+        } else if reconnect {
+            (1, 9, 150)
+        } else {
+            (1, 0, 50)
+        };
         assert_eq!(payment(&h).await?, paid);
         let atomic_donation: bool = sqlx::query_scalar(
             "SELECT q.created_xact_id=f.created_xact_id
@@ -327,20 +372,54 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
              JOIN game_quest_reward_fees f USING(character_id,cause_id,cause_ordinal,transition_key)
              WHERE q.character_id=encode($1,'hex')::uuid AND q.cause_id=encode($2,'hex')::uuid
                AND q.cause_ordinal=$3::text::numeric
-               AND q.transition_key='oteryn:quest-reward/skjaar-donation'",
+               AND q.transition_key=$4",
         )
         .bind(fence.character_id.as_bytes().as_slice())
         .bind(admitted.game_session_id.as_bytes().as_slice())
         .bind(pay_id.to_string())
+        .bind(DONATION)
         .fetch_one(&h.pool)
         .await?;
         assert!(atomic_donation, "the quiz response requires an atomic paid receipt");
-        let dialogue_id = pay_id + if reconnect { 1000 } else { 0 };
+        let dialogue_id = if reconnect {
+            // NPC-0: a reconnect closes the conversation. The payment stays, its question does not,
+            // so the answer finds no conversation and a new greeting starts the quiz again.
+            let restart = 2000;
+            let _ = talk_expecting(
+                &mut owner,
+                &admitted,
+                npc,
+                restart,
+                "spider",
+                NpcIntentDisposition::NoConversation,
+            )
+            .await?;
+            for (offset, input, expected) in [
+                (1, "hi", "Why are you disturbing me?"),
+                (2, "key", "Would you like me to test you?"),
+                (3, "yes", "Are you willing to pay 1000 gold coins"),
+                (4, "yes", "Dago's favourite pet"),
+            ] {
+                let lines = talk(&mut owner, &admitted, npc, restart + offset, input).await?;
+                assert!(
+                    lines.iter().any(|line| line.contains(expected)),
+                    "{input}: {lines:?}"
+                );
+            }
+            paid = (2, 0, 50);
+            assert_eq!(payment(&h).await?, paid);
+            restart + 4
+        } else {
+            pay_id
+        };
         let answer = talk(&mut owner, &admitted, npc, dialogue_id + 1, "spider").await?;
         assert!(answer.iter().all(|line| !line.contains("how many fingers")));
         assert_eq!(
-            super::npc_program_inventory_fixtures::topic(&owner, &admitted),
-            Some(3)
+            owner
+                .states
+                .npc_conversations
+                .fixture_quest_topic(admitted.game_session_id)?,
+            3
         );
         for (offset, input, expected) in [
             (2, "redips", "how many fingers"),
@@ -353,81 +432,65 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
                 "{lines:?}"
             );
         }
+        let granted = if refusals {
+            NpcIntentDisposition::Rejected
+        } else {
+            NpcIntentDisposition::Ok
+        };
         let grant_id = if reconnect {
-            recover_skjaar_ack(&owner, &mut admitted, npc, "Here you are").await?
+            recover_skjaar_ack(&mut owner, &mut admitted, npc, "Here you are").await?
         } else {
             let grant_id = dialogue_id + 5;
-            let lines = talk(&mut owner, &admitted, npc, grant_id, "yes").await?;
-            if refusals {
-                assert!(lines.iter().all(|line| line != "Here you are"));
-            } else {
-                assert!(lines.iter().any(|line| line == "Here you are"));
-            }
+            let lines =
+                talk_expecting(&mut owner, &admitted, npc, grant_id, "yes", granted).await?;
+            assert_eq!(lines.iter().any(|line| line == "Here you are"), !refusals);
             grant_id
         };
-        let _ = talk(&mut owner, &admitted, npc, dialogue_id + 6, "yes").await?;
-        for (id, topic, rule, expected) in [
-            (pay_id, 2, "oteryn:quest-reward/skjaar-donation", true),
-            (
-                grant_id,
-                6,
-                "oteryn:quest-npc/noble-armor/skjaar/grant",
-                !refusals,
-            ),
-        ] {
+        // Crystal skjaar.lua:78-83 leaves the topic open and hands over another key. The reconnect
+        // closed that topic with its conversation.
+        let again = if reconnect {
+            NpcIntentDisposition::NoConversation
+        } else {
+            granted
+        };
+        let _ = talk_expecting(&mut owner, &admitted, npc, dialogue_id + 6, "yes", again).await?;
+        for (id, key, expected) in [(pay_id, DONATION, true), (grant_id, KEY, !refusals)] {
             let receipt = h
                 .root
-                .reconcile_npc_program(
+                .reconcile_character_quest_transition(
                     &authority,
                     fence.character_id,
-                    NpcProgramRequest {
-                        command: CommandRef::new(
+                    QuestTransitionRequest {
+                        transition_key: key.into(),
+                        cause: QuestCause::Command(CommandRef::new(
                             admitted.game_session_id,
                             CommandId::new(id).map_err(debug)?,
-                        ),
-                        npc: NPC.into(),
-                        trigger: NpcRuleTrigger::Say,
-                        message: "yes".into(),
-                        topic,
-                        transition_key: rule.into(),
+                        )),
                     },
                 )
                 .await
                 .map_err(debug)?;
-            if expected {
-                let replay = receipt.ok_or("retained reply")?;
-                assert!(matches!(
-                    replay.transition,
-                    QuestTransitionOutcome::AlreadyCommitted(_)
-                ));
-                assert!(replay.inventory_changed);
-                if topic == 2 {
-                    assert_eq!(replay.next_topic, 3);
-                    assert!(
-                        replay
-                            .reply
-                            .iter()
-                            .any(|line| line.contains("Dago's favourite pet"))
-                    );
-                } else {
-                    assert_eq!(replay.next_topic, 6);
-                    assert_eq!(replay.reply, ["Here you are"]);
-                }
-            } else {
-                assert!(receipt.is_none());
-            }
+            assert_eq!(receipt.is_some(), expected, "{key}");
         }
         assert_eq!(payment(&h).await?, paid);
+        // The reconnect variant holds a newer connection generation than the first fence.
+        let current = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|()| "current fence")?
+            .ok_or("current fence")?
+            .item_fence();
         let carried = h
             .root
-            .read_item_use_inventory(&authority, &h.node, fence)
+            .read_item_use_inventory(&authority, &h.node, current)
             .await
             .map_err(debug)?;
         if refusals {
             assert!(carried.keys.is_empty());
         } else {
-            assert!(matches!(carried.keys.as_slice(), [(_, 3142)]));
-            enter_and_claim(&mut owner, &mut admitted, native, &authority).await?;
+            let keys: Vec<_> = carried.keys.iter().map(|&(_, number)| number).collect();
+            assert_eq!(keys, vec![3142; if reconnect { 1 } else { 2 }]);
+            enter_and_claim(&mut owner, &mut admitted, native).await?;
             let rewards: Vec<(String, i64)> = sqlx::query_as("SELECT definition_production_key,quantity FROM game_item_instances WHERE definition_production_key IN ('oteryn:item.tibia.i3380','oteryn:item.tibia.i3385') AND lifecycle=1 ORDER BY definition_production_key")
                 .fetch_all(&h.pool).await?;
             assert_eq!(
@@ -446,7 +509,7 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
 }
 
 async fn payment(h: &Harness) -> TestResult<(i64, i64, i64)> {
-    Ok(sqlx::query_as("SELECT (SELECT count(*) FROM game_item_fee_burns WHERE purchase_service_key='oteryn:quest-reward/skjaar-donation' AND fee_gold_units=1000), (SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i3035' AND lifecycle=1), (SELECT coalesce(sum(balance),0)::bigint FROM game_account_bank_balances)")
+    Ok(sqlx::query_as("SELECT (SELECT count(*) FROM game_item_fee_burns WHERE purchase_service_key='oteryn:quest-reward/skjaar-quiz-donation' AND fee_gold_units=1000), (SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i3035' AND lifecycle=1), (SELECT coalesce(sum(balance),0)::bigint FROM game_account_bank_balances)")
         .fetch_one(&h.pool).await?)
 }
 
@@ -489,15 +552,13 @@ async fn seed_wallet(h: &Harness) -> TestResult {
     Ok(())
 }
 
-async fn enter_and_claim(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    native: &crate::content::native_gameplay::NativeGameplayState,
+/// The crypt gate needs level 35. The live projection keeps the level of the actor's first
+/// `initialize`, so the level is earned before the actor becomes playable.
+async fn enter_at_level_35(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
     authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
 ) -> TestResult {
-    use oteryn_protocol_oteryn::world_object::{
-        MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
-    };
     super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, authority, 35).await?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     {
@@ -515,11 +576,23 @@ async fn enter_and_claim(
                     level: 35,
                     ..crate::gameplay_transport::actor_spell::tests::FACTS
                 },
-                (3, 7_000_000),
+                // Harmony and forced Serene are Monk state; the Druid loads none.
+                (0, 0),
                 owner.owner_now(),
             )
             .ok_or("level 35 projection")?;
     }
+    Ok(())
+}
+
+async fn enter_and_claim(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
+    };
     assert_eq!(
         use_object(owner, admitted, GATE).await?,
         UseDisposition::Committed
@@ -575,6 +648,11 @@ async fn enter_and_claim(
             use_object(owner, admitted, chest).await?,
             UseDisposition::Committed
         );
+        // The second use waits out the shared world-action cooldown.
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN)
+            .ok_or("chest replay clock")?;
         assert_eq!(
             use_object(owner, admitted, chest).await?,
             UseDisposition::NothingToUse
@@ -650,8 +728,8 @@ fn crypt(
     data.manifest.world = bundle::Extent {
         min_x: START.x - 1,
         min_y: START.y,
-        max_x: HELMET.x,
-        max_y: HELMET.y,
+        max_x: HELMET.x + 1,
+        max_y: HELMET.y + 1,
         floors: vec![-8],
     };
     let mut sectors = std::collections::BTreeMap::<_, Vec<_>>::new();

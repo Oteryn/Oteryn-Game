@@ -326,6 +326,7 @@ impl Extra {
                 .enumerate()
                 .map(|(index, (facts, (_, quantity)))| OneItemNpcTradeLineV1 {
                     source_equipment_slot: None,
+                    source_parent_item_instance_id: None,
                     kind: LINE_ITEM_MINT,
                     before: None,
                     placement_ordinal: index as u64 + 1,
@@ -394,8 +395,9 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| NpcTradeError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
+            crate::durability::db::lock_session_writers(&mut tx,command.game_session_id()).await?;
             let found:Option<Vec<u8>>=sqlx::query_scalar("SELECT p.intent_binding FROM game_hireling_package_receipts p JOIN game_npc_trades t USING(transaction_id) WHERE t.character_id=encode($1,'hex')::uuid AND t.game_session_id=encode($2,'hex')::uuid AND t.command_id=$3::text::numeric")
                 .bind(character.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_optional(&mut *tx).await?;
             let result=match found {None=>Ok(false),Some(binding) if binding==intent_binding=>Ok(true),Some(_)=>Err(NpcTradeError::ConflictingOccurrence)};

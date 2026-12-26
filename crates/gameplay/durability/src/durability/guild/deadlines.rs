@@ -1,4 +1,3 @@
-use crate::durability::db::commit_semantic_read;
 use super::*;
 pub const GUILD_JOB_PASS_MAX: i64 = 100;
 
@@ -14,6 +13,13 @@ pub struct GuildPremiumCandidate {
     pub accounts: Vec<[u8; 16]>,
 }
 
+impl GuildPremiumCandidate {
+    #[must_use]
+    pub fn guild(&self) -> GuildId {
+        self.guild
+    }
+}
+
 const PREMIUM_OBSERVATION_DAY_MS: i64 = 86_400_000;
 const PREMIUM_DEFICIT_GRACE_MS: i64 = 14 * PREMIUM_OBSERVATION_DAY_MS;
 
@@ -26,29 +32,25 @@ impl DurabilityRoot {
     ) -> Result<Vec<GuildPremiumCandidate>> {
         let recovery = authority.record_for(self).map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
             Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
-                if let Err(error) = assert_guild_job_world(&mut tx, &node, world).await {
+                if let Err(error) = observe_guild_job_world(tx, &node, world).await {
                     return Ok(Err(error));
                 }
                 let rows: Vec<(String, Vec<String>)> = sqlx::query_as(
                     "SELECT g.guild_id::text, ARRAY(SELECT account_id::text FROM game_account_guild_leadership
-                       WHERE guild_id=g.guild_id ORDER BY account_id)
+                       WHERE guild_id=g.guild_id ORDER BY game_account_guild_leadership.account_id)
                      FROM game_guilds g WHERE world_id=encode($1,'hex')::uuid AND state=2
                        AND (premium_checked_on IS NULL OR premium_checked_on < floor(extract(epoch FROM transaction_timestamp())*1000)::bigint/$3)
-                     ORDER BY premium_checked_on NULLS FIRST,guild_id LIMIT $2")
+                     ORDER BY premium_checked_on NULLS FIRST,g.guild_id LIMIT $2")
                     .bind(world.as_bytes().as_slice()).bind(GUILD_JOB_PASS_MAX)
-                    .bind(PREMIUM_OBSERVATION_DAY_MS).fetch_all(&mut *tx).await?;
+                    .bind(PREMIUM_OBSERVATION_DAY_MS).fetch_all(&mut **tx).await?;
                 let candidates = rows.into_iter().map(|(guild, accounts)| {
                     Ok(GuildPremiumCandidate {
                         guild: GuildId::from_bytes(uuid_text(&guild)?).map_err(|_| DurabilityError::InvalidStoredState)?,
                         accounts: accounts.iter().map(|account| uuid_text(account)).collect::<std::result::Result<_,_>>()?,
                     })
                 }).collect();
-                commit_semantic_read(tx, deadline).await?;
                 Ok(candidates)
             })
         }).await?
@@ -86,20 +88,16 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        Ok(self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        Ok(self.run_look_in_turn(recovery, move |tx| {
             Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
-                if !crate::durability::runtime_scope_assignment::prove_current_incarnation(&mut tx, &node).await? {
+                if !crate::durability::runtime_scope_assignment::observe_current_incarnation(tx, &node).await? {
                     return Err(DurabilityError::Unavailable);
                 }
-                let rows: Vec<String> = sqlx::query_scalar("SELECT guild_id::text FROM game_guilds WHERE world_id=encode($1,'hex')::uuid AND ((state=1 AND formation_deadline<floor(extract(epoch FROM transaction_timestamp())*1000)::bigint) OR (state=2 AND vice_deficit_since IS NOT NULL AND floor(extract(epoch FROM transaction_timestamp())*1000)::numeric-vice_deficit_since::numeric>1209600000)) ORDER BY guild_id LIMIT $2")
-                    .bind(world.as_bytes().as_slice()).bind(GUILD_JOB_PASS_MAX).fetch_all(&mut *tx).await?;
+                let rows: Vec<String> = sqlx::query_scalar("SELECT guild_id::text FROM game_guilds WHERE world_id=encode($1,'hex')::uuid AND ((state=1 AND formation_deadline<floor(extract(epoch FROM transaction_timestamp())*1000)::bigint) OR (state=2 AND vice_deficit_since IS NOT NULL AND floor(extract(epoch FROM transaction_timestamp())*1000)::numeric-vice_deficit_since::numeric>1209600000)) ORDER BY game_guilds.guild_id LIMIT $2")
+                    .bind(world.as_bytes().as_slice()).bind(GUILD_JOB_PASS_MAX).fetch_all(&mut **tx).await?;
                 let ids = rows.into_iter().map(|id| {
                     GuildId::from_bytes(uuid_text(&id)?).map_err(|_| DurabilityError::InvalidStoredState)
                 }).collect::<std::result::Result<Vec<_>, _>>()?;
-                commit_semantic_read(tx, deadline).await?;
                 Ok(ids)
             })
         }).await?)
@@ -132,7 +130,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -184,20 +183,16 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        Ok(self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        Ok(self.run_look_in_turn(recovery, move |tx| {
             Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
-                if !crate::durability::runtime_scope_assignment::prove_current_incarnation(&mut tx, &node).await? {
+                if !crate::durability::runtime_scope_assignment::observe_current_incarnation(tx, &node).await? {
                     return Err(DurabilityError::Unavailable);
                 }
                 let rows: Vec<String> = sqlx::query_scalar("SELECT j.guild_id::text FROM game_guild_job_checkpoints j JOIN game_guilds g USING(guild_id) WHERE j.world_id=encode($1,'hex')::uuid AND g.world_id=j.world_id AND g.state=3 AND ($2::bytea IS NULL OR j.guild_id>encode($2,'hex')::uuid) ORDER BY j.guild_id LIMIT $3")
-                    .bind(world.as_bytes().as_slice()).bind(after.map(|id|id.as_bytes().to_vec())).bind(GUILD_JOB_PASS_MAX).fetch_all(&mut *tx).await?;
+                    .bind(world.as_bytes().as_slice()).bind(after.map(|id|id.as_bytes().to_vec())).bind(GUILD_JOB_PASS_MAX).fetch_all(&mut **tx).await?;
                 let ids = rows.into_iter().map(|id| {
                     GuildId::from_bytes(uuid_text(&id)?).map_err(|_| DurabilityError::InvalidStoredState)
                 }).collect::<std::result::Result<Vec<_>, _>>()?;
-                commit_semantic_read(tx, deadline).await?;
                 Ok(ids)
             })
         }).await?)
@@ -241,7 +236,7 @@ async fn start_deadline_disband(
         if state != GuildState::Active {
             return Ok(GuildDeadlineOutcome::NoLongerDue);
         }
-        let current: Vec<String> = sqlx::query_scalar("SELECT account_id::text FROM game_account_guild_leadership WHERE guild_id=encode($1,'hex')::uuid ORDER BY account_id")
+        let current: Vec<String> = sqlx::query_scalar("SELECT account_id::text FROM game_account_guild_leadership WHERE guild_id=encode($1,'hex')::uuid ORDER BY game_account_guild_leadership.account_id")
             .bind(guild.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
         let current = current.iter().map(|id| uuid_text(id)).collect::<std::result::Result<Vec<_>,_>>()?;
         if current != accounts {

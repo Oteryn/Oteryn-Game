@@ -6,6 +6,7 @@ use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::character_name::CharacterName;
+use crate::domain::character_name_policy::check_new_name;
 use crate::native_admission_source::character_commands::{
     Decision, Input, character_service_command_enabled, source_authority_valid,
     uuid_v7,
@@ -78,7 +79,7 @@ impl DurabilityRoot {
         let operation = operation.to_owned();
         let proof = proof.clone();
         let durability = self.clone();
-        let Ok(pass) = self.try_issue_semantic_pass() else {
+        let Ok(pass) = self.issue_semantic_pass_in_turn().await else {
             return Decision::Transient;
         };
         let result = pass
@@ -140,7 +141,7 @@ impl DurabilityRoot {
         }
         let recovery=authority.record_for(self).map_err(|_|DurabilityError::Unavailable)?;
         let proof=proof.clone();let command=command.to_owned();let operation=operation.to_owned();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await? {return Err(DurabilityError::Unavailable);}
@@ -171,7 +172,7 @@ impl DurabilityRoot {
         let proof = proof.clone();
         let operation = operation.to_owned();
         let receipt = receipt.to_vec();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await? {return Err(DurabilityError::Unavailable);}
@@ -181,16 +182,17 @@ impl DurabilityRoot {
         })).await
     }
 
-    /// Visit one keyset page. Each candidate has its own transaction and lock lifetime.
+    /// Visit one keyset page, skipping the `held` characters. Each candidate has its own transaction and lock lifetime.
     pub async fn finalize_character_service_deletion_page(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         proof: &NodeIncarnationProof,
         after: Option<&DeletionCursor>,
+        held: &std::collections::BTreeSet<String>,
     ) -> Result<DeletionFinalizationPage, DurabilityError> {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let after = after.map(|cursor| (cursor.effective_at, cursor.character_id.clone()));
-        let candidates = self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        let candidates = self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let (after_time, after_character) = after.as_ref().map_or(
                 (0, "00000000-0000-0000-0000-000000000000"),
@@ -203,7 +205,7 @@ impl DurabilityRoot {
                  WHERE finalized_at IS NULL
                    AND effective_at <= game_character_service_now() - $1
                    AND (effective_at, character_id) > ($2, $3::uuid)
-                 ORDER BY effective_at, character_id LIMIT $4",
+                 ORDER BY effective_at, game_character_service_deletions.character_id LIMIT $4",
             )
             .bind(MAX_INTENT_TTL_SECONDS as i64)
             .bind(after_time)
@@ -220,6 +222,9 @@ impl DurabilityRoot {
                     effective_at: schedule.effective_at,
                     character_id: schedule.character_id.clone(),
                 });
+            }
+            if held.contains(&schedule.character_id) {
+                continue;
             }
             match self.finalize_character_service_deletion(&recovery, proof, schedule).await {
                 Ok(true) => page.finalized += 1,
@@ -247,7 +252,7 @@ impl DurabilityRoot {
         };
         let recovery = recovery.clone();
         let proof = proof.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             if !prove_current_incarnation(&mut tx, &proof).await? { return Err(DurabilityError::Unavailable); }
@@ -310,7 +315,7 @@ pub(super) async fn trusted_now(tx: &mut Tx<'_>, account: Option<&str>) -> Resul
 async fn portfolio(tx: &mut Tx<'_>, account: &str) -> Result<(), DurabilityError> {
     super::fresh_admission::lock_admission_portfolios(tx, &[account], true, false).await
 }
-async fn in_session(
+pub(super) async fn in_session(
     tx: &mut Tx<'_>,
     character: &str,
     account: &str,
@@ -666,7 +671,7 @@ async fn execute(
     let (purpose, new_lifecycle) = match command {
         "RenameCharacter" => {
             let requested = text(intent, "requested_name")?;
-            if let Err(code) = check_rename(tx, root, requested, None).await? {
+            if let Err(code) = check_rename(tx, root, requested, None, RenameRule::NewName).await? {
                 return Ok(code);
             }
             new_name = requested.to_owned();
@@ -811,15 +816,29 @@ async fn execute(
     facts.extend(extra);
     Ok("CHAR_CMD_OK")
 }
+/// Which naming rules a rename applies.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RenameRule {
+    /// A name that the Character may newly take, by the current naming policy.
+    NewName,
+    /// A name that was accepted and paid for, and that only a delivery can settle.
+    /// The reserved and blocked names of policy revision 2 do not apply to it.
+    PaidName,
+}
+
 pub(super) async fn check_rename(
     tx: &mut Tx<'_>,
     root: &sqlx::postgres::PgRow,
     requested: &str,
     store_purchase: Option<sqlx::types::Uuid>,
+    rule: RenameRule,
 ) -> Result<Result<String, &'static str>, DurabilityError> {
     let Ok(parsed) = CharacterName::parse(requested) else {
         return Ok(Err("CHAR_CMD_NAME_INVALID"));
     };
+    if rule == RenameRule::NewName && check_new_name(&parsed).is_err() {
+        return Ok(Err("CHAR_CMD_NAME_INVALID"));
+    }
     let key = parsed.comparison_key();
     if key == root.try_get::<String, _>("name_key")? {
         return Ok(Err("CHAR_CMD_NAME_UNAVAILABLE"));

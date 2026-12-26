@@ -111,7 +111,7 @@ labels = {
                       'combat_hold', 'condition_save', 'death_save', 'drome_cube_commit', 'drome_cube_inventory',
                       'drome_cube_receipt', 'drome_cube_reconcile', 'entry', 'familiar_save',
                       'foreground_demand', 'gourmet_checkpoint', 'hunting_stamina_readback',
-                      'item_effects', 'kill_rewards', 'logout_settle', 'loss_activity_origin',
+                      'item_effects', 'kill_rewards', 'list_save', 'logout_settle', 'loss_activity_origin',
                       'loss_readback', 'monk_save', 'native_publication',
                       'loss_resumed_history', 'loss_session', 'loss_session_time',
                       'loss_transferred_history', 'native_cast', 'newhaven_travel',
@@ -121,6 +121,14 @@ labels = {
                       'release_attempt', 'release_commit', 'release_fence',
                       'release_not_applicable', 'release_not_expired', 'release_retry_lifted',
                       'release_settle',
+                      'release_drome_sync', 'release_death_save', 'release_item_effects',
+                      'release_timed_equipment', 'release_fence_wait',
+                      'release_wheel_or_monk_save', 'release_spell_training',
+                      'release_gourmet_checkpoint', 'release_condition_save',
+                      'release_kill_rewards', 'release_list_save',
+                      'release_familiar_save',
+                      'release_offline_training', 'release_commit_holder',
+                      'release_retry_unfenced', 'release_position_pending',
                       'resting_stamina_readback', 'retire', 'retire_session',
                       'soul_war_source_use', 'spell_reconcile', 'staff_release',
                       'stamina_character', 'stamina_session',
@@ -212,7 +220,7 @@ def report(line):
             reason = detail
         error = provision_error.fullmatch(reason)
         safe.append(('reason', error[1] if error else reason if reason in provision_reasons else 'unclassified'))
-        if fields.get('profile') in {'explorer', 'knight', 'druid', 'paladin', 'sorcerer', 'monk', 'knight-underlevel'}:
+        if fields.get('profile') in {'explorer', 'knight', 'druid', 'paladin', 'sorcerer', 'monk', 'knight-underlevel', 'knight-level8'}:
             safe.append(('profile', fields['profile']))
     for key in ('source', 'caller'):
         value = fields.get(key, '')
@@ -352,6 +360,17 @@ w19a_rows() {
   node_boot_row_selection w19a
 }
 
+christmas_rows() {
+  [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 0
+  node_boot_row_selection christmas
+}
+
+# Later probes start new server incarnations and truncate node_log. Preserve the first failed
+# incarnation, so cleanup uploads the log that explains the failure and not a later clean shutdown.
+save_failed_node_log() {
+  [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"
+}
+
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -405,15 +424,22 @@ stage() { # name prerequisite... -- function
   echo "::endgroup::"
   if [[ $rc == 0 ]]; then
     STATUS[$name]=PASS
+    local replay="$GAME_SOURCE/tools/qualification/node_boot/client_replay.py"
+    local stage_log="$WORK/stage-$name.log"
     if [[ -n "$capture_dir" ]]; then
-      local replay="$GAME_SOURCE/tools/qualification/node_boot/client_replay.py"
-      local stage_log="$WORK/stage-$name.log"
+      local -x NODE_BOOT_LIBTEST="${NODE_BOOT_LIBTEST:-}"
       if ! python3 "$replay" --validate "$stage_log"; then
         STATUS[$name]="FAIL(row batch)"
       elif ! python3 "$replay" "$stage_log"; then
         STATUS[$name]="FAIL(replay)"
       fi
     fi
+    # The journey groups run with or without the indexed rows, so their rows are checked here.
+    if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
+      ! python3 "$replay" --validate-groups "$stage_log"; then
+      [[ ${STATUS[$name]} != PASS ]] || STATUS[$name]="FAIL(group rows)"
+    fi
+    if [[ ${STATUS[$name]} != PASS ]]; then save_failed_node_log; fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the signature is
     # listed in known_fail_rows.txt (debt that every run prints).
     local known_fail="$GAME_SOURCE/tools/qualification/node_boot/known_fail_rows.txt" new_rows known_hit stale_rows
@@ -424,8 +450,7 @@ stage() { # name prerequisite... -- function
     [[ -z $stale_rows ]] || echo "NODE_BOOT_KNOWN_FAIL_STALE $name rows=$stale_rows"
     if [[ -n $new_rows ]]; then
       STATUS[$name]="FAIL(rows)"
-      # Later probes can overwrite the live log even when this process exited zero.
-      [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"
+      save_failed_node_log
       echo "NODE_BOOT_STAGE_FAILED $name rows=$new_rows"
     fi
     if [[ "$name" == seam_stages ]]; then
@@ -436,6 +461,7 @@ stage() { # name prerequisite... -- function
         if ! stage_rows "$WORK/stage-$name.log" "$expected" | grep -Fx "$row" >/dev/null; then
           # Keep an earlier row batch or replay failure as the stage's cause.
           [[ ${STATUS[$name]} != PASS ]] || STATUS[$name]="FAIL(rows)"
+          save_failed_node_log
           echo "NODE_BOOT_STAGE_FAILED $name row=$row required_status=$expected"
         fi
       done
@@ -446,10 +472,7 @@ stage() { # name prerequisite... -- function
     fi
   else
     STATUS[$name]="FAIL(exit $rc)"
-    # Later probes start new server incarnations and truncate node_log. Preserve
-    # the first failed incarnation now so cleanup uploads the log that explains
-    # the qualification failure rather than a subsequent successful shutdown.
-    [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"
+    save_failed_node_log
     echo "NODE_BOOT_STAGE_FAILED $name exit=$rc"
     report_character_authority_failures "$name"
     echo "--- session close events"

@@ -5,6 +5,10 @@ use super::{ActorKind, Callback, Storage, Trigger};
 use crate::quest::QuestStateCatalogue;
 use std::collections::BTreeMap;
 
+/// One shrine exit flame has thirteen town phases and the home phase
+/// (Crystal movements/teleport/shrine_exit.lua:1-15).
+pub const MAX_STEP_PHASES: usize = 16;
+
 pub(super) fn disjoint(a: &Callback, b: &Callback) -> bool {
     a.quest == b.quest
         && a.selector == b.selector
@@ -29,7 +33,7 @@ pub fn select_storage_phase<'a>(
     values: &BTreeMap<String, i64>,
     catalogue: &QuestStateCatalogue,
 ) -> Result<Option<&'a Callback>, String> {
-    if candidates.is_empty() || candidates.len() > super::MAX_EFFECTS {
+    if candidates.is_empty() || candidates.len() > MAX_STEP_PHASES {
         return Err("phase candidate bound".into());
     }
     for (index, left) in candidates.iter().enumerate() {
@@ -128,9 +132,14 @@ pub fn exclusive(left: &Callback, right: &Callback) -> bool {
         .as_ref()
         .zip(right.effects.base_vocation.as_ref())
         .is_some_and(|(left, right)| left != right);
+    let storage_branch = left.trigger == Trigger::Use
+        && left.effects.storage_branch
+        && right.effects.storage_branch
+        && left.item_on_target == right.item_on_target;
     left.actor_kind == ActorKind::Player
         && right.actor_kind == ActorKind::Player
         && (paired
+            || storage_branch
             || distinct_vocation
             || source_trial
             || matches!(left.trigger, Trigger::StepIn | Trigger::StepOut))
@@ -139,9 +148,9 @@ pub fn exclusive(left: &Callback, right: &Callback) -> bool {
         && left.quest == right.quest
         && (distinct_vocation
             || left.storage.iter().any(|a| {
-                (a.preserve || a.read_only || source_trial || paired)
+                (a.preserve || a.read_only || source_trial || paired || storage_branch)
                     && right.storage.iter().any(|b| {
-                        (b.preserve || b.read_only || source_trial || paired)
+                        (b.preserve || b.read_only || source_trial || paired || storage_branch)
                             && a.track == b.track
                             && (a.maximum < b.minimum || b.maximum < a.minimum)
                     })

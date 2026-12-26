@@ -630,18 +630,18 @@ pub(super) async fn seed_character_backpack(
     backpack: u8,
     entries: &[(&str, i64)],
 ) -> TestResult {
-    seed_character_backpack_id(harness, id(character), backpack, entries).await
+    seed_character_backpack_id(&harness.pool, id(character), backpack, entries).await
 }
 
 pub(super) async fn seed_character_backpack_id(
-    harness: &Harness,
+    pool: &sqlx::PgPool,
     character: [u8; 16],
     backpack: u8,
     entries: &[(&str, i64)],
 ) -> TestResult {
     // Seed the migration-owned fixture as the existing item PostgreSQL harnesses do.
     // All observations below use the real durable owner under its recovery fence.
-    let mut tx = harness.pool.begin().await?;
+    let mut tx = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
         .await?;

@@ -1,8 +1,8 @@
 //! LEVELUP-LIVE-1: install a committed level increase into the live actor.
 //!
 //! The kill settlement marks each Character whose XP award crossed a level boundary. The
-//! actor's own vitals cadence then reads the committed cast facts and raises the live maxima,
-//! current pools and base speed (Canary `Player::addExperience`). Without it the actor keeps
+//! actor's own vitals cadence then reads the committed cast facts, raises the live maxima and
+//! base speed and fills health and mana (Crystal `Player::addExperience`). Without it the actor keeps
 //! the admission maxima until it is admitted again.
 use std::collections::BTreeSet;
 use std::sync::Mutex;
@@ -13,6 +13,9 @@ use super::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use crate::domain::CharacterId;
 use crate::durability::character_progression::ExperienceCommitOutcome;
 use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::spell::Vocation;
+use crate::spell::cast::CharacterCastFacts;
+use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 
 /// The Characters with a committed level increase not yet installed live.
 #[derive(Default)]
@@ -64,6 +67,15 @@ pub(super) fn leveled_character(outcome: &ExperienceCommitOutcome) -> Option<Cha
     (award.level_after > award.level_before).then_some(award.character_id)
 }
 
+/// Crystal data-global/scripts/creaturescripts/others/rookgaard_advance.lua: said at level 8 to
+/// a player that has no vocation yet.
+fn island_advice(facts: &CharacterCastFacts) -> Option<&'static str> {
+    (facts.level == 8 && facts.vocation == Vocation::None).then_some(
+        "Congratulations! You are ready to leave this island and choose a vocation now. \
+         Go see the Oracle over the academy in Rookgaard before you advance to level 10!",
+    )
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// A failed read keeps the mark for the next tick. A pending commit or a dead actor waits
     /// too. A stale mark (already installed, or refused) is dropped.
@@ -82,7 +94,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             character
         };
-        if !self.states.level_refresh.is_marked(character) {
+        if !self.states.level_refresh.is_marked(character) || self.states.owes_level(session) {
             return;
         }
         let Ok(Some(binding)) = self.current_quest_fence(session).await else {
@@ -91,24 +103,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if binding.character_id != character {
             return;
         }
-        let CastFactsLoad::Ready {
-            facts,
-            character_revision,
-        } = load_character_cast_facts(self.root, self.character, character).await
-        else {
-            return;
-        };
+        // A Character without a vocation has the same maxima to install, but no spells to learn.
+        let (facts, character_revision, learns) =
+            match load_character_cast_facts(self.root, self.character, character).await {
+                CastFactsLoad::Ready {
+                    facts,
+                    character_revision,
+                } => (facts, character_revision, true),
+                CastFactsLoad::NoVocation {
+                    facts,
+                    character_revision,
+                } => (facts, character_revision, false),
+                CastFactsLoad::Unavailable => return,
+            };
         // The durable projection is reconciled before the live level becomes observable. A
         // transient store failure keeps the level mark, so the ordinary cadence retries it.
-        if !self
-            .reconcile_automatic_spells(
-                character,
-                session,
-                character_revision,
-                facts.level,
-                facts.vocation,
-            )
-            .await
+        if learns
+            && !self
+                .reconcile_automatic_spells(
+                    character,
+                    session,
+                    character_revision,
+                    facts.level,
+                    facts.vocation,
+                )
+                .await
         {
             return;
         }
@@ -140,6 +159,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
+        // Damage parked by a lost field receipt installs over exactly the state it captured.
+        // Replacing that state first would leave the receipt, and the lane, unresolvable.
+        let Some(_lane) = self.spell_lane.try_acquire_unparked() else {
+            return;
+        };
         let Some(state) = states.get(&runtime, actor, session) else {
             return;
         };
@@ -149,10 +173,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let next = (facts.level > state.facts.level)
             .then(|| state.after_level_up(facts))
             .flatten();
+        let advice = next
+            .as_ref()
+            .and_then(|_| island_advice(&facts))
+            .map(|text| ServerMessage::Advance(text.to_owned()));
         if let Some(next) = next
             && let Some(state) = states.get_mut(&runtime, actor, session)
         {
             *state = next;
+        }
+        if let Some(advice) = advice {
+            self.states.server_messages.send_current(session, advice);
         }
         self.states.level_refresh.unmark(character);
     }
@@ -197,6 +228,24 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::*;
+
+    #[test]
+    fn the_oracle_is_named_once_and_only_without_a_vocation() {
+        let facts = |vocation, level| CharacterCastFacts {
+            vocation,
+            level,
+            magic_level: 0,
+            max_health: 185,
+            max_mana: 90,
+            max_soul: 100,
+        };
+        let advice = island_advice(&facts(Vocation::None, 8)).expect("advice");
+        assert!(advice.ends_with("in Rookgaard before you advance to level 10!"));
+        assert!(!advice.contains("  "));
+        assert!(island_advice(&facts(Vocation::None, 7)).is_none());
+        assert!(island_advice(&facts(Vocation::None, 9)).is_none());
+        assert!(island_advice(&facts(Vocation::Knight, 8)).is_none());
+    }
 
     #[test]
     fn marks_dedupe_and_unmark_exactly_one_character() {

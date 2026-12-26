@@ -4,7 +4,7 @@ use super::{
     fixture::{debug, id},
     qc_pinned_world,
     quest_world_callbacks_fixtures::{callback, local},
-    questpc8_authored_programmes_fixtures::{object_target, step, use_target},
+    questpc8_authored_programmes_fixtures::{self, object_target, use_target},
 };
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::foundation::GameSessionId;
@@ -61,6 +61,26 @@ pub(super) fn world(native: &NativeGameplayState, name: &str) -> TestResult<Bund
         .chain([source(name)?])
         .collect();
     qc_pinned_world::crop(native, start(name)?, &positions)
+}
+
+/// STEP acknowledges the tile before its callback runs, so settle the callback as well.
+async fn step(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: u64,
+    direction: StepDirection,
+) -> TestResult {
+    questpc8_authored_programmes_fixtures::step(owner, admitted, command, direction).await?;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    assert!(
+        crate::gameplay_transport::within_operation(
+            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+            owner.settle_step_publications(actor, admitted.game_session_id),
+        )
+        .await?,
+        "command={command} publication must settle"
+    );
+    Ok(())
 }
 
 pub(super) async fn exercise(
@@ -142,9 +162,9 @@ async fn exercise_pads(
         .collect::<Result<Vec<_>, _>>()?;
 
     step(owner, admitted, 1, StepDirection::North).await?;
-    assert_walls(owner, &walls, false)?;
+    assert_walls(owner, &walls, false, "")?;
     step(owner, admitted, 2, StepDirection::South).await?;
-    {
+    let other = {
         let mut runtime = owner.runtime.lock().await;
         let session = GameSessionId::decode(&id(51)).map_err(debug)?;
         let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
@@ -152,24 +172,64 @@ async fn exercise_pads(
         runtime
             .initialize_pinned_test_position(other, local(*second))
             .map_err(debug)?;
-    }
+        other
+    };
     step(owner, admitted, 3, StepDirection::North).await?;
-    assert_walls(owner, &walls, true)?;
+    let state = opener_state(owner, admitted, other, &scene.player_pads).await?;
+    assert_walls(owner, &walls, true, &state)?;
     step(owner, admitted, 4, StepDirection::South).await?;
-    assert_walls(owner, &walls, false)?;
+    assert_walls(owner, &walls, false, "")?;
     Ok(())
+}
+
+/// Every fact both wall openers read, for the failure message: they return without a reason.
+async fn opener_state(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    other: crate::foundation::ExactActorRef,
+    pads: &[Position],
+) -> TestResult<String> {
+    let map = owner.bundle_map().ok_or("map")?;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    let pads: Vec<_> = pads
+        .iter()
+        .filter_map(|pad| placement_key(tile(*pad), 0))
+        .map(|key| (map.facts.base_hidden(key), map.facts.object_revision(key)))
+        .collect();
+    Ok(format!(
+        "fence={:?} walker={:?} dead={} control={:?} idle={} other={:?} dead={} melee={:?} scene={:?} pads={pads:?}",
+        runtime.owner_fence().is_ok(),
+        runtime.read_actor_position(actor),
+        states.is_dead(actor),
+        runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .map(|facts| facts.control_loss.is_none()),
+        states.spell_idle(&runtime, actor, admitted.game_session_id),
+        runtime.read_actor_position(other),
+        states.is_dead(other),
+        runtime.positioned_melee_census(),
+        runtime.scene_actor_census(),
+    ))
 }
 
 fn assert_walls(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     walls: &[u64],
     open: bool,
+    state: &str,
 ) -> TestResult {
     let map = owner.bundle_map().ok_or("map")?;
     assert!(
         walls
             .iter()
-            .all(|wall| map.facts.base_hidden(*wall) == open)
+            .all(|wall| map.facts.base_hidden(*wall) == open),
+        "walls expected hidden={open}, hidden={:?} {state}",
+        walls
+            .iter()
+            .map(|wall| map.facts.base_hidden(*wall))
+            .collect::<Vec<_>>()
     );
     Ok(())
 }

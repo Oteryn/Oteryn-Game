@@ -67,10 +67,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|policy| policy.outfit_appearance())
         });
         let runtime = self.runtime.lock().await;
-        let Some(actor) = runtime.positioned_actor_census().ok().and_then(|actors| {
+        let Some(actor) = runtime.positioned_player_census().ok().and_then(|actors| {
             actors
                 .into_iter()
-                .find(|(_, _, present)| *present == Some(session))
+                .find(|(_, _, present)| *present == session)
                 .map(|(actor, _, _)| actor)
         }) else {
             return false;

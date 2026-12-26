@@ -225,7 +225,7 @@ pub async fn loop_ground(
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
 ) -> Option<Arc<LoopGroundOverlay>> {
-    loop_ground_with_policy(admission, base, index, false).await
+    loop_ground_with_policy(admission, base, index, GroundRead::Unlocked).await
 }
 
 /// A writer that owns the Channel lane must decline or retry outside the lane.
@@ -235,8 +235,28 @@ pub(super) async fn loop_ground_in_lane(
     base: &Arc<WorldBase>,
     index: &ItemDefinitionIndex,
 ) -> Result<Arc<LoopGroundOverlay>, LaneGroundError> {
+    lane_ground(admission, base, index, GroundRead::Lane).await
+}
+
+/// The live map poll's read. It wrote nothing before, and repeats a read that lost a lock race
+/// as it repeats one that a busy holder refused.
+pub(super) async fn poll_ground_in_lane(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    _permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+    base: &Arc<WorldBase>,
+    index: &ItemDefinitionIndex,
+) -> Result<Arc<LoopGroundOverlay>, LaneGroundError> {
+    lane_ground(admission, base, index, GroundRead::LanePoll).await
+}
+
+async fn lane_ground(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    base: &Arc<WorldBase>,
+    index: &ItemDefinitionIndex,
+    read: GroundRead,
+) -> Result<Arc<LoopGroundOverlay>, LaneGroundError> {
     let read = super::without_holder_wait(async {
-        Ok(loop_ground_with_policy(admission, base, Some(index), true).await)
+        Ok(loop_ground_with_policy(admission, base, Some(index), read).await)
     })
     .await;
     match read {
@@ -258,44 +278,60 @@ pub(super) enum LaneGroundError {
     Unavailable,
 }
 
+/// Who reads the projection, and so which refusals it can repeat.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GroundRead {
+    /// No lane is held: the read waits for a busy holder itself.
+    Unlocked,
+    /// A command under the Channel lane: a busy holder is retried outside the lane. A lost lock
+    /// race keeps the command's own retry route.
+    Lane,
+    /// The live map poll under the Channel lane: both are retried outside the lane.
+    LanePoll,
+    /// The background read for live polls. It holds no lane, uses a read connection, and leaves a
+    /// refused read to its next turn.
+    Refresh,
+}
+
+/// The scope and the pin that a projection of the Ground belongs to now.
+async fn ground_pin(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+) -> (crate::foundation::RuntimeScopeRefV1, GroundPin) {
+    let runtime = admission.runtime.lock().await;
+    (
+        runtime.binding().runtime_scope(),
+        (
+            runtime.content_pin().server_artifact_digest(),
+            runtime.content_pin().frame_binding_digest(),
+            runtime.binding().scope_generation().get(),
+        ),
+    )
+}
+
 async fn loop_ground_with_policy(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
-    lane_held: bool,
+    read: GroundRead,
 ) -> Option<Arc<LoopGroundOverlay>> {
-    let (scope, field_pin) = {
-        let runtime = admission.runtime.lock().await;
-        (
-            runtime.binding().runtime_scope(),
-            (
-                runtime.content_pin().server_artifact_digest(),
-                runtime.content_pin().frame_binding_digest(),
-                runtime.binding().scope_generation().get(),
-            ),
-        )
+    let lane_held = matches!(read, GroundRead::Lane | GroundRead::LanePoll);
+    let refresh = read == GroundRead::Refresh;
+    let refusal = |error: &crate::durability::DurabilityError| {
+        if read == GroundRead::LanePoll {
+            super::repeatable_read_refusal(error)
+        } else {
+            super::checkout_outcome(error)
+        }
     };
+    let (scope, field_pin) = ground_pin(admission).await;
     let (epoch, cached, synchronize_sculpture) = admission.states.loop_ground.cached();
+    let journal = admission.states.journal.get();
+    let drops_lost = journal.map_or(0, |journal| journal.drops_lost());
     if let Some(cached) = cached.filter(|cached| {
-        cached.field_pin == field_pin
-            && cached.overlay.runtime_scope() == scope
-            && cached.overlay.base().digest() == base.digest()
+        cached.drops_lost == drops_lost && cached.belongs_to(scope, field_pin, base)
     }) {
         return Some(cached);
     }
-    if matches!(scope, crate::foundation::RuntimeScopeRefV1::Channel { .. })
-        && !parchment::reconcile(
-            admission,
-            (
-                scope,
-                crate::foundation::ScopeOwnershipGeneration::new(field_pin.2).ok()?,
-            ),
-        )
-        .await
-    {
-        return None;
-    }
-    let index = index?;
     let retry_busy = |busy| {
         if let Some(busy) = busy
             && lane_held
@@ -303,16 +339,52 @@ async fn loop_ground_with_policy(
             super::flag_busy(busy);
             None
         } else {
-            busy
+            busy.filter(|_| !refresh)
         }
     };
-    let items = projection_read(
+    let mint_busy = |error: &crate::durability::map_item_mint::MapItemMintError| {
+        retry_busy(match error {
+            crate::durability::map_item_mint::MapItemMintError::Unavailable(error) => {
+                refusal(error)
+            }
+            _ => None,
+        })
+    };
+    if matches!(scope, crate::foundation::RuntimeScopeRefV1::Channel { .. })
+        && !parchment::reconcile(
+            admission,
+            (
+                scope,
+                crate::foundation::ScopeOwnershipGeneration::new(field_pin.2).ok()?,
+            ),
+            // A busy holder is not an unserved map: retry the read, or the lane-held attempt.
+            &mint_busy,
+            refresh,
+        )
+        .await
+    {
+        return None;
+    }
+    let index = index?;
+    if refresh {
+        admission.states.loop_ground.begin_refresh();
+    }
+    // Taken before the stored rows: a drop that is saved meanwhile is in one of them or in both.
+    let unsaved = journal.map_or_else(Vec::new, |journal| journal.unsaved_drops());
+    let mut lifted = journal.map_or_else(Default::default, |journal| journal.unsaved_pickups());
+    let mut items = foreground_projection_read(
+        admission.root,
         || async {
             let read = async || {
                 if synchronize_sculpture {
                     admission
                         .root
                         .read_item_loop_ground_after_sculpture(scope)
+                        .await
+                } else if refresh {
+                    admission
+                        .root
+                        .observe_item_loop_ground_for_scope(scope)
                         .await
                 } else {
                     admission.root.read_item_loop_ground_for_scope(scope).await
@@ -336,39 +408,41 @@ async fn loop_ground_with_policy(
                 result
             }
         },
-        |error| retry_busy(super::checkout_outcome(error)),
+        |error| retry_busy(refusal(error)),
     )
     .await?;
+    // Taken before and after both: a pickup that is saved meanwhile is in one of the two lists,
+    // also where the rows were read before its save. A later one ends the validity of this
+    // picture, so the next one sees it.
+    if let Some(journal) = journal {
+        lifted.extend(journal.unsaved_pickups());
+    }
+    if let Some(merged) = live_ground::with_unsaved(&items, &unsaved, &lifted) {
+        items = merged;
+    }
     let (taken, seal_reset_at) = if let crate::foundation::RuntimeScopeRefV1::Channel {
         world_id,
         channel_id,
     } = scope
     {
-        projection_read(
+        foreground_projection_read(
+            admission.root,
             || async {
                 // Anchor the database's remaining time to this attempt before
                 // building the overlay or waiting on the projection reply.
                 let read_at = std::time::Instant::now();
-                let (taken, reset_in) = admission
-                    .root
-                    .read_map_item_mint_projection(
-                        world_id,
-                        channel_id,
-                        base.digest(),
-                        admission.reset_epoch,
-                        base.entry_count(),
-                    )
-                    .await?;
+                let (digest, epoch) = (base.digest(), admission.reset_epoch);
+                let (root, most) = (admission.root, base.entry_count());
+                let (taken, reset_in) = if refresh {
+                    root.observe_map_item_mint_projection(world_id, channel_id, digest, epoch, most)
+                        .await?
+                } else {
+                    root.read_map_item_mint_projection(world_id, channel_id, digest, epoch, most)
+                        .await?
+                };
                 Ok((taken, reset_in.and_then(|delay| read_at.checked_add(delay))))
             },
-            |error| {
-                retry_busy(match error {
-                    crate::durability::map_item_mint::MapItemMintError::Unavailable(error) => {
-                        super::checkout_outcome(error)
-                    }
-                    _ => None,
-                })
-            },
+            &mint_busy,
         )
         .await?
     } else {
@@ -385,6 +459,7 @@ async fn loop_ground_with_policy(
             .and_then(|generation| generation.native_gameplay()),
     );
     built.seal_reset_at = seal_reset_at;
+    built.drops_lost = drops_lost;
     let valid_source = |key| {
         map_sources::is_top_level(base, key)
             || admission
@@ -431,6 +506,15 @@ async fn loop_ground_with_policy(
         .keys()
         .copied()
         .collect();
+    if refresh {
+        // An origin that is being written is shown as the stored rows have it, and the picture
+        // serves live polls only, not a command. A write that lost its end is resolved first.
+        if admission.states.loop_ground.has_uncertain_origins() {
+            return None;
+        }
+        append_portals(admission, &mut built, index).await;
+        return live_ground::install(admission, index, epoch, pending.is_empty(), built).await;
+    }
     if pending.iter().any(|key| !valid_source(*key)) {
         return None;
     }
@@ -440,18 +524,24 @@ async fn loop_ground_with_policy(
         .filter(|key| map_sources::is_top_level(base, *key))
         .collect();
     crate::map::overlay::pickup::rehide_taken_origins(&mut built.overlay, &roots).ok()?;
-    {
-        let runtime = admission.runtime.lock().await;
-        super::echo_warden::append_portals(
-            &mut built.overlay,
-            &runtime,
-            Some(index),
-            admission.owner_now().get() / 1000,
-        );
-    }
+    append_portals(admission, &mut built, index).await;
     let built = Arc::new(built);
     admission.states.loop_ground.store(epoch, &built);
     Some(built)
+}
+
+async fn append_portals(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    built: &mut LoopGroundOverlay,
+    index: &ItemDefinitionIndex,
+) {
+    let runtime = admission.runtime.lock().await;
+    super::echo_warden::append_portals(
+        &mut built.overlay,
+        &runtime,
+        Some(index),
+        admission.owner_now().get() / 1000,
+    );
 }
 #[cfg(test)]
 tokio::task_local! {

@@ -130,9 +130,9 @@ pub(super) async fn prepare(
     epoch: u64,
     main_areas: &BTreeSet<u32>,
     legacy_area: u32,
-) -> Result<BTreeSet<u32>, DurabilityError> {
+) -> Result<BTreeSet<u32>, CyclopediaEpochError> {
     if !main_areas.contains(&legacy_area) || main_areas.iter().any(|id| !(1..=1024).contains(id)) {
-        return Err(DurabilityError::InvalidStoredState);
+        return Err(DurabilityError::InvalidStoredState.into());
     }
     // The schema bounds this snapshot to 1024 canonical areas and one legacy source row.
     let area_ids: Vec<_> = main_areas.iter().copied().map(i64::from).collect();
@@ -169,7 +169,7 @@ async fn settle(
     area_ids: &[i64],
     legacy_area: i64,
     current: &mut BTreeMap<i64, bool>,
-) -> Result<(), DurabilityError> {
+) -> Result<(), CyclopediaEpochError> {
     sqlx::query(
         "INSERT INTO game_world_cyclopedia(world_id,bundle_digest,catalogue_digest,area_id,pool,legacy_imported)
          SELECT encode($1,'hex')::uuid,$2,$3,area,
@@ -195,7 +195,7 @@ async fn settle(
         pools.insert(area, storage::read_pool(&row, bundle)?);
     }
     if pools.len() != area_ids.len() {
-        return Err(DurabilityError::InvalidStoredState);
+        return Err(DurabilityError::InvalidStoredState.into());
     }
     // Upgrade in place: finish any old, partially recorded day without redrawing
     // or charging another pool. The original entry area's legacy day is also retained.

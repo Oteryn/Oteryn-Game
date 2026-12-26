@@ -58,6 +58,19 @@ pub(super) fn owner_time(
     SemanticTimeMicros::from_micros(u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX))
 }
 
+/// The stored monk values a new runtime actor of `vocation` starts with. A Dawnport trial can
+/// leave the monk vocation after a logout saved Harmony; those values mean nothing to the new
+/// vocation, so it starts without them instead of being refused at every later login.
+pub(super) const fn monk_values_of(
+    vocation: crate::spell::Vocation,
+    stored: (u8, u64),
+) -> (u8, u64) {
+    match vocation {
+        crate::spell::Vocation::Monk | crate::spell::Vocation::ExaltedMonk => stored,
+        _ => (0, 0),
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The owner time of the Channel runtime (spell cast §2): process-local and monotonic.
     pub(super) fn owner_now(&self) -> SemanticTimeMicros {

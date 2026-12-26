@@ -4,7 +4,7 @@ use super::{
     READ_BUDGET,
     configuration::Installation,
     effect::{Effect, NodespecSwitch, ReleaseEvidence, RunningEvidence, StopEvidence},
-    journal,
+    file_deadline, journal,
     machine::Machine,
     provision::Provision,
     readiness::Launch,
@@ -348,7 +348,7 @@ async fn staged_release(
         return Err(refused);
     }
     let (store, package) = (store.clone(), release.package_digest.clone());
-    let deadline = (Instant::now() + RELEASE_BUDGET).into_std();
+    let deadline = file_deadline(RELEASE_BUDGET);
     let selected = previous.clone();
     let verified =
         spawn_blocking(move || store.verify_release(&package, &selected, deadline)).await;

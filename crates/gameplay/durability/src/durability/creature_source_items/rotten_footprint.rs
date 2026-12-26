@@ -1,6 +1,7 @@
 //! Crystal onMove/addEvent footprints over the existing physical Item writer.
 //! The movement producer seals the observer; timers retain that historical cause.
 use super::*;
+use crate::durability::db::pass_locks::{PassKey, PassKeys};
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use oteryn_gameplay_entities::carrier::native_translation_events::CommittedRottenTranslation;
 use std::sync::Arc;
@@ -467,7 +468,8 @@ impl DurabilityRoot {
             callback,
             now_us: 0,
         };
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::new([PassKey::scope(scope)]))
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
@@ -524,7 +526,8 @@ impl DurabilityRoot {
             callback,
             now_us,
         };
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;

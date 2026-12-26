@@ -362,6 +362,58 @@ impl RewardChance {
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eject_players: Option<super::EjectPlayers>,
+    /// Every other player this near the committed Use, on its floor, gets the row's
+    /// storage values too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_radius: Option<u8>,
+    /// A player on every station at once: each gets the row's storage values and all pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gathering: Option<super::Gathering>,
+    /// A committed Use puts down an item that players may push and that blows up later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuse: Option<super::FuseItem>,
+    /// The storage credit of a fuse item that blows up in this room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blast_room: Option<super::BlastRoom>,
+    /// A committed step looks like a death that costs nothing and ends at home.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staged_death: Option<super::StagedDeath>,
+    /// The appearance the selected placement must show now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_form: Option<u16>,
+    /// A tile swap the callback needs to be open; it does not match otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_swap: Option<String>,
+    /// The form `reset_after_ms` restores instead of the form before this callback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_to: Option<u16>,
+    /// Alternative Use rows of one source, told apart by disjoint stored values.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub storage_branch: bool,
+    /// Starts the endurance trial of the entered room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endurance: Option<super::Endurance>,
+    /// The player must have passed this endurance trial in the current session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_endurance: Option<String>,
+    /// Starts the shooting lane of the entered tile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_range: Option<super::TargetRange>,
+    /// Needs this target in the user's own lane and takes it down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_hit: Option<super::TargetHit>,
+    /// This row is one drawn outcome of its source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chance_band: Option<super::ChanceBand>,
+    /// Life and mana the committed Use gives to or takes from its player.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vitals: Option<super::PlayerVitals>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timed_swap: Option<super::TimedSwap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timed_swap_close: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub add_item: Option<GroundAddItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offering_fluid_subtype: Option<u8>,
@@ -916,12 +968,25 @@ pub struct Skirmish {
 }
 
 impl Encounter {
+    /// Whether the tile belongs to the room.
+    pub fn contains(&self, at: Position) -> bool {
+        self.areas().any(|[min, max]| {
+            at.floor == min.floor
+                && (min.x..=max.x).contains(&at.x)
+                && (min.y..=max.y).contains(&at.y)
+        })
+    }
+
     pub fn overlaps_room(&self, other: &Self) -> bool {
-        self.room_min.floor == other.room_min.floor
-            && self.room_min.x <= other.room_max.x
-            && other.room_min.x <= self.room_max.x
-            && self.room_min.y <= other.room_max.y
-            && other.room_min.y <= self.room_max.y
+        self.areas().any(|[min, max]| {
+            other.areas().any(|[low, high]| {
+                min.floor == low.floor
+                    && min.x <= high.x
+                    && low.x <= max.x
+                    && min.y <= high.y
+                    && low.y <= max.y
+            })
+        })
     }
 }
 
@@ -1008,9 +1073,15 @@ pub struct VisitTimeout {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one phase per encounter row, parsed once and then only borrowed"
+)]
 pub enum EncounterPhase {
     #[serde(rename = "court_warlock")]
     CourtWarlock,
+    #[serde(rename = "crackler_vortex")]
+    CracklerVortex(CracklerVortex),
     #[serde(rename = "cradle_of_monsters")]
     Cradle,
     #[serde(rename = "opposed_forces")]
@@ -1021,6 +1092,10 @@ pub enum EncounterPhase {
     Cults,
     #[serde(rename = "rebirth")]
     Rebirth(RebirthPhase),
+    #[serde(rename = "boss_room")]
+    BossRoom(super::boss_room::BossRoom),
+    #[serde(rename = "grave_danger")]
+    GraveDanger(GraveDanger),
     #[serde(rename = "king_zelos")]
     KingZelos,
     #[serde(rename = "podzilla_coin_toss")]
@@ -1045,6 +1120,250 @@ pub enum EncounterPhase {
         after_kill_ms: u32,
         exit: Position,
     },
+}
+
+/// Heart of Destruction crackler room: rotating pad sets polarize the cracklers.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CracklerVortex {
+    pub exit: Position,
+    pub limit_ms: u32,
+    pub minimum_players: u8,
+    pub rotation_ms: u32,
+    /// Pad sets in activation order; a set is polarized while every tile has a player.
+    pub pad_sets: Vec<Vec<Position>>,
+    /// Ground shown on the active pad set, and the ground the others have.
+    pub pad_active_item: u16,
+    pub pad_idle_item: u16,
+    pub polarized_creature: String,
+    /// Polarized deaths needed before `transition` credits the room.
+    pub kills: u8,
+    /// Source death rule of `polarized_creature` retained only on the granting death.
+    pub transition: String,
+}
+
+impl CracklerVortex {
+    fn valid(&self, encounter: &Encounter, in_room: impl Fn(Position) -> bool) -> bool {
+        let Some(base) = encounter.monsters.first() else {
+            return false;
+        };
+        encounter
+            .monsters
+            .iter()
+            .all(|monster| monster.creature == base.creature)
+            && self.polarized_creature != base.creature
+            && super::super::valid_quest_key(&self.polarized_creature)
+            && self
+                .transition
+                .strip_prefix("oteryn:")
+                .is_some_and(|key| key.starts_with("quest-transition/"))
+            && (-15..=0).contains(&self.exit.floor)
+            && !in_room(self.exit)
+            && (1..=3_600_000).contains(&self.limit_ms)
+            && (1..=encounter.players.len()).contains(&usize::from(self.minimum_players))
+            && (1_000..=60_000).contains(&self.rotation_ms)
+            && self.pad_active_item > 0
+            && self.pad_idle_item > 0
+            && self.pad_active_item != self.pad_idle_item
+            && (1..=8).contains(&self.pad_sets.len())
+            && self.pad_sets.iter().all(|set| {
+                (1..=8).contains(&set.len())
+                    && set.iter().all(|pad| in_room(*pad))
+                    && set.iter().collect::<BTreeSet<_>>().len() == set.len()
+            })
+            && (1..=encounter.monsters.len()).contains(&usize::from(self.kills))
+    }
+}
+
+/// A Grave Danger boss fight on the source boss lever; `monsters[0]` is the boss.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GraveDanger {
+    pub exit: Position,
+    pub limit_ms: u32,
+    pub after_kill_ms: u32,
+    pub fight: GraveFight,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum GraveFight {
+    DukeKrule {
+        first_cycle_ms: u32,
+        cycle_ms: u32,
+        active_ms: u32,
+        pulse_ms: u32,
+        pulses: u8,
+        radius_squared: u16,
+        min_damage: u32,
+        max_damage: u32,
+        fire_look: u16,
+        water_look: u16,
+    },
+    EarlOsam {
+        center: Position,
+        channel_creature: String,
+        sphere_creature: String,
+        spheres: Vec<Position>,
+        threshold_percent: u8,
+        step_ms: u32,
+        sphere_heal: u32,
+        return_after_ms: u32,
+        scatter_radius: u8,
+    },
+    LordAzaram {
+        soul_creature: String,
+        splinter_creature: String,
+        splinters: Vec<Position>,
+        threshold_percent: u8,
+        soul_health_percent: u8,
+        absorbs: u8,
+        return_after_ms: u32,
+    },
+    ScarlettEtzel {
+        /// The chestplate a participant uses, then turns the mirrors against.
+        armor: Position,
+        armor_item: u16,
+        armor_cooldown_ms: u32,
+        /// How long after the use a solved square locks her.
+        window_ms: u32,
+        shuffle_after_ms: u32,
+        /// North-west mirror of the grid of `squares` x `squares` mirror squares.
+        squares_min: Position,
+        square_size: u8,
+        squares: u8,
+        /// Mirror appearances in turning order, also top left, top right, bottom
+        /// right and bottom left of a solved square.
+        mirrors: [u16; 4],
+        reduction_percent: u8,
+        lock_ms: u32,
+        burst_health_percent: u8,
+        blast_damage: u32,
+    },
+}
+
+impl GraveDanger {
+    fn valid(&self, encounter: &Encounter, in_room: impl Fn(Position) -> bool) -> bool {
+        let spots = |points: &[Position]| {
+            (1..=8).contains(&points.len())
+                && points.iter().all(|point| in_room(*point))
+                && points.iter().collect::<BTreeSet<_>>().len() == points.len()
+        };
+        let key = |creature: &String| {
+            super::super::valid_quest_key(creature)
+                && encounter
+                    .monsters
+                    .first()
+                    .is_some_and(|boss| boss.creature != *creature)
+        };
+        encounter.monsters.len() == 1
+            && (-15..=0).contains(&self.exit.floor)
+            && !in_room(self.exit)
+            && (1..=3_600_000).contains(&self.limit_ms)
+            && self.after_kill_ms <= self.limit_ms
+            && match &self.fight {
+                GraveFight::DukeKrule {
+                    first_cycle_ms,
+                    cycle_ms,
+                    active_ms,
+                    pulse_ms,
+                    pulses,
+                    radius_squared,
+                    min_damage,
+                    max_damage,
+                    fire_look,
+                    water_look,
+                } => {
+                    *first_cycle_ms <= 60_000
+                        && (1_000..=600_000).contains(cycle_ms)
+                        && (1..=*cycle_ms).contains(active_ms)
+                        && (1..=*active_ms).contains(pulse_ms)
+                        && (1..=8).contains(pulses)
+                        && *radius_squared > 0
+                        && (1..=*max_damage).contains(min_damage)
+                        && *max_damage <= 100_000
+                        && *fire_look > 0
+                        && *water_look > 0
+                }
+                GraveFight::EarlOsam {
+                    center,
+                    channel_creature,
+                    sphere_creature,
+                    spheres,
+                    threshold_percent,
+                    step_ms,
+                    sphere_heal,
+                    return_after_ms,
+                    scatter_radius,
+                } => {
+                    in_room(*center)
+                        && key(channel_creature)
+                        && key(sphere_creature)
+                        && spots(spheres)
+                        && !spheres.contains(center)
+                        && (1..100).contains(threshold_percent)
+                        && (100..=60_000).contains(step_ms)
+                        && (1..=10_000_000).contains(sphere_heal)
+                        && *return_after_ms <= 60_000
+                        && (3..=8).contains(scatter_radius)
+                }
+                GraveFight::LordAzaram {
+                    soul_creature,
+                    splinter_creature,
+                    splinters,
+                    threshold_percent,
+                    soul_health_percent,
+                    absorbs,
+                    return_after_ms,
+                } => {
+                    key(soul_creature)
+                        && key(splinter_creature)
+                        && spots(splinters)
+                        && (1..100).contains(threshold_percent)
+                        && (1..100).contains(soul_health_percent)
+                        && (1..=8).contains(absorbs)
+                        && usize::from(*absorbs) <= splinters.len()
+                        && *return_after_ms <= 60_000
+                }
+                GraveFight::ScarlettEtzel {
+                    armor,
+                    armor_item,
+                    armor_cooldown_ms,
+                    window_ms,
+                    shuffle_after_ms,
+                    squares_min,
+                    square_size,
+                    squares,
+                    mirrors,
+                    reduction_percent,
+                    lock_ms,
+                    burst_health_percent,
+                    blast_damage,
+                } => {
+                    let span = u16::from(*square_size) * u16::from(*squares);
+                    let squares_max = Position {
+                        x: squares_min.x.saturating_add(span),
+                        y: squares_min.y.saturating_add(span),
+                        floor: squares_min.floor,
+                    };
+                    in_room(*armor)
+                        && in_room(*squares_min)
+                        && in_room(squares_max)
+                        && *armor_item > 0
+                        && (100..=60_000).contains(window_ms)
+                        && (*window_ms..=600_000).contains(armor_cooldown_ms)
+                        && (100..=600_000).contains(shuffle_after_ms)
+                        && (2..=8).contains(square_size)
+                        && (1..=4).contains(squares)
+                        && mirrors.iter().all(|id| *id > 0)
+                        && mirrors.iter().collect::<BTreeSet<_>>().len() == mirrors.len()
+                        && (1..=100).contains(reduction_percent)
+                        && (100..=60_000).contains(lock_ms)
+                        && (1..100).contains(burst_health_percent)
+                        && (1..=100_000).contains(blast_damage)
+                }
+            }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -1516,7 +1835,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || callback.selector.native.is_none()
             || callback.teleport.is_some()
             || callback.remote_teleport.is_some()
-            || callback.has_state()
+            // A read-only phase may choose the home landing; it still writes nothing.
+            || (callback.has_state() && !callback.is_read_only())
             || !callback.passages.is_empty()
             || !callback.offerings.is_empty()
             || callback.item_on_target.is_some()
@@ -2475,6 +2795,21 @@ pub(super) fn valid(callback: &Callback) -> bool {
             && callback.item_on_target.is_none()
             && callback.native_rule.is_none()
     });
+    // An object that only starts the fight of the room it stands in.
+    let open_room = effects.encounter.as_ref().is_some_and(|encounter| {
+        matches!(&encounter.phase, Some(EncounterPhase::BossRoom(room)) if room.open)
+            && callback.trigger == Trigger::Use
+            && callback
+                .selector
+                .position
+                .is_some_and(|at| encounter.contains(at))
+            && !callback.has_state()
+            && !callback.reversible
+            && callback.lever.is_none()
+            && callback.offerings.is_empty()
+            && callback.item_on_target.is_none()
+            && callback.native_rule.is_none()
+    });
     let sequence = effects
         .encounter
         .as_ref()
@@ -2521,6 +2856,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     .as_ref()
                     .is_some_and(|e| e.skirmish.is_some())
                 && !native_ward_lever
+                && !open_room
                 && !podzilla_room
                 && !callback.starts_merchant_wave()
                 && !shared_offering
@@ -2622,11 +2958,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     if let Some(encounter) = &effects.encounter {
-        let in_room = |p: Position| {
-            p.floor == encounter.room_min.floor
-                && (encounter.room_min.x..=encounter.room_max.x).contains(&p.x)
-                && (encounter.room_min.y..=encounter.room_max.y).contains(&p.y)
-        };
+        let in_room = |p: Position| encounter.contains(p);
 
         let unique_from: BTreeSet<_> = encounter.players.iter().map(|p| p.from).collect();
         let unique_to: BTreeSet<_> = encounter.players.iter().map(|p| p.to).collect();
@@ -2634,7 +2966,15 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let tbi_lever = callback.key == TBI_TECHNOMANCER_LEVER;
         let source_party = encounter.phase.is_some();
         let court = encounter.phase == Some(EncounterPhase::CourtWarlock);
-        let delayed = court || (exact_library && callback.key.ends_with("/finale"));
+        // A weekday rotation keeps its monsters beside each fight.
+        let rotating = matches!(&encounter.phase, Some(EncounterPhase::BossRoom(room))
+            if !room.rotation.is_empty());
+        let open = matches!(&encounter.phase, Some(EncounterPhase::BossRoom(room)) if room.open);
+        if open && !open_room {
+            return false;
+        }
+        let delayed =
+            court || rotating || open || (exact_library && callback.key.ends_with("/finale"));
         if let Some(EncounterPhase::Rebirth(phase)) = &encounter.phase
             && (encounter
                 .monsters
@@ -2790,6 +3130,14 @@ pub(super) fn valid(callback: &Callback) -> bool {
             }))
             || matches!(&encounter.phase, Some(EncounterPhase::WardWaves(waves))
             if callback.trigger != Trigger::Use || !waves.valid(encounter, in_room))
+            || matches!(&encounter.phase, Some(EncounterPhase::BossRoom(room))
+            if callback.trigger != Trigger::Use
+                || callback.actor_kind != ActorKind::Player
+                || !room.valid(encounter, &in_room))
+            || matches!(&encounter.phase, Some(EncounterPhase::GraveDanger(grave))
+            if callback.trigger != Trigger::Use || !grave.valid(encounter, in_room))
+            || matches!(&encounter.phase, Some(EncounterPhase::CracklerVortex(room))
+            if callback.trigger != Trigger::Use || !room.valid(encounter, in_room))
             || opposed != encounter.skirmish.is_some()
             || encounter.skirmish.as_ref().is_some_and(|s| {
                 s.defenders == 0
@@ -2965,6 +3313,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     || encounter.monsters.len() != 19
             } else {
                 deployment.is_none()
+                    && !open
                     && !(1..=if encounter.phase.is_some() { 16 } else { 8 })
                         .contains(&encounter.players.len())
             }
@@ -3892,3 +4241,6 @@ mod encounter_deployment_tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod boss_phase_tests;

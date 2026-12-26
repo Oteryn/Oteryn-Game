@@ -9,7 +9,9 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::content::{CollisionClass, LogicalCell};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, LogoutReply, SessionContinuity};
+use crate::gameplay_transport::connection::{
+    ConnectionEnd, ControllerBinding, FirstEntryOutcome, LogoutReply, SessionContinuity,
+};
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
@@ -43,12 +45,16 @@ const START: Position = pos(32861, 32240, 9);
 const NAME: &str = "dreamers_challenge_full_journey";
 
 // Crystal actions_walls.lua and actions_tic_tac_teleport.lua on the committed cells.
+const WALL_EXIT: (i32, i32) = (32762, 32290);
 const WALL_CONTROLS: [(u16, u16); 4] = [
     (32763, 32291),
     (32761, 32291),
     (32763, 32289),
     (32761, 32289),
 ];
+// actions_tic_tac_teleport.lua: either lever of action 8033 lifts these pillars. They close the
+// only way from the token hall to the exit, so the lever outside is the one a player pulls.
+const BOARD_GATE: (std::ops::RangeInclusive<i32>, i32) = (32835..=32838, 32285);
 const TOKENS: [(u16, u16, u16); 9] = [
     (32845, 32264, 3548),
     (32843, 32266, 3548),
@@ -92,7 +98,7 @@ fn dreamer_death_ring_exit_needs_a_current_character_fence() -> TestResult {
     }
     use super::kill_reward_e2e_fixtures::scenario_thread;
     scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async |admin| {
-        let harness = Harness::create_appearance(admin, "dreamer-death-ring-fence").await?;
+        let harness = Harness::create_appearance(admin, "dreamer_death_ring_fence").await?;
         scenario_thread::with_fixture(harness, async |h| exercise_journey(h, true).await).await
     })
 }
@@ -124,7 +130,13 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
         )?;
     let generation = controller.active().ok_or("active production content")?;
     let native = generation.native_gameplay().ok_or("native gameplay")?;
-    let world = super::qc_pinned_world::world(native)?;
+    // The pinned World around every room of the quest. The setup with the whole World took
+    // 227 of the case's 480 seconds.
+    let rooms: Vec<_> = (32720..=33008)
+        .step_by(32)
+        .flat_map(|x| (32192..=32384).step_by(32).map(move |y| (x, y)))
+        .collect();
+    let world = super::qc_pinned_world::world_near(native, &rooms)?;
     let npc_position = dream_master_placement()?;
     let cells = world
         .movement_cells(active_pin.qualified_room().movement_cells())
@@ -237,6 +249,14 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
     deps.initialize(&owner).await;
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_quest_session(&admitted).await;
+    // As a real first login does: without its track the logout saves no final position, and the
+    // successor would return to the last place a quest step saved.
+    assert!(owner.track_restored(
+        admitted.game_session_id,
+        admitted.runtime_actor.ok_or("journey actor")?,
+        &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+        fence,
+    ));
 
     // Equipment from outside the quest. The essence supply stays on the floor until MOVE.
     for (serial, item) in [(60, 3595), (61, 5467), (62, 6299)] {
@@ -352,23 +372,31 @@ impl Journey<'_, '_, '_> {
     }
 
     async fn puzzles(&mut self) -> TestResult {
-        for (control, count) in COLOUR_MOVES {
+        for (index, (control, count)) in COLOUR_MOVES.into_iter().enumerate() {
             let plate = if control < 6 {
                 pos(32816, 32334 + control, 9)
             } else {
                 pos(32818 + control - 6, 32332, 9)
             };
-            for _ in 0..count {
-                self.walk(plate, 0).await?;
-                self.walk(
-                    pos(
-                        plate.x - u16::from(control < 6),
-                        plate.y - u16::from(control >= 6),
-                        9,
-                    ),
-                    0,
+            let beside = pos(
+                plate.x - u16::from(control < 6),
+                plate.y - u16::from(control >= 6),
+                9,
+            );
+            if index > 0 {
+                // Every press is a real step; only the plain floor between two of the 124
+                // switch changes is skipped, or the journey outlasts its time limit.
+                super::l6_native_signs_fixtures::relocate(
+                    &self.owner,
+                    self.admitted.runtime_actor.ok_or("actor")?,
+                    self.admitted.game_session_id,
+                    beside,
                 )
                 .await?;
+            }
+            for _ in 0..count {
+                self.walk(plate, 0).await?;
+                self.walk(beside, 0).await?;
                 self.check("matching-colour floor switch").await?;
             }
         }
@@ -378,8 +406,8 @@ impl Journey<'_, '_, '_> {
         self.mission = 2;
         self.check("matching-colour exit and wall room approach")
             .await?;
-        self.walk(pos(32762, 32280, 14), 0).await?;
-        self.arrived(pos(32749, 32289, 14)).await?;
+        // The cave ring leads to this teleport. The teleport at 32762,32280 stands inside the
+        // walled room and only leads back out to the ring.
         self.walk(pos(32764, 32305, 14), 0).await?;
         self.arrived(pos(32762, 32289, 14)).await?;
         for (x, y) in WALL_CONTROLS {
@@ -423,7 +451,7 @@ impl Journey<'_, '_, '_> {
             self.update(item, -1);
             self.check("tic-tac-toe token placed through MOVE").await?;
         }
-        self.use_item(pos(32834, 32285, 14), 2772, None).await?;
+        self.use_item(pos(32836, 32278, 14), 2772, None).await?;
         self.check("tic-tac-toe switch").await?;
         self.walk(pos(32836, 32288, 14), 0).await?;
         self.arrived(pos(32920, 32296, 13)).await?;
@@ -509,6 +537,8 @@ impl Journey<'_, '_, '_> {
             false,
         )
         .await?;
+        // The stack was written past the Channel, so its cached floor items are read again.
+        self.owner.states.loop_ground.invalidate();
         self.check("essence source is on the floor").await?;
         self.pickup_essences(at).await?;
         self.update(6499, 100);
@@ -544,15 +574,11 @@ impl Journey<'_, '_, '_> {
         self.check("terminal command replay").await?;
         self.terminal_receipts().await?;
         self.reconnect(npc, id(111)).await?;
-        self.talk(
-            npc,
-            &[
-                ("hi", accepted),
-                ("advancement", NpcIntentDisposition::Rejected),
-            ],
-        )
-        .await?;
-        self.check("fresh command refused after reconnect").await?;
+        // Crystal the_dream_master.lua:70-80 says nothing to "advancement" without a rank, and
+        // the report is done: the word is heard and changes nothing.
+        self.talk(npc, &hand_in).await?;
+        self.check("fresh hand-in unanswered after reconnect")
+            .await?;
         self.terminal_receipts().await?;
         self.hidden_log().await?;
         self.talk(
@@ -602,6 +628,7 @@ impl Journey<'_, '_, '_> {
     async fn walk(&mut self, target: Position, reach: u16) -> TestResult {
         let current = self.current().await?;
         let cells = &self.owner.movement_cells;
+        let map = self.owner.bundle_map().ok_or("world")?;
         let destination = local(target);
         if current.floor != destination.floor {
             return Err(format!("cannot approach {destination:?} from {current:?}").into());
@@ -622,7 +649,18 @@ impl Journey<'_, '_, '_> {
                 StepDirection::East,
                 StepDirection::South,
                 StepDirection::West,
+                StepDirection::NorthEast,
+                StepDirection::SouthEast,
+                StepDirection::SouthWest,
+                StepDirection::NorthWest,
             ] {
+                // The wall room's exit tile is its centre, so the levers are reached diagonally.
+                if direction.is_diagonal()
+                    && !(current.floor == 14
+                        && x.abs_diff(WALL_EXIT.0).max(y.abs_diff(WALL_EXIT.1)) <= 1)
+                {
+                    continue;
+                }
                 let (dx, dy) = direction.delta();
                 let next = (x + dx, y + dy);
                 if parents.contains_key(&next)
@@ -643,11 +681,30 @@ impl Journey<'_, '_, '_> {
                 let colour_switch = current.floor == 9
                     && ((next.0 == 32816 && (32334..=32339).contains(&next.1))
                         || (next.1 == 32332 && (32818..=32823).contains(&next.0)));
-                if !matches!(
-                    cells.index().lookup(cells.scope(), cell),
-                    Ok(CollisionClass::Walkable)
-                ) || (next != (destination.x, destination.y)
-                    && (colour_switch || crate::map::floor::is_teleport(cells, cell)))
+                // Crystal's movement_wall_teleport.lua sends an early step out of the wall room.
+                let wall_exit = current.floor == 14 && next == WALL_EXIT;
+                // The static cells keep the pillars; the live World says whether they are lifted.
+                let lifted_gate = current.floor == 14
+                    && next.1 == BOARD_GATE.1
+                    && BOARD_GATE.0.contains(&next.0)
+                    && !map.facts.quest_callback_blocked(
+                        map.overlay.base(),
+                        crate::map::overlay::TilePos {
+                            x: u16::try_from(next.0)?,
+                            y: u16::try_from(next.1)?,
+                            floor: target.floor,
+                        },
+                        false,
+                    );
+                if !(lifted_gate
+                    || matches!(
+                        cells.index().lookup(cells.scope(), cell),
+                        Ok(CollisionClass::Walkable)
+                    ))
+                    || (next != (destination.x, destination.y)
+                        && (colour_switch
+                            || wall_exit
+                            || crate::map::floor::is_teleport(cells, cell)))
                 {
                     continue;
                 }
@@ -677,6 +734,10 @@ impl Journey<'_, '_, '_> {
                 StepDisposition::Moved,
                 "approaching {target:?}"
             );
+            if direction.is_diagonal() {
+                // A diagonal step costs three cardinal beats.
+                self.tick(Duration::from_millis(900))?;
+            }
         }
         Ok(())
     }
@@ -887,6 +948,13 @@ impl Journey<'_, '_, '_> {
         );
         let next = super::full_world_support::relogin_as(self.h, id(41), id(40), successor).await?;
         assert_ne!(next, previous);
+        let transport = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+            self.h.root.clone(),
+        )
+        .current_session(next)
+        .await?
+        .current_transport()
+        .ok_or("successor transport")?;
         let fence = self
             .owner
             .current_quest_fence(next)
@@ -906,6 +974,24 @@ impl Journey<'_, '_, '_> {
                 .initialize_admitted_position(&mut runtime, actor, next, &decided)
                 .await
                 .map_err(debug)?;
+            // The successor needs its live state before its first join, as a real login makes it.
+            self.owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .initialize(
+                    &runtime,
+                    actor,
+                    next,
+                    crate::spell::cast::CharacterCastFacts {
+                        vocation: crate::spell::Vocation::Monk,
+                        ..crate::gameplay_transport::actor_spell::tests::FACTS
+                    },
+                    (3, 7_000_000),
+                    self.owner.owner_now(),
+                )
+                .ok_or("successor player state")?;
             actor
         };
         super::bind_admitted_lease(&self.owner.runtime, actor, fence.item_fence()).await?;
@@ -914,6 +1000,11 @@ impl Journey<'_, '_, '_> {
         self.admitted = AdmittedSession {
             game_session_id: next,
             runtime_actor: Some(actor),
+            // The next logout ends the session of this transport, not of the first one.
+            controller: self
+                .admitted
+                .controller
+                .map(|first| ControllerBinding { transport, ..first }),
             item_fence: Some(fence.item_fence()),
             continuity: SessionContinuity {
                 selected_capabilities: capabilities,
@@ -957,12 +1048,17 @@ impl Journey<'_, '_, '_> {
         .map_err(debug)?;
         let mut input = u32::try_from(frame.len())?.to_be_bytes().to_vec();
         input.extend(frame);
-        let (_, output) = super::weather_wire_fixtures::fixture_access::serve_input(
+        let (end, output) = super::weather_wire_fixtures::fixture_access::serve_input_session(
             &self.owner,
             self.admitted,
             &input,
         )
         .await?;
+        // The query used a command id: the next conversation continues from the ended session.
+        let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
+            return Err(format!("quest log connection ended with {end:?}").into());
+        };
+        self.admitted = ended;
         let mut reader = output.as_slice();
         while !reader.is_empty() {
             let message = crate::gameplay_transport::tcp_tls::read_frame(&mut reader).await?;

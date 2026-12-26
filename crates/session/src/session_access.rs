@@ -138,6 +138,20 @@ impl<S: SessionStream> Session<S> {
                 code: refusal.error_code,
             }));
         }
+        // A join the server cannot serve now is retryable. Keep its code and trace, so the
+        // caller can tell it from a refused one.
+        if accepted_envelope.message_type() == MessageType::ProtocolError
+            && decode_protocol_error(accepted_envelope.payload()).is_ok_and(|error| {
+                error.error_code == FoundationProtocolError::SessionJoinUnavailable.code()
+            })
+            && let Some(error) = session_exchange::terminal_protocol_error(
+                &accepted_envelope,
+                admission.supported_capabilities,
+            )
+            .map_err(before_acceptance)?
+        {
+            return Err(before_acceptance(error));
+        }
         if accepted_envelope.message_type() != MessageType::ServerAccepted {
             return Err(before_acceptance(SessionError::NotAdmitted(
                 accepted_envelope.message_type(),
@@ -365,6 +379,12 @@ impl<S: SessionStream> Session<S> {
     /// selected capability 17 has received domain 10.
     pub fn combat_state(&self) -> Option<&ActorCombatState> {
         self.combat_state.as_ref()
+    }
+
+    /// The domain-10 revision [`Self::combat_state`] was read at. It moves on every combat delta,
+    /// also when several of them arrive together.
+    pub fn combat_revision(&self) -> u64 {
+        self.combat_revision
     }
 
     /// The `CommandId` the next `step`/`use_object`/`cast_spell` will send.

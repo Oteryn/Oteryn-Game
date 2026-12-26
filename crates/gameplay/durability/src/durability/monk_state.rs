@@ -16,13 +16,16 @@
 //! DEATH-1 transaction, and the 0026 guard rejects a death transition that does not.
 
 use crate::durability::db::commit_semantic_read;
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_authority::{
+    ReconciledCharacterAuthority, assert_recovery_fence, observe_recovery_fence,
+};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
     state_matches_root, uuid_text,
 };
 use super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_observation_transaction, begin_semantic_transaction, commit_semantic_transaction,
+    lock_admission_relations,
 };
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
@@ -360,31 +363,16 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    let row = sqlx::query(
-                        "SELECT harmony, serene_forced_remaining_micros \
-                           FROM game_character_progression_state \
-                          WHERE character_id = encode($1,'hex')::uuid",
-                    )
-                    .bind(character_id.as_bytes().as_slice())
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    let state = match row {
-                        Some(row) => DurableMonkState::stored(
-                            row.try_get("harmony")?,
-                            row.try_get("serene_forced_remaining_micros")?,
-                        )?,
-                        None => DurableMonkState::default(),
-                    };
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(state))
-                })
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| {
+            Box::pin(async move {
+                let mut tx = begin_observation_transaction(connection, deadline).await?;
+                observe_recovery_fence(&mut tx, &recovery).await?;
+                let state = read_monk_in_transaction(&mut tx, character_id).await?;
+                commit_semantic_read(tx, deadline).await?;
+                Ok(Ok(state))
             })
-            .await?
+        })
+        .await?
     }
 }
 
@@ -451,6 +439,28 @@ fn decode_receipt(
             row.try_get("serene_forced_remaining_micros_after")?,
         )?,
     })
+}
+
+pub(super) async fn read_monk_in_transaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+) -> std::result::Result<DurableMonkState, DurabilityError> {
+    let row = sqlx::query(
+        "SELECT harmony, serene_forced_remaining_micros \
+           FROM game_character_progression_state \
+          WHERE character_id = encode($1,'hex')::uuid",
+    )
+    .bind(character_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let state = match row {
+        Some(row) => DurableMonkState::stored(
+            row.try_get("harmony")?,
+            row.try_get("serene_forced_remaining_micros")?,
+        )?,
+        None => DurableMonkState::default(),
+    };
+    Ok(state)
 }
 
 #[cfg(test)]

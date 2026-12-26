@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
 
+use serde::{Deserialize, Deserializer, de::DeserializeOwned};
+
 macro_rules! entries {
     ($(#[$attribute:meta])* $symbol:ident, $stem:literal) => {
         $(#[$attribute])*
@@ -16,12 +18,27 @@ macro_rules! entries {
 
 entries!(R4_AUTHORED_BINDINGS, "authored_bindings");
 entries!(R4_CLAIM_SETS, "claim_sets");
+entries!(R4_CLASSIC_TALK, "classic_talk");
+entries!(R4_DEFINITION_PINS, "definition_pins");
+entries!(R4_DEFINITION_PREDECESSORS, "definition_predecessors");
+entries!(R4_HUNTING_TASKS, "hunting_tasks");
 entries!(R4_JOURNALS, "journals");
+entries!(R4_KILL_COUNTERS, "kill_counters");
+entries!(R4_KILL_OBJECTIVES, "kill_objectives");
+entries!(R4_MECHANIC_TABLES, "mechanic_tables");
 entries!(R4_NATIVE_COUNTERPARTS, "native_counterparts");
 entries!(R4_NATIVE_DEATH_BINDINGS, "native_death_bindings");
 entries!(R4_NATIVE_REWARD_CALLBACKS, "native_reward_callbacks");
 entries!(R4_NPC_CALLBACKS, "npc_callbacks");
+entries!(R4_NPC_PROGRAMMES, "npc_programmes");
+entries!(R4_NPC_SOURCE_CUSTODY, "npc_source_custody");
+entries!(R4_PERSONAL_EVENTS, "personal_events");
+entries!(R4_PERSONAL_WORLD_PROGRAMS, "personal_world_programs");
+entries!(R4_PUBLISHED_PINS, "published_pins");
+entries!(R4_SHARED_PROGRESS, "shared_progress");
+entries!(R4_SHARED_WORLD_TRACKS, "shared_world_tracks");
 entries!(R4_WORLD_CALLBACKS, "world_callbacks");
+entries!(R4_WORLD_CONTRIBUTIONS, "world_contributions");
 
 // Each index row holds the byte lengths of one filename and its JSON document.
 const fn unpack<const N: usize>(
@@ -39,6 +56,36 @@ const fn unpack<const N: usize>(
         i += 1;
     }
     entries
+}
+
+/// Parse the rows of `{"schema": 1, "rows": [...]}` documents, each with the name of its file.
+pub(crate) fn parse_rows<'a, T: DeserializeOwned>(
+    documents: &[(&'a str, &str)],
+) -> Result<Vec<(&'a str, T)>, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Document<T> {
+        schema: u32,
+        rows: Vec<T>,
+    }
+
+    let mut rows = Vec::new();
+    for &(name, text) in documents {
+        let document: Document<T> =
+            serde_json::from_str(text).map_err(|error| format!("{name}: {error}"))?;
+        if document.schema != 1 || document.rows.is_empty() {
+            return Err(format!("{name}: entry schema or empty rows"));
+        }
+        rows.extend(document.rows.into_iter().map(|row| (name, row)));
+    }
+    Ok(rows)
+}
+
+/// A written `null` is refused; only a field left out is `None`.
+pub(crate) fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 /// Put the names of the entry files in front of an error that carries a key of one of their rows.
@@ -122,12 +169,27 @@ fn embedded_entries_equal_their_directories() -> Result<(), String> {
     for (directory, embedded) in [
         ("authored-bindings", R4_AUTHORED_BINDINGS),
         ("claim-sets", R4_CLAIM_SETS),
+        ("classic-talk", R4_CLASSIC_TALK),
+        ("definition-pins", R4_DEFINITION_PINS),
+        ("definition-predecessors", R4_DEFINITION_PREDECESSORS),
+        ("hunting-tasks", R4_HUNTING_TASKS),
         ("journals", R4_JOURNALS),
+        ("kill-counters", R4_KILL_COUNTERS),
+        ("kill-objectives", R4_KILL_OBJECTIVES),
+        ("mechanic-tables", R4_MECHANIC_TABLES),
         ("native-counterparts", R4_NATIVE_COUNTERPARTS),
         ("native-death-bindings", R4_NATIVE_DEATH_BINDINGS),
         ("native-reward-callbacks", R4_NATIVE_REWARD_CALLBACKS),
         ("npc-callbacks", R4_NPC_CALLBACKS),
+        ("npc-programmes", R4_NPC_PROGRAMMES),
+        ("npc-source-custody", R4_NPC_SOURCE_CUSTODY),
+        ("personal-events", R4_PERSONAL_EVENTS),
+        ("personal-world-programs", R4_PERSONAL_WORLD_PROGRAMS),
+        ("published-pins", R4_PUBLISHED_PINS),
+        ("shared-progress", R4_SHARED_PROGRESS),
+        ("shared-world-tracks", R4_SHARED_WORLD_TRACKS),
         ("world-callbacks", R4_WORLD_CALLBACKS),
+        ("world-contributions", R4_WORLD_CONTRIBUTIONS),
     ] {
         let embedded: Vec<_> = embedded
             .iter()

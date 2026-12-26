@@ -2939,6 +2939,16 @@ mod quest_obligations {
 
     #[test]
     fn a_quest_obligation_rides_on_its_claim_and_the_quest_writer_consumes_it() -> TestResult {
+        // The catalogue and transition futures overflow the default test-thread stack.
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| obligation_rides_on_its_claim().map_err(|error| error.to_string()))?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+        Ok(())
+    }
+
+    fn obligation_rides_on_its_claim() -> TestResult {
         let Some(admin) = configured_admin() else {
             return Ok(());
         };

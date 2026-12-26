@@ -83,6 +83,21 @@ pub(in super::super) fn forge_world(
     pin: &NativeEntryContentPin,
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<(ChannelContentPin, NativeEntryMovementCells)> {
+    let (channel_pin, cells, _) = forge_release(pin, native, false)?;
+    Ok((channel_pin, cells))
+}
+
+/// The same Forge bundle with its release evidence. `next` is another map release with the
+/// same tiles: only its content revision, and so its digest and map revision, differ.
+pub(in super::super) fn forge_release(
+    pin: &NativeEntryContentPin,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    next: bool,
+) -> TestResult<(
+    ChannelContentPin,
+    NativeEntryMovementCells,
+    super::super::world_cutover_fixtures::Release,
+)> {
     let index = native.item_index().ok_or("item index")?;
     let item = |key| {
         index
@@ -91,10 +106,19 @@ pub(in super::super) fn forge_world(
             .map(|reference| (key, reference.get() - 1))
             .ok_or("fixture item definition")
     };
-    let (bytes, bundle) = boot::tests::bundle_with_item_ids(
+    let (mut bytes, mut bundle) = boot::tests::bundle_with_item_ids(
         item(FORGE_KEY)?,
         item("oteryn:item.tibia.i3031")?,
     );
+    if next {
+        let mut data = oteryn_world_bundle::bundle::read(&bytes)?;
+        data.manifest.identity.content_revision = "rev-2".into();
+        bytes =
+            oteryn_world_bundle::writer::write(&data.manifest, &data.sectors, &Default::default())?;
+        bundle.digest = oteryn_world_bundle::bundle::read(&bytes)?.digest;
+        bundle.content_revision = "rev-2".into();
+    }
+    let release = super::super::world_cutover_fixtures::Release::new(&bytes, bundle.digest)?;
     let start = TilePos {
         x: 7,
         y: 0,
@@ -126,7 +150,7 @@ pub(in super::super) fn forge_world(
         world.map_revision_digest(),
         (i32::from(start.x), i32::from(start.y), -i16::from(start.floor)),
     );
-    Ok((channel_pin, cells))
+    Ok((channel_pin, cells, release))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -146,6 +170,8 @@ pub(in super::super) enum Case {
     Nested,
     HistoryBound,
     RevisionChanged,
+    RevisionChangedAfterCommit,
+    WorldCutoverAfterCommit,
     DustStageChanged,
     SqlGuards,
     LegacyBudget,
@@ -159,6 +185,7 @@ pub(in super::super) enum Case {
     MixedFee(crate::durability::character_forge_dust::ForgeCommitPhase),
     TransferFee { carried: i64, bank: i64 },
     FailureThenSuccess,
+    EventFusion,
     Items(Operation),
 }
 
@@ -241,6 +268,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             | Case::Integrity
             | Case::CoreRefusal
             | Case::MixedFee(_)
+            | Case::EventFusion
             | Case::TransferFee { .. } => (1000, 1000),
             Case::Refusals | Case::BusyHolder => (59, 100),
             Case::DustProgression(limit) => (i64::from(limit), limit),
@@ -288,6 +316,8 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             || matches!(
                 case,
                 Case::RevisionChanged
+                    | Case::RevisionChangedAfterCommit
+                    | Case::WorldCutoverAfterCommit
                     | Case::DustStageChanged
                     | Case::LegacyBudget
                     | Case::LegacyLogin
@@ -331,6 +361,24 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             Case::RevisionChanged => {
                 super::revision_and_guards::revision_changed(&h, &owner, &deps, &mut admitted)
                     .await?
+            }
+            Case::RevisionChangedAfterCommit => {
+                super::revision_and_guards::revision_changed_after_commit(
+                    &h,
+                    &owner,
+                    &mut admitted,
+                    false,
+                )
+                .await?
+            }
+            Case::WorldCutoverAfterCommit => {
+                super::revision_and_guards::revision_changed_after_commit(
+                    &h,
+                    &owner,
+                    &mut admitted,
+                    true,
+                )
+                .await?
             }
             Case::DustStageChanged => {
                 super::revision_and_guards::dust_stage_changed(&h, &owner, &deps, &mut admitted)
@@ -393,6 +441,10 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 super::super::item_forge_fusion_fixtures::fee::failure_then_success(
                     &h, &owner, admitted,
                 ).await?
+            }
+            Case::EventFusion => {
+                super::super::item_forge_fusion_fixtures::fee::event_fusion(&h, &owner, &mut admitted)
+                    .await?
             }
             Case::MixedFee(phase) => {
                 super::super::item_forge_fusion_fixtures::fee::exercise(&h, &owner, &mut admitted, phase)

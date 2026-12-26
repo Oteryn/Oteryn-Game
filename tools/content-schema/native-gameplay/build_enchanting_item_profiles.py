@@ -2,6 +2,10 @@
 """I19: normalize Crystal enchanting operands through the existing native importer.
 
 Donor 201189f: enchanting.lua:13-41,76-102,126-133 and data/items/items.xml.
+The donor gives the outputs of two-handed weapons no slotType, and no slot at all to some.
+TibiaWiki (imports/tibiawiki/facts/items-stats.json: hands, levelrequired, vocrequired) is the
+source of their equip pattern; the donor level/vocations and appearance slot must agree.
+The client cyclopedia capture lists none of these weapons.
 """
 import argparse
 import hashlib
@@ -15,11 +19,30 @@ import build_source_item_profiles as native
 ROOT = Path(__file__).resolve().parents[3]
 OUTPUT = 'tools/content-schema/native-gameplay/enchanting-item-profiles.json'
 REVISION = '201189f871d23597b82caf88fd611454a2ddefb8'
+WIKI = 'imports/tibiawiki/facts/items-stats.json'
+TWO_HANDED_APPEARANCE_SLOT = 0
 IDS = (set(range(146, 162)) | {3030, 3029, 3032, 3033, 675, 676, 677, 678,
        3271, 7383, 7384, 7406, 7402, 3317, 3318, 7389, 7380, 3342, 3311, 3333,
        7415, 7392, 3279, 3447, 8077} | set(range(660, 675)) | set(range(679, 694))
        | set(range(779, 799)) | set(range(801, 811)) | {761, 762, 763, 774, 8078, 8079, 8080, 8081})
 
+
+def two_handed_equipment(item, fields, node, obj):
+    """The equip pattern of a weapon the Wiki holds in both hands."""
+    script = node.find("attribute[@key='script']")
+    donor = {c.get('key', '').lower(): c.get('value', '') for c in script}
+    vocations = {None: [], 'knights': ['KNIGHT']}[fields.get('vocrequired')]
+    level = int(fields['levelrequired'])
+    if (obj['flags'].get('clothes.slot') != TWO_HANDED_APPEARANCE_SLOT
+            or int(donor.get('level', '0')) != level
+            or ('knight' in donor.get('vocation', '').lower()) != (vocations == ['KNIGHT'])):
+        raise ValueError(f'ENCHANTING_TWO_HANDED_SOURCES_DISAGREE:{item}')
+    return native.K({'patterns': native.K([{
+        'pattern_id': 1, 'primary_slot': native.K('WEAPON'),
+        'additional_reserved_slots': native.K(['SHIELD']),
+        'mutually_exclusive_groups': native.K([]),
+        'vocations': native.K(vocations), 'level': native.K(level),
+        'compatibility_rule': dict(native.NA)}])})
 
 
 def build(checkout):
@@ -55,7 +78,13 @@ def build(checkout):
                for item in sorted(IDS)]
     # The action installs 1000 charges on every non-ammunition result (enchanting.lua:126-133).
     weapons = set(range(660, 675)) | set(range(679, 694)) | set(range(779, 799)) | set(range(801, 811))
+    wiki = json.loads((ROOT / WIKI).read_bytes())['records']
     for item, record in zip(sorted(IDS), records):
+        if item in weapons:
+            fields = wiki[f'oteryn:item.tibia.i{item}']['observations'][-1]['fields']
+            if fields['hands'] == 'Two':
+                record['semantics']['equipment'] = two_handed_equipment(
+                    item, fields, index[item], objects[item])
         # Crystal items.xml:22162: carry speed through the ItemAbility::Speed modifier.
         speed = record['attributes']['speed_bonus']
         if speed:

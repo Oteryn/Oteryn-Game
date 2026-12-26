@@ -64,7 +64,7 @@ fn house_idle_rechecks_staff_and_account_closure() -> Result<(), String> {
                         let mut integrity = integrity::Integrity::default();
                         let result = tokio::time::timeout(Duration::from_secs(6), serve(
                             &mut server, admitted, &authority, &authority, &mut messages,
-                            Join { policy: IDLE_LIVENESS, integrity: &mut integrity, require_session_binding: false, deadline: None, repaired_io: None },
+                            Join { policy: IDLE_LIVENESS, integrity: &mut integrity, require_session_binding: false, deadline: None, repaired_io: None, liveness: &mut Liveness::new(IDLE_LIVENESS) },
                         )).await;
                         assert!(result.is_ok(), "House failed to recheck authority: staff={staff}");
                         assert!(matches!(result, Ok(Err(end)) if matches!(*end, ConnectionEnd::AdmittedThenDisconnected(_))));
@@ -702,6 +702,7 @@ fn house_store_claim_retry_keeps_serving_during_map_read_failure() -> Result<(),
                     require_session_binding: false,
                     deadline: None,
                     repaired_io: None,
+                    liveness: &mut Liveness::new(IDLE_LIVENESS),
                 },
             )
             .await;
@@ -968,6 +969,7 @@ fn house_base_rotation_replays_commit_after_lost_acknowledgement() -> Result<(),
                         require_session_binding: false,
                         deadline: None,
                         repaired_io: None,
+                        liveness: &mut Liveness::new(IDLE_LIVENESS),
                     },
                 )
                 .await;
@@ -1136,6 +1138,7 @@ fn house_receipt_replay(policy: LivenessPolicy) -> Result<(), String> {
                     require_session_binding: false,
                     deadline: None,
                     repaired_io: None,
+                    liveness: &mut Liveness::new(policy),
                 },
             )
             .await;
@@ -1324,6 +1327,7 @@ fn house_receipt_preempts_podium_walk(read_failed: bool) -> Result<(), String> {
                     require_session_binding: false,
                     deadline: None,
                     repaired_io: None,
+                    liveness: &mut Liveness::new(IDLE_LIVENESS),
                 },
             )
             .await;
@@ -1519,6 +1523,7 @@ fn negotiated_house_move_only_sequences_proven_outcomes() -> Result<(), String> 
                             require_session_binding: false,
                             deadline: None,
                             repaired_io: None,
+                            liveness: &mut Liveness::new(IDLE_LIVENESS),
                         },
                     )
                     .await;
@@ -1745,6 +1750,7 @@ fn house_packed_purchase(outcome: PackedPurchase) -> Result<(), String> {
                     require_session_binding: false,
                     deadline: None,
                     repaired_io: None,
+                    liveness: &mut Liveness::new(IDLE_LIVENESS),
                 },
             )
             .await;
@@ -2134,6 +2140,7 @@ fn expired_house_input_without_write(item_move: bool) -> Result<(), String> {
                     require_session_binding: false,
                     deadline: None,
                     repaired_io: None,
+                    liveness: &mut Liveness::new(IDLE_LIVENESS),
                 },
             )
             .await;
@@ -2353,6 +2360,7 @@ fn house_wake_runs_through_input_gate(park: bool) -> Result<(), String> {
                     require_session_binding: false,
                     deadline: None,
                     repaired_io: None,
+                    liveness: &mut Liveness::new(IDLE_LIVENESS),
                 },
             )
             .await;
@@ -2745,6 +2753,7 @@ async fn boundary_serve(
             require_session_binding: true,
             deadline: None,
             repaired_io: None,
+            liveness: &mut Liveness::new(IDLE_LIVENESS),
         },
     )
     .await
@@ -2868,14 +2877,14 @@ fn house_boundary_held_after_refresh(command: RefreshCommand) -> Result<(), Stri
                 ))
                 .encode()
                 .ok_or("rotation request")?;
-                let disposition = if owner.busy_rotation {
-                    rotation_wire::UseDisposition::Rejected
+                // A rotation that only met the busy holder until its deadline says so.
+                let reply = if owner.busy_rotation {
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec()
                 } else {
-                    rotation_wire::UseDisposition::Committed
+                    rotation_wire::Reply::Applied(rotation_wire::UseDisposition::Committed)
+                        .encode()
+                        .ok_or("rotation reply")?
                 };
-                let reply = rotation_wire::Reply::Applied(disposition)
-                    .encode()
-                    .ok_or("rotation reply")?;
                 (rotation_wire::COMMAND, request, reply)
             } else {
                 (podium_wire::COMMAND_PROJECTION, vec![7; 16], vec![0])
@@ -2897,7 +2906,12 @@ fn house_boundary_held_after_refresh(command: RefreshCommand) -> Result<(), Stri
                 (usize::from(!rotate), usize::from(rotate)),
                 "{actual:?}"
             );
-            assert_eq!(actual?, (3, CommandStatus::Accepted, expected));
+            let status = if owner.busy_rotation {
+                CommandStatus::Rejected
+            } else {
+                CommandStatus::Accepted
+            };
+            assert_eq!(actual?, (3, status, expected));
             Ok::<_, String>(())
         };
         let (_, result) = tokio::time::timeout(Duration::from_secs(5), async {
@@ -3226,6 +3240,7 @@ fn house_mount_rejects_invalid_request_with_negotiated_detail() -> Result<(), St
                         require_session_binding: true,
                         deadline: None,
                         repaired_io: None,
+                        liveness: &mut Liveness::new(IDLE_LIVENESS),
                     },
                 )
                 .await;

@@ -39,6 +39,33 @@ async fn settle_state<S: SessionStream>(
     }
 }
 
+/// Reads until the session holds the attacked target, so a following cast can read it. The server
+/// has already accepted the attack: a target that died and was cleared again, that left the view,
+/// or that is never announced ends the wait, not the session.
+async fn settle_target<S: SessionStream>(
+    session: &mut Session<S>,
+    target: EntityRef,
+) -> Result<(), SessionError> {
+    let accepted_at = session.combat_revision();
+    let until = tokio::time::Instant::now() + SETTLE_DEADLINE;
+    loop {
+        let announced = session
+            .combat_state()
+            .is_some_and(|state| state.target == Some(target));
+        let gone = session
+            .world_entities()
+            .is_some_and(|entities| entities.get(&target).is_none());
+        if announced
+            || gone
+            || session.combat_revision() != accepted_at
+            || tokio::time::Instant::now() >= until
+        {
+            return Ok(());
+        }
+        session.service_liveness(SETTLE_SLICE).await?;
+    }
+}
+
 /// Sends an attack and waits for the announced target before a following cast can read it.
 pub(crate) async fn attack<S: SessionStream>(
     session: &mut Session<S>,
@@ -46,7 +73,7 @@ pub(crate) async fn attack<S: SessionStream>(
 ) -> Result<CombatReport, SessionError> {
     let outcome = session.attack_target(Some(&target)).await?;
     if outcome.disposition == AttackIntentDisposition::Ok {
-        settle_state(session, |state| state.target == Some(target)).await?;
+        settle_target(session, target).await?;
     }
     Ok(outcome.refusal_detail.map_or(
         CombatReport::Attack(outcome.disposition),

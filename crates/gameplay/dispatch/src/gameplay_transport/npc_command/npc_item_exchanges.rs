@@ -99,6 +99,7 @@ pub(super) async fn talk(
     // Exact durable replay precedes the live NPC, inventory and conversation. A removed
     // source or ended dialogue cannot make a committed exchange run a second time.
     if (yes || fish_replay)
+        && !super::first_dispatch(admission, command)
         && let Some(fence) = command.item_fence
     {
         let Ok(budget) =
@@ -280,7 +281,7 @@ pub(super) async fn talk(
     };
     let backpack = match admission
         .root
-        .read_character_backpack(admission.character, fence.character_id)
+        .observe_character_backpack(admission.character, fence.character_id)
         .await
     {
         Ok(Some(current)) => match super::super::item_ref_admission::generation_item_facts(
@@ -291,7 +292,14 @@ pub(super) async fn talk(
             Err(_) => return Some(rejected()),
         },
         Ok(None) => return Some(rejected()),
-        Err(_) => return Some(unknown()),
+        Err(crate::durability::item_transfer::ItemTransferError::Unavailable(error)) => {
+            return Some(super::NpcReadRefusal::Durability(error).reply(
+                intent,
+                command,
+                "npc_exchange_backpack",
+            ));
+        }
+        Err(_) => return Some(rejected()),
     };
     {
         let runtime = admission.runtime.lock().await;
@@ -394,6 +402,10 @@ pub(super) async fn talk(
             outcome.inventory_changed = true;
             Some(outcome)
         }
+        // The step that ends the offer runs only after the commit, so the offer stays open.
+        Err(NpcTradeError::Unavailable(error)) if error.is_holder_unavailable() => Some(
+            super::NpcReadRefusal::Durability(error).reply(intent, command, "npc_exchange_commit"),
+        ),
         Err(NpcTradeError::Unavailable(_)) => Some(unknown()),
         Err(_) => Some(rejected()),
     }

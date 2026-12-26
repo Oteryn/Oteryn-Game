@@ -82,6 +82,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             entry.retry_at = Some(std::time::Instant::now() + QUEST_OBLIGATION_RETRY);
         }
     }
+
+    /// As [`Self::schedule_quest_refresh`] after a read that a busy database did not answer: soon.
+    pub(super) fn schedule_unread_refresh(&self, session: GameSessionId) {
+        if let Ok(mut sessions) = self.states.quest_sessions.lock()
+            && let Some(entry) = sessions.get_mut(&session)
+        {
+            let soon = std::time::Instant::now() + super::super::QUEST_UNREAD_RETRY;
+            entry.retry_at = Some(entry.retry_at.map_or(soon, |at| at.min(soon)));
+        }
+    }
 }
 
 /// `Some(recover)` when the owner cadence refreshes a session now: a terrain controller is

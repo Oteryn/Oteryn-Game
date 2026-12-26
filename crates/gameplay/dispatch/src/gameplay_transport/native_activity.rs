@@ -130,6 +130,17 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         let destination = attempt.destination.clone();
         let source_view = self.runtime_view(&source);
         let destination_view = self.runtime_view(&destination);
+        // Before the lanes and the slots, because the save of the list needs them.
+        let leavers: Vec<_> = attempt
+            .request
+            .participants
+            .iter()
+            .map(|participant| participant.source)
+            .collect();
+        let leaving = source_view
+            .leave_list(leavers, super::list_end::LEFT_WITHIN)
+            .await
+            .ok_or(Stage("finish_list_save"))?;
         // Shared-XP settlement acquires its lane before recipient revisions.
         // Both scope lanes must precede every participant slot here as well.
         let source_first = ScopeKey::new(source.scope, source.generation)
@@ -415,6 +426,8 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .await;
             connections.push((old, next));
         }
+        // The source sessions are over. A later error is tried again with an empty list.
+        leaving.released();
         if attempt.soulpit.is_some() && destination_view.rooms().gate_wire_position().is_some_and(|room|
             room.pinned_activity_source_room() == Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Soulpit)) {
             destination_view.activate_soulpit_obelisk().await.map_err(|_| Stage("soulpit_obelisk"))?;

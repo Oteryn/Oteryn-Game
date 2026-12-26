@@ -2,6 +2,7 @@ use super::super::killing_in_the_name_of_journey_fixtures::{journal_at, relog};
 use super::*;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use std::cell::Cell;
+use std::time::Duration;
 
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, MovementLocalPosition};
 
@@ -133,15 +134,20 @@ pub(super) async fn exercise(
                     1
                 );
                 assert_eq!(source.required, if task == 1 { 300 } else { 150 });
-                if part == Part::Journey && repetition > 0 {
-                    // A repeat resets the same character's counter, and the
-                    // second and third rounds earn every kill credit live.
+                let kills = if part == Part::Journey && repetition > 0 {
+                    // A repeat resets the same character's counter. SecondRound and
+                    // ThirdRound earn the whole repeat hunts live; here the last kill
+                    // is live, so that the journey fits its time limit.
                     assert_eq!(
                         value(owner, authority, quest::KILL_COUNTER_BASE + task).await?,
                         0
                     );
-                }
-                let kills = u32::try_from(source.required)?;
+                    let earlier = source.required - 1;
+                    seed_prior_hunt(h, owner, admitted, task, repetition, earlier).await?;
+                    1
+                } else {
+                    u32::try_from(source.required)?
+                };
                 let hunt_xp = experience(h).await?;
                 hunt_with_decay(
                     owner,
@@ -189,7 +195,9 @@ pub(super) async fn exercise(
             if part == Part::Journey && repetition == 0 {
                 journal_at(owner, admitted, journal, hunt_phase).await?;
             }
-            if repetition == 0 || part == Part::Journey {
+            // A repeat turn-in re-arms a reported boss, so the completion journal needs
+            // the boss hunted and reported after every round.
+            if repetition == 0 || matches!(part, Part::HydraCompletion | Part::Journey) {
                 defeat_boss(owner, admitted, h, authority, boss, &mut command, verify).await?;
                 if part == Part::Journey && repetition == 0 {
                     journal_at(owner, admitted, journal, hunt_phase + 1).await?;
@@ -671,9 +679,8 @@ async fn hunt_with_decay(
     if refresh == HunterRefresh::OncePerHunt {
         refresh_hunter(owner, admitted, actor).await;
     }
-    // Leave room for bosses and other live Ground corpses in the same scope.
-    const CORPSE_BATCH: usize =
-        crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE / 4;
+    // The decay owner takes these together, so few of them lie at once.
+    const CORPSE_BATCH: usize = 16;
     let mut corpses = Vec::with_capacity(CORPSE_BATCH);
     for index in 0..count {
         let target = {
@@ -732,8 +739,8 @@ async fn hunt_with_decay(
         };
         if let Some(h) = decay_fixture {
             let corpse = corpse.ok_or("hunted native corpse")?;
-            // COMBAT01 admits 64 live corpses per scope. Drive the real stage
-            // and retirement owners between these accelerated fixture kills.
+            // Drive the real stage and retirement owners between these accelerated
+            // fixture kills.
             corpses.push(corpse);
             if corpses.len() == CORPSE_BATCH || index + 1 == count {
                 super::super::corpse_decay_fixtures::retire_hunted_corpses(owner, h, &corpses)
@@ -762,14 +769,13 @@ pub(in super::super) async fn drain_lethal(
     admitted: &AdmittedSession,
 ) -> TestResult {
     let mut outcome = owner.drain_kill_rewards(admitted.game_session_id).await;
-    for _ in 1..8 {
-        if outcome == DrainOutcome::Drained {
-            break;
-        }
-        // A deferred pass keeps the original death queued. Restore the test
-        // holder if the pass retired it, then drain that same death.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while outcome != DrainOutcome::Drained && tokio::time::Instant::now() < deadline {
+        // A deferred pass keeps the original death queued: another task can hold the holder for
+        // as long as its transaction takes. Restore the test holder if the pass retired it, then
+        // drain that same death.
         owner.root.await_ready().await?;
-        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
         outcome = owner.drain_kill_rewards(admitted.game_session_id).await;
     }
     assert_eq!(outcome, DrainOutcome::Drained);

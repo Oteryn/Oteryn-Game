@@ -15,6 +15,7 @@ pub mod paid_projection;
 pub mod phosphorus_world;
 mod portable_output;
 mod selected_tool;
+mod skinning;
 mod tool_reads;
 mod vampire_coffin;
 pub(crate) use selected_tool::SelectedQuestTool;
@@ -157,22 +158,24 @@ impl super::DurabilityRoot {
         use super::character_authority::assert_recovery_fence;
         use super::character_progression::{CharacterProgressionError, assert_item_only_fence};
         use super::db::{begin_semantic_transaction, lock_admission_relations};
-        let callback = oteryn_gameplay_quests::quest::world_callbacks::load_for(&catalogue)
-            .map_err(|_| CharacterProgressionError::InvalidInput)?
-            .into_iter()
-            .find(|callback| {
-                callback.key == callback_key
-                    && (callback.is_read_only()
-                        || callback.effects.scene.is_some()
-                        || callback.effects.ground_scene.is_some())
-            })
-            .ok_or(CharacterProgressionError::InvalidInput)?;
+        let callback =
+            oteryn_gameplay_quests::quest::world_callbacks::resolved_callbacks(&catalogue)
+                .map_err(|_| CharacterProgressionError::InvalidInput)?
+                .iter()
+                .find(|callback| {
+                    callback.key == callback_key
+                        && (callback.is_read_only()
+                            || callback.effects.scene.is_some()
+                            || callback.effects.ground_scene.is_some())
+                })
+                .cloned()
+                .ok_or(CharacterProgressionError::InvalidInput)?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let mut context = (permit, context, native);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, (permit, context, native)| {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, (permit, context, native)| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -567,7 +570,7 @@ pub(super) async fn consume_reward_inputs(
             }
         }
     }
-    // Read-only hand-ins (Palimuth's crest) prove custody without replacing
+    // Read-only hand-ins prove custody without replacing
     // the original instance or manufacturing a second MINT receipt.
     for evidence in &callback.present {
         let mut needed = i64::from(evidence.count);
@@ -581,7 +584,12 @@ pub(super) async fn consume_reward_inputs(
             return Ok(false);
         }
     }
-    if callback.temporary_creature.is_some() && callback.carried_item.is_some() {
+    // A summoning or sampling tool that is not taken stays in custody and proves its presence.
+    let retained_sample = callback.corpse_target.is_some()
+        && callback.corpse_transform().is_none()
+        && callback.take.is_empty();
+    if callback.carried_item.is_some() && (callback.temporary_creature.is_some() || retained_sample)
+    {
         let Some((row, use_)) = selected_source else {
             return Ok(false);
         };
@@ -770,10 +778,16 @@ pub(super) async fn consume(
     if !completed_quests::require(tx, fence, &callback.required_completed_quests).await? {
         return Ok(false);
     }
-    if let Some(change) = &callback.world_change
-        && !super::world_event::change_active(tx, world_id, change).await?
-    {
-        return Ok(false);
+    if let Some(change) = &callback.world_change {
+        // A raid occurrence lives with its Channel run, not with the World's daily changes.
+        let active = if change.starts_with("raid:") {
+            super::raid_runner::quest_raid_is_active(tx, &fence, change).await?
+        } else {
+            super::world_event::change_active(tx, world_id, change).await?
+        };
+        if !active {
+            return Ok(false);
+        }
     }
     if !super::world_event::changes::callbacks::require(
         tx,
@@ -1285,6 +1299,20 @@ async fn consume_inputs(
         {
             return Ok(false);
         }
+        if let Some(target) = callback.skinning_target()
+            && !skinning::apply(
+                tx,
+                fence,
+                command,
+                context,
+                native,
+                target,
+                required.target_replacement,
+            )
+            .await?
+        {
+            return Ok(false);
+        }
         for material in &required.ingredients {
             let row = sqlx::query(
                 "SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item, \
@@ -1446,7 +1474,7 @@ async fn consume_inputs(
                      SELECT transaction_id FROM game_item_fluid_splashes \
                      WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid \
                      AND substring(placement FROM 1 FOR 39)=decode($3,'hex') \
-                     AND octet_length(placement)=40 AND fluid_subtype=$4 \
+                     AND octet_length(placement)=40 AND splash_item_id=2886 AND fluid_subtype=$4 \
                      AND expires_at>clock_timestamp() ORDER BY transaction_id LIMIT 1 FOR UPDATE) \
                      AND expires_at>clock_timestamp()",
                 )

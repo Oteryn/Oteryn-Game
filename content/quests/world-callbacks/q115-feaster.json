@@ -1248,7 +1248,11 @@
       "lever": null,
       "reversible": false,
       "passages": [],
-      "teleport": null,
+      "teleport": {
+        "x": 33781,
+        "y": 31504,
+        "floor": -14
+      },
       "storage": [
         {
           "track": "oteryn:quest-progress/questpc7/feaster/unwelcome",

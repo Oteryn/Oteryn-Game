@@ -1,7 +1,7 @@
 //! The existing ANL durable outbox seam: registered EventEnvelope bytes, bounded
 //! batches and digest-matched acknowledgements. No new network endpoint.
 use super::*;
-use crate::durability::db::commit_semantic_read;
+use crate::durability::runtime_scope_assignment::observe_current_incarnation;
 
 #[derive(Debug, Clone)]
 pub struct AuditDelivery {
@@ -9,6 +9,11 @@ pub struct AuditDelivery {
     pub envelope: Vec<u8>,
     pub envelope_digest: [u8; 32],
 }
+/// The rows that `game_bazaar_expire_audit` would delete.
+const AUDIT_EXPIRED: &str = "SELECT EXISTS(SELECT 1 FROM game_bazaar_audit_outbox a \
+    WHERE a.expires_at<=floor(extract(epoch FROM statement_timestamp())*1000)::bigint \
+      AND NOT EXISTS(SELECT 1 FROM game_bazaar_audit_legal_holds h WHERE h.event_id=a.event_id))";
+
 impl DurabilityRoot {
     pub async fn expire_bazaar_audit(
         &self,
@@ -21,7 +26,11 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        if !self.finds_work(recovery.clone(), AUDIT_EXPIRED).await? {
+            return Ok(0);
+        }
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -50,16 +59,17 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let proof = proof.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
-            if !prove_current_incarnation(&mut tx,&proof).await?{return Err(DurabilityError::Unavailable);}
-            let rows=sqlx::query("SELECT event_id::text,envelope,envelope_digest FROM game_bazaar_audit_outbox WHERE NOT acknowledged ORDER BY occurred_at,event_id LIMIT $1 FOR UPDATE SKIP LOCKED").bind(i64::from(limit)).fetch_all(&mut *tx).await?;
+        // An event that another reader has too is delivered twice; the peer knows it by its
+        // identity, and the acknowledgement names the digest.
+        self.run_look_in_turn(recovery,move|tx|Box::pin(async move{
+            if !observe_current_incarnation(tx,&proof).await?{return Err(DurabilityError::Unavailable);}
+            let rows=sqlx::query("SELECT event_id::text,envelope,envelope_digest FROM game_bazaar_audit_outbox WHERE NOT acknowledged ORDER BY occurred_at,game_bazaar_audit_outbox.event_id LIMIT $1").bind(i64::from(limit)).fetch_all(&mut **tx).await?;
             let mut deliveries=Vec::with_capacity(rows.len());
             for row in rows {
                 let digest:Vec<u8>=row.try_get("envelope_digest")?;
                 deliveries.push(AuditDelivery{event_id:super::super::character_authority::uuid_text(row.try_get("event_id")?)?,envelope:row.try_get("envelope")?,envelope_digest:digest.try_into().map_err(|_|DurabilityError::InvalidStoredState)?});
             }
-            commit_semantic_read(tx,deadline).await?;Ok(deliveries)
+            Ok(deliveries)
         })).await
     }
 
@@ -74,7 +84,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let proof = proof.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_publisher_pass().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await?{return Err(DurabilityError::Unavailable);}
             let changed=sqlx::query("UPDATE game_bazaar_audit_outbox SET acknowledged=true WHERE event_id=encode($1,'hex')::uuid AND envelope_digest=$2 AND NOT acknowledged").bind(event.as_slice()).bind(digest.as_slice()).execute(&mut *tx).await?.rows_affected()==1;

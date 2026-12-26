@@ -17,6 +17,8 @@ pub const NPC_TRADE_BULK_QUANTITY_MAX: u32 = 10_000;
 
 /// The packed shop quotes at most two full bags of purchased stacks.
 pub const NPC_PACKED_STACKS_MAX: usize = 2 * BACKPACK_ENTRIES_MAX;
+/// The stacks one sale takes: the item burns one audited trade holds.
+pub const NPC_SELL_STACKS_MAX: usize = 20;
 
 /// The yearly Valentine offers allow one item per purchase.
 pub fn annual_single_purchase(npc: &str, item: &str) -> bool {
@@ -398,15 +400,32 @@ pub fn plan_buy_with_packaging(
     })
 }
 
-/// Lines of a SELL: the item BURN and the coin MINT of the price.
+/// Whole BURNs that free an entry of the backpack. A stack out of a bag inside it frees none.
+pub fn freed_entries(lines: &[NpcTradeLine], entries: &[Entry]) -> usize {
+    lines
+        .iter()
+        .filter(|line| {
+            line.quantity_before > 0
+                && line.quantity_after == 0
+                && entries
+                    .iter()
+                    .any(|entry| entry.item_instance_id == line.item_instance_id)
+        })
+        .count()
+}
+
+/// Lines of a SELL: the item BURN and the coin MINT of the price. `stock` holds the stacks the
+/// sale may take in display order, those inside the bags of the backpack too; `entries` holds
+/// the direct entries of the backpack, where the coins go.
 pub fn plan_sell(
     request: &PlanInput<'_>,
     total: u64,
     units: u32,
     capacity: usize,
     entries: &[Entry],
+    stock: &[Entry],
 ) -> Result<Plan, PlanError> {
-    let sold = entries
+    let sold = stock
         .iter()
         .find(|entry| {
             entry.live
@@ -416,10 +435,6 @@ pub fn plan_sell(
         })
         .ok_or(PlanError::ItemNotFound)?;
     let coins = sell_coins(total).ok_or(PlanError::InvalidInput)?;
-    let whole = sold.quantity == units;
-    if entries.len() - usize::from(whole) + coins.len() > capacity {
-        return Err(PlanError::DoesNotFit);
-    }
     let mut lines = vec![NpcTradeLine {
         kind: NpcTradeLineKind::ItemBurn,
         item_instance_id: sold.item_instance_id,
@@ -428,6 +443,9 @@ pub fn plan_sell(
         quantity_before: sold.quantity,
         quantity_after: sold.quantity - units,
     }];
+    if entries.len() - freed_entries(&lines, entries) + coins.len() > capacity {
+        return Err(PlanError::DoesNotFit);
+    }
     let [crystal, platinum, gold] = request.output_item_instance_ids;
     let mut ordinal = first_mint_ordinal(entries)?;
     for (coin, quantity) in coins {
@@ -454,29 +472,30 @@ pub fn plan_sell(
     })
 }
 
-/// Extended ordinary sales may span several stacks.
+/// Extended ordinary sales may span several stacks, or several items that do not stack.
 pub fn plan_sell_for(
     request: &PlanInput<'_>,
     total: u64,
     units: u32,
     capacity: usize,
     entries: &[Entry],
+    stock: &[Entry],
 ) -> Result<Plan, PlanError> {
-    if entries.iter().any(|entry| {
+    if stock.iter().any(|entry| {
         entry.live
             && entry.definition == request.item.definition
             && entry.quantity >= units
             && !entry.not_default
     }) {
-        return plan_sell(request, total, units, capacity, entries);
+        return plan_sell(request, total, units, capacity, entries, stock);
     }
     use oteryn_gameplay_domain::domain::item_definition::ItemStackClass;
-    if !matches!(request.item.stack, ItemStackClass::Stackable { .. }) {
+    if matches!(request.item.stack, ItemStackClass::Unknown) {
         return Err(PlanError::ItemNotFound);
     }
     let mut lines = Vec::new();
     let mut remaining = units;
-    for sold in entries.iter().filter(|entry| {
+    for sold in stock.iter().filter(|entry| {
         entry.live && entry.definition == request.item.definition && !entry.not_default
     }) {
         let burned = remaining.min(sold.quantity);
@@ -501,8 +520,7 @@ pub fn plan_sell_for(
         .ok_or(PlanError::ItemNotFound)?
         .item_instance_id;
     let coins = sell_coins(total).ok_or(PlanError::InvalidInput)?;
-    let whole = lines.iter().filter(|line| line.quantity_after == 0).count();
-    if entries.len() - whole + coins.len() > capacity {
+    if entries.len() - freed_entries(&lines, entries) + coins.len() > capacity {
         return Err(PlanError::DoesNotFit);
     }
     let [crystal, platinum, gold] = request.output_item_instance_ids;
@@ -531,20 +549,23 @@ pub fn plan_sell_for(
     })
 }
 
-/// Lines of a sell-all (NPC-TRADE-SELLALL-1): a whole BURN of every live default stack of the
-/// item, highest ordinal first, and the coin MINT of `unit_price` times their units. The plan's
-/// item is the first stack burned. Returns the plan and the units sold.
+/// Lines of a sell-all (NPC-TRADE-SELLALL-1): a whole BURN of the first
+/// [`NPC_SELL_STACKS_MAX`] live default stacks of the item in `stock`, in display order, and the
+/// coin MINT of `unit_price` times their units. The plan's item is the first stack burned.
+/// Returns the plan and the units sold.
 pub fn plan_sell_all(
     request: &PlanInput<'_>,
     unit_price: u64,
     capacity: usize,
     entries: &[Entry],
+    stock: &[Entry],
 ) -> Result<(Plan, u32), PlanError> {
-    let sold: Vec<&Entry> = entries
+    let sold: Vec<&Entry> = stock
         .iter()
         .filter(|entry| {
             entry.live && entry.definition == request.item.definition && !entry.not_default
         })
+        .take(NPC_SELL_STACKS_MAX)
         .collect();
     let first = sold.first().ok_or(PlanError::ItemNotFound)?;
     let units = sold
@@ -558,9 +579,6 @@ pub fn plan_sell_all(
         return Err(PlanError::InvalidInput);
     }
     let coins = sell_coins(total).ok_or(PlanError::InvalidInput)?;
-    if entries.len() - sold.len() + coins.len() > capacity {
-        return Err(PlanError::DoesNotFit);
-    }
     let mut lines: Vec<NpcTradeLine> = sold
         .iter()
         .map(|entry| NpcTradeLine {
@@ -572,6 +590,9 @@ pub fn plan_sell_all(
             quantity_after: 0,
         })
         .collect();
+    if entries.len() - freed_entries(&lines, entries) + coins.len() > capacity {
+        return Err(PlanError::DoesNotFit);
+    }
     let [crystal, platinum, gold] = request.output_item_instance_ids;
     let mut ordinal = first_mint_ordinal(entries)?;
     for (coin, quantity) in coins {

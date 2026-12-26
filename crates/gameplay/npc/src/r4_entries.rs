@@ -13,6 +13,8 @@ macro_rules! entries {
 
 entries!(R4_DIALOGUES_QUESTS, "dialogues_quests");
 entries!(R4_NPC_CALLBACKS, "npc_callbacks");
+entries!(R4_NPCS_TALK, "npcs_talk");
+entries!(R4_NPCS_VOICE_LINES, "npcs_voice_lines");
 
 // Each index row holds the byte lengths of one filename and its JSON document.
 const fn unpack<const N: usize>(

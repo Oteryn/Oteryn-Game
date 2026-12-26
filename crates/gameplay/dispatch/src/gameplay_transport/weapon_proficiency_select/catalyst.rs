@@ -9,6 +9,7 @@ use crate::durability::{DurabilityError, SqlxFailureClass};
 use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::gameplay_transport::connection::UseOutcome;
 use crate::gameplay_transport::item_view::ItemKey;
+use crate::gameplay_transport::use_admission::rules_out;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 fn disposition(disposition: UseDisposition) -> Option<Result<UseOutcome, ()>> {
@@ -53,16 +54,17 @@ pub(in crate::gameplay_transport) async fn use_catalyst(
     let session = command.game_session_id;
     let fence = command.item_fence?;
     let catalogue = owner.proficiency_catalogue.as_ref()?;
+    if rules_out(command, Some(ItemKey::Instance(catalyst)), |definition| {
+        catalyst_progress(&definition.production_key).is_some()
+    }) {
+        return None;
+    }
     // A busy holder gets the command budget; a catalyst is never mistaken for
     // "nothing to use" because one checkout was contended.
     let budget = AdmissionRetryBudget::for_command(owner.root);
     let Ok(Ok(inventory)) = budget
         .retry_durability("catalyst_inventory", || async {
-            match owner
-                .root
-                .read_item_use_inventory(owner.character, owner.holder, fence)
-                .await
-            {
+            match owner.use_inventory(fence).await {
                 Err(ItemUseError::Unavailable(error)) => Err(error),
                 result => Ok(result),
             }
@@ -236,9 +238,7 @@ pub(in crate::gameplay_transport) async fn use_catalyst(
     };
     owner.mark_use_receipt(
         command,
-        Some(crate::gameplay_transport::session_ingress::UseReceipt::Catalyst(
-            occurrence,
-        )),
+        Some(crate::gameplay_transport::session_ingress::UseReceipt::Catalyst(occurrence)),
     );
     let outcome = slot
         .commit_proficiency_catalyst(
@@ -267,7 +267,12 @@ pub(in crate::gameplay_transport) async fn use_catalyst(
             | CharacterProgressionError::CharacterRevisionMismatch
             | CharacterProgressionError::ConflictingOccurrence
             | CharacterProgressionError::Unavailable(
-                DurabilityError::Database(SqlxFailureClass::Database(_) | SqlxFailureClass::RetryableStatement)
+                DurabilityError::Database(
+                    SqlxFailureClass::Database(_)
+                    | SqlxFailureClass::RetryableStatement
+                    | SqlxFailureClass::Deadlock
+                    | SqlxFailureClass::ServerCondition,
+                )
                 | DurabilityError::CommitRejected
                 | DurabilityError::CommitTransactionTimeout,
             ),

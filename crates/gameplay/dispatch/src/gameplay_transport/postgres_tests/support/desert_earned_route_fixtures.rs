@@ -127,6 +127,25 @@ pub(super) async fn walk_to(
     walk_to_matching(owner, admitted, end, |at| at == end).await
 }
 
+/// No free walk leads to the wanted square: walls or other creatures close every way.
+#[derive(Debug)]
+pub(super) struct NoSourceWalk {
+    start: MovementLocalPosition,
+    end: MovementLocalPosition,
+}
+
+impl std::fmt::Display for NoSourceWalk {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "no source walk from {:?} to {:?}",
+            self.start, self.end
+        )
+    }
+}
+
+impl std::error::Error for NoSourceWalk {}
+
 /// Stop at the first adjacent square reached by the source walk search.
 pub(super) async fn walk_to_adjacent(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -179,9 +198,7 @@ async fn walk_to_matching(
             ]);
         }
         let mut cursor = loop {
-            let (x, y) = queue
-                .pop_front()
-                .ok_or_else(|| format!("no source walk from {start:?} to {end:?}"))?;
+            let (x, y) = queue.pop_front().ok_or(NoSourceWalk { start, end })?;
             if is_goal(MovementLocalPosition {
                 x,
                 y,
@@ -219,9 +236,7 @@ async fn walk_to_matching(
         };
         let mut result = Vec::new();
         while cursor != (start.x, start.y) {
-            let (parent, direction) = previous
-                .get(&cursor)
-                .ok_or_else(|| format!("no source walk from {start:?} to {end:?}"))?;
+            let (parent, direction) = previous.get(&cursor).ok_or(NoSourceWalk { start, end })?;
             result.push((
                 *direction,
                 MovementLocalPosition {

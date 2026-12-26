@@ -283,24 +283,22 @@ async fn drive_current(
             TaintOne::current_metadata_actor(runtime, *actor, *session)
         });
     }
-    let Ok(census) = runtime.positioned_actor_census() else {
+    if runtime.owner_fence().is_err() {
         return Ok(());
-    };
-    let harvesters = census
+    }
+    let harvesters = runtime
+        .live_creatures_with_key(|key| {
+            let allowed = match geometry {
+                taints::Geometry::Boss(_) => key == "oteryn:creature.dreadful_harvester",
+                taints::Geometry::World(_) => key != "oteryn:creature.dreadful_harvester",
+            };
+            allowed
+                && oteryn_gameplay_encounters::soul_war_taint_teleport::teleport_line(key).is_some()
+        })
         .into_iter()
-        .filter_map(|(actor, _, session)| {
-            (session.is_none()
-                && source_actor(runtime, native, actor).is_some_and(|key| {
-                    let allowed = match geometry {
-                        taints::Geometry::Boss(_) => key == "oteryn:creature.dreadful_harvester",
-                        taints::Geometry::World(_) => key != "oteryn:creature.dreadful_harvester",
-                    };
-                    allowed
-                        && oteryn_gameplay_encounters::soul_war_taint_teleport::teleport_line(&key)
-                            .is_some()
-                })
-                && runtime.contains_live_creature(actor))
-            .then_some(actor)
+        .filter(|actor| {
+            source_actor(runtime, native, *actor).is_some()
+                && runtime.contains_live_creature(*actor)
         })
         .collect::<Vec<_>>();
     if harvesters.is_empty() {

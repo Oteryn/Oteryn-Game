@@ -44,6 +44,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .map_err(|_| unavailable())?;
+        let session = read.fence().game_session_id;
+        let equipment = self.states.owner_copies.wears(session, equipment);
         let element = match element {
             DotElement::Fire => ReferenceResistanceKind::Fire,
             DotElement::Energy => ReferenceResistanceKind::Energy,
@@ -135,7 +137,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     if lane.is_some_and(|lane| lane.pending.is_some()) {
                         return Err(unavailable());
                     }
-                    if elapsed >= remaining {
+                    // The row is behind the clock while its entry waits for the save.
+                    let over = lane
+                        .and_then(|lane| lane.deadline_ms)
+                        .is_some_and(|deadline| {
+                            u128::from(deadline) <= self.clock_origin.elapsed().as_millis()
+                        });
+                    if over || elapsed >= remaining {
                         continue;
                     }
                 }
@@ -183,6 +191,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             if apply_protection(damage, percent).is_none_or(|after| after >= damage) {
                 continue;
             }
+            // A last charge changes the worn rows, so it waits for the save of new gear.
+            if self.states.owes_worn(session) {
+                return Err(unavailable());
+            }
             let (transaction, event, occurred): (Vec<u8>, Vec<u8>, i64) = sqlx::query_as("SELECT uuid_send(game_character_uuid_v7()),uuid_send(game_character_uuid_v7()),floor(extract(epoch FROM clock_timestamp())*1000)::bigint").fetch_one(&mut ***tx).await?;
             let request = TimedRequest {
                 transaction_id: transaction.try_into().map_err(|_| unavailable())?,
@@ -208,6 +220,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 .map_err(|_| unavailable())?;
             if result.disposition != oteryn_protocol_oteryn::timed_item::TimedDisposition::Ok {
                 return Err(unavailable());
+            }
+            if result.retired {
+                self.worn_item_used_up(read.fence().game_session_id);
             }
         }
         u32::try_from(reduced).map_err(|_| unavailable())

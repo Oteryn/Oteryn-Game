@@ -126,7 +126,7 @@ GALTHEN_CLOSURES = {
         "47896b61cb0b2d1a4f04c72c9330cce5a4e3a885a1069117eeab5cf5150c170a",
         "data-global/monster/bosses/mitmah_vanguard.lua",
         "bb631589f2d316ad907ed3a2fa0bdfacbae29d0fe9ab1909805e39e6c0e8855e",
-        "2184b4687acb891810e04276c9d126aa1cb3d7dacfa04ff93e0337feaaf69cbe",
+        "3d929403724200e6852bf8013f3bfc4aa6c73fb7b940f872fc260aa12143e6fa",
         None,
     ),
 }

@@ -155,6 +155,46 @@ pub(super) async fn fight_and_locate(
     heal_at_missing: u32,
     chase: ChaseMode,
 ) -> TestResult<MovementLocalPosition> {
+    assert_full_health(owner, target).await?;
+    finish_and_locate(
+        owner,
+        member,
+        target,
+        generation,
+        potion,
+        heal_at_missing,
+        chase,
+    )
+    .await
+}
+
+pub(super) async fn assert_full_health(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    target: crate::foundation::ExactActorRef,
+) -> TestResult {
+    let initial = owner
+        .runtime
+        .lock()
+        .await
+        .companion_snapshot(target)
+        .map_err(debug)?;
+    assert_eq!(
+        initial.health, initial.maximum_health,
+        "full native policy health before attacks"
+    );
+    Ok(())
+}
+
+/// [`fight_and_locate`] for a target that an earlier, interrupted fight may have wounded.
+pub(super) async fn finish_and_locate(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    member: &mut AdmittedSession,
+    target: crate::foundation::ExactActorRef,
+    generation: u64,
+    potion: &str,
+    heal_at_missing: u32,
+    chase: ChaseMode,
+) -> TestResult<MovementLocalPosition> {
     let death_position = lethal_position(
         owner,
         member,
@@ -185,6 +225,7 @@ pub(super) async fn fight_until_lethal(
     heal_at_missing: u32,
     chase: ChaseMode,
 ) -> TestResult {
+    assert_full_health(owner, target).await?;
     lethal_position(
         owner,
         member,
@@ -229,16 +270,6 @@ async fn fight_using_owner_turns(
     chase: ChaseMode,
 ) -> TestResult<MovementLocalPosition> {
     let player = member.runtime_actor.ok_or("player")?;
-    let initial = owner
-        .runtime
-        .lock()
-        .await
-        .companion_snapshot(target)
-        .map_err(debug)?;
-    assert_eq!(
-        initial.health, initial.maximum_health,
-        "full native policy health before attacks"
-    );
     super::annihilator_combat::command(
         owner,
         member,
@@ -254,17 +285,74 @@ async fn fight_using_owner_turns(
         identity: target.placement_identity(),
         generation,
     };
+    let attack = encode_attack_target_intent(Some(&entity)).map_err(debug)?;
+    if chase == ChaseMode::Chase {
+        // The target may have walked out of view since the test placed the player. A player
+        // walks up to it before selecting it.
+        let (player_at, target_at) = {
+            let runtime = owner.runtime.lock().await;
+            (
+                runtime
+                    .read_actor_position(player)
+                    .map_err(debug)?
+                    .position(),
+                runtime
+                    .read_actor_position(target)
+                    .map_err(debug)?
+                    .position(),
+            )
+        };
+        if player_at.floor == target_at.floor
+            && (player_at.x.abs_diff(target_at.x) > 7 || player_at.y.abs_diff(target_at.y) > 5)
+        {
+            super::desert_earned_route_fixtures::walk_to_adjacent(owner, member, target_at).await?;
+        }
+    }
     super::annihilator_combat::command(
         owner,
         member,
         COMMAND_TYPE_ATTACK_TARGET_INTENT,
-        encode_attack_target_intent(Some(&entity)).map_err(debug)?,
+        attack.clone(),
     )
     .await?;
     let mut death_position = None;
     let mut dealt_damage = false;
     let mut last_target_at = None;
+    let mut swings_without_damage = 0;
     for _ in 0..512 {
+        // A target that flees out of view is dropped, and the chase ends with it. A player
+        // walks up to it and selects it again.
+        if chase == ChaseMode::Chase && swings_without_damage >= 16 {
+            swings_without_damage = 0;
+            let (player_at, target_at) = {
+                let runtime = owner.runtime.lock().await;
+                (
+                    runtime
+                        .read_actor_position(player)
+                        .map_err(debug)?
+                        .position(),
+                    runtime
+                        .read_actor_position(target)
+                        .map_err(debug)?
+                        .position(),
+                )
+            };
+            if player_at.floor == target_at.floor {
+                let dx = player_at.x.abs_diff(target_at.x);
+                let dy = player_at.y.abs_diff(target_at.y);
+                if dx.max(dy) > 1 {
+                    super::desert_earned_route_fixtures::walk_to_adjacent(owner, member, target_at)
+                        .await?;
+                }
+                super::annihilator_combat::command(
+                    owner,
+                    member,
+                    COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                    attack.clone(),
+                )
+                .await?;
+            }
+        }
         if chase == ChaseMode::Stand {
             // The Shaman can retreat again after the first hit. Follow its live
             // position with wire steps so the next shot has no intervening tile.
@@ -317,6 +405,11 @@ async fn fight_using_owner_turns(
             .map(|s| s.health)
             .unwrap_or(0);
         dealt_damage |= after < before;
+        swings_without_damage = if after < before {
+            0
+        } else {
+            swings_without_damage + 1
+        };
         owner.drain_monster_melee().await;
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;

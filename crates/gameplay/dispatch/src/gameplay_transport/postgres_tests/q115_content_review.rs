@@ -103,6 +103,9 @@ fn q115_rookie_lost_items_recover_through_npc_dispatch() -> TestResult {
             match name {
                 "book" => tracks.extend([("library_chest", 1), ("library_door", 1)]),
                 "bone" => tracks.push(("sarcophagus", 1)),
+                // The wasp mission follows the finished catapult mission; without
+                // it Vascalir still offers to start the questline on "yes".
+                "poison" => tracks.push(("mission02", 5)),
                 _ => {}
             }
             npc(name, &tracks, speaker, words, item, (stage.0, after), xp)?;
@@ -219,8 +222,9 @@ fn npc(
             .await
         };
         let before = experience().await?;
+        let mut replies = Vec::new();
         for (i, word) in std::iter::once(&"hi").chain(words).enumerate() {
-            super::qengine_rewards_fixtures::talk(
+            let outcome = super::qengine_rewards_fixtures::talk_outcome(
                 &mut owner,
                 &mut admitted,
                 npc,
@@ -228,9 +232,18 @@ fn npc(
                 word,
             )
             .await?;
+            replies.push((
+                *word,
+                outcome.disposition,
+                outcome.conversation.map(|conversation| conversation.lines),
+            ));
         }
         if let Some((item, count)) = item {
-            assert_eq!(quantity(&h, item).await?, count, "{name} reward {item}");
+            assert_eq!(
+                quantity(&h, item).await?,
+                count,
+                "{name} reward {item}: {replies:?}"
+            );
         }
         assert_eq!(
             super::classic_quests_fixtures::progress(
@@ -278,6 +291,12 @@ async fn seed(
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
+    sqlx::query(include_str!(
+        "../../../../../../apps/game-server/tests/support/advanced_character_fixture.sql"
+    ))
+    .bind(fence.character_id.as_bytes().as_slice())
+    .execute(&mut *tx)
+    .await?;
     for (track, value) in tracks {
         assert_eq!(sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value")
             .bind(fence.character_id.as_bytes().as_slice()).bind(format!("{prefix}{track}")).bind(quest).bind(value)
@@ -483,6 +502,15 @@ fn dragon(case: DragonCase) -> TestResult {
         owner.movement_cells = (&cells).into();
         owner.quest_catalogue = Some(catalog);
         prepare_items(&h, &owner, &mut admitted).await?;
+        // A World-admitted callback commits only against the channel's recorded activation
+        // (quest_world_callback.rs `context_facts_are_current`).
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice())
+            .bind(generation.identity().server_artifact_digest().as_slice())
+            .bind(generation.identity().client_artifact_digest().as_slice())
+            .bind(frame.as_slice()).execute(&h.pool).await?;
         deps.initialize(&owner).await;
         let relocate = async |at: &NativeSelector| -> TestResult {
             super::qengine_kill_stories_fixtures::move_actor(
@@ -508,6 +536,14 @@ fn dragon(case: DragonCase) -> TestResult {
                     .ok_or("native generation")?
                     .install_companion_policies(&mut *owner.runtime.lock().await)
                     .map_err(debug)?;
+                // Production admission projects the World party; the staged fight freezes
+                // its kill credits from that snapshot (`capture_encounter_admission`).
+                assert!(
+                    owner
+                        .refresh_source_party_presence(deps.actor, session)
+                        .await,
+                    "native party projection"
+                );
                 for (ordinal, callback) in selected[..4].iter().enumerate() {
                     let at = selector(callback)?;
                     relocate(at).await?;
@@ -522,9 +558,10 @@ fn dragon(case: DragonCase) -> TestResult {
                     .states
                     .test_owner_time
                     .store(1_000_000, std::sync::atomic::Ordering::Relaxed);
-                owner
+                let stepped = owner
                     .paced_step(deps.actor, session, StepDirection::East)
                     .await;
+                let pending = owner.states.step_publications.contains(deps.actor, session);
                 assert_eq!(
                     owner
                         .runtime
@@ -541,7 +578,8 @@ fn dragon(case: DragonCase) -> TestResult {
                             .and_then(|encounter| encounter.players.first())
                             .ok_or("portal destination")?
                             .to
-                    )
+                    ),
+                    "paced_step={stepped:?} pending_publication={pending}"
                 );
             }
             DragonCase::Treasure => {
@@ -579,7 +617,7 @@ fn dragon(case: DragonCase) -> TestResult {
                     (102, expiry, UseDisposition::Committed),
                     (103, expiry + 366 * 86_400, UseDisposition::Rejected),
                 ] {
-                    h.root.set_test_quest_clock(date).map_err(debug)?;
+                    let _clock = h.root.scoped_test_quest_clock(date).map_err(debug)?;
                     assert_eq!(
                         use_chest(&owner, &admitted, ordinal, primary).await?,
                         expected,
@@ -609,6 +647,7 @@ async fn use_chest(
     command_id: u64,
     at: &NativeSelector,
 ) -> TestResult<UseDisposition> {
+    use crate::map::view::MapFacts;
     let map = owner.bundle_map().ok_or("map")?;
     let key = oteryn_world_bundle::bundle::placement_key(
         at.position.floor,
@@ -624,6 +663,8 @@ async fn use_chest(
         .await
         .map_err(|()| "fence")?
         .ok_or("fence")?;
+    // Each USE here is its own player action, past the 200 ms World action cooldown.
+    *owner.states.world_gate.lock().map_err(debug)? = Default::default();
     let outcome = owner
         .use_object(
             admitted.runtime_actor.ok_or("actor")?,
@@ -634,7 +675,9 @@ async fn use_chest(
             },
             WorldObjectTarget {
                 placement,
-                expected_revision: 0,
+                // A committed reward with its own cycle publishes a new object
+                // revision; a stale one is answered before the callback rules.
+                expected_revision: map.facts.object_revision(key),
             },
         )
         .await;

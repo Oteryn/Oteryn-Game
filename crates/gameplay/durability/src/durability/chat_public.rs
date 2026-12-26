@@ -1,6 +1,7 @@
 //! Current Control-issued channel roles and session-fenced Help moderation.
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::assert_session_fence;
+use super::db::pass_locks::PassKeys;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -247,6 +248,14 @@ pub(super) async fn read_chat_spam_mute(
     .bind(character)
     .fetch_one(&mut **tx)
     .await?;
+    decode_chat_spam_mute(now, offences, until)
+}
+
+pub(super) fn decode_chat_spam_mute(
+    now: i64,
+    offences: Vec<i64>,
+    until: Option<i64>,
+) -> Result<(u64, Vec<u64>, Option<u64>), DurabilityError> {
     let read_time = |t| u64::try_from(t).map_err(|_| DurabilityError::InvalidStoredState);
     Ok((
         read_time(now)?,
@@ -272,7 +281,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -333,7 +343,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         let digest = help_request_digest(action, &target);
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -378,7 +389,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         let digest = help_request_digest(action, &target);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -414,7 +426,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -478,7 +491,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let target_key = target.comparison_key();
         let digest = help_digest(action, &target);
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

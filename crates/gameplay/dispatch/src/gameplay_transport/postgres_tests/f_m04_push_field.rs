@@ -2,7 +2,7 @@ use super::appearance_change_postgres_fixtures::observer_visibility_tests as obs
 use super::autowalk_fixtures::{at, place, read, send};
 use super::creature_push_fixtures::{bundle, reference};
 use super::death_ml_loss_composed_fixtures::production_generation_with_pin;
-use super::f_m04_push_clock::{prepare_push_policy, with_frozen_push_clock};
+use super::f_m04_push_clock::prepare_push_policy;
 use super::fixture::{Harness, debug, id, join_two, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::native_map_items_abi::{
@@ -221,6 +221,9 @@ fn pushed_player_field_effect_and_position_are_saved_and_published() -> TestResu
                 tx.commit().await?;
                 drop(permit);
 
+                // The push waits its real one-second delay (creature_push.rs PUSH_DELAY), so it
+                // runs on the live clock; keep the first parse out of the forced STEP.
+                super::first_step_statics::load_first_step_statics(&owner)?;
                 let before = health(&owner, target, target_session).await?;
                 let target_ref = reference(&owner, target).await?;
                 let wire_landing = ActorPosition { x: landing.x, y: landing.y, floor: landing.floor };
@@ -237,12 +240,10 @@ fn pushed_player_field_effect_and_position_are_saved_and_published() -> TestResu
                     let result = tokio::time::timeout(Duration::from_secs(20), async {
                         joined(&mut pusher_client).await?;
                         joined(&mut target_client).await?;
-                        with_frozen_push_clock(async {
                         send(&mut pusher_client, 1, COMMAND_TYPE_CREATURE_PUSH_INTENT, &intent).await?;
                         observed_push(&mut pusher_client, target_ref, wire_landing, false).await?;
                         observed_push(&mut target_client, target_ref, wire_landing, true).await?;
                         Ok::<(), Box<dyn std::error::Error>>(())
-                        }).await
                     }).await;
                     pusher_client.shutdown().await?;
                     target_client.shutdown().await?;

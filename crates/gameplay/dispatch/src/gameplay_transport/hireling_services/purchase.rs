@@ -119,7 +119,7 @@ async fn change(
         ),
     ];
     let budget = super::super::super::AdmissionRetryBudget::for_command(admission.root);
-    let bag = read_npc_backpack(admission, fence.character_id, &budget).await?;
+    let bag = observe_npc_backpack(admission, fence.character_id, &budget).await?;
     let Some(bag) = bag else {
         return Ok(HirelingFeeChange::BankOnly {
             item_instance_ids: ids,

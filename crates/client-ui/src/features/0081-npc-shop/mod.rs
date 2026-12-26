@@ -69,6 +69,9 @@ impl NpcShopPanel {
         self.request_id = None;
         self.pending = false;
         self.live.finish_trade();
+        if self.live.feedback == tr!("Trade pending") {
+            self.live.feedback.clear();
+        }
     }
 }
 

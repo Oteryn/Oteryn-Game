@@ -1,5 +1,26 @@
 use super::*;
 
+/// A screen and a little more: whoever a player names stands here almost always.
+const NAMED_NEAR_REACH: u16 = 16;
+
+fn slot_index(actor: ExactActorRef) -> Option<usize> {
+    usize::try_from(actor.actor_local_id()).ok()?.checked_sub(1)
+}
+
+impl Slot {
+    /// The generation of the player, creature or NPC in this slot.
+    const fn placed_generation(&self) -> Option<u64> {
+        match self {
+            Self::Occupied { generation, .. }
+            | Self::CreatureOccupied { generation, .. }
+            | Self::NpcOccupied { generation, .. } => Some(*generation),
+            Self::VacantReusable { .. }
+            | Self::CreatureReserved { .. }
+            | Self::Exhausted { .. } => None,
+        }
+    }
+}
+
 impl CurrentOwnerExactActorCommit<'_> {
     /// Test builds only: read the borrowed carrier. No mutable carrier crosses this boundary.
     #[cfg(any(test, feature = "test-support"))]
@@ -340,8 +361,7 @@ impl CurrentOwnerCombatDeath<'_> {
         }
         self.carrier
             .corpse_projections
-            .iter()
-            .find(|projection| projection.occurrence.actor == actor)
+            .get(actor)
             .ok_or(CarrierError::CommittedLethalUnavailable)
             .and_then(|projection| Ok((projection.occurrence.death_key()?, projection.position())))
     }
@@ -353,8 +373,7 @@ impl CurrentOwnerCombatDeath<'_> {
         self.carrier.validate_ref(self.continuity, actor.0)?;
         self.carrier
             .corpse_projections
-            .iter()
-            .find(|projection| projection.occurrence.actor == actor)
+            .get(actor)
             .map(|projection| projection.death_at_ms)
             .ok_or(CarrierError::CommittedLethalUnavailable)
     }
@@ -428,11 +447,219 @@ impl CurrentOwnerExactActorLookup<'_> {
 }
 
 impl ChannelRuntimeV1 {
+    /// The live creatures of [`Self::visible_entities`] whose definition identity
+    /// `selects`, in the same order.
+    pub fn visible_creatures_identified_by(
+        &self,
+        selects: impl Fn(&[u8]) -> bool,
+    ) -> Vec<(ExactActorRef, MovementLocalPosition)> {
+        let context = self.pinned_position_context();
+        let carrier = &self.carrier;
+        carrier
+            .occupied
+            .iter()
+            .filter_map(|index| carrier.slots.get(usize::try_from(*index).ok()?))
+            .filter_map(|slot| match slot {
+                Slot::CreatureOccupied {
+                    health,
+                    target_identity,
+                    position: Some(version),
+                    ..
+                } if *health > 0
+                    && version.context == context
+                    && selects(target_identity.as_ref()) =>
+                {
+                    Some((
+                        ExactActorRef(ActorRef::from_scoped_owner_parts(
+                            carrier.runtime_scope,
+                            carrier.scope_generation,
+                            version.actor_local_id,
+                            version.actor_local_generation,
+                        )),
+                        MovementLocalPosition {
+                            x: version.position.x,
+                            y: version.position.y,
+                            floor: version.position.floor,
+                        },
+                    ))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// VIS-3 (MOVE-RL-11 §4.2, D524): every entity this Channel shows in
     /// `WORLD_SPATIAL_VISIBILITY` under the pinned Movement context, read in one owner work item:
     /// committed present players, live creatures and placed NPCs. Corpses wait on their item binding (D3-7).
     /// Read-only: a value snapshot of the existing `slots`, never an authority token.
     pub fn visible_entities(&self) -> VisibleRuntimeEntities {
+        // Only the occupied slots (Codex 4178196302): never a scan of the whole capacity.
+        self.visible_entities_of(
+            self.carrier
+                .occupied
+                .iter()
+                .filter_map(|index| usize::try_from(*index).ok()),
+        )
+    }
+
+    /// The part of [`Self::visible_entities`] at most `reach` columns and rows from `centre`, on
+    /// every floor: a question about one screen does not visit the World's creatures.
+    pub fn visible_entities_near(
+        &self,
+        centre: MovementLocalPosition,
+        reach: u16,
+    ) -> VisibleRuntimeEntities {
+        let centre = LocalPosition {
+            x: centre.x,
+            y: centre.y,
+            floor: centre.floor,
+        };
+        self.visible_entities_of(self.carrier.slots.indexes_near(
+            self.pinned_position_context(),
+            centre,
+            reach,
+        ))
+    }
+
+    /// A view that shows the entity `identity` names whenever [`Self::visible_entities`] does,
+    /// for a question about that one entity only: the actors around `viewer` and, from anywhere,
+    /// the one with that identity.
+    pub fn visible_entities_naming(
+        &self,
+        viewer: ExactActorRef,
+        identity: [u8; 16],
+    ) -> VisibleRuntimeEntities {
+        let mut view = self
+            .read_movement_actor_position(viewer)
+            .map(|at| self.visible_entities_near(at.position(), NAMED_NEAR_REACH))
+            .unwrap_or_default();
+        if let Some(actor) = self.placed_actor_named(identity)
+            && !view
+                .players
+                .iter()
+                .chain(&view.creatures)
+                .chain(&view.settling_creatures)
+                .chain(&view.npcs)
+                .any(|entry| entry.actor == actor)
+        {
+            let named = self.visible_entities_of(slot_index(actor).into_iter());
+            view.players.extend(named.players);
+            view.creatures.extend(named.creatures);
+            view.settling_creatures.extend(named.settling_creatures);
+            view.npcs.extend(named.npcs);
+        }
+        view
+    }
+
+    /// The player, creature or NPC of this scope whose placement identity is `identity`, as long
+    /// as its slot holds it. An identity not read before asks the slots filled since for theirs.
+    pub fn placed_actor_named(&self, identity: [u8; 16]) -> Option<ExactActorRef> {
+        let slots = &self.carrier.slots;
+        let mut names = slots.identities();
+        names.follow(self.carrier.scope_generation.get(), slots.len());
+        if names.named(&identity).is_none() {
+            for (index, slot) in slots.iter().enumerate() {
+                self.learn_name(&mut names, index, slot);
+            }
+        }
+        let (index, generation) = names.named(&identity)?;
+        let held = slots.get(index).and_then(Slot::placed_generation)?;
+        (held == generation).then(|| self.slot_actor(index, generation))?
+    }
+
+    /// Reads the identities of up to `count` slots ahead of a question, so that the first question
+    /// does not read a whole World's at once. Call it once per turn.
+    pub fn learn_actor_names(&self, count: usize) {
+        let slots = &self.carrier.slots;
+        let mut names = slots.identities();
+        names.follow(self.carrier.scope_generation.get(), slots.len());
+        for index in names.next_slots(count) {
+            if let Some(slot) = slots.get(index) {
+                self.learn_name(&mut names, index, slot);
+            }
+        }
+    }
+
+    fn learn_name(&self, names: &mut slot_store::IdentityIndex, index: usize, slot: &Slot) {
+        if let Some(generation) = slot.placed_generation()
+            && let Some(actor) = self.slot_actor(index, generation)
+        {
+            names.learn(index, generation, || actor.placement_identity());
+        }
+    }
+
+    fn slot_actor(&self, index: usize, generation: u64) -> Option<ExactActorRef> {
+        let local = u32::try_from(index).ok()?.checked_add(1)?;
+        Some(ExactActorRef(ActorRef::from_scoped_owner_parts(
+            self.carrier.runtime_scope,
+            self.carrier.scope_generation,
+            ActorLocalId(local),
+            ActorLocalGeneration(generation),
+        )))
+    }
+
+    /// The players and NPCs of [`Self::visible_entities`]; its creature lists stay empty.
+    pub fn visible_players_and_npcs(&self) -> VisibleRuntimeEntities {
+        let slots = &self.carrier.slots;
+        self.visible_entities_of(slots.player_indexes().chain(slots.npc_indexes()))
+    }
+
+    /// Whether a live creature stands on `cell`.
+    pub fn live_creature_on(&self, cell: MovementLocalPosition) -> Result<bool, CarrierError> {
+        let context = self.pinned_position_context();
+        let place = LocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor: cell.floor,
+        };
+        for (_, slot) in self.carrier.slots.slots_at(context, place) {
+            if let Slot::CreatureOccupied {
+                health,
+                position: Some(position),
+                ..
+            } = slot
+                && *health > 0
+            {
+                if position.context != context {
+                    return Err(CarrierError::PositionContextMismatch);
+                }
+                if position.position == place {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// The live placed creatures whose definition key `wanted` accepts, in slot order.
+    pub fn live_creatures_with_key(&self, wanted: impl Fn(&str) -> bool) -> Vec<ExactActorRef> {
+        let context = self.pinned_position_context();
+        self.carrier
+            .slots
+            .iter()
+            .filter_map(|slot| match slot {
+                Slot::CreatureOccupied {
+                    health,
+                    position: Some(version),
+                    companion: Some(state),
+                    ..
+                } if *health > 0
+                    && version.context == context
+                    && wanted(&state.policy.definition_key) =>
+                {
+                    Some(ExactActorRef(ActorRef::from_scoped_owner_parts(
+                        self.carrier.runtime_scope,
+                        self.carrier.scope_generation,
+                        version.actor_local_id,
+                        version.actor_local_generation,
+                    )))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn visible_entities_of(&self, indexes: impl Iterator<Item = usize>) -> VisibleRuntimeEntities {
         let context = self.pinned_position_context();
         let carrier = &self.carrier;
         let actor = |version: &VersionedPosition| VisibleRuntimeActor {
@@ -451,12 +678,7 @@ impl ChannelRuntimeV1 {
             revision: version.revision,
         };
         let mut visible = VisibleRuntimeEntities::default();
-        // Only the occupied slots (Codex 4178196302): never a scan of the whole capacity.
-        let occupied = carrier
-            .occupied
-            .iter()
-            .filter_map(|index| carrier.slots.get(usize::try_from(*index).ok()?));
-        for slot in occupied {
+        for slot in indexes.filter_map(|index| carrier.slots.get(index)) {
             match slot {
                 Slot::Occupied {
                     game_session_id: Some(_),
@@ -483,10 +705,7 @@ impl ChannelRuntimeV1 {
                             .native_deaths
                             .iter()
                             .any(|death| death.actor() == exact.actor)
-                            || !carrier
-                                .corpse_projections
-                                .iter()
-                                .any(|projection| projection.occurrence.actor == exact.actor))
+                            || !carrier.corpse_projections.contains(exact.actor))
                     {
                         visible.settling_creatures.push(exact);
                     }
@@ -560,6 +779,21 @@ impl ChannelRuntimeV1 {
         self.current_live_creature_candidates(self.carrier.slots.len())
     }
 
+    /// The members of `cells` a live creature stands on. Only the asked cells are read, so a
+    /// caller that asks about a few fixed cells on every owner turn does not pay for a World census.
+    pub fn live_creature_cells_among(
+        &self,
+        cells: &[MovementLocalPosition],
+    ) -> Result<Vec<MovementLocalPosition>, CarrierError> {
+        let mut found = Vec::new();
+        for cell in cells {
+            if !found.contains(cell) && self.live_creature_on(*cell)? {
+                found.push(*cell);
+            }
+        }
+        Ok(found)
+    }
+
     /// Read the existing current carrier, not timer enrollment. The explicit candidate budget
     /// refuses a partial census; geometry/hostility qualification still belongs to perception.
     pub fn current_live_creature_candidates(
@@ -614,7 +848,13 @@ impl ChannelRuntimeV1 {
         if self.position_occupied_by_other(actor, cell)? {
             return Ok(false);
         }
-        for (i, slot) in self.carrier.slots.iter().enumerate() {
+        let place = LocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor: cell.floor,
+        };
+        let context = self.pinned_position_context();
+        for (i, slot) in self.carrier.slots.slots_at(context, place) {
             if i == index {
                 continue;
             }

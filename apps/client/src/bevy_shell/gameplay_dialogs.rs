@@ -86,6 +86,12 @@ impl Dialogs {
     pub fn active(&self) -> bool {
         self.pending.is_some()
     }
+    /// A logout question or the offer to end a stalled logout is open.
+    pub fn logout_open(&self) -> bool {
+        self.pending.as_ref().is_some_and(|request| {
+            matches!(request.content, Content::Logout | Content::StalledLogout(_))
+        })
+    }
     pub fn clear(&mut self) {
         self.pending = None;
     }

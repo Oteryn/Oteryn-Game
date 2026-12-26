@@ -32,7 +32,7 @@ async fn capture(
     mut f: Fact,
     observed: i64,
 ) -> Result<Disposition> {
-    let row=sqlx::query("SELECT c.enabled AND c.reconciled AS ready,c.recovery_generation::text AS generation,(SELECT recovery_generation::text FROM game_character_recovery_admissions ORDER BY recovery_generation DESC LIMIT 1) AS current FROM game_t94_control c WHERE singleton FOR SHARE").fetch_one(&mut **tx).await?;
+    let row=sqlx::query("SELECT c.enabled AND c.reconciled AS ready,c.recovery_generation::text AS generation,(SELECT recovery_generation::text FROM game_character_recovery_admissions ORDER BY game_character_recovery_admissions.recovery_generation DESC LIMIT 1) AS current FROM game_t94_control c WHERE singleton FOR SHARE").fetch_one(&mut **tx).await?;
     if !row.try_get::<bool, _>("ready")? {
         return Ok(Disposition::Pending);
     }
@@ -250,7 +250,7 @@ pub(super) async fn produce_event(
         }
     }
     if matches!(e.kind.as_str(), "RAID" | "BOSS") {
-        let channels:Vec<String>=sqlx::query_scalar("SELECT channel_id::text FROM game_world_raid_targets WHERE firing_id=$1::uuid ORDER BY channel_id LIMIT 1025").bind(&b.occurrence_id).fetch_all(&mut **tx).await?;
+        let channels:Vec<String>=sqlx::query_scalar("SELECT channel_id::text FROM game_world_raid_targets WHERE firing_id=$1::uuid ORDER BY game_world_raid_targets.channel_id LIMIT 1025").bind(&b.occurrence_id).fetch_all(&mut **tx).await?;
         if channels.is_empty() || channels.len() > 1024 || channels != b.channels {
             return Ok(Disposition::Pending);
         }

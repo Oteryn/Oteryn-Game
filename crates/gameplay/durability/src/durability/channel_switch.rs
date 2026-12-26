@@ -2,13 +2,11 @@
 //! session fence: the cooldown left by the server clock, the locks the database can prove
 //! (migration 2858) and whether the target is a current Channel of the same World. The guard
 //! itself only advances inside the fresh admission receipt insert.
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::assert_session_fence;
-use super::db::{begin_semantic_transaction, lock_admission_relations};
+use super::character_authority::ReconciledCharacterAuthority;
+use super::character_progression::observe_session_fence;
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
-use crate::durability::db::commit_semantic_read;
 use oteryn_protocol_oteryn::channel_switch::{
     COOLDOWN_MS, MAX_LOAD_CHANNELS, SwitchLock, SwitchStatus,
 };
@@ -76,22 +74,16 @@ impl DurabilityRoot {
         world: [u8; 16],
         channel: [u8; 16],
     ) -> Result<bool, DurabilityError> {
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.run_unfenced_look(move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    // Capacity is an advisory preflight. Yield the shared holder
-                    // on a contended read so admission can retry within its budget.
-                    super::db::bound_periodic_lock_wait(&mut tx).await?;
                     let full = sqlx::query_scalar(
                         "SELECT game_channel_full(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid)",
                     )
                     .bind(character.as_slice())
                     .bind(world.as_slice())
                     .bind(channel.as_slice())
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut **tx)
                     .await?;
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(full)
                 })
             })
@@ -112,34 +104,29 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &record).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
-                        return Ok(None);
-                    }
-                    let row = sqlx::query(PREFLIGHT_SQL)
-                        .bind(fence.character_id.as_bytes().as_slice())
-                        .bind(world.as_slice())
-                        .bind(target.as_ref().map(|t| t.as_slice()))
-                        .fetch_one(&mut *tx)
-                        .await?;
-                    let lock: Option<String> = row.try_get("lock_reason")?;
-                    let status = preflight_status(
-                        row.try_get("cooldown_left_ms")?,
-                        lock.as_deref(),
-                        row.try_get("destination")?,
-                        target.is_some(),
-                    )
-                    .ok_or(DurabilityError::InvalidStoredState)?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Some(status))
-                })
+        self.run_look_in_turn(record, move |tx| {
+            Box::pin(async move {
+                if observe_session_fence(tx, &fence, &node).await?.is_err() {
+                    return Ok(None);
+                }
+                let row = sqlx::query(PREFLIGHT_SQL)
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(world.as_slice())
+                    .bind(target.as_ref().map(|t| t.as_slice()))
+                    .fetch_one(&mut **tx)
+                    .await?;
+                let lock: Option<String> = row.try_get("lock_reason")?;
+                let status = preflight_status(
+                    row.try_get("cooldown_left_ms")?,
+                    lock.as_deref(),
+                    row.try_get("destination")?,
+                    target.is_some(),
+                )
+                .ok_or(DurabilityError::InvalidStoredState)?;
+                Ok(Some(status))
             })
-            .await
+        })
+        .await
     }
 
     /// Command 6251: the online count of each current Channel of `world`. `Ok(None)` when the
@@ -155,38 +142,33 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &record).await?;
-                    if assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
-                        return Ok(None);
-                    }
-                    let rows = sqlx::query(LOAD_SQL)
-                        .bind(world.as_slice())
-                        .bind(
-                            i64::try_from(MAX_LOAD_CHANNELS)
-                                .map_err(|_| DurabilityError::InvalidStoredState)?,
-                        )
-                        .fetch_all(&mut *tx)
-                        .await?;
-                    let mut load = Vec::with_capacity(rows.len());
-                    for row in rows {
-                        let channel: Vec<u8> = row.try_get("channel_id")?;
-                        let online: i64 = row.try_get("online")?;
-                        load.push((
-                            <[u8; 16]>::try_from(channel.as_slice())
-                                .map_err(|_| DurabilityError::InvalidStoredState)?,
-                            u32::try_from(online)
-                                .map_err(|_| DurabilityError::InvalidStoredState)?,
-                        ));
-                    }
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Some(load))
-                })
+        self.run_look_in_turn(record, move |tx| {
+            Box::pin(async move {
+                if observe_session_fence(tx, &fence, &node).await?.is_err() {
+                    return Ok(None);
+                }
+                let rows = sqlx::query(LOAD_SQL)
+                    .bind(world.as_slice())
+                    .bind(
+                        i64::try_from(MAX_LOAD_CHANNELS)
+                            .map_err(|_| DurabilityError::InvalidStoredState)?,
+                    )
+                    .fetch_all(&mut **tx)
+                    .await?;
+                let mut load = Vec::with_capacity(rows.len());
+                for row in rows {
+                    let channel: Vec<u8> = row.try_get("channel_id")?;
+                    let online: i64 = row.try_get("online")?;
+                    load.push((
+                        <[u8; 16]>::try_from(channel.as_slice())
+                            .map_err(|_| DurabilityError::InvalidStoredState)?,
+                        u32::try_from(online).map_err(|_| DurabilityError::InvalidStoredState)?,
+                    ));
+                }
+                Ok(Some(load))
             })
-            .await
+        })
+        .await
     }
 }
 

@@ -168,6 +168,7 @@ fn srx3_weeping_actual_death_step_outfit_and_later_item_replay_postgres() -> Tes
                 2
             );
             drop(permit);
+            super::first_step_statics::load_first_step_statics(&owner)?;
             owner.clock_origin = owner
                 .clock_origin
                 .checked_sub(std::time::Duration::from_millis(500))
@@ -753,6 +754,7 @@ fn spite_source_step_case(cancel_during_cleanup: bool) -> TestResult {
                 .bind(created.receipt.transaction_id.as_slice()).fetch_one(&h.pool).await?;
             drop(permit);
 
+            super::first_step_statics::load_first_step_statics(&owner)?;
             // A known unavailable precondition parks the real committed movement
             // before its Quest call. Resuming must use that retained selection,
             // without deriving a fresh event from a later standing observation.
@@ -907,10 +909,9 @@ fn spite_source_step_case(cancel_during_cleanup: bool) -> TestResult {
             }
             drop(direct_permit);
             owner.quest_catalogue = Some(std::sync::Arc::clone(&catalogue));
-            let permit = owner
-                .optional_spell_lane_permit()
-                .await
-                .ok_or("retained Source STEP resolves through sole writer")?;
+            let permit = owner.spell_lane_permit().await.map_err(|error| {
+                format!("retained Source STEP resolves through sole writer: {error:?}")
+            })?;
             assert!(owner.retained_spite_step_for_test().await.is_none());
             owner
                 .runtime

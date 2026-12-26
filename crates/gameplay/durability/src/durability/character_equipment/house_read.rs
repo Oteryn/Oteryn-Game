@@ -1,4 +1,5 @@
 //! Equipment authority under the actual named House admission fence.
+use crate::durability::db::pass_locks::PassKeys;
 use super::*;
 use super::super::house_hireling::fence::{
     assert_house_custody_fence, assert_house_inventory_fence,
@@ -137,7 +138,8 @@ impl DurabilityRoot {
             .map_err(|_| rejected("equipment recovery root"))?;
         let node = node.clone();
         let fence = *fence;
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =

@@ -417,14 +417,14 @@ pub(super) fn prepare(
         quest_now,
     } = observation;
     let catalogue = admission.quest_catalogue.as_deref()?;
-    let callbacks = reward_callbacks::offered_for(catalogue).ok()?;
+    let callbacks = reward_callbacks::offered_rows(catalogue).ok()?;
     #[cfg(test)]
     let callbacks = admission
         .states
         .npc_conversations
         .fixture_callback_rows
         .get()
-        .unwrap_or(&callbacks);
+        .map_or(callbacks, |rows| rows.iter().collect());
     let offers = offers::load(admission)?;
     let context = admission.states.npc_conversations.current_npc(
         &admission.states.chat,
@@ -443,7 +443,7 @@ pub(super) fn prepare(
             .npc_conversations
             .schedule_now()
             .filter(|&now| {
-                runtime.visible_entities().npcs.iter().any(|npc| {
+                runtime.visible_players_and_npcs().npcs.iter().any(|npc| {
                     npc.actor.placement_identity() == intent.npc_actor.identity
                         && npc.generation == intent.npc_actor.generation
                         && trade_available(RASHID_NPC_KEY, npc.position, now)
@@ -603,6 +603,7 @@ pub(super) fn prepare(
             });
             let callbacks = callbacks
                 .iter()
+                .copied()
                 .filter(|callback| {
                     cartography_map_available
                         || !matches!(
@@ -1166,6 +1167,12 @@ pub(super) fn prepare(
             {
                 return None;
             }
+            // Jack greets normally outside the statue stage, as the source does.
+            if callback.key == "oteryn:quest-reward/tibia-tales/jack-statue-talk"
+                && !eligible(&callback.storage)
+            {
+                return None;
+            }
             let other = matching.next();
             if !callback.accepts_npc_match(other.is_some()) {
                 // Eroth uses "mission" both before accepting and for the terminal
@@ -1614,7 +1621,7 @@ pub(super) fn unhandled_confirmation(
         command.game_session_id,
         intent.npc_actor,
     );
-    reward_callbacks::offered_for(catalogue).is_ok_and(|callbacks| {
+    reward_callbacks::offered_rows(catalogue).is_ok_and(|callbacks| {
         callbacks.iter().any(|callback| {
             callback.npc == context.2
                 && (callback.quest != TWENTY_MILES || placement)

@@ -6,6 +6,7 @@
     dead_code,
     reason = "spell import candidate; awaits its production owner caller"
 )]
+use super::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
@@ -485,7 +486,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -516,7 +518,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -691,7 +694,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -722,7 +726,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -772,7 +777,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run(move |holder,deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             let projection = read_familiar_projection(&mut tx, character_id).await?;
@@ -1120,7 +1125,7 @@ pub async fn verify_familiar_chain(
     }
     let mut after = "00000000-0000-0000-0000-000000000000".to_owned();
     loop {
-        let rows=sqlx::query("SELECT familiar_occurrence_id::text,command_binding,policy_digest,character_id::text,original_character_revision::text,committed_character_revision::text,state_before::text,state_after::text,content_revision,policy_revision FROM game_character_familiar_receipts WHERE familiar_occurrence_id>$1::uuid ORDER BY familiar_occurrence_id LIMIT 256")
+        let rows=sqlx::query("SELECT familiar_occurrence_id::text,command_binding,policy_digest,character_id::text,original_character_revision::text,committed_character_revision::text,state_before::text,state_after::text,content_revision,policy_revision FROM game_character_familiar_receipts WHERE familiar_occurrence_id>$1::uuid ORDER BY game_character_familiar_receipts.familiar_occurrence_id LIMIT 256")
             .bind(&after).fetch_all(&mut **tx).await?;
         let Some(last) = rows.last() else {
             break;
@@ -1585,7 +1590,8 @@ impl DurabilityRoot {
         let root = self.clone();
         let node = node.clone();
         let mut context = window;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, window| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

@@ -311,6 +311,15 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         if self.bundle_map().is_none() {
             return Ok(None);
         }
+        let copies = &self.states.owner_copies;
+        if let Some(optional) = copies.optional_pvp(session) {
+            let runtime = self.runtime.lock().await;
+            return Ok(runtime
+                .player_control_facts(actor, session)
+                .is_ok()
+                .then_some(optional));
+        }
+        let note = copies.note_world();
         use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
         // Detached preflight holds no lane: a busy holder queues on the holder FIFO.
         let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
@@ -391,7 +400,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 })
             })
             .await;
-        movement_policy_outcome(CheckoutResult::classify(result))
+        let policy = movement_policy_outcome(CheckoutResult::classify(result))?;
+        if let Some(optional) = policy {
+            copies.install_world(note, optional);
+        }
+        Ok(policy)
     }
 
     pub(in crate::gameplay_transport) async fn special_movement_policy(
@@ -546,6 +559,33 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    /// The policy a step uses, for a command that moves its actor: the copies of the Channel
+    /// while a proof read confirms them. `None` leaves it to the read.
+    async fn remembered_movement_policy(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        refresh_locks: bool,
+    ) -> Option<(
+        crate::durability::spell_owner_commit::SpellLanePermit,
+        Option<bool>,
+    )> {
+        let copies = &self.states.owner_copies;
+        copies.optional_pvp(session)?;
+        let permit = Box::pin(self.queued_spell_lane_permit()).await?;
+        if refresh_locks && !self.refresh_pvp_locks_for_use(actor, session).await {
+            return None;
+        }
+        // The wait for the lane may have outlived the copy.
+        let optional = copies.optional_pvp(session)?;
+        self.runtime
+            .lock()
+            .await
+            .player_control_facts(actor, session)
+            .is_ok()
+            .then_some((permit, Some(optional)))
+    }
+
     pub(in crate::gameplay_transport) async fn command_special_movement_policy(
         &self,
         actor: ExactActorRef,
@@ -555,6 +595,12 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         crate::durability::spell_owner_commit::SpellLanePermit,
         Option<bool>,
     )> {
+        if let Some(known) = self
+            .remembered_movement_policy(actor, session, refresh_locks)
+            .await
+        {
+            return Some(known);
+        }
         command_movement_policy(
             self.queued_special_movement_policy(actor, session, refresh_locks)
                 .await,

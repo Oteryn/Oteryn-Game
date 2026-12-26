@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.bear_room_quest",
+  "coverage": "journey",
+  "scope": "Key chest, ladder up, the stone switch, the key door and the three chests once.",
+  "start": [32152, 32108, -12],
+  "steps": [
+    {"walk": [32150, 32112, -12], "reach": 1},
+    {"claim": [32150, 32112, -12], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i2970", "quantity": 1, "key": 4601}]},
+    {"walk": [32149, 32110, -12], "reach": 1},
+    {"use": [32149, 32110, -12], "ordinal": 1, "expect": "committed", "at": [32149, 32111, -11]},
+    {"walk": [32148, 32105, -11], "reach": 1},
+    {"use": [32148, 32105, -11], "ordinal": 1, "expect": "committed"},
+    {"walk": [32145, 32102, -11], "reach": 0, "tracks": {"oteryn:quest-progress/chosen-source/bear_room_quest/s1": 1, "oteryn:quest-progress/chosen-source/bear_room_quest/s1/visited/entry": 1}},
+    {"walk": [32145, 32101, -11], "reach": 0},
+    {"key": [32145, 32100, -11], "number": 4601},
+    {"walk": [32146, 32097, -11], "reach": 1},
+    {"claim": [32146, 32097, -11], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i2853", "quantity": 1, "contents": [{"item": "oteryn:item.tibia.i3447", "quantity": 12}, {"item": "oteryn:item.tibia.i3031", "quantity": 40}]}], "tracks": {"oteryn:quest-progress/chosen-source/bear_room_quest/s1": 1, "oteryn:quest-progress/chosen-source/bear_room_quest/s1/visited/entry": 1, "oteryn:quest-progress/kv/bear_chest1/claimed": 1}},
+    {"walk": [32144, 32096, -11], "reach": 1},
+    {"claim": [32144, 32096, -11], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i3354", "quantity": 1}], "tracks": {"oteryn:quest-progress/chosen-source/bear_room_quest/s1": 1, "oteryn:quest-progress/chosen-source/bear_room_quest/s1/visited/entry": 1, "oteryn:quest-progress/kv/bear_chest1/claimed": 1, "oteryn:quest-progress/kv/bear_chest2/claimed": 1}},
+    {"walk": [32141, 32097, -11], "reach": 1},
+    {"claim": [32141, 32097, -11], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i3358", "quantity": 1}]}
+  ],
+  "end": {"completes": true, "tracks": {"oteryn:quest-progress/chosen-source/bear_room_quest/s1": 1, "oteryn:quest-progress/chosen-source/bear_room_quest/s1/visited/entry": 1, "oteryn:quest-progress/kv/bear_chest1/claimed": 1, "oteryn:quest-progress/kv/bear_chest2/claimed": 1, "oteryn:quest-progress/kv/bear_chest3/claimed": 1}}
+}

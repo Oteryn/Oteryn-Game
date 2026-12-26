@@ -81,8 +81,12 @@ const EVENT_TYPE_ID: i64 = mint_audit::EVENT_TYPE_ID as i64;
 /// (the recovery query never returns more live corpses than one scope may
 /// hold) are the owner timer's own decay-family values.
 pub use crate::foundation::owner_timer::{COMBAT01_CORPSES_PER_SCOPE, CORPSE_DECAY_AFTER_MS};
-/// Global player-corpse durations are unconfirmed. Use the existing unknown-corpse default.
-pub const PLAYER_CORPSE_DECAY_AFTER_MS: i64 = CORPSE_DECAY_AFTER_MS;
+/// So many bodies of players the schedule of a scope reads beside the limits of the others. They
+/// have none: 500 players would have to die twice within the hour that a body lies.
+const PLAYER_CORPSES_ON_PAGE: i64 = 1_024;
+/// A player's body (i4240) keeps its items through three source stages of 20 minutes each
+/// (Crystal 201189f8 items.xml:13237,13243,13248; migration 5219).
+pub const PLAYER_CORPSE_DECAY_AFTER_MS: i64 = 3 * 1_200_000;
 
 /// The durable decay deadline of `materialized_at`, or `None` on overflow.
 #[must_use]
@@ -177,6 +181,9 @@ pub struct CorpseDecaySchedule {
     /// False when more live roots exist outside this bounded page.
     pub complete: bool,
     pub database_now_unix_ms: i64,
+    /// Those that have a place in the limit of the scope: neither permanent remains nor the bodies
+    /// of players (`game_corpse_ground_cap_recount`).
+    pub counted: usize,
     pub corpses: Vec<CorpseDecayDeadline>,
 }
 
@@ -383,6 +390,8 @@ fn decode_ground_scope(
     }
 }
 
+mod retirement_batch;
+pub use retirement_batch::{DECAYED_CORPSES_PER_BATCH, DecayedCorpses};
 mod retirement_workflow;
 
 mod retirement_event;

@@ -1,7 +1,8 @@
 //! Q10=B: the current native Channel owner can retire an independently observed
 //! empty room. The exact old visit remains a return obligation for an offline actor.
-use crate::durability::db::commit_semantic_read;
+use crate::durability::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::*;
+use crate::durability::character_progression::observe_runtime_scope_fence;
 
 impl DurabilityRoot {
     /// At most one ACTIVE visit per source room, hence at most thirty per Channel.
@@ -18,17 +19,16 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            if let Err(error) = assert_channel_owner(&mut tx, &recovery, &node, world, channel, generation).await {
-                return Ok(Err(owner_error(error)));
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            let scope = RuntimeScopeRefV1::channel(world, channel);
+            if !observe_runtime_scope_fence(tx, scope, generation, &node).await? {
+                return Ok(Err(CharacterProgressionError::AuthorityRejected));
             }
             let query = format!("{} WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND state='ACTIVE' ORDER BY boss_id LIMIT 31", select_columns());
             let rows = sqlx::query(sqlx::AssertSqlSafe(query)).bind(world.as_bytes().as_slice())
-                .bind(channel.as_bytes().as_slice()).fetch_all(&mut *tx).await?;
+                .bind(channel.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
             if rows.len() > 30 { return Err(DurabilityError::InvalidStoredState); }
             let entries = rows.iter().map(decode).collect::<StoredResult<Vec<_>>>()?;
-            commit_semantic_read(tx, deadline).await?;
             Ok(Ok(entries))
         })).await?
     }
@@ -53,18 +53,17 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let entry = entry.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            if let Err(error) = assert_channel_owner(&mut tx, &recovery, &node, world, channel, generation).await {
-                return Ok(Err(owner_error(error)));
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            let scope = RuntimeScopeRefV1::channel(world, channel);
+            if !observe_runtime_scope_fence(tx, scope, generation, &node).await? {
+                return Ok(Err(CharacterProgressionError::AuthorityRejected));
             }
             let query = format!("{} WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid AND cause_ordinal=$3::text::numeric AND boss_id=$4 AND world_id=encode($5,'hex')::uuid AND channel_id=encode($6,'hex')::uuid AND state='ACTIVE'", select_columns());
             let row = sqlx::query(sqlx::AssertSqlSafe(query)).bind(entry.character_id.as_bytes().as_slice())
                 .bind(entry.cause.game_session_id().as_bytes().as_slice()).bind(entry.cause.command_id().get().to_string())
                 .bind(i16::from(entry.boss_id)).bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
-                .fetch_optional(&mut *tx).await?;
+                .fetch_optional(&mut **tx).await?;
             let current = row.as_ref().map(decode).transpose()?;
-            commit_semantic_read(tx, deadline).await?;
             Ok(Ok(current))
         })).await?
     }
@@ -94,7 +93,7 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let entry = entry.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             if let Err(error) = assert_channel_owner(&mut tx, &recovery, &node, world, channel, generation).await {
                 return Ok(Err(owner_error(error)));

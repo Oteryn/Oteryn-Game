@@ -1,8 +1,12 @@
 //! Quest journals and native callbacks for personal and shared world changes, with
 //! optional reset admission.
 use super::{QuestStateCatalogue, QuestTrack, native_kills::Counter};
+use crate::r4_entries::{R4_PERSONAL_WORLD_PROGRAMS, parse_rows};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, sync::OnceLock};
+use std::{
+    collections::BTreeSet,
+    sync::{LazyLock, OnceLock},
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, bound(deserialize = "'de: 'static"))]
@@ -474,36 +478,35 @@ pub(super) fn callbacks() -> Result<Vec<super::world_callbacks::Callback>, Strin
     super::world_callbacks::parse(&serde_json::json!({"schema":1,"callbacks":values}).to_string())
 }
 
+/// One row of `content/quests/personal-world-programs`: a journal programme and its quest.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PersonalProgram {
+    program: String,
+    quest: String,
+}
+
+static PERSONAL_PROGRAMS: LazyLock<Result<Vec<PersonalProgram>, String>> = LazyLock::new(|| {
+    Ok(parse_rows(R4_PERSONAL_WORLD_PROGRAMS)?
+        .into_iter()
+        .map(|(_, row)| row)
+        .collect())
+});
+
+/// The lookups cannot report an invalid document, so the loader refuses it first.
+pub(super) fn check() -> Result<(), String> {
+    PERSONAL_PROGRAMS.as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
 fn selected_personal_program(quest: &str) -> Option<&'static Program> {
+    let selected = PERSONAL_PROGRAMS.as_ref().ok()?;
     document().ok()?.programs.iter().find(|program| {
         program.runtime_enabled
             && program.quest == quest
             && program.repeat == "once"
-            && matches!(
-                (program.key.as_str(), program.quest.as_str()),
-                (
-                    "down_the_drain",
-                    "oteryn:quest.authored.down_the_drain_mini_world_change"
-                ) | (
-                    "fire_from_the_earth",
-                    "oteryn:quest.authored.fire_from_the_earth_mini_world_change"
-                ) | (
-                    "lumberjack",
-                    "oteryn:quest.authored.lumberjack_mini_world_change"
-                ) | ("hive_born", "oteryn:quest.authored.hive_born_world_change")
-                    | (
-                        "hive_outpost",
-                        "oteryn:quest.authored.hive_outpost_mini_world_change"
-                    )
-                    | (
-                        "spirit_grounds",
-                        "oteryn:quest.authored.spirit_grounds_mini_world_change"
-                    )
-                    | (
-                        "poacher_caves",
-                        "oteryn:quest.authored.poacher_caves_mini_world_change"
-                    )
-            )
+            && selected
+                .iter()
+                .any(|row| row.program == program.key && row.quest == program.quest)
     })
 }
 
@@ -820,25 +823,6 @@ pub(super) fn append_journals(entries: &mut Vec<super::log::QuestLogQuest>) -> R
             }],
         });
     }
-    let river = &oteryn_gameplay_world_change::fishing::RIVER;
-    entries.retain(|entry| entry.key != river.quest);
-    entries.push(QuestLogQuest {
-        key: river.quest.into(),
-        title: "River Runs Deep Mini World Change".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((river.track.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Desert Fisher".into(),
-            track: river.track.into(),
-            start_value: 1,
-            end_value: 1,
-            journal: QuestJournal::Fixed(JournalText::Template(vec![JournalPiece::Text(
-                "You caught a Sandfish in the flooded river in northern Zao.".into(),
-            )])),
-        }],
-    });
     Ok(())
 }
 

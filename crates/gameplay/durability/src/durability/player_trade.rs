@@ -8,6 +8,7 @@ pub mod audit;
 mod snapshot;
 mod storage;
 
+use crate::durability::db::pass_locks::{PassKey, PassKeys};
 use super::character_authority::ReconciledCharacterAuthority;
 use super::item_loop_move::ItemLoopContent;
 use super::item_transfer::{CurrentCharacterItemFence, scope_of};
@@ -247,6 +248,11 @@ impl PlayerTradeRequest {
     }
 }
 
+/// The owners of a trade read: it locks the roots and the offered items of these two Characters.
+fn both_characters(fences: &[CurrentCharacterItemFence; 2]) -> PassKeys {
+    PassKeys::new(fences.map(|fence| PassKey::Character(*fence.character_id.as_bytes())))
+}
+
 impl DurabilityRoot {
     /// Capture the first offer under its actual session, Content and Character root fence.
     pub async fn observe_player_trade_offer(
@@ -262,7 +268,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -322,7 +329,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = content;
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(both_characters(&fences))
+            .await?
             .run_with_context(&mut context, move |holder, deadline, content| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -363,7 +371,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(both_characters(&fences))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -408,7 +417,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (permit, content);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_type2_transaction(holder, deadline).await?;
@@ -449,7 +459,8 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;

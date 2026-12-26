@@ -3,17 +3,20 @@ use crate::domain::{
     CharacterId,
     guild::{GuildName, GuildRank, GuildState},
 };
+use crate::durability::guild::observe_guild_chat_data;
 use crate::durability::{
     DurabilityError, character_progression::uuid_text, db::commit_semantic_transaction,
 };
 use oteryn_protocol_oteryn::chat::guild_guest::{GuestRoom, MAX_GUEST_ROOMS};
 use sqlx::{Postgres, Row, Transaction};
 
+#[derive(Clone)]
 pub enum GuildGuestTarget {
     Character(CharacterId),
     Name(GuildName),
 }
 
+#[derive(Clone)]
 pub enum GuildGuestEdit {
     Invite(GuildGuestTarget),
     Exclude(GuildGuestTarget),
@@ -85,18 +88,16 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.run_look_once(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    match read_current_guild_chat_data(&mut tx, &recovery, &node, &fence, None)
+                    match observe_guild_chat_data(tx, &node, &fence, None)
                         .await
                     {
                         Ok(_) => {}
                         Err(GuildError::Unavailable(error)) => return Err(error),
                         Err(error) => return Ok(Err(error)),
                     }
-                    if !active(&mut tx, fence).await? {
+                    if !active(tx, fence).await? {
                         return Ok(Err(GuildError::NotCurrent));
                     }
                     let rows = sqlx::query(
@@ -114,7 +115,7 @@ impl DurabilityRoot {
                     .bind(after.as_ref().map(<[u8; 16]>::as_slice))
                     .bind(fence.character_id.as_bytes().as_slice())
                     .bind(MAX_GUEST_ROOMS as i64)
-                    .fetch_all(&mut *tx)
+                    .fetch_all(&mut **tx)
                     .await?;
                     let rooms = rows
                         .into_iter()
@@ -125,7 +126,6 @@ impl DurabilityRoot {
                             })
                         })
                         .collect::<Result<Vec<_>, DurabilityError>>()?;
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(rooms))
                 })
             })

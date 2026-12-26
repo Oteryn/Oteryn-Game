@@ -303,9 +303,20 @@ impl FreshAdmissionStore {
     ) -> Result<FreshAdmissionDurableOutcomeV1> {
         let store = (*self).clone();
         let request = (*request).clone();
-        let issued = store.guards.backend.try_issue_root()?;
         let backend = store.guards.backend.clone();
-        backend
+        // A request without its commit facts is refused inside the pass.
+        let authorization = &request.operation().authorization;
+        let keys = checked(authorization.initial_commit())
+            .ok()
+            .and_then(|initial| {
+                player_pass::player_keys(
+                    &authorization.account_id,
+                    initial.character_id(),
+                    RuntimeScopeRefV1::channel(initial.world_id(), initial.channel_id()),
+                )
+            });
+        let issued = player_pass::issue_player_pass(&backend, keys).await?;
+        let outcome = backend
             .run_pass(issued, |holder, deadline| Box::pin(async move {
         let operation = request.operation();
         let b = &operation.authorization;
@@ -432,6 +443,14 @@ impl FreshAdmissionStore {
             }
             return Err(error.into());
         }
+        // Only the signing trust may differ from the composed rows here. The stored
+        // operation keeps the composed row, because a retry compares it.
+        if let Some(renewed) = current.iter().flatten().zip(&b.expected_guards)
+            .find_map(|(current, composed)| (current != composed).then_some(current))
+        {
+            sqlx::query("INSERT INTO game_durability_fresh_admission_renewed_trust (replay_key, source_revision, decision_identity, source_observed_at, clock_uncertainty_seconds, publication_revision) VALUES ($1, $2::text::numeric(20,0), $3, $4, $5::text::smallint, $6::text::numeric(20,0))")
+                .bind(replay.as_slice()).bind(renewed.source.source_revision.to_string()).bind(&renewed.source.decision_identity).bind(renewed.source.source_observed_at).bind(renewed.source.clock_uncertainty_seconds.to_string()).bind(renewed.publication_revision.to_string()).execute(&mut *tx).await?;
+        }
         sqlx::query("INSERT INTO game_durability_reconnect_sessions (game_session_id, account_id, character_id, world_id, runtime_scope_kind, runtime_scope_world_id, runtime_scope_channel_id, character_lease_generation, scope_ownership_generation, current_generation, current_transport_ref, session_state, fresh_replay_key, admission_security_generation) VALUES (encode($1,'hex')::uuid, $2::text::uuid, encode($3,'hex')::uuid, encode($4,'hex')::uuid, 1, encode($4,'hex')::uuid, encode($5,'hex')::uuid, $6::text::numeric(20,0), $7::text::numeric(20,0), 1, $8, 2, $9, $10::text::numeric)")
             .bind(b.candidate_session.as_bytes().as_slice()).bind(&b.account_id).bind(initial.character_id().as_bytes().as_slice()).bind(initial.world_id().as_bytes().as_slice()).bind(initial.channel_id().as_bytes().as_slice()).bind(initial.character_lease_generation().to_string()).bind(initial.scope_ownership_generation().to_string()).bind(b.transport.to_bytes().as_slice()).bind(replay.as_slice()).bind(b.signed_security_generation.to_string()).execute(&mut *tx).await?;
         store.guards
@@ -451,6 +470,7 @@ impl FreshAdmissionStore {
         Ok(FreshAdmissionDurableOutcomeV1::Committed(receipt))
 
             }))
-            .await
+            .await;
+        player_pass::repeat_deadlock(&backend, outcome)
     }
 }

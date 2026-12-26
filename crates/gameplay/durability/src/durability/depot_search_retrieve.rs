@@ -23,6 +23,15 @@ pub enum DepotSearchRetrieval {
     NotFound,
 }
 
+/// The stored outcome of one command 182, from whichever owner committed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DepotSearchReceipt {
+    /// A supply-stash withdrawal of this amount.
+    Stash(oteryn_protocol_oteryn::stash::StashOutcome, u32),
+    /// A batch of depot and Inbox items.
+    Custody(DepotSearchRetrieval),
+}
+
 /// The owner of the item nested at any depth under a Character's depot or Inbox root, the
 /// Store Gold Pouch excluded (its coins are already carried).
 pub(super) async fn custody_owner(
@@ -112,7 +121,7 @@ impl DurabilityRoot {
         }
         let wire = key.payload.to_vec();
         let command = key.command;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             let row: Option<(bool, i64)> = sqlx::query_as(
                 "SELECT found,retrieved FROM game_depot_search_retrieve_receipts
@@ -130,6 +139,62 @@ impl DurabilityRoot {
             };
             finish_receipt_read(tx, deadline).await?;
             Ok(retrieval)
+        })).await
+    }
+
+    /// Recover the exact command 182, serializing with an in-flight COMMIT of either owner.
+    /// `None` proves that the command committed nothing and no longer can.
+    pub async fn read_depot_search_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        wire: &[u8],
+    ) -> Result<Option<DepotSearchReceipt>, DurabilityError> {
+        use super::super::character_stash::{lock_stash_command, read_conversion_receipt};
+        use super::super::command_replay::{CommandReceipt, encode_receipt_fence};
+        use oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH;
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let wire = wire.to_vec();
+        let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &record).await?;
+            lock_stash_command(&mut tx, command).await?;
+            lock_loop_command(&mut tx, command).await?;
+            let receipt = match read_conversion_receipt(
+                &mut tx, fence, command, Some((COMMAND_TYPE_DEPOT_SEARCH, &wire)), None,
+            ).await? {
+                Some(CommandReceipt::DepotStash(outcome, amount)) => {
+                    Some(DepotSearchReceipt::Stash(outcome, amount))
+                }
+                Some(_) => return Err(DurabilityError::InvalidStoredState),
+                None => {
+                    // A row of another request is a conflict, never an absent receipt.
+                    let row: Option<(bool, i64, bool)> = sqlx::query_as(
+                        "SELECT found,retrieved,
+                                character_id=encode($3,'hex')::uuid
+                                AND original_fence IS NOT DISTINCT FROM $4
+                                AND wire_intent IS NOT DISTINCT FROM $5
+                         FROM game_depot_search_retrieve_receipts
+                         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric"
+                    ).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string())
+                        .bind(fence.character_id.as_bytes().as_slice()).bind(encode_receipt_fence(fence))
+                        .bind(&wire).fetch_optional(&mut *tx).await?;
+                    match row {
+                        Some((true, retrieved, true)) => Some(DepotSearchReceipt::Custody(DepotSearchRetrieval::Retrieved(
+                            u32::try_from(retrieved).map_err(|_| DurabilityError::InvalidStoredState)?
+                        ))),
+                        Some((false, _, true)) => Some(DepotSearchReceipt::Custody(DepotSearchRetrieval::NotFound)),
+                        Some((_, _, false)) => return Err(DurabilityError::InvalidStoredState),
+                        None => None,
+                    }
+                }
+            };
+            super::super::db::commit_semantic_read(tx, deadline).await?;
+            Ok(receipt)
         })).await
     }
 
@@ -164,7 +229,7 @@ impl DurabilityRoot {
             return Ok(None);
         };
         let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_loop_command(&mut tx, command).await?;
@@ -202,7 +267,7 @@ impl DurabilityRoot {
         let binding = item;
         let wire = wire.to_vec();
         let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_loop_command(&mut tx, command).await?;
@@ -240,7 +305,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_loop_command(&mut tx, command).await?;
@@ -311,7 +376,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let mut context = (permit, content);
         let wire_retrieval = wire.is_some() || delivery.is_some();
-        let pass = self.try_issue_semantic_pass()?.run_before_pool_return(&mut context, move |holder, deadline, context| Box::pin(async move {
+        let pass = self.issue_semantic_pass_in_turn().await?.run_before_pool_return(&mut context, move |holder, deadline, context| Box::pin(async move {
             let (permit, content) = *context;
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;

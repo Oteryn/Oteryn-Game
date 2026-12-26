@@ -74,6 +74,8 @@ pub(super) fn render(commands: &mut Commands, skin: &Skins, parent: Entity, pane
                     left: position(min),
                     width: position(max - min),
                     min_width: px(2.),
+                    // Keep the minimum width inside the clipped track at the ceiling.
+                    margin: UiRect::left(px(-2. * min as f32 / ceiling as f32)),
                     top: px(5.),
                     height: px(4.),
                     ..default()

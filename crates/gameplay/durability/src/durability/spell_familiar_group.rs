@@ -4,10 +4,10 @@
     dead_code,
     reason = "spell import candidate; awaits its production owner caller"
 )]
-use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence,
+    observe_gameplay_fence,
 };
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
@@ -201,18 +201,13 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    match assert_gameplay_fence(&mut tx, &fence, &node).await? {
+                    match observe_gameplay_fence(tx, &fence, &node).await? {
                         Ok(_) => (),
                         Err(error) => return Ok(Err(error)),
                     };
-                    let value = read(&mut tx, fence.character_id).await?;
-                    commit_semantic_read(tx, deadline).await?;
+                    let value = read(tx, fence.character_id).await?;
                     Ok(Ok(value))
                 })
             })
@@ -262,7 +257,7 @@ pub async fn verify_familiar_group(
     }
     let mut after = "00000000-0000-0000-0000-000000000000".to_owned();
     loop {
-        let rows:Vec<String>=sqlx::query_scalar("SELECT character_id::text FROM game_character_source_group WHERE character_id>$1::uuid ORDER BY character_id LIMIT 256")
+        let rows:Vec<String>=sqlx::query_scalar("SELECT character_id::text FROM game_character_source_group WHERE character_id>$1::uuid ORDER BY game_character_source_group.character_id LIMIT 256")
             .bind(&after).fetch_all(&mut **tx).await?;
         let Some(last) = rows.last() else {
             break;

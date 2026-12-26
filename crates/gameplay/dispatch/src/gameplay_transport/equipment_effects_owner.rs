@@ -6,7 +6,7 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceEquipmentSlot, ReferenceItemField};
 use crate::durability::DurabilityError;
 use crate::durability::character_equipment::EquipmentSnapshot;
-use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::gameplay_transport::{AdmissionRetryBudget, operator_event};
 use oteryn_gameplay_combat_rules::attack::AttackConstants;
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
@@ -682,11 +682,12 @@ fn equipped_offence_inner(
             EquipmentSlot::Feet if in_own_slot(semantics, semantic_slot) => boots_tier = item.tier,
             _ => {}
         }
-        if item.slot == 6
+        // The weapon hand is slot 5; a quiver or shield in the other hand has no onslaught.
+        if matches!(item.slot, 5 | 6)
             && matches!(&semantics.weapon, ReferenceItemField::Known(weapon)
             if matches!(weapon.weapon_type, ReferenceItemField::Known(kind) if !matches!(kind, crate::content::ReferenceWeaponType::Shield)))
         {
-            weapon_tier = item.tier;
+            weapon_tier = weapon_tier.max(item.tier);
         }
         if item_ability_profile(semantics).ok()?.timed
             || slot == EquipmentSlot::Ammo
@@ -890,10 +891,43 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         self.read_admission_effects_within(session, None).await
     }
 
+    /// The same effects for a display that follows no write of its own. A proven copy holds the
+    /// equipment and its imbuements, and the live owner holds the proficiency tracks. Every
+    /// other caller reads right after its own write, where only the stored rows are current.
+    pub(in crate::gameplay_transport) async fn read_displayed_effects(
+        &self,
+        actor: crate::foundation::ExactActorRef,
+        session: crate::foundation::GameSessionId,
+    ) -> Result<Option<AdmissionEffects>, ()> {
+        let tracked = self.proficiency_catalogue.is_none()
+            || self
+                .states
+                .proficiencies
+                .lock()
+                .is_ok_and(|sessions| sessions.contains_key(&session));
+        if tracked
+            && let Some(native) = self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+            && let Some(copy) = self.worn_copy(actor, session).await
+            && copy.equipment().content_digest == native.source_digest()
+        {
+            return self
+                .project_equipment_effects(
+                    session,
+                    copy.equipment().clone(),
+                    native,
+                    copy.imbuements().to_vec(),
+                )
+                .map(Some);
+        }
+        self.read_admission_effects(session).await
+    }
+
     pub(in crate::gameplay_transport) async fn read_admission_effects_within(
         &self,
         session: crate::foundation::GameSessionId,
-        entry: Option<(&AdmissionRetryBudget<'_>, CurrentCharacterItemFence)>,
+        entry: Option<(&AdmissionRetryBudget<'_>, CurrentCharacterGameplayFence)>,
     ) -> Result<Option<AdmissionEffects>, ()> {
         let Some(native) = self
             .active_generation
@@ -901,23 +935,40 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        let equipment = match entry {
-            Some((budget, _)) => super::read_current_equipment_within(self, session, budget).await,
-            None => super::read_current_equipment(self, session).await,
-        }
-        .ok_or(())?;
+        let (equipment, fence) = match entry {
+            // One snapshot proves the session and reads its equipment.
+            Some((budget, expected)) => {
+                let digest = native.source_digest();
+                super::require_pinned_equipment(self, &expected.item_fence()).await?;
+                let read = read_effects_dependency(Some(budget), "equipment_snapshot", || {
+                    self.root.observe_movement_equipment(
+                        self.character,
+                        self.holder,
+                        session,
+                        digest,
+                    )
+                })
+                .await
+                .map_err(|_| ())?;
+                if *read.fence() != expected.item_fence() {
+                    return Err(());
+                }
+                let read = self.states.owner_copies.worn_read(read);
+                (read.equipment().clone(), expected)
+            }
+            None => {
+                let equipment = super::read_current_equipment(self, session)
+                    .await
+                    .ok_or(())?;
+                let fence = self
+                    .current_quest_fence_durable(session)
+                    .await
+                    .map_err(|_| ())?
+                    .ok_or(())?;
+                (equipment, fence)
+            }
+        };
         let budget = entry.map(|(budget, _)| budget);
-        let fence = read_effects_dependency(budget, "equipment_session_fence", || {
-            self.current_quest_fence_durable(session)
-        })
-        .await
-        .map_err(|_| ())?
-        .ok_or(())?;
-        if let Some((_, expected)) = entry
-            && fence.item_fence() != expected
-        {
-            return Err(());
-        }
         self.equipment_effects_from_snapshot(session, equipment, fence, native, None, budget)
             .await
             .map(Some)
@@ -1056,6 +1107,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         .read_house_worn_imbuements(self.character, self.holder, fence, origin)
                         .await
                 }
+                // Only a first entry brings a budget.
+                None if budget.is_some() => {
+                    self.root
+                        .observe_worn_imbuements(self.character, self.holder, fence)
+                        .await
+                }
                 None => {
                     self.root
                         .read_worn_imbuements(self.character, self.holder, fence)
@@ -1147,6 +1204,23 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         Some((TimedEquipment(Arc::new(projection)), live))
     }
 
+    /// `effects`, or those of the gear that an equip from memory has put on since their read. The
+    /// caller holds the runtime, and such an equip shows its own effects under it.
+    fn of_worn_now(
+        &self,
+        session: crate::foundation::GameSessionId,
+        effects: AdmissionEffects,
+    ) -> Option<AdmissionEffects> {
+        let worn = &self.states.owner_copies;
+        let now = worn.wears(session, effects.5.clone());
+        if now == effects.5 {
+            return Some(effects);
+        }
+        let native = self.active_generation?.native_gameplay()?;
+        self.project_equipment_effects(session, now, native, effects.6)
+            .ok()
+    }
+
     /// The caller holds the spell lane and runtime; publish equipment before its effects.
     pub(in crate::gameplay_transport) async fn install_admission_suppressions(
         &self,
@@ -1155,6 +1229,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         session: crate::foundation::GameSessionId,
         effects: Option<AdmissionEffects>,
     ) -> Option<()> {
+        let effects = match effects {
+            Some(effects) => Some(self.of_worn_now(session, effects)?),
+            None => None,
+        };
         if let Some((effects, armor, defence, mana_shield, offence, equipment, imbuements)) =
             effects
         {

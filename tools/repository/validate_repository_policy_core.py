@@ -47,8 +47,8 @@ EXPECTED_MERGE_GATE_FINAL_JOB_SHA256 = "01c0cf568113899a59e7872e07b2ffac6e405757
 EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "3a73ba9e2a12e0f7cd5b0d33ff4cc596f78c2097dd9324a3965f164880869d70"
 EXPECTED_ROUTING_CONTRACT_VALIDATOR_BLOB = "ce2fc840f22fd75c0ccb067d9807698a87650f77"
 EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "8845da576a74a748cd1fa649e678155e348ad28007d25cb16be2b69058d14861"
-EXPECTED_MERGE_GROUP_GATE_BLOB = "194751293bbc487237d4e1794776edee0704d857"
-EXPECTED_POST_MERGE_RUST_SHA256 = "d2b10f8c0d5ddf72dc854d2ce1697451463426c51baa9e4685159ea353d71653"
+EXPECTED_MERGE_GROUP_GATE_BLOB = "d30220ec2b0d1dc0796af00d2bae87202eea8441"
+EXPECTED_POST_MERGE_RUST_SHA256 = "113adea59794b964ba4ebf3d4f96bc2b9a2c7e5c7023d37118bd1b15768be963"
 EXPECTED_MERGE_GROUP_GATE_TOP_LEVEL_KEYS = [
     "name",
     "on",
@@ -708,7 +708,7 @@ def main() -> int:
                 "    if: needs.candidate.outputs.server_qualification != 'false'\n",
                 "EXPECTED_SHA: ${{ github.event.merge_group.head_sha || github.sha }}",
                 "python3 tools/qualification/node_boot/matrix.py plan --set pr > \"$RUNNER_TEMP/shards.json\"",
-                "\"$RUNNER_TEMP/shards.json\")\" = 6b122337fbf36339d9cb845c70d049a50b357ca9\n",
+                "\"$RUNNER_TEMP/shards.json\")\" = 08a8b85756b52dc248ec46e02a4402a4ff7dc82a\n",
                 'echo "c5a3b2526a2effb3950a1ca71e4025e8ee056f73a8287e8a7e6d5dcf92031415  .github/workflows/node-boot-build.yml" | sha256sum -c -',
                 'echo "277e5ad8c5c24e299d2ddd161b29975137982ce2dca59b61ee2de51fee8b8be5  tools/qualification/node_boot/prebuilt.py" | sha256sum -c -',
             ),
@@ -774,7 +774,7 @@ def main() -> int:
                 'unpack server-seam "$SEAM_SHA256"',
                 'unpack platform "$PLATFORM_SHA256"',
                 "EXPECTED_SHA: ${{ github.event.merge_group.head_sha || github.sha }}",
-                "ref: 6b122337fbf36339d9cb845c70d049a50b357ca9",
+                "ref: 08a8b85756b52dc248ec46e02a4402a4ff7dc82a",
                 "WP5_QUALIFICATION=seam bash tools/qualification/wp5_s3b/run.sh | tee \"$evidence\"",
                 "grep -Fxq 'S3B_RESULT=SEAM_PASS' \"$evidence\"",
             ),

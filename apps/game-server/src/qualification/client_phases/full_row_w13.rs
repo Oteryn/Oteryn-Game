@@ -137,7 +137,7 @@ async fn prepare_hunter(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -145,6 +145,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    // The shared core character stands wherever an earlier row left it.
+    reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        },
+    )
+    .await?;
     let mut client = connect_world(clients, 0xd3).await?;
     if !client
         .selected_capabilities()
@@ -214,11 +224,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
          step-6: boss bonus/unique-loot and respawn-clock deltas are not observable; observed {step_6_observed}"
     );
 
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step-7: logout reply was not Accepted".into());
-    }
+    full_row_p05::logout_after_combat(&mut client)
+        .await
+        .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step-7: {error}"), error) })?;
     let mut fresh = connect_world(clients, 0xd4).await?;
     let durable = query(&mut fresh, 7).await?;
     if durable != selected {
@@ -236,7 +244,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     Err(unobservable_combat_deltas.into())
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
+    character_prep::indexed_with_dedicated_character(
+        row,
+        clients,
+        "NODE_BOOT_W13_ACCOUNT",
+        async |clients, _fixture| report(clients).await,
+    )
+    .await;
+}
+
+async fn report(clients: &SeamClients<'_>) {
+    character_prep::declare_seeded(
+        "W13.full",
+        "q_w13-knight",
+        "Hunt the day's boosted creature and boss within the row budget",
+    );
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients))).await;
     let (status, gap) = match result {

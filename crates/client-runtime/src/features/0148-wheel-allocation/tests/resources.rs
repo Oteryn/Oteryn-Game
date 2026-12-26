@@ -482,3 +482,16 @@ fn malformed_follow_up_query_is_not_hidden_by_the_mutation_receipt() {
     let poisoned = super::refresh_result(Err(SessionError::SessionUnusable), true);
     assert!(matches!(poisoned, Err(SessionError::SessionUnusable)));
 }
+
+/// The server can answer the mutation and then the logout stops the follow-up read. The receipt
+/// decides the mutation; only the read is missing.
+#[test]
+fn a_follow_up_query_the_logout_stopped_keeps_the_mutation_receipt() {
+    use oteryn_session::SessionError;
+    let stopped = || Err(SessionError::LogoutInterrupted { sent: false });
+    assert!(matches!(super::refresh_result(stopped(), true), Ok(None)));
+    assert!(matches!(
+        super::refresh_result(stopped(), false),
+        Err(SessionError::LogoutInterrupted { sent: false })
+    ));
+}

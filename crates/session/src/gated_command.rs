@@ -134,7 +134,7 @@ impl<S: SessionStream> Session<S> {
             });
         };
         if legacy && !house {
-            self.legacy_result_gate(command_type)?;
+            self.legacy_result_gate()?;
         }
         // Foundation's generic busy refusal precedes every typed result contract: the server
         // applied no effect, so no typed validator or projection reads its body. Typed adapters

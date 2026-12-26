@@ -26,11 +26,8 @@ pub async fn clear_feroxa_ground_batch(
         return Err(DurabilityError::Unavailable);
     }
     // Reuse bounded custody plans through the deferred COMMIT guards, just as
-    // stack hand-ins do; planning/JIT must not consume the physical pass budget.
+    // stack hand-ins do; planning must not consume the physical pass budget.
     sqlx::query("SET LOCAL plan_cache_mode = force_generic_plan")
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query("SET LOCAL jit = off")
         .execute(&mut **tx)
         .await?;
     Ok(sqlx::query_scalar("SELECT game_feroxa_clear_ground_batch(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4::text::numeric,$5::smallint,$6,$7,$8,$9,$10)")

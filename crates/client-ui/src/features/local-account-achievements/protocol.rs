@@ -63,6 +63,10 @@ pub(crate) fn apply_page_result(p: &mut AchievementsPanel, wanted: u32, response
         Response::PayloadLimitExceeded => "The achievements page exceeds the server's size limit",
         Response::AccountDataIntegrity => "Your account achievement data needs support",
     };
+    if p.catalog.collecting {
+        // A stopped collection must not keep Previous and Next disabled.
+        p.catalog.enabled = false;
+    }
     p.catalog.collecting = false;
     p.error = Some(error);
 }

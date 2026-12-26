@@ -6,6 +6,8 @@ use crate::movement::relocate::{accepted_entry_movement, cell_open, creature_cel
 
 use super::actor_spell::ChannelSpellStates;
 use super::attack::ChannelAttackStates;
+use super::monster_profile_cycle::turn_catalogue::TurnCatalogue;
+use super::node_metrics::{RuntimeUser, wait_runtime};
 use super::{
     ComposedFreshAdmission,
     source_death::{KillDrainError, KillOutcome},
@@ -23,6 +25,13 @@ use crate::foundation::{
 };
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use sha2::{Digest, Sha256};
+
+pub(super) mod companion;
+mod player_areas;
+use player_areas::PlayerAreas;
+
+/// How many slots a pass reads the placement identities of ahead of the questions for them.
+const ACTOR_NAMES_PER_PASS: usize = 1_024;
 
 #[cfg(test)]
 struct NativeAiLastPhase<'a> {
@@ -44,12 +53,32 @@ impl Drop for NativeAiLastPhase<'_> {
     }
 }
 
-#[track_caller]
+/// Whether a turn has work of its own, apart from the think interval and a due
+/// source death.
+fn native_work_due(runtime: &ChannelRuntimeV1, states: &ChannelSpellStates, now: u64) -> bool {
+    states
+        .monster_melee
+        .creature_ai
+        .has_movement_melee_retry(runtime)
+        || states.primal_callbacks.has_native_due(now)
+        || states.soul_war_callbacks.has_native_due(now)
+        || states.native_callbacks.has_native_due(now)
+        || states.rotten_blood_callbacks.has_native_due(now)
+        || states.native_profile_pass.has_pending()
+        || states.spite_steps.creatures.is_pending()
+        || states.rotten_area.pending()
+        || runtime.has_pending_source_creature_deaths()
+}
+
 fn spite_step_allows_cycle(result: Result<bool, KillDrainError>) -> bool {
     match result {
         Ok(drained) => drained,
         Err(error) => {
-            error.report();
+            let error = error.into_durability();
+            // The driver already named the reason of an occurrence it ended.
+            if !matches!(error, crate::durability::DurabilityError::CommitRejected) {
+                super::report_source_callback_retained("spite_global", &error);
+            }
             true
         }
     }
@@ -212,6 +241,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(KillOutcome::Idle)
     }
 
+    /// The fields that turns from memory left to write. Nothing queued: no pass.
+    async fn write_source_casts(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+    ) {
+        let queued = self
+            .states
+            .spell_states
+            .try_lock()
+            .is_ok_and(|states| states.native_profile_pass.has_source_casts());
+        if queued
+            && let Some(room) = self.monster_ai_room()
+            && let Some(content) = self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+        {
+            self.flush_source_casts(permit, room, content).await;
+        }
+    }
+
     async fn drain_monster_melee_with_permit(
         &self,
         permit: crate::durability::spell_owner_commit::SpellLanePermit,
@@ -324,6 +373,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(());
         }
         #[cfg(test)]
+        trace.set("ai_source_casts");
+        self.write_source_casts(&permit).await;
+        #[cfg(test)]
         trace.set("ai_health_names");
         let health_names = self.read_native_health_names(&permit).await?;
         #[cfg(test)]
@@ -338,27 +390,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Compare that retained generation without bulk hashing under the runtime lock.
         #[cfg(test)]
         trace.set("ai_arbiter");
-        let mut runtime = self.runtime.lock().await;
-        let (retained_work, source_due) = {
-            let Ok(states) = self.states.spell_states.try_lock() else {
+        let wait = wait_runtime(RuntimeUser::Monsters);
+        let mut runtime = wait.held(self.runtime.lock().await);
+        let (retained_work, source_due, facts_due) = {
+            let Ok(mut states) = self.states.spell_states.try_lock() else {
                 return Ok(());
             };
             let Ok(next) = super::source_death::next_source_work(&runtime, &states, content) else {
                 return Ok(());
             };
             let source_due = next.is_some_and(|(_, due)| due <= now.get());
-            (
-                source_due
-                    || runtime.has_pending_source_creature_deaths()
-                    || states.native_profile_pass.has_pending()
-                    || states.spite_steps.creatures.is_pending(),
-                source_due,
-            )
+            let retained = source_due
+                || runtime.has_pending_source_creature_deaths()
+                || states.native_profile_pass.has_pending()
+                || states.spite_steps.creatures.is_pending();
+            // Nothing below has changed the runtime yet, so a stale copy is read
+            // again here, before this turn, with no guard held.
+            let turn_due = retained
+                || native_work_due(&runtime, &states, now.get())
+                || (now.get() >= states.next_monster_ai_pass_us
+                    && !states.monster_melee.creature_ai.is_empty());
+            let facts_due = self
+                .monster_ai_room()
+                .filter(|_| turn_due)
+                .and_then(|room| self.monster_turn_facts_due(&runtime, &mut states, room, content));
+            (retained, source_due, facts_due)
         };
+        if let Some(request) = facts_due
+            && let Some(room) = self.monster_ai_room()
+        {
+            drop(runtime);
+            self.load_monster_turn_facts(room, content, request).await;
+            return Box::pin(self.drain_monster_melee_with_permit(permit, now)).await;
+        }
         // SPAWN-1a (CREATURE-AI-0 §6.3): the respawn occurrences due on this owner turn run
         // before the creature think pass, whether or not melee content is active.
         if !retained_work {
-            drive_owner_spawns(&mut runtime, now.get());
+            let _ = crate::monster_owner_cycle::respawn_job::drive_owner_spawns(
+                &mut runtime,
+                now.get(),
+                Some(self.movement_cells()),
+            );
             super::arena_match::tick(self, &mut runtime);
             super::tibiadrome::tick(self, &mut runtime);
         }
@@ -432,6 +504,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 != Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
         {
             super::primal_menace::tick(self, &mut runtime, room, content, now.get() / 1_000);
+        } else if !retained_work {
+            // Deaths in the Primal room itself draw the same Hazard drops.
+            super::primal_menace::hazard_drops(self, &mut runtime, now.get() / 1_000);
+            super::primal_pods::tick(self, &mut runtime, now.get() / 1_000);
         }
         if !retained_work && let Ok(Some(actor)) = runtime.tick_activity_boss_form(now.get()) {
             let ai = &mut states.monster_melee.creature_ai;
@@ -443,6 +519,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         trace.set("ai_periodic_due");
         let periodic_pass = !retained_work && now.get() >= states.next_monster_ai_pass_us;
         if periodic_pass {
+            runtime.learn_actor_names(ACTOR_NAMES_PER_PASS);
+            self.wake_open_rooms(&mut runtime, &states, room.movement_cells(), now.get());
             for (session, message) in
                 super::encounter_phases::tick(&mut runtime, &states, now.get())
             {
@@ -458,21 +536,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else if !retained_work {
             super::encounter_phases::tick_due_fire(&mut runtime, &states, now.get());
         }
-        if !periodic_pass
-            && !source_due
-            && !states
-                .monster_melee
-                .creature_ai
-                .has_movement_melee_retry(&runtime)
-            && !states.primal_callbacks.has_native_due(now.get())
-            && !states.soul_war_callbacks.has_native_due(now.get())
-            && !states.native_callbacks.has_native_due(now.get())
-            && !states.rotten_blood_callbacks.has_native_due(now.get())
-            && !states.native_profile_pass.has_pending()
-            && !states.spite_steps.creatures.is_pending()
-            && !states.rotten_area.pending()
-            && !runtime.has_pending_source_creature_deaths()
-        {
+        if !periodic_pass && !source_due && !native_work_due(&runtime, &states, now.get()) {
             return Ok(());
         }
         #[cfg(test)]
@@ -499,9 +563,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // and bounded thinks need only the current player actors, including new arrivals.
         #[cfg(test)]
         trace.set("ai_census");
-        let swing_pass = periodic_pass && now.get() >= states.monster_melee.next_swing_pass_us;
+        let swing_due = periodic_pass && now.get() >= states.monster_melee.next_swing_pass_us;
+        // While the holder serves a foreground owner (a join, a logout) the profile checkout
+        // below is refused, so the swing cannot finish and stays due. Take its census once per
+        // think interval then, for admission and wake-up, not on every retry: the retries share
+        // the serving task with the very join they wait for and used up its admission window.
+        let swing_pass = swing_due
+            && ((super::monster_profile_cycle::memory_turn::reads_memory(&states, room)
+                && !runtime.activity_herald_is_alive())
+                || self.root.background_holder_ready()
+                || now.get() >= states.monster_melee.next_refused_census_us);
+        if swing_pass {
+            states.monster_melee.next_refused_census_us = due;
+        }
         let mut census = if swing_pass {
-            let Ok(census) = runtime.positioned_melee_census() else {
+            // Only the played areas and the creatures already thinking: a World of creatures
+            // nobody sees costs this pass nothing.
+            let Ok(players) = runtime.positioned_melee_player_census() else {
+                return Ok(());
+            };
+            let areas =
+                PlayerAreas::new(players.iter().map(|(_, position, _)| position.position()));
+            let Ok(census) = runtime.positioned_melee_census_near(
+                areas.centres(),
+                PlayerAreas::CENTRE_REACH,
+                states.monster_melee.creature_ai.thinking_actors(),
+            ) else {
                 return Ok(());
             };
             census
@@ -518,20 +605,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Dormant distant creatures need no executable profile. In particular,
             // native admission resolves a spawn origin by searching the spawn sources:
             // doing that for every World creature makes the first pass quadratic.
-            let players = census
-                .iter()
-                .filter(|(_, _, session)| session.is_some())
-                .map(|(_, position, _)| position.position())
-                .collect::<Vec<_>>();
+            let players = PlayerAreas::new(
+                census
+                    .iter()
+                    .filter(|(_, _, session)| session.is_some())
+                    .map(|(_, position, _)| position.position()),
+            );
             let pending = census
                 .iter()
                 .filter(|(actor, position, session)| {
+                    // Sight first: it rules out almost every creature of the World, and each
+                    // table lookup computes the actor's digest.
                     session.is_none()
+                        && players.any_seen_native(position.position())
                         && !states.encounter_phases.has_passive_actor(*actor)
                         && states.monster_melee.creature_ai.state(*actor).is_none()
-                        && players.iter().any(|player| {
-                            crate::ai_think::targeting::sees_native(position.position(), *player)
-                        })
                 })
                 .map(|(actor, ..)| *actor)
                 .collect::<Vec<_>>();
@@ -544,7 +632,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // owner locks before yielding; revalidate each exact actor afterwards.
                 for chunk in pending.chunks(32) {
                     tokio::task::yield_now().await;
-                    let runtime = self.runtime.lock().await;
+                    let wait = wait_runtime(RuntimeUser::Monsters);
+                    let runtime = wait.held(self.runtime.lock().await);
                     if runtime.owner_fence().is_err() {
                         return Ok(());
                     }
@@ -570,7 +659,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         );
                     }
                 }
-                runtime = self.runtime.lock().await;
+                let wait = wait_runtime(RuntimeUser::Monsters);
+                runtime = wait.held(self.runtime.lock().await);
                 states = self.states.spell_states.lock().await;
                 // Another caller may have completed the coalesced pass while this
                 // one yielded. Never repeat its sequence or use a retired owner.
@@ -606,6 +696,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .collect::<Vec<_>>();
         if swing_pass
             && monsters.is_empty()
+            && !runtime.any_positioned_live_creature()
             && !states.primal_callbacks.has_native_work()
             && !states.soul_war_callbacks.has_native_work()
             && !states.native_callbacks.has_native_work()
@@ -640,19 +731,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .filter_map(|(actor, _, session)| session.map(|session| (*actor, session)))
             .collect::<Vec<_>>();
         if swing_pass {
+            let ai = &mut states.monster_melee.creature_ai;
+            // An idle creature that died or despawned has no due think to remove it.
+            ai.sweep_dead(&runtime);
             // A monster already admitted keeps its clocks; a source setType rebinds only its
             // qualified profile. Admission of new visible monsters happens above.
-            for (actor, ..) in &monsters {
-                if states.monster_melee.creature_ai.state(*actor).is_some() {
-                    let _ = states
-                        .monster_melee
-                        .creature_ai
-                        .refresh_current_native_creature(&runtime, content, *actor);
-                }
+            for actor in ai.thinking_actors() {
+                let _ = ai.refresh_current_native_creature(&runtime, content, actor);
             }
-            // An idle creature that died or despawned has no due think to remove it.
-            states.monster_melee.creature_ai.forget_dead(&runtime);
         }
+        let companion_turn = companion::CompanionTurn {
+            map: self.bundle_map(),
+            room,
+            content,
+            chat: &self.states.chat,
+            now: semantic_now,
+        };
+        companion_turn.death_followups(&mut runtime, attack.kills().take_death_followups());
+        companion_turn.orders(&mut runtime, &mut states, &mut attack, &revisions);
         if states.monster_melee.creature_ai.is_empty()
             && !source_due
             && !states.primal_callbacks.has_native_work()
@@ -663,8 +759,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && !states.spite_steps.creatures.is_pending()
             && !runtime.has_pending_source_creature_deaths()
         {
-            // An empty or entirely passive area still parks until the next cadence.
-            states.next_monster_ai_pass_us = due;
+            // An empty or entirely passive area still parks until the next cadence. A swing that
+            // is still due has not read this area yet, so it returns at its next refused census;
+            // with no creature to think or swing, an earlier free holder wakes nothing here.
+            states.next_monster_ai_pass_us = if swing_due && !swing_pass {
+                due.min(states.monster_melee.next_refused_census_us)
+            } else {
+                due
+            };
             if swing_pass {
                 states.monster_melee.next_swing_pass_us = due;
             }
@@ -678,11 +780,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .iter()
                 .map(|(player, ..)| *player)
                 .collect::<Vec<_>>();
-            let _ =
-                states
-                    .monster_melee
-                    .creature_ai
-                    .wake_for_players(&runtime, &players, now.get());
+            let _ = states.monster_melee.creature_ai.wake_standing(
+                &runtime,
+                &players,
+                monsters
+                    .iter()
+                    .map(|(actor, position, _)| (*actor, position.position())),
+                now.get(),
+            );
         }
         // Crystal monster.cpp searchTarget reads current player health. The admitted content
         // describes the strategy; the held player-state owner supplies its live input.
@@ -701,6 +806,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || states.rotten_area.pending()
             || runtime.has_pending_source_creature_deaths()
         {
+            // The first turn of this Channel, or one after creatures were just
+            // admitted: read its facts first, then run this turn.
+            if states.native_profile_pass.turn_facts().is_none()
+                && let Some(request) =
+                    self.monster_turn_facts_due(&runtime, &mut states, room, content)
+            {
+                drop((attack, states, runtime));
+                self.load_monster_turn_facts(room, content, request).await;
+                return Box::pin(self.drain_monster_melee_with_permit(permit, now)).await;
+            }
             #[cfg(test)]
             trace.set("ai_profile_call");
             match self
@@ -724,6 +839,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     states.next_monster_ai_pass_us = now.get();
                     return Ok(());
                 }
+                Err(super::monster_profile_cycle::ProfileTurnStop::MonsterPushPlanned(plan)) => {
+                    // The retained step runs again over the Ground this write leaves.
+                    let facts = states.native_profile_pass.turn_facts();
+                    let binding = runtime.binding();
+                    drop((attack, states, runtime));
+                    let settled = match facts {
+                        Some(facts) => {
+                            self.write_planned_monster_push(
+                                &permit,
+                                room,
+                                content,
+                                (binding.runtime_scope(), binding.scope_generation().get()),
+                                &plan,
+                                &facts,
+                            )
+                            .await
+                        }
+                        None => false,
+                    };
+                    self.states
+                        .spell_states
+                        .lock()
+                        .await
+                        .next_monster_ai_pass_us = if settled {
+                        now.get()
+                    } else {
+                        // The holder serves another owner: ask again next window.
+                        now.get()
+                            .saturating_add(crate::ai_think::CREATUREAI0_THINK_WINDOW_MICROS)
+                    };
+                    return Ok(());
+                }
                 Err(super::monster_profile_cycle::ProfileTurnStop::GhuloshBeam(returning)) => {
                     let lane_fence = permit.read_fence();
                     #[cfg(test)]
@@ -732,15 +879,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .ghulosh_profile_return_pause
                         .take();
                     drop((attack, states, runtime, permit));
-                    if let Some(returning) = returning {
-                        #[cfg(test)]
-                        if let Some((entered, resume)) = pause {
-                            entered.notify_one();
-                            resume.notified().await;
-                        }
-                        if returning.finish().await.is_err() {
-                            return Ok(());
-                        }
+                    // A turn from memory has no pass to return; the owners are free here all the same.
+                    #[cfg(test)]
+                    if let Some((entered, resume)) = pause {
+                        entered.notify_one();
+                        resume.notified().await;
+                    }
+                    if let Some(returning) = returning
+                        && returning.finish().await.is_err()
+                    {
+                        return Ok(());
                     }
                     let _ = self
                         .drain_detached_ghulosh_beam(&lane_fence, room, content, now.get())
@@ -896,6 +1044,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 states.next_monster_ai_pass_us
             };
+        // One pass takes a bounded set of thinks. While it made progress from memory and the
+        // window still has room, the rest follows at once and does not wait for a window each.
+        let backlog = profile_busy.is_none()
+            && !thought_actors.is_empty()
+            && states.native_profile_pass.plans.is_live()
+            && super::monster_profile_cycle::memory_turn::reads_memory(&states, room)
+            && backlog_runs_on(
+                now.get(),
+                states.monster_melee.creature_ai.earliest_due(),
+                states.monster_melee.creature_ai.window_has_room(now.get()),
+            );
+        let next_pass = if backlog { now.get() } else { next_pass };
+        // A master that walks off or picks a target is noticed between two swing passes.
+        let next_pass = if states.monster_melee.creature_ai.has_companions() {
+            next_pass.min(now.get().saturating_add(companion::ORDER_PERIOD_US))
+        } else {
+            next_pass
+        };
         let mut melee_owner = std::mem::take(&mut states.monster_melee);
         let mut trained = super::attack::skill_training::TrainingDue::new();
         // The accepted Drome role clock is independent of melee chance/cooldown.
@@ -923,16 +1089,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // §2.1: only a monster whose think holds a target swings, in census order from the
         // cursor and at most `CREATUREAI0-RL-05` per pass. A creature that stepped swings from,
         // and is perceived at, its new cell.
-        let swinging = monsters
-            .iter()
-            .filter(|(actor, ..)| {
-                swing_pass
-                    && melee_owner
+        let targeting = if swing_pass {
+            melee_owner
+                .creature_ai
+                .thinking_actors()
+                .into_iter()
+                .filter(|actor| {
+                    melee_owner
                         .creature_ai
                         .state(*actor)
                         .and_then(|state| state.target())
                         .is_some()
-            })
+                })
+                .map(slot_key)
+                .collect::<std::collections::HashSet<_>>()
+        } else {
+            Default::default()
+        };
+        let swinging = monsters
+            .iter()
+            .filter(|(actor, ..)| targeting.contains(&slot_key(*actor)))
             .map(|(actor, position, _)| {
                 (
                     *actor,
@@ -965,17 +1141,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .collect::<Vec<_>>();
         let mut ordinary_ids = ordinary
             .iter()
-            .map(|(actor, _)| actor.placement_identity())
-            .collect::<std::collections::BTreeSet<_>>();
+            .map(|(actor, _)| slot_key(*actor))
+            .collect::<std::collections::HashSet<_>>();
         let (cursor, count) = swing_window(swinging.len(), states.monster_ai_cursor);
         let count = count
             .min(crate::ai_think::CREATUREAI0_THINKS_PER_WINDOW.saturating_sub(ordinary.len()));
         for offset in 0..count {
             let pair = swinging[(cursor + offset) % swinging.len()];
-            if ordinary_ids.insert(pair.0.placement_identity()) {
+            if ordinary_ids.insert(slot_key(pair.0)) {
                 ordinary.push(pair);
             }
         }
+        let catalogue = states.native_profile_pass.catalogue(content);
         for movement_retry in [false, true] {
             if movement_retry && runtime.has_pending_source_creature_deaths() {
                 continue;
@@ -1001,13 +1178,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 std::mem::take(&mut ordinary)
             };
+            // A pass without a swing asks for no area.
+            let areas = PlayerAreas::new(
+                targets
+                    .iter()
+                    .filter(|_| !batch.is_empty())
+                    .map(|(_, position, ..)| *position),
+            );
             for (actor, position) in &batch {
                 super::monster_profile_cycle::publish_native_facing(
                     &mut runtime,
                     &melee_owner.creature_ai,
                     *actor,
                 );
-                let Some(entries) = qualified_melee(&runtime, content, *actor) else {
+                let Some(entries) = qualified_melee(&runtime, content, &catalogue, *actor) else {
                     continue;
                 };
                 for monster in entries {
@@ -1046,26 +1230,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     // Perception's limit applies to this monster's eligible local
                     // candidates, not every player elsewhere in the Channel. Protected
-                    // players cannot occupy the nearest-candidate slot.
+                    // players cannot occupy the nearest-candidate slot. The areas leave out
+                    // only players whose view cannot reach this monster.
                     let indices = local_target_indices(
                         p,
                         monster.behavior.targeting.sense_invisible,
-                        targets
-                            .iter()
-                            .map(|(target, p, session, invisible, protected)| {
-                                let neutral = crate::ai_think::targeting::recifar_cult_member(
-                                    &monster.race_key,
-                                ) && states
-                                    .get(&runtime, *target, *session)
-                                    .is_some_and(|state| recifar_disguise(state, *p, now.get()));
+                        areas.near(p).iter().filter_map(|index| {
+                            let (target, p, session, invisible, protected) = targets.get(*index)?;
+                            let neutral =
+                                crate::ai_think::targeting::recifar_cult_member(&monster.race_key)
+                                    && states.get(&runtime, *target, *session).is_some_and(
+                                        |state| recifar_disguise(state, *p, now.get()),
+                                    );
+                            Some((
+                                *index,
                                 (
                                     *p,
                                     *invisible,
                                     *protected
                                         || neutral
                                         || !runtime.tibiadrome_combat_compatible(*actor, *target),
-                                )
-                            }),
+                                ),
+                            ))
+                        }),
                     );
                     attack.kills().boss_targets(
                         &runtime,
@@ -1308,6 +1495,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         states.monster_melee = melee_owner;
+        companion_turn.wild_attacks(&mut runtime, &mut states, &mut attack, &thought_actors);
+        companion_turn.welter_brood(&mut runtime, &mut states.welter_brood, &thought_actors);
         // Source executeConditions follows this actor's complete onAttacking phase,
         // including the native melee selection committed above. Timer-only owner
         // turns cannot expire a marker belonging to an actor that did not think.
@@ -1321,6 +1510,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(());
         }
         states.next_monster_ai_pass_us = next_pass;
+        if backlog {
+            states.owner_wake.notify_one();
+        }
         if !swinging.is_empty() {
             states.monster_ai_cursor = (cursor + count) % swinging.len();
         }
@@ -1347,6 +1539,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(attack);
         drop(states);
         drop(runtime);
+        self.write_source_casts(&permit).await;
         drop(permit);
         #[cfg(test)]
         trace.set("ai_save");
@@ -1355,6 +1548,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         trace.set("ai_complete");
         profile_busy.map_or(Ok(()), |busy| Err(KillDrainError::Busy(busy)))
     }
+}
+
+/// Names an actor inside one runtime scope and generation, for a set over the World census. The
+/// think table's own key is a digest, too dear to compute for every creature of the World.
+const fn slot_key(actor: ExactActorRef) -> (u32, u64) {
+    (actor.actor_local_id(), actor.actor_local_generation())
 }
 
 /// SPAWN-CEILINGS-1 (Codex 4243397472): read one position per supplied player.
@@ -1394,6 +1593,12 @@ fn next_monster_ai_pass_us(now_us: u64, swing_due_us: u64, earliest_think_us: Op
     } else {
         earliest.min(swing_due_us)
     }
+}
+
+/// Whether thinks a bounded pass left due may run in another pass of the same window. Without
+/// room in the window they wait for the next one, as [`next_monster_ai_pass_us`] says.
+fn backlog_runs_on(now_us: u64, earliest_think_us: Option<u64>, window_has_room: bool) -> bool {
+    window_has_room && earliest_think_us.is_some_and(|due| due <= now_us)
 }
 
 /// SPAWN-CEILINGS-1 (Codex 4242381774): the swings of one pass over the `len` monsters whose
@@ -1475,7 +1680,7 @@ fn think_candidates(
 /// SPAWN-1a (CREATURE-AI-0 §6.3): runs the respawn occurrences due at `now` with the MOVE-RL-11
 /// reference view. It needs no melee content. A refusal leaves the occurrences pending.
 pub fn drive_owner_spawns(runtime: &mut ChannelRuntimeV1, now: u64) {
-    let _ = crate::monster_owner_cycle::respawn_job::drive_owner_spawns(runtime, now);
+    let _ = crate::monster_owner_cycle::respawn_job::drive_owner_spawns(runtime, now, None);
 }
 
 /// One monster the first playable melee dispatch serves: a wild hostile Creature whose bound
@@ -1491,9 +1696,9 @@ struct QualifiedMelee<'a> {
 fn qualified_melee<'a>(
     runtime: &ChannelRuntimeV1,
     content: &'a crate::content::native_gameplay::NativeGameplayState,
+    catalogue: &TurnCatalogue,
     actor: ExactActorRef,
 ) -> Option<Vec<QualifiedMelee<'a>>> {
-    let snapshot = runtime.companion_snapshot(actor).ok()?;
     let role = crate::monster_summon::current_source_creature_role(runtime, actor).ok()?;
     if !matches!(
         role,
@@ -1502,16 +1707,29 @@ fn qualified_melee<'a>(
     ) {
         return None;
     }
-    let record = content.creature_profiles().records.iter().find(|record| {
-        record.profile.target.key == snapshot.state.policy.definition_key
-            && record.profile.target.revision == snapshot.state.policy.definition_revision
-    })?;
+    melee_entries(runtime, content, catalogue, actor).filter(|entries| {
+        entries
+            .iter()
+            .all(|entry| entry.behavior.targeting.hostile && entry.behavior.targeting.can_target)
+    })
+}
+
+/// The melee entries of any live creature's profile, whoever commands it.
+fn melee_entries<'a>(
+    runtime: &ChannelRuntimeV1,
+    content: &'a crate::content::native_gameplay::NativeGameplayState,
+    catalogue: &TurnCatalogue,
+    actor: ExactActorRef,
+) -> Option<Vec<QualifiedMelee<'a>>> {
+    let snapshot = runtime.companion_snapshot(actor).ok()?;
+    let record = catalogue.record(
+        content,
+        &snapshot.state.policy.definition_key,
+        &snapshot.state.policy.definition_revision,
+    )?;
     let ProjectV2AuthoringProfileData::Behavior(behavior) = &record.behavior.as_ref()?.data else {
         return None;
     };
-    if !behavior.targeting.hostile || !behavior.targeting.can_target {
-        return None;
-    }
     let source_at = |index| {
         let definitions = record.attack_definitions.as_ref()?;
         crate::creature_auto_attack::MeleeSource::from_native(
@@ -1639,22 +1857,23 @@ pub(in crate::gameplay_transport) fn melee_targets(
             ))
         })
         .collect::<Vec<_>>();
-    targets.sort_by_key(|(actor, ..)| actor.placement_identity());
+    targets.sort_by_cached_key(|(actor, ..)| actor.placement_identity());
     targets
 }
 
-/// Keep the nearest eligible players in the same order as creature Think.
+/// Keep the nearest eligible players in the same order as creature Think. Each target comes with
+/// its index in the pass's target list.
 fn local_target_indices(
     origin: MovementLocalPosition,
     sense_invisible: bool,
-    targets: impl IntoIterator<Item = (MovementLocalPosition, bool, bool)>,
+    targets: impl IntoIterator<Item = (usize, (MovementLocalPosition, bool, bool))>,
 ) -> Vec<usize> {
     use crate::ai_think::targeting::plane_distance;
     use std::collections::BinaryHeap;
 
     let limit = ResourceLimit::PerceptionCandidates.maximum();
     let mut nearest = BinaryHeap::with_capacity(limit);
-    for (index, (position, invisible, protected)) in targets.into_iter().enumerate() {
+    for (index, (position, invisible, protected)) in targets {
         // CREATURE-AI-1 §2.1 item 2: perception is VIS-1's `can_see` from the player.
         if protected
             || (invisible && !sense_invisible)
@@ -1770,6 +1989,11 @@ mod tests {
             next_monster_ai_pass_us(1_250_000, 2_234_567, Some(1_250_000)),
             1_300_000
         );
+        // A bounded pass that left thinks due goes on in the same window while it has room.
+        assert!(backlog_runs_on(1_234_567, Some(1_234_567), true));
+        assert!(!backlog_runs_on(1_234_567, Some(1_234_567), false));
+        assert!(!backlog_runs_on(1_234_567, Some(1_234_568), true));
+        assert!(!backlog_runs_on(1_234_567, None, true));
         // A think due before the next swing pass: its own time.
         assert_eq!(
             next_monster_ai_pass_us(1_234_567, 2_234_567, Some(1_600_000)),
@@ -2086,13 +2310,13 @@ mod tests {
         let mut targets = vec![(position(100, 7), false, false); 65];
         targets.push((position(1, 7), false, false));
         assert_eq!(
-            local_target_indices(position(0, 7), false, targets),
+            local_target_indices(position(0, 7), false, targets.into_iter().enumerate()),
             vec![65]
         );
         let mut crowded = vec![(position(2, 7), false, false); 64];
         crowded.push((position(1, 7), false, false));
         assert_eq!(
-            local_target_indices(position(0, 7), false, crowded),
+            local_target_indices(position(0, 7), false, crowded.into_iter().enumerate()),
             std::iter::once(64).chain(0..63).collect::<Vec<_>>()
         );
     }
@@ -2105,11 +2329,11 @@ mod tests {
             (position(2, 7), false, false),
         ];
         assert_eq!(
-            local_target_indices(position(0, 7), false, targets.clone()),
+            local_target_indices(position(0, 7), false, targets.iter().copied().enumerate()),
             vec![3]
         );
         assert_eq!(
-            local_target_indices(position(0, 7), true, targets),
+            local_target_indices(position(0, 7), true, targets.into_iter().enumerate()),
             vec![1, 3]
         );
     }
@@ -2243,7 +2467,7 @@ mod tests {
                 )
             });
         assert_eq!(
-            local_target_indices(position(0, 7), false, eligible),
+            local_target_indices(position(0, 7), false, eligible.enumerate()),
             vec![0]
         );
     }

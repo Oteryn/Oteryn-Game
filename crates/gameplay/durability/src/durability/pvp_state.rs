@@ -16,10 +16,13 @@
 //! The kill block, skull, unjustified points and revenge marks are written by the death
 //! transaction (PVP-DEATH-1), not here.
 
-use crate::durability::db::commit_semantic_read;
-use super::character_authority::{CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence, current_gameplay_fence_in_transaction};
+use super::character_authority::{
+    CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
+    current_gameplay_fence_in_transaction,
+};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_session_fence,
+    observe_session_fence,
 };
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
@@ -226,7 +229,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -277,7 +281,7 @@ impl DurabilityRoot {
             .await
     }
 
-    /// Read current session authority and its PvP state in the same holder turn.
+    /// Read current session authority and its PvP state from the same snapshot.
     pub async fn read_session_pvp_state(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -290,24 +294,19 @@ impl DurabilityRoot {
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
         let node = node.clone();
         let origin_channel = house_origin.map(|channel| *channel.as_bytes());
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            let fence = match current_gameplay_fence_in_transaction(&store, &mut tx, session, true).await {
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            let fence = match current_gameplay_fence_in_transaction(&store, tx, session, true).await {
                 Ok(Some(fence)) => fence,
                 Ok(None) => {
-                    commit_semantic_read(tx, deadline).await?;
                     return Ok(Ok(None));
                 }
                 Err(CharacterAuthorityError::Unavailable(error)) => return Err(error),
                 Err(_) => return Ok(Err(CharacterProgressionError::AuthorityRejected)),
             };
-            if let Err(error) = assert_pvp_read_fence(&mut tx, &node, fence, origin_channel).await? {
+            if let Err(error) = observe_pvp_read_fence(tx, &node, fence, origin_channel).await? {
                 return Ok(Err(error));
             }
-            let stored = load_pvp_state(&mut tx, fence.character_id).await?;
-            commit_semantic_read(tx, deadline).await?;
+            let stored = load_pvp_state(tx, fence.character_id).await?;
             Ok(Ok(Some((fence, stored))))
         })).await?
     }
@@ -330,17 +329,12 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if let Err(error) = assert_pvp_read_fence(&mut tx, &node, fence, origin_channel).await? {
+                    if let Err(error) = observe_pvp_read_fence(tx, &node, fence, origin_channel).await? {
                         return Ok(Err(error));
                     }
-                    let stored = load_pvp_state(&mut tx, fence.character_id).await?;
-                    commit_semantic_read(tx, deadline).await?;
+                    let stored = load_pvp_state(tx, fence.character_id).await?;
                     Ok(Ok(stored))
                 })
             })
@@ -348,14 +342,14 @@ impl DurabilityRoot {
     }
 }
 
-async fn assert_pvp_read_fence(
+async fn observe_pvp_read_fence(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     node: &NodeIncarnationProof,
     fence: CurrentCharacterGameplayFence,
     origin_channel: Option<[u8; 16]>,
 ) -> std::result::Result<Result<()>, DurabilityError> {
     if let Some(origin_channel) = origin_channel {
-        if super::house_hireling::fence::assert_house_custody_fence(
+        if super::house_hireling::fence::observe_house_custody_fence(
             tx,
             node,
             &fence.item_fence(),
@@ -368,7 +362,7 @@ async fn assert_pvp_read_fence(
         }
         Ok(Ok(()))
     } else {
-        Ok(assert_session_fence(tx, &fence.item_fence(), node)
+        Ok(observe_session_fence(tx, &fence.item_fence(), node)
             .await?
             .map(|_| ()))
     }
@@ -477,9 +471,23 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| super::DurabilityError::Unavailable)?;
+        permit.check_scope(scope)?;
+        if !self
+            .finds_scope_work(
+                record.clone(),
+                node,
+                scope,
+                generation,
+                super::pvp_expiry::EXPIRED_PVP_ROWS,
+            )
+            .await?
+        {
+            return Ok(PvpCleanup::default());
+        }
         let node = node.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let mut tx = super::spell_item_transaction::begin_spell_owner_transaction(

@@ -434,7 +434,7 @@ pub(super) async fn exercise(
             assert!(map.facts.movement_items(tile(portal.position)).is_empty());
         }
     } else if callback.effects.encounter.is_some() {
-        encounter(owner, admitted, actor, callback, trigger).await?;
+        encounter(h, owner, admitted, actor, callback, trigger).await?;
     }
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_quest_receipts")
@@ -447,6 +447,7 @@ pub(super) async fn exercise(
 }
 
 async fn encounter(
+    h: &Harness,
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     actor: ExactActorRef,
@@ -471,9 +472,35 @@ async fn encounter(
         UseDisposition::Rejected,
         "missing party"
     );
+    // The lever proves each station's durable session, so the peers are committed players.
+    // Their account decisions need the native source this harness has not registered yet.
+    let _source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&h.pool)
+            .await?;
+    let mut leases = Vec::new();
+    for n in 1..encounter.players.len() {
+        let n = u8::try_from(n)?;
+        let (current, _) =
+            crate::world_party_runtime_postgres_cases::committed_fresh_player_from_source_owned(
+                &crate::world_party_runtime_postgres_cases::FreshPlayerOwners {
+                    root: h.root.clone(),
+                    node: h.node.clone(),
+                    recovery: &h.recovery,
+                },
+                80 + n,
+                90 + n,
+                70 + n,
+                now,
+                Some("platform-test"),
+            )
+            .await?;
+        leases.push(current.current_character_lease());
+    }
     {
         let mut runtime = owner.runtime.lock().await;
-        for (n, player) in encounter.players.iter().enumerate().skip(1) {
+        for ((n, player), lease) in encounter.players.iter().enumerate().skip(1).zip(leases) {
             let session = GameSessionId::decode(&id(70 + u8::try_from(n)?)).map_err(debug)?;
             let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
             let who = runtime.commit_fresh_session(reservation).map_err(debug)?;
@@ -481,15 +508,7 @@ async fn encounter(
                 .initialize_pinned_test_position(who, local(player.from))
                 .map_err(debug)?;
             runtime
-                .bind_attacker_lease(
-                    who,
-                    session,
-                    CharacterLease::new(
-                        CharacterId::decode(&id(80 + u8::try_from(n)?)).map_err(debug)?,
-                        1,
-                    )
-                    .map_err(debug)?,
-                )
+                .bind_attacker_lease(who, session, lease)
                 .map_err(debug)?;
             members.push((who, session));
         }
@@ -757,6 +776,7 @@ async fn wardrobe(
         inventory: vec![],
         give: None,
         weighted_rewards: Vec::new(),
+        uniform_rewards: false,
         weighted_exchange: None,
         outfit: Some(reward.clone()),
         mount: None,

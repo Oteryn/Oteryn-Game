@@ -55,6 +55,16 @@ impl PlayLink {
         true
     }
 
+    /// Marks the displayed item for a depot lookup; the next stock refresh sends it.
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_request_sale_stock(
+        &self,
+        expected: &oteryn_client_ui::market::MarketPanel,
+    ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.market == *expected && details::request_sale_stock(&mut mailbox.market)
+    }
+
     #[cfg(bevy_shell)]
     pub(crate) fn market_open_catalogue_book(&self, definition: u32) -> bool {
         let mut mailbox = lock(&self.mailbox);

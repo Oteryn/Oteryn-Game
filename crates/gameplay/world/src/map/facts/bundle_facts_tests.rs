@@ -212,12 +212,27 @@ mod tests {
             }),
             None
         );
+        let tiles_by_house = |facts: &BundleFacts| {
+            let tiles = facts.tiles_by_house();
+            for (house, tiles) in &tiles {
+                assert_eq!(*tiles, facts.house_tiles(*house).collect::<Vec<_>>());
+            }
+            tiles
+        };
+        assert_eq!(
+            tiles_by_house(&facts),
+            BTreeMap::from([(3437, vec![at(100)]), (3438, vec![at(101)])])
+        );
         sector.tiles = vec![tile(100, 9999)];
         facts.push(&bundle.manifest, &sector, &mut BTreeSet::new());
         facts.finish();
         assert_eq!(facts.house_id(at(100)), None);
         assert!(facts.house_tile(at(100)));
         assert_eq!(facts.house_id(at(101)), Some(3438));
+        assert_eq!(
+            tiles_by_house(&facts),
+            BTreeMap::from([(3438, vec![at(101)])])
+        );
     }
 
     #[test]
@@ -416,6 +431,42 @@ mod tests {
         assert_eq!(MapFacts::movement_items(&facts, pos).len(), 1);
         assert_eq!(MapFacts::movement_items(&pinned, pos).len(), 3);
         assert!(facts.movement_effects_since(0).is_empty());
+    }
+
+    #[test]
+    fn a_pushed_movement_item_keeps_its_key_and_lies_on_top() {
+        let (bytes, _) = fixture::bundle();
+        let bundle = oteryn_world_bundle::bundle::read(&bytes).expect("source bundle");
+        let items = |key: &str| {
+            if key == "oteryn:item.tibia.i435" || key == "oteryn:item.tibia.i13842" {
+                fixture::items("item:coin")
+            } else {
+                fixture::items(key)
+            }
+        };
+        let facts = BundleFacts::palette(&bundle.manifest, items).expect("palette");
+        let from = TilePos {
+            x: 32482,
+            y: 32170,
+            floor: -14,
+        };
+        let to = TilePos { x: 32483, ..from };
+        assert!(facts.create_movement_item(to, 13842, 0, || true));
+        let key = facts.place_movement_item(from, 435).expect("item");
+        assert!(!facts.move_movement_item(key, to, from), "wrong source");
+        assert!(!facts.move_movement_item(key + 1, from, to), "unknown key");
+        assert!(facts.move_movement_item(key, from, to));
+        assert!(MapFacts::movement_items(&facts, from).is_empty());
+        let there: Vec<_> = MapFacts::movement_items(&facts, to)
+            .iter()
+            .map(|entry| entry.facts.appearance_id)
+            .collect();
+        assert_eq!(there, [13842, 435]);
+        assert_eq!(
+            MapFacts::movement_item(&facts, key).map(|(pos, _)| pos),
+            Some(to)
+        );
+        assert!(!facts.move_movement_item(key, from, to), "a repeat");
     }
 
     #[test]

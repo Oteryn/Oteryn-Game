@@ -17,6 +17,29 @@ pub struct Contribution {
     pub withdraw: bool,
 }
 
+/// Every creature whose death [`capture_kill`] may record for a guild season of `world` that has
+/// not ended. A season that is not open yet counts too.
+pub(crate) async fn counted_creatures(
+    tx: &mut Transaction<'_, Postgres>,
+    world: &str,
+) -> Result<Vec<String>> {
+    if !native::enabled(tx).await? {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT jsonb_object_keys(CASE WHEN jsonb_typeof(b.body->'rules') = 'object' \
+                THEN b.body->'rules' ELSE '{}'::jsonb END) \
+           FROM (SELECT convert_from(binding,'UTF8')::jsonb AS body FROM game_t94_bindings \
+                  WHERE family = 'guild_season' AND world_id = $1::text::uuid AND approved \
+                 OFFSET 0) b \
+          WHERE (b.body->'season'->>'ends_at')::numeric \
+                > floor(extract(epoch FROM clock_timestamp()))",
+    )
+    .bind(world)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
 /// Called in the sealed lethal occurrence's transaction, after all participating
 /// Character/session fences passed. No later membership lookup can reattribute it.
 pub(crate) async fn capture_kill<const N: usize>(
@@ -31,7 +54,7 @@ pub(crate) async fn capture_kill<const N: usize>(
         return Ok(Disposition::Pending);
     };
     let world = native::uuid_text(member.fence.runtime_scope.world_id().as_bytes())?;
-    let bindings=sqlx::query("SELECT subject_id::text,binding FROM game_t94_bindings WHERE family='guild_season' AND world_id=$1::uuid AND approved AND (convert_from(binding,'UTF8')::jsonb->'season'->>'starts_at')::numeric>(SELECT source_started_at FROM game_t94_control WHERE singleton) AND floor(extract(epoch FROM approved_at))<(convert_from(binding,'UTF8')::jsonb->'season'->>'starts_at')::numeric AND convert_from(binding,'UTF8')::jsonb->'rules' ? $2 AND (convert_from(binding,'UTF8')::jsonb->'season'->>'starts_at')::numeric<=floor(extract(epoch FROM clock_timestamp())) AND (convert_from(binding,'UTF8')::jsonb->'season'->>'ends_at')::numeric>floor(extract(epoch FROM clock_timestamp())) ORDER BY subject_id LIMIT 33 FOR SHARE")
+    let bindings=sqlx::query("SELECT subject_id::text,binding FROM game_t94_bindings WHERE family='guild_season' AND world_id=$1::uuid AND approved AND (convert_from(binding,'UTF8')::jsonb->'season'->>'starts_at')::numeric>(SELECT source_started_at FROM game_t94_control WHERE singleton) AND floor(extract(epoch FROM approved_at))<(convert_from(binding,'UTF8')::jsonb->'season'->>'starts_at')::numeric AND convert_from(binding,'UTF8')::jsonb->'rules' ? $2 AND (convert_from(binding,'UTF8')::jsonb->'season'->>'starts_at')::numeric<=floor(extract(epoch FROM clock_timestamp())) AND (convert_from(binding,'UTF8')::jsonb->'season'->>'ends_at')::numeric>floor(extract(epoch FROM clock_timestamp())) ORDER BY game_t94_bindings.subject_id LIMIT 33 FOR SHARE")
   .bind(&world).bind(&input.creature).fetch_all(&mut **tx).await?;
     if bindings.len() > 32 {
         sqlx::query("UPDATE game_t94_control SET quarantined=true WHERE singleton")
@@ -172,7 +195,7 @@ pub(super) async fn produce(
     let mut s = b.season.clone();
     // A single transaction's consistent cut, bounded at one beyond every full
     // guild/challenge Cartesian product. Refuse instead of dropping rows.
-    let rows=sqlx::query("SELECT guild_id::text,min(guild_name) AS name,challenge_id::text,sum(score)::text AS score FROM game_t94_contributions WHERE world_id=$1::uuid AND season_id=$2::uuid GROUP BY guild_id,challenge_id ORDER BY guild_id,challenge_id LIMIT 32001")
+    let rows=sqlx::query("SELECT guild_id::text,min(guild_name) AS name,challenge_id::text,sum(score)::text AS score FROM game_t94_contributions WHERE world_id=$1::uuid AND season_id=$2::uuid GROUP BY guild_id,challenge_id ORDER BY game_t94_contributions.guild_id,game_t94_contributions.challenge_id LIMIT 32001")
   .bind(world).bind(season).fetch_all(&mut **tx).await?;
     if rows.len() > 32000 {
         return Err(DurabilityError::InvalidStoredState);
@@ -320,7 +343,7 @@ pub(super) async fn produce(
 /// Game-owned, approved interpretation corrections. They cannot author an
 /// arbitrary score: only withdraw or restore the already-approved native rule.
 pub(super) async fn correct_one(tx: &mut Transaction<'_, Postgres>, c: &Control) -> Result<bool> {
-    let row=sqlx::query("SELECT request_id::text,request,floor(extract(epoch FROM approved_at))::bigint AS approved_cut FROM game_t94_corrections WHERE approved AND receipt IS NULL ORDER BY created_at,request_id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut **tx).await?;
+    let row=sqlx::query("SELECT request_id::text,request,floor(extract(epoch FROM approved_at))::bigint AS approved_cut FROM game_t94_corrections WHERE approved AND receipt IS NULL ORDER BY created_at,game_t94_corrections.request_id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut **tx).await?;
     let Some(row) = row else { return Ok(false) };
     let request_id: String = row.try_get("request_id")?;
     let raw: Vec<u8> = row.try_get("request")?;

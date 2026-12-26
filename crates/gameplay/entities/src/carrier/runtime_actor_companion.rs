@@ -40,6 +40,16 @@ impl CompanionState {
             .ok_or(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict)
     }
 }
+/// The facts of one [`CompanionSnapshot`], borrowed from the actor slot: a pass over every
+/// live creature reads them without copying each creature's policy.
+pub(super) struct CompanionView<'a> {
+    pub(super) state: &'a CompanionState,
+    pub(super) health: i64,
+    pub(super) maximum_health: i64,
+    pub(super) forge: Option<oteryn_gameplay_domain::domain::forge_creature::ForgeCreature>,
+    pub(super) position: &'a VersionedPosition,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanionSnapshot {
     pub actor: ExactActorRef,
@@ -858,11 +868,7 @@ impl ChannelRuntimeV1 {
     ) -> Result<Arc<CompiledCreaturePolicy>, CarrierError> {
         let table = self.current_companion_policies()?;
         // Qualified exact identity always wins over the donor registration name.
-        if let Some(exact) = table
-            .policies()
-            .iter()
-            .find(|p| p.definition_key == name_or_key)
-        {
+        if let Some(exact) = table.by_definition_key(name_or_key) {
             return Ok(Arc::clone(exact));
         }
         table.by_registration_name(name_or_key).cloned().ok_or(
@@ -1044,6 +1050,38 @@ impl ChannelRuntimeV1 {
         &self,
         actor: ExactActorRef,
     ) -> Result<CompanionSnapshot, CarrierError> {
+        let view = self.companion_view_including_dead(actor)?;
+        Ok(CompanionSnapshot {
+            actor,
+            state: view.state.clone(),
+            health: view.health,
+            maximum_health: view.maximum_health,
+            forge: view.forge,
+            position: MovementLocalPosition {
+                x: view.position.position.x,
+                y: view.position.position.y,
+                floor: view.position.position.floor,
+            },
+            position_revision: view.position.revision,
+        })
+    }
+    /// [`Self::companion_snapshot`] without the copy.
+    pub(super) fn companion_view(
+        &self,
+        actor: ExactActorRef,
+    ) -> Result<CompanionView<'_>, CarrierError> {
+        let view = self.companion_view_including_dead(actor)?;
+        if view.health <= 0 {
+            return Err(
+                oteryn_gameplay_domain::domain::carrier_values::CarrierError::CreatureNotActionable,
+            );
+        }
+        Ok(view)
+    }
+    pub(super) fn companion_view_including_dead(
+        &self,
+        actor: ExactActorRef,
+    ) -> Result<CompanionView<'_>, CarrierError> {
         self.carrier.validate_current_continuity(&self.continuity)?;
         let index = usize::try_from(actor.0.actor_local_id.0.checked_sub(1).ok_or(
             oteryn_gameplay_domain::domain::carrier_values::CarrierError::InvalidActorIdentity,
@@ -1079,18 +1117,12 @@ impl ChannelRuntimeV1 {
                 oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch,
             );
         }
-        Ok(CompanionSnapshot {
-            actor,
-            state: state.as_ref().clone(),
+        Ok(CompanionView {
+            state: state.as_ref(),
             health: *health,
             maximum_health: spell_combat.maximum_health,
             forge: spell_combat.forge,
-            position: MovementLocalPosition {
-                x: position.position.x,
-                y: position.position.y,
-                floor: position.position.floor,
-            },
-            position_revision: position.revision,
+            position,
         })
     }
     pub fn owned_companions(
@@ -1113,7 +1145,7 @@ impl ChannelRuntimeV1 {
             session,
         };
         let mut out = Vec::new();
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.mastered_slots() {
             if let Slot::CreatureOccupied {
                 generation,
                 companion: Some(state),
@@ -1139,6 +1171,35 @@ impl ChannelRuntimeV1 {
         }
         Ok(out)
     }
+    /// Every living creature a player owns, with its master and whether it is a familiar. Reads
+    /// the creatures that have a master and no others.
+    pub fn player_companions(&self) -> Vec<(ExactActorRef, CompanionMaster, bool)> {
+        self.carrier
+            .slots
+            .mastered_slots()
+            .filter_map(|(index, slot)| {
+                let Slot::CreatureOccupied {
+                    generation,
+                    companion: Some(state),
+                    health,
+                    ..
+                } = slot
+                else {
+                    return None;
+                };
+                let master = state.master.filter(|_| *health > 0)?;
+                let actor = ExactActorRef(
+                    oteryn_gameplay_foundation::foundation::ActorRef::from_scoped_owner_parts(
+                        self.binding.runtime_scope,
+                        self.binding.scope_generation,
+                        ActorLocalId(u32::try_from(index + 1).ok()?),
+                        ActorLocalGeneration(*generation),
+                    ),
+                );
+                Some((actor, master, state.policy.is_familiar))
+            })
+            .collect()
+    }
     /// Exact current familiar deaths, read from the same physical slots. No client
     /// death notification or prototype/name match can manufacture this source census.
     pub fn dead_owned_familiars(
@@ -1153,7 +1214,7 @@ impl ChannelRuntimeV1 {
             session,
         };
         let mut out = Vec::new();
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.mastered_slots() {
             if let Slot::CreatureOccupied {
                 generation,
                 companion: Some(state),
@@ -1190,7 +1251,7 @@ impl ChannelRuntimeV1 {
         self.carrier
             .player_slot_index(&self.continuity, owner.0, session)?;
         let mut cursor = 0;
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.mastered_slots() {
             let Slot::CreatureOccupied {
                 generation,
                 health: 1..,
@@ -1814,9 +1875,95 @@ mod tests {
             )
             .unwrap();
         runtime.compare_companion_state(&before, after).unwrap();
-        assert!(
+        // Two different speed conditions of one instant: the creature keeps a speed, the one of
+        // its own slot, instead of none at all.
+        assert_eq!(
             runtime
                 .actor_active_speed_delta(creature, None, now)
+                .unwrap(),
+            50 + delta
+        );
+    }
+
+    #[test]
+    fn a_creature_hasting_itself_ends_its_paralysis_once() {
+        use super::super::runtime_actor_conditions::*;
+        use oteryn_simulation_determinism::{
+            DecisionOccurrenceId, GameplayDecisionRoot, SemanticTimeMicros,
+        };
+        let (mut runtime, _, _, creature) = paralyzed_creature();
+        let slow = ConditionDefinition::new(
+            "test.long.paralysis",
+            1,
+            ConditionValues::Speed {
+                paralysis: true,
+                range: SpeedRange {
+                    a_min: 0,
+                    a_max: 0,
+                    b_min: 40,
+                    b_max: 40,
+                },
+                duration_ms: 60_000,
+            },
+        )
+        .unwrap();
+        let haste = ConditionDefinition::new(
+            "test.self.haste",
+            1,
+            ConditionValues::Speed {
+                paralysis: false,
+                range: SpeedRange {
+                    a_min: 1300,
+                    a_max: 1300,
+                    b_min: 40,
+                    b_max: 40,
+                },
+                duration_ms: 5000,
+            },
+        )
+        .unwrap();
+        let root = GameplayDecisionRoot::from_bytes([9; 32]);
+        let at = 100;
+        let facts = ApplicationFacts {
+            now: at,
+            base_speed: 220,
+            mana_shield_capacity: 0,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: false,
+            decision_root: &root,
+            occurrence: DecisionOccurrenceId::from_bytes([7; 16]),
+        };
+        // A rune paralyses it in the companion store.
+        let before = runtime.companion_snapshot(creature).unwrap();
+        let mut after = before.state.clone();
+        after
+            .conditions
+            .apply(
+                &slow,
+                Some(creature),
+                ConditionSourceKind::SelfUse,
+                &[],
+                &facts,
+            )
+            .unwrap();
+        runtime.compare_companion_state(&before, after).unwrap();
+        let delta = |runtime: &ChannelRuntimeV1, now| {
+            runtime
+                .actor_active_speed_delta(creature, None, SemanticTimeMicros::from_micros(now))
+                .unwrap()
+        };
+        assert!(delta(&runtime, at) < 0);
+        runtime
+            .commit_creature_self_speed(creature, &haste, facts)
+            .unwrap();
+        assert!(delta(&runtime, at) > 0);
+        // No paralysis is left behind the haste.
+        assert_eq!(delta(&runtime, at + 5_000_000), 0);
+        // The same think again changes nothing.
+        assert!(
+            runtime
+                .commit_creature_self_speed(creature, &haste, facts)
                 .is_err()
         );
     }

@@ -245,8 +245,22 @@ pub(super) async fn apply(
             return rejected();
         }
     }
-    let Ok(cursor) = slot.cursor(admission.root, admission.character).await else {
-        return unknown();
+    let cursor = match slot.cursor(admission.root, admission.character).await {
+        Ok(cursor) => cursor,
+        // The revision is a read; the reward has not been attempted.
+        Err(crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+            error,
+        )) => {
+            return super::busy(
+                admission,
+                command,
+                &intent,
+                error,
+                "viola_revision",
+                |state| state.viola = state.viola.take().or(step.offer),
+            );
+        }
+        Err(_) => return rejected(),
     };
     fence.expected_character_revision = cursor;
     let reference = CommandRef::new(command.game_session_id, id);
@@ -277,6 +291,16 @@ pub(super) async fn apply(
     slot.observe_endgame_progression();
     match result {
         Ok(reply) => complete(admission, command, &intent, Some(step.context), reply),
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            error,
+        )) if error.is_holder_unavailable() => super::busy(
+            admission,
+            command,
+            &intent,
+            error,
+            "viola_commit",
+            |state| state.viola = step.offer,
+        ),
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),

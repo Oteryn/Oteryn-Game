@@ -104,6 +104,10 @@ impl DurabilityRoot {
             if !current_account_security_allows(&mut tx, &account, now).await? {
                 return Ok(Err(CharacterAuthorityError::Rejected));
             }
+            // A new name only: a committed bootstrap was answered above.
+            if crate::domain::character_name_policy::check_new_name(requested.requested_name()).is_err() {
+                return Ok(Err(CharacterAuthorityError::Rejected));
+            }
             // Global name namespace: serialize on the comparison key, then a
             // concurrent same-name bootstrap sees the committed reservation.
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-name:' || $1, 0))")

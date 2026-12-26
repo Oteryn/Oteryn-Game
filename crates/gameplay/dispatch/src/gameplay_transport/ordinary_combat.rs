@@ -7,7 +7,7 @@ use crate::gameplay_transport::spell_presentations::{
 };
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
-    pvp_live::{SpellProtection, SpellTargetEquipment},
+    pvp_live::{PvpPairReads, SpellProtection, SpellPvp, SpellTargetEquipment},
 };
 use crate::spell::ResolvedEffect;
 use crate::spell::cast::PaidOrdinaryCast;
@@ -110,7 +110,7 @@ pub(in crate::gameplay_transport) fn resolve_attack_target(
             spell.carrier,
             crate::spell::Carrier::Rune { item: 3165, .. }
         );
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_entities_naming(actor, held.identity);
     let target = visible
         .creatures
         .iter()
@@ -343,7 +343,7 @@ fn modify_conditions<S: Clone>(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn prepare(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut CastReads<'_, '_>,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     authority: &SpellItemAuthority,
     runtime: &mut ChannelRuntimeV1,
@@ -363,13 +363,13 @@ pub(super) async fn prepare(
     rune: Option<&oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent>,
     legacy: Option<&super::super::super::rune_use_bridge::LegacyRuneUse>,
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
-    pvp_modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    pvp: SpellPvp<'_>,
     protection: &mut SpellProtection,
     refusal_detail: &mut Option<oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail>,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     prepare_inner(
-        tx,
+        reads,
         owner,
         authority,
         runtime,
@@ -390,7 +390,7 @@ pub(super) async fn prepare(
         legacy,
         None,
         attack_target,
-        pvp_modes,
+        pvp,
         protection,
         refusal_detail,
         draw,
@@ -423,8 +423,7 @@ pub(super) async fn prepare_named(
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     proposal
-        .validate_in_transaction(tx, runtime, authority)
-        .await
+        .validate(runtime, authority)
         .map_err(|_| SpellCastDisposition::TargetIllegal)?;
     let named_target = proposal.actor();
     if parameter.intent != *intent
@@ -435,10 +434,10 @@ pub(super) async fn prepare_named(
             .authored
             .as_ref()
             .is_none_or(|p| p.header.targeting.parameter != "player_name")
-        || !states
-            .actors
-            .iter()
-            .any(|(a, s, _)| *a == named_target && states.get(runtime, *a, *s).is_some())
+        || states
+            .entry_of(named_target)
+            .and_then(|(actor, session, _)| states.get(runtime, *actor, *session))
+            .is_none()
     {
         return Err(SpellCastDisposition::TargetIllegal);
     }
@@ -455,7 +454,7 @@ pub(super) async fn prepare_named(
         ..*intent
     };
     prepare_inner(
-        tx,
+        &mut CastReads::Stored(tx),
         owner,
         authority,
         runtime,
@@ -476,7 +475,10 @@ pub(super) async fn prepare_named(
         None,
         Some((named_target, parameter)),
         None,
-        oteryn_protocol_oteryn::pvp_expert::ExpertFightModes::default(),
+        SpellPvp {
+            modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes::default(),
+            reads: &PvpPairReads::default(),
+        },
         protection,
         &mut None,
         draw,
@@ -487,7 +489,9 @@ pub(super) async fn prepare_named(
 #[path = "ordinary_combat/prepare.rs"]
 mod preparation;
 use preparation::prepare_inner;
-pub(in crate::gameplay_transport) use preparation::{Aim, aim, aim_point, aimed_origin};
+pub(in crate::gameplay_transport) use preparation::{
+    Aim, aim, aim_point, aimed_origin, planned_reads,
+};
 
 struct Output {
     batch: OwnerCombatBatch,
@@ -997,10 +1001,8 @@ fn lower(
                 )));
             }
         } else {
-            let (_, session, state) = states
-                .actors
-                .iter()
-                .find(|(a, _, _)| *a == target.actor)
+            let (_, session, _) = states
+                .entry_of(target.actor)
                 .ok_or(SpellCastDisposition::Rejected)?;
             let actual = states
                 .get(runtime, target.actor, *session)
@@ -1009,7 +1011,7 @@ fn lower(
             let mut next = expected.clone();
             let facts = oteryn_gameplay_foundation::foundation::condition::ApplicationFacts {
                 now: now.get(),
-                base_speed: u16::try_from(state.owned_base_speed())
+                base_speed: u16::try_from(actual.owned_base_speed())
                     .map_err(|_| SpellCastDisposition::Rejected)?,
                 mana_shield_capacity: 0,
                 target_reentry_protected: runtime

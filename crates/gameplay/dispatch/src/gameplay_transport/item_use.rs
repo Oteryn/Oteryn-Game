@@ -6,6 +6,7 @@
 mod arbaziloth_rod;
 #[path = "drome_cube_use.rs"]
 pub(super) mod drome_cube;
+pub(super) mod from_memory;
 #[path = "item_use_gourmet.rs"]
 pub(super) mod gourmet;
 mod rotten_essence;
@@ -119,6 +120,12 @@ struct ItemUseGate {
     /// The last decided CommandId and its result: a replay of it returns that result.
     last: Option<(u64, UseDisposition)>,
     last_utterance: Option<oteryn_protocol_oteryn::world_object::PotionUtterance>,
+    /// The CommandId of the last item move that memory answered.
+    last_move: Option<u64>,
+    /// The CommandId of the last Quick Loot, and its result when memory answered it.
+    last_quick_loot: Option<(u64, Option<Vec<u8>>)>,
+    /// The owner-clock times of the moves that memory answered in the last second.
+    moves_ms: Vec<u64>,
     /// W09: retain a Cube PREPARE across cancellation/unknown COMMIT, never re-plan it.
     cube_pending: Option<Box<drome_cube::PendingCubeUse>>,
     /// Keep the exact stamina and custody plan until the transaction has a known outcome.
@@ -180,7 +187,9 @@ impl ItemUseGate {
             | ItemUseKind::ProficiencyCatalyst
             | ItemUseKind::ProficiencyOrb
             | ItemUseKind::RottenEssence
-            | ItemUseKind::SoulWarSourceUse { .. } => {
+            | ItemUseKind::SoulWarSourceUse { .. }
+            // The cooldowns of a rune are the ones of its spell.
+            | ItemUseKind::RuneCharge => {
                 return Err(UseDisposition::Rejected);
             }
         };
@@ -317,6 +326,20 @@ impl ItemUseGates {
             .any(|(a, s, gate)| *a == actor && *s == session && gate.stamina_pending.is_some())
     }
 
+    /// A use that memory answered and that spends nothing: a repeat of it is answered the same.
+    pub(super) fn used(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command: u64,
+    ) {
+        if let Some(gate) = self.gate(runtime, actor, session) {
+            gate.last = Some((command, UseDisposition::Committed));
+            gate.last_utterance = None;
+        }
+    }
+
     pub(super) fn settle_recovered_promotion_scroll(
         &mut self,
         actor: ExactActorRef,
@@ -360,6 +383,8 @@ impl ItemUseGates {
                 *session = destination;
                 gate.last = None;
                 gate.last_utterance = None;
+                gate.last_move = None;
+                gate.last_quick_loot = None;
                 gate.essence_last = None;
                 gate.source_last = None;
                 gate.arbaziloth_rod_last = None;
@@ -672,7 +697,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok()?,
             ConsumableReceipt::ConditionPotion => self
                 .root
-                .replay_or_fence(
+                .replay_settled_use(
                     crate::durability::command_replay::ReceiptKey {
                         command: reference,
                         command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
@@ -782,6 +807,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !runtime
             .player_control_facts(actor, session)
             .is_ok_and(|facts| facts.control_loss.is_none())
+            || runtime.spell_batch_pending(actor)
         {
             return;
         }
@@ -1225,6 +1251,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if let Some(pending) = pending {
             let same_command = pending.request.command_id == command.command_id;
+            super::use_admission::forget_use_inventory();
             if same_command
                 && !matches!(pending.request.kind,
                 ItemUseKind::StaminaExtension { wire_binding: expected, .. } if wire_binding == Some(expected))
@@ -1239,6 +1266,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         if let Some(binding) = wire_binding
+            && !super::use_admission::is_fresh(command)
             && self
                 .root
                 .replay_stamina_extension(
@@ -1777,15 +1805,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 });
             }
-            self.root
-                .commit_item_use_from(self.character, self.holder, fence, request, wire, equipped)
-                .await
-                .map(|outcome| {
-                    (
-                        UseDisposition::Committed,
-                        matches!(outcome, ItemUseOutcome::Written { .. }),
+            // A refused checkout issued nothing: the same prepared plan waits for the holder.
+            let retry = super::AdmissionRetryBudget::for_command(self.root);
+            super::item_craft::retry_item_use_holder(&retry, async || {
+                self.root
+                    .commit_item_use_from(
+                        self.character,
+                        self.holder,
+                        fence,
+                        request.clone(),
+                        wire.clone(),
+                        equipped,
                     )
-                })
+                    .await
+            })
+            .await
+            .map(|outcome| {
+                (
+                    UseDisposition::Committed,
+                    matches!(outcome, ItemUseOutcome::Written { .. }),
+                )
+            })
         };
         #[cfg(test)]
         let commit = async {
@@ -2112,11 +2152,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let fence = command.item_fence?;
         let native = self.active_generation?.native_gameplay()?;
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .ok()?;
+        let inventory = self.use_inventory(fence).await.ok()?;
         let RuntimeScopeRefV1::Channel {
             world_id,
             channel_id,
@@ -2208,14 +2244,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     ..UseOutcome::rejected()
                 });
             }
-            // Crystal 201189f8 data/scripts/actions/items/fluids.lua:66-81.
+            // Crystal 201189f8 data/scripts/actions/items/fluids.lua:66-81; the first stage of
+            // 2886 lasts 45 seconds (imports/canary/items-xml/items.xml:6170-6181).
             (
                 0,
                 Some(ItemFluidSplash {
                     placement,
                     fluid_subtype: before,
                     splash_item_id: 2886,
-                    lifetime_millis: 10_000,
+                    lifetime_millis: 45_000,
                 }),
             )
         };
@@ -2360,11 +2397,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = command.item_fence else {
             return Some(Err(UseDisposition::Rejected));
         };
-        let inventory = match self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-        {
+        let inventory = match self.use_inventory(fence).await {
             Ok(inventory) => inventory,
             Err(_) => return Some(Err(UseDisposition::Rejected)),
         };

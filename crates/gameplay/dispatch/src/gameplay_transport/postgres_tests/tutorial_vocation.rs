@@ -1,6 +1,8 @@
 //! The Newhaven vocation offer and selection through admitted command dispatch.
 use super::fixture::{Harness, debug, id, run};
-use super::tutorial_vitals_fixture::{admit, native_asset_revisions, publish_native_activation};
+use super::tutorial_vitals_fixture::{
+    admit, native_asset_revisions, publish_native_activation, ready_quest_fence,
+};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
 use oteryn_protocol_oteryn::CommandStatus;
@@ -281,11 +283,7 @@ fn vocation_scenario(case: Case) -> TestResult {
                 }
                 assert_eq!(at.position(), landing);
             }
-            let fence = owner
-                .current_quest_fence(admitted.game_session_id)
-                .await
-                .map_err(|()| "tutorial fence")?
-                .ok_or("tutorial fence")?;
+            let fence = ready_quest_fence(&owner, admitted.game_session_id).await?;
             owner
                 .reconcile_tutorial_position(fence, landing)
                 .await
@@ -363,6 +361,7 @@ fn vocation_scenario(case: Case) -> TestResult {
                 let old = owner
                     .npc_vocation_fence(admitted.game_session_id)
                     .await
+                    .map_err(debug)?
                     .ok_or("old fence")?;
                 if case == Case::RetainedBacktrack {
                     let session = admitted.game_session_id;
@@ -457,7 +456,7 @@ fn vocation_scenario(case: Case) -> TestResult {
                         let mut trial = retained.clone();
                         trial.request.cause = BuildCause::VocationTrial;
                         let mut slot = owner.revision_sequencer.acquire(old.character_id).await;
-                        assert!(owner.commit_dawnport_trial(deps.actor, &mut slot, &trial, formula, 9).await);
+                        assert!(owner.commit_dawnport_trial(deps.actor, &mut slot, &trial, formula, 9).await.is_ok());
                         drop(slot);
                         let refill = saved_vitals(&h).await?;
                         assert!(refill.0 > 1);

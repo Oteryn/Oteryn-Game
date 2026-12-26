@@ -10,6 +10,7 @@
     reason = "Private accepted travel component; production owner integration remains a CP slot"
 )]
 
+use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence, uuid_text};
 use super::character_last_position::{
@@ -115,7 +116,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| TravelStoreError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -143,7 +145,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| TravelStoreError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -187,7 +190,7 @@ pub async fn read_fenced(
     assert_item_only_fence(tx, &fence.item_fence(), node)
         .await?
         .map_err(TravelStoreError::Fence)?;
-    let row = load_arrival(tx, fence.character_id).await?;
+    let row = load_arrival(tx, fence.character_id, true).await?;
     if let Some(row) = row {
         if row.world_id != world_id {
             return Err(TravelStoreError::Integrity);
@@ -246,13 +249,31 @@ pub async fn consume_in_transaction(
     Ok(ArrivalConsume::Consumed)
 }
 
+/// The pending arrival as of the caller's snapshot, without a lock.
+pub(super) async fn observe_arrival(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    world: WorldId,
+) -> Result<Option<PendingArrival>, TravelStoreError> {
+    match load_arrival(tx, character, false).await? {
+        Some(row) if row.world_id != world => Err(TravelStoreError::Integrity),
+        row => Ok(row),
+    }
+}
+
 async fn load_arrival(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,
+    lock: bool,
 ) -> Result<Option<PendingArrival>, TravelStoreError> {
-    let row = sqlx::query(
-        "SELECT a.occurrence_id::text,a.world_id::text,a.tile_x,a.tile_y,a.tile_floor,a.source_npc_teleport,r.runtime_coordinates FROM game_character_pending_arrivals a LEFT JOIN game_quest_npc_teleport_receipts r ON a.source_npc_teleport AND r.character_id=a.character_id AND r.occurrence_id=a.occurrence_id WHERE a.character_id=encode($1,'hex')::uuid FOR UPDATE OF a"
-    ).bind(character.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    const SQL: &str =
+        "SELECT a.occurrence_id::text,a.world_id::text,a.tile_x,a.tile_y,a.tile_floor,a.source_npc_teleport,r.runtime_coordinates FROM game_character_pending_arrivals a LEFT JOIN game_quest_npc_teleport_receipts r ON a.source_npc_teleport AND r.character_id=a.character_id AND r.occurrence_id=a.occurrence_id WHERE a.character_id=encode($1,'hex')::uuid FOR UPDATE OF a";
+    let row = sqlx::query(if lock {
+        SQL
+    } else {
+        SQL.trim_end_matches(" FOR UPDATE OF a")
+    })
+    .bind(character.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
     row.map(|row| {
         let mut floor: i16 = row.try_get("tile_floor")?;
         if row.try_get::<bool,_>("source_npc_teleport")? {

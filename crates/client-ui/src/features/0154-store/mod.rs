@@ -8,8 +8,8 @@ mod view;
 pub use coin_history::{CoinHistory, coin_history, coin_history_filter, coin_history_text};
 pub use input::{categories, open_key, select_category};
 pub use protocol::{
-    apply_result, apply_result_with_modal_input, catalogue, choose_payment, claim, command,
-    confirmation_quote, history, purchase, request,
+    apply_result, apply_result_with_modal_input, background, catalogue, choose_payment, claim,
+    command, confirmation_quote, history, purchase, request,
 };
 pub use state::{GiftDraft, NameInputStatus, StorePage, StorePanel, StoreSort};
 pub use view::{
@@ -19,7 +19,8 @@ pub use view::{
 #[path = "state/browser.rs"]
 mod browser;
 pub use browser::{
-    Browser, browse_products, browse_recent, browse_shortcut, open_blessings, select_product,
+    Browser, browse_products, browse_recent, browse_shortcut, open_blessings, open_name_change,
+    reload_page, select_product,
 };
 pub use protocol::browse_request as browse;
 

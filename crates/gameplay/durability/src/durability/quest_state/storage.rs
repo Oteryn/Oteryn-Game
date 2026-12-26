@@ -63,13 +63,10 @@ impl DurabilityRoot {
         quest: String,
     ) -> std::result::Result<Vec<String>, DurabilityError> {
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.run_unfenced_look(move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    crate::durability::db::lock_admission_relations(&mut tx).await?;
-                    if super::super::character_progression::assert_item_only_fence(
-                        &mut tx, &fence, &node,
+                    if super::super::character_progression::observe_item_only_fence(
+                        tx, &fence, &node,
                     ).await?.is_err() {
                         return Err(DurabilityError::Unavailable);
                     }
@@ -83,9 +80,8 @@ impl DurabilityRoot {
                     )
                     .bind(world.as_bytes().as_slice())
                     .bind(quest)
-                    .fetch_all(&mut *tx)
+                    .fetch_all(&mut **tx)
                     .await?;
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(names)
                 })
             })
@@ -101,18 +97,16 @@ impl DurabilityRoot {
                 return Ok(now);
             }
         }
-        self.try_issue_semantic_pass()?
-            .run(|holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
-                        .fetch_one(&mut *tx)
-                        .await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(now)
-                })
+        self.run_unfenced_look(|tx| {
+            Box::pin(async move {
+                Ok(
+                    sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
+                        .fetch_one(&mut **tx)
+                        .await?,
+                )
             })
-            .await
+        })
+        .await
     }
 
     /// Historical selected item USE is answered by an immutable custody proof
@@ -154,7 +148,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if let Some(request) = &request {
@@ -196,12 +190,6 @@ impl DurabilityRoot {
                     SELECT t.proof,t.item_instance_id,NULL::bytea FROM game_quest_corpse_transforms t
                     WHERE t.character_id=encode($1,'hex')::uuid AND t.cause_id=encode($2,'hex')::uuid
                       AND t.cause_ordinal=$3::text::numeric
-                    UNION ALL
-                    SELECT NULL::bytea,c.source_item,c.ingress FROM game_quest_corpse_samples c
-                    JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key)
-                    WHERE c.character_id=encode($1,'hex')::uuid AND c.cause_id=encode($2,'hex')::uuid
-                      AND c.cause_ordinal=$3::text::numeric
-                      AND s.plan #>> '{corpse_target,advance_decay}'='true'
                 ) bound_tool_proofs LIMIT 2",
             )
                 .bind(character.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_all(&mut *tx).await?;
@@ -395,7 +383,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -441,7 +430,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -492,7 +482,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -600,7 +591,7 @@ impl DurabilityRoot {
                            FROM game_character_quest_obligations \
                           WHERE character_id = encode($1,'hex')::uuid \
                             AND state IN ('PENDING', 'WAITING_MIGRATION') \
-                          ORDER BY created_at, claim_game_session_id, claim_command_id \
+                          ORDER BY created_at, game_character_quest_obligations.claim_game_session_id, game_character_quest_obligations.claim_command_id \
                           LIMIT $2",
                     )
                     .bind(id)
@@ -611,7 +602,7 @@ impl DurabilityRoot {
                         "SELECT reward_occurrence_id::text, amount \
                            FROM game_character_quest_xp_obligations \
                           WHERE character_id = encode($1,'hex')::uuid \
-                          ORDER BY created_at, reward_occurrence_id LIMIT $2",
+                          ORDER BY created_at, game_character_quest_xp_obligations.reward_occurrence_id LIMIT $2",
                     )
                     .bind(id)
                     .bind(bound(QUESTGATE0_RL_10))

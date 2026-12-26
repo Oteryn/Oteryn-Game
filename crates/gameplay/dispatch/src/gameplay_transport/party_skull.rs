@@ -303,11 +303,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     false
                 };
-                let visible = runtime.visible_entities();
+                let visible = runtime.visible_players_and_npcs();
                 let now = owner.owner_now();
                 let mut members = BTreeMap::new();
-                for (current, position, session) in runtime.positioned_actor_census().map_err(|_|unavailable())? {
-                    let Some(session) = session else { continue };
+                for (current, position, session) in runtime.positioned_player_census().map_err(|_|unavailable())? {
                     let lease = runtime.bound_attacker_lease(current,session).map_err(|_|unavailable())?;
                     let id = *lease.character_id().as_bytes();
                     let row = sqlx::query("SELECT COALESCE((SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid),$5) AS level, CASE WHEN $7 THEN COALESCE((SELECT CASE WHEN skull=2 AND skull_until>clock_timestamp() THEN 5 WHEN skull=1 AND skull_until>clock_timestamp() THEN 4 WHEN white_skull_until>clock_timestamp() THEN 3 ELSE 0 END FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),0) ELSE 0 END AS skull, COALESCE((SELECT pz_block_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false) AS pz, CASE WHEN $7 THEN EXISTS(SELECT 1 FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND target=encode($2,'hex')::uuid AND until_at>clock_timestamp() AND scope_generation=$3::text::numeric AND attacker_placement=$4 AND target_placement=$6) ELSE FALSE END AS aggression, CASE WHEN $7 THEN EXISTS(SELECT 1 FROM game_character_revenge_marks WHERE (victim_character_id=encode($2,'hex')::uuid OR encode($1,'hex')::uuid=encode($2,'hex')::uuid) AND killer_character_id=encode($1,'hex')::uuid AND avenged_at IS NULL AND expires_at>clock_timestamp()) ELSE FALSE END AS revenge, EXISTS(SELECT 1 FROM game_party_invitations i JOIN game_parties p USING(party_id) WHERE p.leader_character_id=encode($2,'hex')::uuid AND i.invitee=encode($1,'hex')::uuid AND i.expires_at>clock_timestamp()) AS invited, EXISTS(SELECT 1 FROM game_party_invitations i JOIN game_parties p USING(party_id) WHERE p.leader_character_id=encode($1,'hex')::uuid AND i.invitee=encode($2,'hex')::uuid AND i.expires_at>clock_timestamp()) AS inviting")

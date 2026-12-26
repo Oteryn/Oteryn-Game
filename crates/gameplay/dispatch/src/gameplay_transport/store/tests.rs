@@ -164,8 +164,8 @@ fn entry_room_twist_of_fate_uses_character_service_delivery()
     assert_eq!(request.currency, currency_text(quote.currency));
     assert_eq!(
         platform_unit_kind(&request.catalog_revision, &request.offer_key),
-        Some("COSMETIC"),
-        "Platform carries the character service as a COSMETIC unit"
+        Some("SERVICE"),
+        "Platform carries the character service as a SERVICE unit"
     );
     assert!(matches!(offer.delivery, rules::DeliveryKind::Unlock { .. }));
 
@@ -326,7 +326,7 @@ fn permanent_prey_slot_catalogue_routes_the_900_coin_entitlement() {
         unlock_key: "permanent-prey-slot".into(),
     });
     assert_eq!(catalogue.item_revision(key), None);
-    assert_eq!(platform_unit_kind(catalogue.rules.revision(), key), Some("COSMETIC"));
+    assert_eq!(platform_unit_kind(catalogue.rules.revision(), key), Some("SERVICE"));
     assert!(matches!(prey_retry::product(key), Some(PreyStoreProduct::PermanentSlot)));
 }
 

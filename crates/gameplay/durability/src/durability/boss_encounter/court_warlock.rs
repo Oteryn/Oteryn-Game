@@ -19,6 +19,22 @@ use std::{future::Future, pin::Pin};
 pub type SourceBossCommit<'a> =
     Pin<Box<dyn Future<Output = Result<(), DurabilityError>> + Send + 'a>>;
 
+/// A lever whose boss, price and gate come from its content row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceRoom {
+    pub boss: &'static str,
+    pub creature: &'static str,
+    /// 0 checks an open cooldown but starts none.
+    pub cooldown_s: u32,
+    /// The new cooldown takes the place of an open one, which then refuses nothing.
+    pub replaces: bool,
+    /// The cooldown is for a boss that died. It binds a player who died in the same fight too.
+    pub at_kill: bool,
+    pub max_party: u8,
+    /// Quest, track and the lowest stage that every member needs.
+    pub gate: Option<(&'static str, &'static str, i64)>,
+}
+
 #[derive(Clone, Copy)]
 pub enum SourceBossLever {
     CourtWarlock,
@@ -31,6 +47,11 @@ pub enum SourceBossLever {
     FearFeaster,
     PaleWorm,
     Unwelcome,
+    DukeKrule,
+    EarlOsam,
+    LordAzaram,
+    ScarlettEtzel,
+    Room(SourceRoom),
 }
 
 #[derive(Clone)]
@@ -59,6 +80,11 @@ impl SourceBossLever {
             Self::FearFeaster => "oteryn:boss.the_fear_feaster",
             Self::PaleWorm => "oteryn:boss.the_pale_worm",
             Self::Unwelcome => "oteryn:boss.the_unwelcome",
+            Self::DukeKrule => "oteryn:boss.duke_krule",
+            Self::EarlOsam => "oteryn:boss.earl_osam",
+            Self::LordAzaram => "oteryn:boss.lord_azaram",
+            Self::ScarlettEtzel => "oteryn:boss.scarlett_etzel",
+            Self::Room(room) => room.boss,
         }
     }
 
@@ -78,6 +104,11 @@ impl SourceBossLever {
             Self::FearFeaster => "oteryn:creature.the_fear_feaster",
             Self::PaleWorm => "oteryn:creature.the_pale_worm",
             Self::Unwelcome => "oteryn:creature.the_unwelcome",
+            Self::DukeKrule => "oteryn:creature.duke_krule",
+            Self::EarlOsam => "oteryn:creature.earl_osam",
+            Self::LordAzaram => "oteryn:creature.lord_azaram",
+            Self::ScarlettEtzel => "oteryn:creature.scarlett_etzel",
+            Self::Room(room) => room.creature,
         }
     }
 
@@ -93,14 +124,17 @@ impl SourceBossLever {
             // The qualified source levers use Crystal's 20-hour default or the
             // explicit 20-hour cooldown in the encounter definition.
             Self::DreadMaiden | Self::FearFeaster | Self::PaleWorm | Self::Unwelcome => 72_000,
+            // Crystal actions_*_lever.lua use the BossLever 20-hour default.
+            Self::DukeKrule | Self::EarlOsam | Self::LordAzaram | Self::ScarlettEtzel => 72_000,
+            Self::Room(room) => u64::from(room.cooldown_s),
         }
     }
 
     fn max_party(self) -> usize {
-        if matches!(self, Self::PaleWorm | Self::NightmareBeast) {
-            10
-        } else {
-            5
+        match self {
+            Self::PaleWorm | Self::NightmareBeast => 10,
+            Self::Room(room) => usize::from(room.max_party),
+            _ => 5,
         }
     }
 
@@ -115,6 +149,12 @@ impl SourceBossLever {
             // Character still receives a cooldown row in the same transaction.
             Sha256::new()
                 .chain_update(b"oteryn:pale-worm-roster:v1")
+                .chain_update(raw)
+                .finalize()
+                .to_vec()
+        } else if matches!(self, Self::Room(_)) && keys.len() > 5 {
+            Sha256::new()
+                .chain_update(b"oteryn:boss-room-roster:v1")
                 .chain_update(raw)
                 .finalize()
                 .to_vec()
@@ -197,7 +237,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = context;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             bound_periodic_lock_wait(&mut tx).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
@@ -266,7 +306,12 @@ impl DurabilityRoot {
                     | SourceBossLever::FearFeaster
                     | SourceBossLever::PaleWorm
                     | SourceBossLever::Cradle
-                    | SourceBossLever::Unwelcome => None,
+                    | SourceBossLever::Unwelcome
+                    | SourceBossLever::DukeKrule
+                    | SourceBossLever::EarlOsam
+                    | SourceBossLever::LordAzaram
+                    | SourceBossLever::ScarlettEtzel => None,
+                    SourceBossLever::Room(room) => room.gate,
                 };
                 if let Some((quest, track, minimum)) = quest_gate {
                     let stage: Option<i64> = sqlx::query_scalar(
@@ -282,7 +327,7 @@ impl DurabilityRoot {
                     "SELECT EXISTS(SELECT 1 FROM game_character_pending_respawns
                                     WHERE character_id=encode($1,'hex')::uuid)",
                 ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                if pending {
+                if pending && !matches!(lever, SourceBossLever::Room(room) if room.at_kill) {
                     return Ok(None);
                 }
             }
@@ -299,6 +344,16 @@ impl DurabilityRoot {
             };
             let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
                 .fetch_one(&mut *tx).await?;
+            if matches!(lever, SourceBossLever::Room(room) if room.replaces) {
+                // The same transaction writes the new row, under the root locks above.
+                for key in &keys {
+                    sqlx::query(
+                        "DELETE FROM game_character_boss_cooldowns
+                          WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2",
+                    ).bind(key.character.as_bytes().as_slice()).bind(key.boss.as_str())
+                        .execute(&mut *tx).await?;
+                }
+            }
             let change = cooldown_storage::set_boss_cooldowns_data(&mut tx, &keys, &BossCooldownAdmissionData {
                 admission, now, reset_epoch, cooldown_s: lever.cooldown_seconds(), boosted_epoch,
             }).await.map_err(cooldown_error)?;

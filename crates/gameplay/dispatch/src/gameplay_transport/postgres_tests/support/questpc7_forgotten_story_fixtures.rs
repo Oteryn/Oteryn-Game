@@ -420,6 +420,14 @@ async fn energy(
     };
     let station = encounter.players.first().ok_or("first station")?;
     position_fixture(owner, a, station.from).await?;
+    // A boss phase admits only members whose party projection is known. The live first
+    // entry and vitals cadence publish it; this fixture's short connections never do.
+    owner.refresh_quest_session(a.game_session_id, false).await;
+    assert!(
+        owner
+            .refresh_source_party_presence(a.runtime_actor.ok_or("player")?, a.game_session_id)
+            .await
+    );
     let position = lever.selector.position.ok_or("Lloyd lever")?;
     let [off, on] = lever.lever.ok_or("lever pair")?;
     assert_eq!(
@@ -565,6 +573,9 @@ pub(super) async fn exercise(
         )
         .await?;
     }
+    // Shrine access itself is given, so the refusal below is about the Powerful Strike knowledge.
+    let character = a.item_fence.ok_or("item fence")?.character_id;
+    super::imbuement_fixtures::seed_shrine_knowledge(&h.pool, character.as_bytes()).await?;
     let before_money = money(h).await?;
     assert_eq!(
         imbue(owner, a).await?,

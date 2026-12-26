@@ -21,7 +21,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let definition_key = definition_key.to_owned();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
             super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
             let row = sqlx::query("SELECT uuid_send(b.last_entry_id) AS handle,b.definition_key,b.definition_revision,b.quantity FROM game_character_stash_balances b JOIN game_character_roots r USING(character_id,world_id) WHERE b.character_id=encode($1,'hex')::uuid AND b.definition_key=$2 AND b.quantity>0 AND r.lifecycle=1 ORDER BY b.definition_revision COLLATE \"C\" LIMIT 1")
@@ -75,9 +75,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let key = client_id.map(|id| format!("oteryn:item.tibia.i{id}"));
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
-            super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
+        self.run_look_in_turn(record, move |tx| Box::pin(async move {
             let rows = sqlx::query(r#"
                 WITH RECURSIVE owner AS (
                     SELECT character_id, world_id FROM game_character_roots
@@ -137,7 +135,7 @@ impl DurabilityRoot {
                 .bind(i64::from(after)).bind(locations_requested)
                 .bind(i32::try_from(MAX_LOCATION_PATH).map_err(|_| DurabilityError::InvalidStoredState)?)
                 .bind(i64::try_from(MAX_DETAIL_LOCATIONS).map_err(|_| DurabilityError::InvalidStoredState)?)
-                .fetch_all(&mut *tx).await?;
+                .fetch_all(&mut **tx).await?;
             // 65 ids (one lookahead), eleven tiers, three custody families and bounded detail locations.
             let mut units = Vec::with_capacity(rows.len());
             let mut locations = Vec::new();
@@ -168,7 +166,6 @@ impl DurabilityRoot {
                 row.locations_truncated = displayed < u64::from(row.depot) + u64::from(row.inbox);
                 row.locations = locations;
             }
-            super::db::commit_semantic_read(tx,deadline).await?;
             Ok(results)
         })).await
     }

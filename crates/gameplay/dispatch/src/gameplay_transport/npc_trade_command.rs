@@ -386,7 +386,7 @@ pub(super) async fn trade(
         .retry_command_guard(async || {
             match admission
                 .root
-                .read_character_backpack(admission.character, fence.character_id)
+                .observe_character_backpack(admission.character, fence.character_id)
                 .await
             {
                 Err(ItemTransferError::Unavailable(error)) => {
@@ -442,7 +442,7 @@ pub(super) async fn trade(
         };
         let available = hireling.is_some()
             || runtime
-                .visible_entities()
+                .visible_players_and_npcs()
                 .npcs
                 .iter()
                 .find(|npc| {
@@ -461,7 +461,7 @@ pub(super) async fn trade(
         }
         let yasir_position = if offer.npc_key == "oteryn:npc.yasir" {
             let source = runtime
-                .visible_entities()
+                .visible_players_and_npcs()
                 .npcs
                 .iter()
                 .find(|npc| {
@@ -867,7 +867,11 @@ fn step_of(
             super::flag_checkout(error);
             Err(Box::new(NpcTradeStep::Unknown))
         }
-        Err(_) => Err(Box::new(NpcTradeStep::rejected())),
+        Err(refusal) => {
+            // The client gets no cause here, so the log keeps it.
+            super::operator_event(&format!("event=npc_trade_refused cause={refusal:?}"));
+            Err(Box::new(NpcTradeStep::rejected()))
+        }
     }
 }
 

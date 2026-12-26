@@ -231,6 +231,36 @@
       "status": "ACTIVE"
     },
     {
+      "code": 2016,
+      "name": "BOOT_SCHEMA_MISMATCH",
+      "category": "CONFLICT",
+      "progression": "TERMINAL",
+      "owner": "apps/game-server::node::serve::BootError",
+      "contract": "RELEASE-VERSIONING-2026-12-23",
+      "hint": "Boot exit 22: database migrations differ from this server's. Older database: run oteryn-game-migrate of this release. Newer: start the release that applied it.",
+      "status": "ACTIVE"
+    },
+    {
+      "code": 2017,
+      "name": "BOOT_NPC_CATALOGUE_MISMATCH",
+      "category": "CONFLICT",
+      "progression": "TERMINAL",
+      "owner": "apps/game-server::node::serve::BootError",
+      "contract": "RELEASE-VERSIONING-2026-12-23",
+      "hint": "Boot exit 23: the loaded NPC catalogue is not the one the world bundle was compiled against; install the bundle and the NPC data of one release.",
+      "status": "ACTIVE"
+    },
+    {
+      "code": 2018,
+      "name": "BOOT_WORLD_EPOCH_MISMATCH",
+      "category": "CONFLICT",
+      "progression": "TERMINAL",
+      "owner": "apps/game-server::node::serve::BootError",
+      "contract": "ADR-0021",
+      "hint": "Boot exit 24: the World's reset epoch names other content; start the matching release or run `oteryn-game-ops world-reset cutover`.",
+      "status": "ACTIVE"
+    },
+    {
       "code": 3001,
       "name": "REGISTRATION_REJECTED",
       "category": "CONFLICT",

@@ -7,6 +7,7 @@ use super::house_transfer_fixtures::{
 };
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::foundation::{GameSessionId, MessageType, decode_wire_envelope};
+use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::gameplay_transport::canonical_uuid;
 use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
 use crate::gameplay_transport::fresh_evidence::FreshEvidenceSource;
@@ -104,11 +105,13 @@ async fn exercise(h: &Harness, entrant: Entrant) -> TestResult {
     let entry = crate::gameplay_transport::house_query::entrance(HOUSE).ok_or("house entrance")?;
 
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serving = async {
+    // The connection keeps its own holder place, as it does in its own task: a lane-held
+    // read that refuses to wait must not refuse the assertions beside it.
+    let serving = crate::durability::DurabilityRoot::with_holder_owner(async {
         let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
         drop(server);
         Ok(end)
-    };
+    });
     let commands = async {
         read_message(&mut client, MessageType::SnapshotCommit).await?;
         let held = if is_owner {
@@ -156,9 +159,11 @@ async fn exercise(h: &Harness, entrant: Entrant) -> TestResult {
             read_message(&mut client, MessageType::SnapshotCommit).await?;
         }
         h.root.await_ready().await?;
-        let recovery = h
-            .root
-            .house_transfer_recovery(admitted.game_session_id)
+        // The connection still runs and may take the holder again after the wait.
+        let recovery = AdmissionRetryBudget::for_command(&h.root)
+            .retry_durability("house_entry_recovery", || {
+                h.root.house_transfer_recovery(admitted.game_session_id)
+            })
             .await?;
         if is_owner {
             let recovery = recovery.ok_or("committed house entry")?;

@@ -9,6 +9,7 @@
 pub mod area_icons;
 pub mod flames;
 
+use super::mechanic_tables::{self, Key, leaked};
 use serde::{Deserialize, Serialize};
 
 mod altar_transition;
@@ -32,36 +33,21 @@ pub const CLEANSE_COOLDOWN_SECONDS: u64 = 68 * 60 * 60;
 
 /// Crystal201189f monster/quests/rotten_blood_quest/rottenEssences.lua:1-28.
 /// Source Player storage facts share the established Quest track owner.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EssenceSource {
-    pub item: &'static str,
-    pub track: &'static str,
-    pub transition: &'static str,
+    #[serde(deserialize_with = "leaked")]
+    pub item: Key,
+    #[serde(deserialize_with = "leaked")]
+    pub track: Key,
+    #[serde(deserialize_with = "leaked")]
+    pub transition: Key,
 }
-pub const ESSENCES: [EssenceSource; 4] = [
-    EssenceSource {
-        item: "oteryn:item.tibia.i43501",
-        track: "oteryn:quest-progress/storage/52280",
-        transition: "oteryn:quest-transition/rotten-blood/essence-murcion",
-    },
-    EssenceSource {
-        item: "oteryn:item.tibia.i43502",
-        track: "oteryn:quest-progress/storage/52282",
-        transition: "oteryn:quest-transition/rotten-blood/essence-chagorz",
-    },
-    EssenceSource {
-        item: "oteryn:item.tibia.i43503",
-        track: "oteryn:quest-progress/storage/52281",
-        transition: "oteryn:quest-transition/rotten-blood/essence-ichgahal",
-    },
-    EssenceSource {
-        item: "oteryn:item.tibia.i43504",
-        track: "oteryn:quest-progress/storage/52283",
-        transition: "oteryn:quest-transition/rotten-blood/essence-vemiath",
-    },
-];
+pub fn essences() -> &'static [EssenceSource] {
+    &mechanic_tables::get().rotten_essences
+}
 pub fn essence(item: &str) -> Option<&'static EssenceSource> {
-    ESSENCES.iter().find(|source| source.item == item)
+    essences().iter().find(|source| source.item == item)
 }
 
 /// Fixed source callback, registered through the existing literal USE owner.
@@ -206,7 +192,7 @@ pub(super) fn extend(
         });
     }
     transitions.push(altar_transition());
-    for source in ESSENCES {
+    for source in essences() {
         if transitions
             .iter()
             .any(|transition| transition.key == source.transition)

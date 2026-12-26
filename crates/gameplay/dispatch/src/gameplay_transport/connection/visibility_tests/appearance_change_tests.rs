@@ -15,6 +15,7 @@ enum AppearanceRead {
     Ready,
     Busy,
     InFlight,
+    Slow,
 }
 
 struct AppearanceChannel {
@@ -181,6 +182,10 @@ impl FreshAdmissionAuthority for AppearanceChannel {
                 .ok_or(ObservationError::Unavailable),
             AppearanceRead::InFlight if !periodic => std::future::pending().await,
             AppearanceRead::Busy | AppearanceRead::InFlight => Err(ObservationError::HolderBusy),
+            AppearanceRead::Slow => {
+                self.calls.set(self.calls.get() + 1);
+                Err(ObservationError::SlowReads)
+            }
         }
     }
 }
@@ -293,6 +298,57 @@ fn externally_committed_movement_reaches_mover_and_viewers_during_busy_projectio
             tokio::try_join!(serving, observing)
         })
         .await??;
+        Ok(())
+    })
+}
+
+/// A few slow refreshes keep the view. Storage that stays slow ends the session as a lost read.
+#[test]
+fn slow_appearance_refreshes_are_deferred_only_up_to_their_limit() -> TestResult {
+    run(async {
+        let authority = AppearanceChannel {
+            channel: Channel::new(Vec::new()),
+            outcome: None,
+            revision: Cell::new(1),
+            calls: Cell::new(0),
+            defer_input: false,
+            appearance_read: Cell::new(AppearanceRead::Ready),
+            names_busy: Cell::new(false),
+        };
+        let mut admitted = session(&[6], SessionContinuity::FRESH);
+        let offers = crate::gameplay_transport::appearance_change::offer::offered(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            true,
+        );
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(&offers, &[6, 25]).ok_or("capabilities")?;
+        let (mut client, mut server) = tokio::io::duplex(1 << 16);
+        let serving = async {
+            serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS).await;
+            drop(server);
+            TestResult::Ok(())
+        };
+        let observing = async {
+            while decode_wire_envelope(&read_one(&mut client).await?)?.message_type()
+                != MessageType::SnapshotCommit
+            {}
+            authority.appearance_read.set(AppearanceRead::Slow);
+            while authority.calls.get() < 4 {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+            // One finished refresh starts the count again.
+            authority.appearance_read.set(AppearanceRead::Ready);
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            authority.calls.set(0);
+            authority.appearance_read.set(AppearanceRead::Slow);
+            while read_one(&mut client).await.is_ok() {}
+            TestResult::Ok(())
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::try_join!(serving, observing)
+        })
+        .await??;
+        assert_eq!(authority.calls.get(), 5);
         Ok(())
     })
 }

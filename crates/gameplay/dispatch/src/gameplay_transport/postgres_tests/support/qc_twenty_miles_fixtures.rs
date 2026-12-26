@@ -451,6 +451,7 @@ async fn pickup_pearl(
     admitted: &AdmittedSession,
 ) -> TestResult {
     use crate::gameplay_transport::connection::UseCommand;
+    use crate::gameplay_transport::{AdmissionRefusal, AdmissionRetryBudget};
     use crate::gameplay_transport::item_move::{LoopMove, LoopMoveResult, LoopTarget};
     use crate::gameplay_transport::item_view::ItemKey;
 
@@ -470,26 +471,35 @@ async fn pickup_pearl(
         .await
         .map_err(|()| "fence")?
         .ok_or("fence")?;
-    let result = owner
-        .move_loop_item(
-            admitted.runtime_actor.ok_or("actor")?,
-            UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id: 22_001,
-                item_fence: Some(fence.item_fence()),
-            },
-            LoopMove {
-                item: ItemKey::MapBase {
-                    bundle_digest: base.digest(),
-                    placement_key,
-                    reset_epoch: 0,
-                },
-                count: None,
-                target: LoopTarget::MainBackpack,
-                slot: None,
-            },
-        )
-        .await;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let command = UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id: 22_001,
+        item_fence: Some(fence.item_fence()),
+    };
+    let request = LoopMove {
+        item: ItemKey::MapBase {
+            bundle_digest: base.digest(),
+            placement_key,
+            reset_epoch: 0,
+        },
+        count: None,
+        target: LoopTarget::MainBackpack,
+        slot: None,
+    };
+    // Like the connection, redrive the command within a budget that starts at the first refusal.
+    let mut budget = None;
+    let result = loop {
+        let result = owner.move_loop_item(actor, command, request).await;
+        if !matches!(result, LoopMoveResult::HolderBusy(_))
+            || !budget
+                .get_or_insert_with(|| AdmissionRetryBudget::for_command(owner.root))
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+        {
+            break result;
+        }
+    };
     assert_eq!(result, LoopMoveResult::Committed);
     Ok(())
 }
@@ -790,8 +800,10 @@ pub(super) async fn exercise(
     awaken_fire_feathered(owner, h).await?;
     say!(1, "guardian-skulls-laid", ["mission", "yes"], false);
     stage(h, 2).await?;
-    let energies = oteryn_gameplay_quests::quest::fire_feathered_native::TRACKS
-        .map(|key| (key.to_owned(), 1));
+    let energies = oteryn_gameplay_quests::quest::fire_feathered_native::tracks()
+        .into_iter()
+        .map(|key| (key.to_owned(), 1))
+        .collect::<Vec<_>>();
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
         h, owner, admitted, &energies, 120,
     ).await?;

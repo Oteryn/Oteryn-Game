@@ -1,6 +1,7 @@
 //! MAGIC-2: conjure inventory failure is terminal and failure-atomic through real dispatch.
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
 use super::fixture::{Harness, debug, id, run};
+use super::held_spell_lane_fixtures::HeldSpellLane;
 use super::item_look_fixtures::{large_stack, seed_main_backpack};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_build::{
@@ -15,6 +16,7 @@ use crate::gameplay_transport::spell_access_facts::{
 use crate::gameplay_transport::{AdmissionRetryBudget, SeamRooms};
 use crate::spell::cast::CharacterCastFacts;
 use crate::spell::owned_cast_facts::{AccessProjections, CastFactsBinding};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -226,6 +228,8 @@ async fn scenario(
     eprintln!("POSTGRES_STARTED MAGIC-2 conjure full={full}");
     let recovery = if matches!(case, ConjureCase::Relog { .. }) {
         let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+        // The relog's first entry fills the Sorcerer's Prey slot against a committed world save.
+        super::daily_reward_fixtures::epoch(&h, 1).await?;
         super::house_transfer_fixtures::prepare_owned_session(&h).await?;
         seed_main_backpack(&h, &[]).await?;
         Some(source)
@@ -358,7 +362,7 @@ async fn scenario(
     // Without a bag, use a reagent-free spell so the failure reaches the destination writer.
     let intent = find(match case {
         ConjureCase::FullBag | ConjureCase::MissingReagent => 3198,
-        ConjureCase::MissingBackpack => 3447,
+        ConjureCase::MissingBackpack => 21470,
         ConjureCase::CooldownProbe => 3174,
         ConjureCase::Relog { .. } | ConjureCase::WandWire { .. } => 25760,
     })?;
@@ -437,6 +441,11 @@ async fn scenario(
             relog::expire_saved_cooldowns(&h).await?;
         }
         let deps = Dependencies::with_content(channel_pin(), room.clone(), native.spell_book().clone())?;
+        // Channel boot installs these in production (channel_boot.rs); the Sorcerer's familiar
+        // Login needs them.
+        native
+            .install_companion_policies(&mut *deps.runtime.lock().await)
+            .map_err(debug)?;
         let mut fresh = deps.owner(&h, &authority);
         fresh.active_generation = Some(active);
         fresh.rooms = owner.rooms.clone();
@@ -481,12 +490,19 @@ async fn scenario(
         // The test clock stores time + 1. Start the probe one microsecond before expiry.
         clock.store(expiry, Ordering::Relaxed);
         let access = AdvanceDuringAccess { clock, expiry };
+        // The probe also waits for a holder that another owner returns within the window.
+        h.root.await_ready().await.map_err(debug)?;
+        let held = super::house_transfer_fixtures::hold_holder(
+            &h.root,
+            std::time::Duration::from_millis(500),
+        )?;
         let NativeCastDispatch::Outcome(probe) = owner
             .cast_world_items(actor, session, 2, &intent, &access)
             .await
         else {
             return Err("cooldown probe did not settle".into());
         };
+        held.await?.map_err(debug)?;
         assert_eq!(owner.owner_now().get(), expiry);
         assert_eq!(
             probe.disposition,
@@ -506,11 +522,21 @@ async fn scenario(
     }
     if full {
         let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
-        assert!(
-            owner.cast_spell_completion(actor, session, 1, intent).await.is_none(),
-            "a busy holder leaves the full-bag cast pending"
-        );
+        let busy = owner
+            .cast_spell_completion(actor, session, 1, intent)
+            .await
+            .ok_or("a busy holder must refuse the fresh full-bag cast")?;
+        assert_eq!(busy.disposition, SpellCastDisposition::Rejected);
         drop(holder);
+        let lane = HeldSpellLane::take(&owner).await?;
+        let busy = lane
+            .past_deadline(owner.cast_spell_completion(actor, session, 1, intent))
+            .await?
+            .ok_or("a busy lane must refuse the fresh full-bag cast")?;
+        assert_eq!(busy.disposition, SpellCastDisposition::Rejected);
+        lane.release().await?;
+        assert_eq!(owner.observe_vitals(actor, session).await, Some(before));
+        assert_eq!(receipt_count(&h).await?, 0);
     }
     let outcome = cast(1).await.ok_or("terminal no-room result")?;
     assert_eq!(outcome.disposition, SpellCastDisposition::Rejected);
@@ -587,6 +613,14 @@ async fn scenario(
         SpellCastDisposition::CoolingDown
     );
     assert_eq!(owner.observe_vitals(actor, session).await, Some(after));
+    if full {
+        // The refused, the paid, the repeated and the cooling cast wrote the reagent item once.
+        let reagent: Vec<(i64, String)> = sqlx::query_as("SELECT quantity,state_revision::text FROM game_item_instances WHERE definition_production_key=$1 ORDER BY item_instance_id")
+            .bind(BLANK)
+            .fetch_all(&h.pool)
+            .await?;
+        assert_eq!(reagent, vec![(1, "2".to_owned())]);
+    }
     drop(owner);
     drop(authority);
     drop(seal);

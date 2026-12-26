@@ -5,6 +5,7 @@ use crate::durability::terrain_tool::{MapMutation, TerrainScope};
 use crate::gameplay_transport::session_ingress::UseReceipt;
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_items::event_planting as fishing;
+use oteryn_gameplay_quests::quest::world_callbacks::HarmElement;
 use oteryn_protocol_oteryn::world_object::{WorldObjectTarget, encode_item_use_intent};
 
 enum Target<'a> {
@@ -102,6 +103,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.wait().await;
             barrier.wait().await;
         }
+        // Only an object that is or was harvestable can have a receipt.
+        let harvestable = match &target {
+            Target::Object(target) => target
+                .placement
+                .strip_prefix(map.overlay.base().digest().as_slice())
+                .and_then(|key| <[u8; 8]>::try_from(key).ok())
+                .is_none_or(|key| may_have_been_harvested(map, u64::from_be_bytes(key))),
+            Target::Handle(Some(ItemKey::MapBase { placement_key, .. })) => {
+                may_have_been_harvested(map, *placement_key)
+            }
+            Target::Handle(_) => true,
+        };
+        if !harvestable {
+            return Ok(None);
+        }
         let has_receipt = match self
             .root
             .map_harvest_receipt_exists(request.command, retry.deadline)
@@ -151,12 +167,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
-        #[cfg(test)]
-        if let Ok(barrier) = HARVEST_OPERAND_BARRIER.try_with(std::sync::Arc::clone) {
-            barrier.wait().await;
-            barrier.wait().await;
-        }
-        let (operand, actor_position) = {
+        let (operand, actor_position, opened_at) = {
             let (runtime, states) = crate::gameplay_transport::lock_runtime_and_spell_states(
                 &self.runtime,
                 &self.states.spell_states,
@@ -316,7 +327,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor_position: spatial(actor_pos),
                 source_position: spatial(pos),
             };
-            (operand, actor_position)
+            (operand, actor_position, pos)
         };
         let permit = match self.spell_lane_permit().await {
             Ok(permit) => permit,
@@ -365,19 +376,76 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            Err(DurabilityError::HolderBusy(busy)) => {
+            Ok(None) => return Err(()),
+            Err(error) => {
+                // A refused checkout issued nothing; any other failure may have.
+                let busy = super::super::checkout_outcome(&error).ok_or(())?;
                 super::super::park_command(busy);
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            Ok(None) | Err(_) => return Err(()),
         };
         drop(permit);
         if result.disposition == UseDisposition::Committed {
             self.states.loop_ground.invalidate();
             self.refresh_terrain_tools().await;
         }
+        if let Some(text) = result.refusal {
+            self.states
+                .chat
+                .push_quest_feedback(command.game_session_id, text);
+        }
+        if let Some(opening) = result.plan.and_then(|plan| plan.opening) {
+            map.facts.emit_movement_effect(opened_at, opening.effect);
+            self.states
+                .chat
+                .push_quest_feedback(command.game_session_id, opening.text);
+            if opening.damage > 0 {
+                let (runtime, mut states) =
+                    crate::gameplay_transport::lock_runtime_and_spell_states(
+                        &self.runtime,
+                        &self.states.spell_states,
+                    )
+                    .await;
+                crate::gameplay_transport::quest_callbacks::vitals::take_life(
+                    &mut states,
+                    &runtime,
+                    (actor, command.game_session_id),
+                    HarmElement::Physical,
+                    opening.damage,
+                    self.owner_now().get(),
+                );
+            }
+        }
         Ok(Some(outcome(result.disposition)))
     }
+}
+
+/// Whether a harvest receipt can name this base object: it is harvestable now, or something has
+/// changed it since the map was loaded. An unknown object is answered with yes.
+fn may_have_been_harvested(map: &crate::map::boot::BundleMap, key: u64) -> bool {
+    use view::MapFacts;
+    if map.facts.object_revision(key) != 0 {
+        return true;
+    }
+    let Some((pos, ordinal)) = view::placement_of(key) else {
+        return true;
+    };
+    map.overlay
+        .base()
+        .tile(pos.x, pos.y, pos.floor)
+        .and_then(|tile| {
+            let (id, _) = tile
+                .ids()
+                .iter()
+                .zip(tile.depths())
+                .filter(|(_, depth)| **depth == 0)
+                .nth(usize::from(ordinal))?;
+            map.facts.base_entry(pos, ordinal, *id)
+        })
+        .is_none_or(|entry| {
+            fishing::map_harvest(entry.appearance_id, 1).is_some()
+                || super::super::novelty_item_use::is_watch_id(entry.appearance_id)
+        })
 }
 
 fn spatial(pos: TilePos) -> Vec<u8> {

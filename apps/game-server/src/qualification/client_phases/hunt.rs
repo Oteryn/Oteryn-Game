@@ -1,5 +1,5 @@
 //! Hunt through network attack, visibility, corpse USE and item-move replies.
-use super::client_world::report_progress;
+use super::client_world::{report_progress, verdict};
 use super::*;
 use oteryn_dev_client::{EntityDetail, ItemHandle};
 
@@ -15,6 +15,41 @@ fn corpse_handle(detail: EntityDetail) -> TestResult<ItemHandle> {
         } => Ok(handle),
         _ => Err("hunt corpse has no server-issued item handle".into()),
     }
+}
+
+/// One step towards `at`: along the longer axis, the other one, or diagonally past a corner.
+async fn step_towards(
+    client: &mut oteryn_dev_client::DevClientSession,
+    at: ActorPosition,
+) -> TestResult {
+    let from = client.world_spatial().actor_position;
+    let vertical = (from.y != at.y).then_some(if at.y < from.y {
+        StepDirection::North
+    } else {
+        StepDirection::South
+    });
+    let horizontal = (from.x != at.x).then_some(if at.x < from.x {
+        StepDirection::West
+    } else {
+        StepDirection::East
+    });
+    let mut directions = [vertical, horizontal];
+    if from.x.abs_diff(at.x) > from.y.abs_diff(at.y) {
+        directions.reverse();
+    }
+    let diagonal = match (vertical, horizontal) {
+        (Some(StepDirection::North), Some(StepDirection::East)) => Some(StepDirection::NorthEast),
+        (Some(StepDirection::North), Some(_)) => Some(StepDirection::NorthWest),
+        (Some(_), Some(StepDirection::East)) => Some(StepDirection::SouthEast),
+        (Some(_), Some(_)) => Some(StepDirection::SouthWest),
+        _ => None,
+    };
+    for direction in directions.into_iter().chain([diagonal]).flatten() {
+        if client.step_retrying(direction).await?.disposition == StepDisposition::Moved {
+            return Ok(());
+        }
+    }
+    Err(format!("hunt corpse unreachable: actor={from:?} corpse={at:?}").into())
 }
 
 pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
@@ -80,7 +115,11 @@ pub(super) async fn hunt_with_loot(
         _ => 100,
     };
     let mut last_position = target.position;
+    let mut gone_since = None;
+    let mut next_step = tokio::time::Instant::now();
+    let mut last_update = tokio::time::Instant::now();
     let corpse = loop {
+        verdict::Harness::global().bounded_wait(deadline, "hunt-corpse");
         client.service_liveness(Duration::from_millis(100)).await?;
         for event in client.take_events() {
             if let oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) = event
@@ -91,6 +130,7 @@ pub(super) async fn hunt_with_loot(
                     .find(|entry| entry.entity == target.entity)
             {
                 last_position = updated.position;
+                last_update = tokio::time::Instant::now();
                 if let EntityDetail::Actor { health_percent, .. }
                 | EntityDetail::ActorWithIcons { health_percent, .. } = updated.detail
                 {
@@ -106,17 +146,87 @@ pub(super) async fn hunt_with_loot(
             .world_entities()
             .and_then(|entities| {
                 entities.iter().find(|entry| {
+                    // The last step before the death can reach the client only as a removal, so
+                    // the corpse of a target that is gone may lie one tile further.
+                    let reach = u32::from(entities.get(&target.entity).is_none());
                     entry.kind == EntityKind::Corpse
-                        && entry.position == last_position
+                        && entry.position.floor == last_position.floor
+                        && entry
+                            .position
+                            .x
+                            .abs_diff(last_position.x)
+                            .max(entry.position.y.abs_diff(last_position.y))
+                            <= reach
                         && !existing_corpses.contains(&entry.entity)
                 })
             })
             .copied()
         {
+            // A one-hit kill publishes no partial health; the target's own new corpse shows it.
+            damaged |= client
+                .world_entities()
+                .is_some_and(|entities| entities.get(&target.entity).is_none());
             break corpse;
         }
+        // Waiting on is useless, and standing among the other monsters is deadly.
+        if let Some(vitals) = client.actor_vitals()
+            && (vitals.health == 0 || vitals.death_occurrence_id.is_some())
+        {
+            return Err(format!("hunt player died: {vitals:?}").into());
+        }
+        let gone = client
+            .world_entities()
+            .is_some_and(|entities| entities.get(&target.entity).is_none());
+        gone_since = gone.then(|| gone_since.unwrap_or_else(tokio::time::Instant::now));
+        if gone_since.is_some_and(|since| since.elapsed() >= Duration::from_secs(15)) {
+            let corpses: Vec<_> = client
+                .world_entities()
+                .into_iter()
+                .flat_map(|entities| entities.iter())
+                .filter(|entry| {
+                    entry.kind == EntityKind::Corpse && !existing_corpses.contains(&entry.entity)
+                })
+                .map(|entry| entry.position)
+                .collect();
+            return Err(format!(
+                "hunt target left without a corpse: last={last_position:?} lowest_health={lowest_health} new_corpses={corpses:?}"
+            )
+            .into());
+        }
         if tokio::time::Instant::now() >= deadline {
-            return Err("hunt produced no corpse before deadline".into());
+            return Err(format!(
+                "hunt produced no corpse before deadline: actor={:?} last={last_position:?} lowest_health={lowest_health}",
+                client.world_spatial().actor_position
+            )
+            .into());
+        }
+        // A hurt monster can flee: follow it, as a player does. A blocked step is tried again,
+        // and a broken session shows at the next liveness call.
+        let at = client.world_spatial().actor_position;
+        let fled = client
+            .world_entities()
+            .and_then(|entities| entities.get(&target.entity))
+            .map(|entry| entry.position)
+            .filter(|to| to.floor == at.floor && to.x.abs_diff(at.x).max(to.y.abs_diff(at.y)) > 1);
+        // Nothing happens to a living target next to the player: the player attacks it again. The
+        // line keeps the stall visible.
+        if fled.is_none() && !gone && last_update.elapsed() >= Duration::from_secs(20) {
+            let again = client
+                .session_mut()
+                .attack_target(Some(&target.entity))
+                .await?;
+            evidence(&format!(
+                "mechanic=hunt state=stalled quiet_ms={} at={at:?} target_at={last_position:?} lowest_health={lowest_health} vitals={:?} attacked_again={again:?}",
+                last_update.elapsed().as_millis(),
+                client.actor_vitals(),
+            ));
+            last_update = tokio::time::Instant::now();
+        }
+        if let Some(to) = fled
+            && tokio::time::Instant::now() >= next_step
+        {
+            let _ = step_towards(client, to).await;
+            next_step = tokio::time::Instant::now() + Duration::from_millis(300);
         }
     };
     if !damaged
@@ -128,11 +238,34 @@ pub(super) async fn hunt_with_loot(
     }
     report_progress("hunt-corpse-observed");
     let handle = corpse_handle(corpse.detail)?;
-    let used = client.use_item(handle).await?;
+    let mut used = client.use_item(handle).await?;
+    // The target can die a tile away from the attacker, out of reach of the USE.
+    for _ in 0..3 {
+        if used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::TooFar {
+            break;
+        }
+        step_towards(client, corpse.position).await?;
+        used = client.use_item(handle).await?;
+    }
+    // A busy durable holder refuses the USE without committing it, so the player clicks again.
+    let until = tokio::time::Instant::now() + Duration::from_secs(5);
+    while used.disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
+        && tokio::time::Instant::now() < until
+    {
+        client.service_liveness(Duration::from_millis(250)).await?;
+        used = client.use_item(handle).await?;
+    }
     if used.status != CommandStatus::Accepted
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
     {
-        return Err("hunt corpse USE refused".into());
+        return Err(format!(
+            "hunt corpse USE refused status={:?} disposition={:?} actor={:?} corpse={:?}",
+            used.status,
+            used.disposition,
+            client.world_spatial().actor_position,
+            corpse.position,
+        )
+        .into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while client

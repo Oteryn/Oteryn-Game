@@ -134,7 +134,7 @@ impl DurabilityRoot {
         let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (permit, content);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, ctx| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, ctx| Box::pin(async move {
             let (permit, content) = *ctx;
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;

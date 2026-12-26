@@ -11,6 +11,7 @@ use crate::foundation::{
 use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::gameplay_transport::connection::{AdmissionRefusal, StepOutcome};
+use crate::gameplay_transport::paced_movement::{movement_failure, unmoved_step_at_deadline};
 use crate::gameplay_transport::world_spatial::{StepDirection, StepDisposition};
 use crate::map::floor::CellBlocker;
 use crate::movement::speed::{EngineeringGroundSpeed, QualifiedCellGroundSpeed};
@@ -223,30 +224,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 || !crate::gameplay_transport::item_use::gourmet::resolve(self, actor, session)
                     .await
-                || !self.ensure_source_map_initialized().await
             {
-                return None;
+                return Err("pending_use");
+            }
+            if !self.ensure_source_map_initialized().await {
+                return Err("source_map");
             }
             let current = FreshAdmissionStore::from_root(self.root.clone())
                 .current_session_at(session)
                 .await;
             let (current, _) = crate::gameplay_transport::flag_lane_checkout(
                 crate::gameplay_transport::CheckoutResult::classify(current).checkout_outcome(),
-            )?;
+            )
+            .ok_or("session")?;
             if current.session_state() != GameSessionState::Active {
-                return None;
+                return Err("session");
             }
-            let fence = crate::gameplay_transport::item_fence_of(current)?;
+            let fence = crate::gameplay_transport::item_fence_of(current).ok_or("session")?;
             let _lane = crate::gameplay_transport::flag_lane_checkout(
                 self.try_spell_lane_permit().await.checkout_outcome(),
-            )?;
+            )
+            .ok_or("lane")?;
             #[cfg(test)]
             if let Ok(barrier) = HOUSE_STEP_PREPARED_LANE.try_with(std::sync::Arc::clone) {
                 barrier.0.notify_one();
                 barrier.1.notified().await;
             }
             let (runtime, states) = self.runtime_with_spell_states().await;
-            let expected = runtime.read_house_movement(actor, session).ok()?;
+            let expected = runtime
+                .read_house_movement(actor, session)
+                .map_err(|_| "actor")?;
             let state = expected.state();
             if state.scope != fence.runtime_scope
                 || state.generation != fence.scope_ownership_generation
@@ -268,9 +275,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .is_none()
             {
-                return None;
+                return Err("state");
             }
-            let house = HouseId::new(self.world_id, &state.house)?;
+            let house = HouseId::new(self.world_id, &state.house).ok_or("house")?;
             let request = HouseStepReadRequest {
                 fence,
                 origin_channel: *self.channel_id.as_bytes(),
@@ -278,21 +285,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 content_digest: runtime.content_pin().server_artifact_digest(),
                 bundle: self.bundle_map().map(|map| map.overlay.base().digest()),
             };
-            Some((request, expected, fence))
+            Ok((request, expected, fence))
         });
         let limit = crate::durability::holder_deadline();
         let prepared = match limit {
-            Some(limit) => tokio::time::timeout_at(limit, prepare).await.ok().flatten(),
+            Some(limit) => match tokio::time::timeout_at(limit, prepare).await {
+                Ok(prepared) => prepared,
+                Err(_) => return unmoved_step_at_deadline(),
+            },
             None => prepare.await,
         };
-        let Some((request, expected, fence)) = prepared else {
-            return (StepOutcome::rejected(), None);
+        let (request, expected, fence) = match prepared {
+            Ok(prepared) => prepared,
+            Err(stage) => {
+                // A busy holder has already parked this step; it is repeated, not refused.
+                if !crate::gameplay_transport::pending_holder_busy() {
+                    crate::gameplay_transport::operator_event(&format!(
+                        "event=step_rejected_house_prepare stage={stage}"
+                    ));
+                }
+                return (StepOutcome::rejected(), None);
+            }
         };
         let retry = AdmissionRetryBudget::for_command(self.root);
         let mut context = (self, expected, (StepOutcome::rejected(), None), false);
         loop {
+            // Only a pass that moved nothing comes back here.
             if limit.is_some_and(|limit| tokio::time::Instant::now() >= limit) {
-                return context.2;
+                return unmoved_step_at_deadline();
             }
             context.3 = false;
             let result = self
@@ -328,6 +348,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             outcome: (StepOutcome::rejected(), None),
                         };
                         if limit.is_some_and(|limit| tokio::time::Instant::now() >= limit) {
+                            *busy = true;
                             return false;
                         }
                         let moved = turn.apply(read);
@@ -356,7 +377,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // holder queue so a Channel command can use the next turn.
                 let delay = crate::gameplay_transport::HOLDER_RETRY_FLOOR;
                 if tokio::time::Instant::now() + delay >= retry.deadline {
-                    return context.2;
+                    return unmoved_step_at_deadline();
                 }
                 tokio::time::sleep(delay).await;
             } else if !result
@@ -366,10 +387,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .retries_unavailable(AdmissionRefusal::Unavailable)
                     .await
             {
-                if let Err(error) = &result
-                    && let Some(busy) = error.holder_busy()
-                {
-                    crate::gameplay_transport::park_command(busy);
+                if let Err(error) = &result {
+                    if let Some(busy) = error.holder_busy() {
+                        crate::gameplay_transport::park_command(busy);
+                    } else if context.2.0.disposition == StepDisposition::Rejected {
+                        crate::gameplay_transport::operator_event("event=step_rejected_house_read");
+                    }
                 }
                 return context.2;
             }
@@ -402,21 +425,7 @@ impl Turn<'_, '_, '_, '_> {
                     Some(duration),
                 )
             }
-            Err(
-                MovementError::Blocked
-                | MovementError::Cell(
-                    crate::content::static_cell_engine::StaticCellEngineError::Absent,
-                ),
-            ) => {
-                self.outcome = (
-                    StepOutcome {
-                        disposition: StepDisposition::Blocked,
-                        moved_to: None,
-                    },
-                    None,
-                );
-            }
-            Err(_) => {}
+            Err(error) => self.outcome = movement_failure(error),
         }
         self.outcome.0.disposition == StepDisposition::Moved
     }
@@ -975,7 +984,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 allow_entry_threshold: true,
                             }
                             .validates(
-                                crate::durability::house_transfer::HouseAdmissionRead {
+                                &crate::durability::house_transfer::HouseAdmissionRead {
                                     interior: read.interior,
                                     hirelings: read.hirelings,
                                     door_access: read.door_access,
@@ -1011,7 +1020,7 @@ pub(super) struct PlacementCheck<'a, 'root, 'authority, 'scope> {
 impl PlacementCheck<'_, '_, '_, '_> {
     pub(super) fn validates(
         &self,
-        read: crate::durability::house_transfer::HouseAdmissionRead,
+        read: &crate::durability::house_transfer::HouseAdmissionRead,
     ) -> bool {
         let Some(content) = self
             .owner
@@ -1093,7 +1102,7 @@ impl PlacementCheck<'_, '_, '_, '_> {
         {
             return false;
         }
-        for hireling in read.hirelings {
+        for hireling in &read.hirelings {
             if hireling.house.as_deref() != Some(self.candidate.house.as_str())
                 || hireling.world != *self.owner.world_id.as_bytes()
             {
@@ -1110,6 +1119,34 @@ impl PlacementCheck<'_, '_, '_, '_> {
             }
         }
         true
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// A saved House row names the content that wrote it. While its tile still exists and is
+    /// still this House's, the place is kept under the current pin; `None` means the place is
+    /// gone. The saved row itself stays the exact-row fence of the handoff.
+    pub(super) fn repinned_house_record(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        house: &str,
+        position: LocalPosition,
+        saved: LastPositionRecord,
+    ) -> Option<LastPositionRecord> {
+        let cells = self.movement_cells();
+        let at = cell(movement(position));
+        if cells.index().lookup(cells.scope(), at).is_err()
+            || !is_house_cell(cells, self.bundle_map(), house, at)
+        {
+            return None;
+        }
+        let pin = runtime.content_pin();
+        Some(LastPositionRecord {
+            coordinate_frame_digest: pin.frame_binding_digest(),
+            map_revision_digest: runtime.map_revision_digest(),
+            server_artifact_digest: pin.server_artifact_digest(),
+            ..saved
+        })
     }
 }
 

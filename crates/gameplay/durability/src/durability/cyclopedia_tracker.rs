@@ -5,10 +5,12 @@
 //! list survives logout and restart. A Bosstiary change needs a credited kill of that boss,
 //! for add and remove alike (protocolgame.cpp:2790). The tracker is not progression: it moves
 //! no CharacterRevision and uses the item-only fence, whose root lock serializes writers.
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::assert_item_only_fence;
+use super::character_authority::{
+    ReconciledCharacterAuthority, assert_recovery_fence, observe_recovery_fence,
+};
+use super::character_progression::{assert_item_only_fence, observe_item_only_fence};
 use super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_observation_transaction, begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction, lock_admission_relations,
 };
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
@@ -107,7 +109,8 @@ fn tracker_row_limit() -> Result<i64, DurabilityError> {
 }
 
 impl DurabilityRoot {
-    /// Both lists in the first snapshot share one holder checkout and current custody proof.
+    /// Both lists in the first snapshot share one read and one current custody proof. A House
+    /// proves its custody with locks, so only a Channel session reads from the pool.
     pub async fn read_cyclopedia_trackers(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -116,19 +119,29 @@ impl DurabilityRoot {
     ) -> Result<Option<(Vec<TrackedCreature>, Vec<TrackedCreature>)>, DurabilityError> {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
-                if !tracker_session_current(&mut tx, &node, &fence, true).await? {
+        let pooled = matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. });
+        self.run_read(pooled, &mut (), move |holder, deadline, ()| Box::pin(async move {
+                let mut tx = if pooled {
+                    begin_observation_transaction(holder, deadline).await?
+                } else {
+                    begin_semantic_transaction(holder, deadline).await?
+                };
+                let current = if pooled {
+                    observe_recovery_fence(&mut tx, &recovery).await?;
+                    observe_item_only_fence(&mut tx, &fence, &node).await?.is_ok()
+                } else {
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    tracker_session_current(&mut tx, &node, &fence, true).await?
+                };
+                if !current {
                     return Ok(None);
                 }
                 let character = fence.character_id.as_bytes().as_slice();
                 let limit = tracker_row_limit()?;
                 let bestiary = load_tracker_rows(&mut tx, character, TrackerKind::Bestiary, limit).await?;
                 let bosstiary = load_tracker_rows(&mut tx, character, TrackerKind::Bosstiary, limit).await?;
-                commit_semantic_transaction(tx, deadline).await?;
+                commit_semantic_read(tx, deadline).await?;
                 Ok(Some((bestiary, bosstiary)))
             }))
             .await
@@ -153,7 +166,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         let change = change.map(|(action, key)| (action, key.to_owned()));
-        self.try_issue_semantic_pass()?.run_with_context(&mut is_known, move |holder, deadline, is_known| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut is_known, move |holder, deadline, is_known| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

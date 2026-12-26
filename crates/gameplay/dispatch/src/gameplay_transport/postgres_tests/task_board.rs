@@ -124,6 +124,19 @@ async fn serve_attempt_kind(
     payloads: &[Vec<u8>],
     kind: u32,
 ) -> TestResult<(ConnectionEnd, CommandReplies)> {
+    serve_exchange(owner, admitted, first, payloads, kind, false).await
+}
+
+/// A closed client side ends the connection before a parked command gets its turn, so
+/// `await_replies` keeps that side open until every command has its result.
+async fn serve_exchange(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    first: u64,
+    payloads: &[Vec<u8>],
+    kind: u32,
+    await_replies: bool,
+) -> TestResult<(ConnectionEnd, CommandReplies)> {
     let mut input = Vec::new();
     for (command_id, payload) in (first..).zip(payloads) {
         let bytes = oteryn_protocol_oteryn::encode_client_command(
@@ -140,10 +153,27 @@ async fn serve_attempt_kind(
     }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     client.write_all(&input).await?;
-    client.shutdown().await?;
-    let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
-    drop(server);
     let mut output = Vec::new();
+    let end = if await_replies {
+        let current = *admitted;
+        let serving =
+            async move { serve_admitted(&mut server, current, owner, IDLE_LIVENESS).await };
+        let reading = async {
+            while command_replies(&output)?.len() < payloads.len()
+                && client.read_buf(&mut output).await? > 0
+            {}
+            client.shutdown().await?;
+            TestResult::Ok(())
+        };
+        let (end, read) = tokio::join!(Box::pin(serving), reading);
+        read?;
+        end
+    } else {
+        client.shutdown().await?;
+        let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
     client.read_to_end(&mut output).await?;
     if let ConnectionEnd::AdmittedThenDisconnected(current)
     | ConnectionEnd::AdmittedThenClosed(current, _) = &end
@@ -155,12 +185,19 @@ async fn serve_attempt_kind(
         );
         *admitted = *current;
     }
+    Ok((end, command_replies(&output)?))
+}
+
+/// The command results of every complete frame in `output`.
+fn command_replies(output: &[u8]) -> TestResult<CommandReplies> {
     let mut cursor = 0;
     let mut values = Vec::new();
-    while cursor < output.len() {
-        let length = u32::from_be_bytes(output[cursor..cursor + 4].try_into()?) as usize;
-        let envelope =
-            decode_wire_envelope(&output[cursor + 4..cursor + 4 + length]).map_err(debug)?;
+    while let Some(prefix) = output.get(cursor..cursor + 4) {
+        let length = u32::from_be_bytes(prefix.try_into()?) as usize;
+        let Some(frame) = output.get(cursor + 4..cursor + 4 + length) else {
+            break;
+        };
+        let envelope = decode_wire_envelope(frame).map_err(debug)?;
         cursor += length + 4;
         if envelope.message_type() == MessageType::CommandResult {
             let value =
@@ -168,7 +205,7 @@ async fn serve_attempt_kind(
             values.push((value.command_id, value.status, value.payload.to_vec()));
         }
     }
-    Ok((end, values))
+    Ok(values)
 }
 
 async fn task_board_lost_ack(
@@ -467,6 +504,26 @@ async fn board(
 ) -> TestResult<wire::TaskBoardReply> {
     let first = admitted.continuity.next_command_id;
     let values = serve_from(owner, admitted, first, &[request(action, task)]).await?;
+    assert_eq!(values[0].1, CommandStatus::Accepted, "{values:?}");
+    wire::decode_task_board_reply(&values[0].2).map_err(debug)
+}
+
+/// The legacy query of a client that waits for a busy holder.
+async fn parked_board(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult<wire::TaskBoardReply> {
+    let first = admitted.continuity.next_command_id;
+    let (end, values) = serve_exchange(
+        owner,
+        admitted,
+        first,
+        &[request(0, 0)],
+        wire::COMMAND_TYPE_TASK_BOARD,
+        true,
+    )
+    .await?;
+    assert_eq!(values.len(), 1, "{end:?}; {values:?}");
     assert_eq!(values[0].1, CommandStatus::Accepted, "{values:?}");
     wire::decode_task_board_reply(&values[0].2).map_err(debug)
 }
@@ -1053,10 +1110,11 @@ fn scenario_with_bootstrap(
 
         let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         let legacy = {
-            let queued = std::sync::Arc::new(tokio::sync::Notify::new());
-            let mut query = std::pin::pin!(crate::gameplay_transport::HOLDER_TICKET_REGISTERED.scope(
-                queued.clone(),
-                board(&owner, &mut admitted, 0, 0),
+            // The connection parks the busy query itself and registers its holder ticket.
+            let (registered, mut queued) = tokio::sync::mpsc::unbounded_channel();
+            let mut query = std::pin::pin!(crate::gameplay_transport::ROPE_HOLDER_REGISTRATIONS.scope(
+                registered,
+                parked_board(&owner, &mut admitted),
             ));
             tokio::select! {
                 result = query.as_mut() => {
@@ -1064,8 +1122,8 @@ fn scenario_with_bootstrap(
                 }
                 wait = tokio::time::timeout(
                     crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-                    queued.notified(),
-                ) => wait?,
+                    queued.recv(),
+                ) => assert!(wait?.is_some(), "the parked query registers its holder ticket"),
             }
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             query.await?

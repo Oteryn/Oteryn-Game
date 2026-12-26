@@ -62,7 +62,7 @@ async fn initialize_for(
     tx.commit().await?;
     Ok(())
 }
-fn request(seed: u8) -> PlayerDeathItemRequest {
+pub(crate) fn request(seed: u8) -> PlayerDeathItemRequest {
     PlayerDeathItemRequest {
         transaction_id: id(seed),
         event_id: id(seed + 1),
@@ -87,7 +87,7 @@ async fn give(
         .await?;
     Ok(item)
 }
-fn death() -> TestResult<CharacterDeathRequest<50>> {
+pub(crate) fn death() -> TestResult<CharacterDeathRequest<50>> {
     let context = ProgressionRevisionContext {
         profile: "profile-1".into(),
         ruleset: "ruleset-1".into(),
@@ -796,11 +796,35 @@ struct NestedDeathSnapshot {
 /// edge: child, world, parent, ordinal and placement transaction. Death may move
 /// a main backpack's direct entries into the owner-independent nested table;
 /// the former Character projection is not part of that logical edge.
+///
+/// A selected drop also mints its corpse and, for the main backpack, the
+/// replacement bag. With a `selected` item both are left out, because they are
+/// new rows and not a change to a carried one; `[0; 16]` compares every row.
 async fn nested_death_snapshot(h: &Harness, selected: [u8; 16]) -> TestResult<NestedDeathSnapshot> {
-    let items = sqlx::query_scalar("SELECT to_jsonb(i)::text FROM game_item_instances i WHERE item_instance_id<>encode($1,'hex')::uuid ORDER BY item_instance_id LIMIT 502")
-        .bind(selected.as_slice()).fetch_all(&h.pool).await?;
-    let placements = sqlx::query_as("SELECT 'slot'::text AS kind,to_jsonb(s)::text AS data FROM game_item_container_slots s WHERE item_instance_id<>encode($1,'hex')::uuid UNION ALL SELECT 'entry',(to_jsonb(e)-'character_id')::text FROM game_item_container_entries e WHERE item_instance_id<>encode($1,'hex')::uuid UNION ALL SELECT 'entry',to_jsonb(n)::text FROM game_item_nested_entries n WHERE item_instance_id<>encode($1,'hex')::uuid ORDER BY 1,2 LIMIT 502")
-        .bind(selected.as_slice()).fetch_all(&h.pool).await?;
+    let untouched = |alias: &str| {
+        format!(
+            "{alias}.item_instance_id<>encode($1,'hex')::uuid
+             AND (encode($1,'hex')::uuid='00000000-0000-0000-0000-000000000000'::uuid OR NOT EXISTS(
+                 SELECT FROM game_player_death_item_records r
+                 WHERE {alias}.item_instance_id IN (r.destination_corpse_id,r.replacement_bag_id)))"
+        )
+    };
+    let (item, slot, entry, nested) = (untouched("i"), untouched("s"), untouched("e"), untouched("n"));
+    let items = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT to_jsonb(i)::text FROM game_item_instances i WHERE {item} ORDER BY i.item_instance_id LIMIT 502"
+    )))
+    .bind(selected.as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    let placements = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT 'slot'::text AS kind,to_jsonb(s)::text AS data FROM game_item_container_slots s WHERE {slot}
+         UNION ALL SELECT 'entry',(to_jsonb(e)-'character_id')::text FROM game_item_container_entries e WHERE {entry}
+         UNION ALL SELECT 'entry',to_jsonb(n)::text FROM game_item_nested_entries n WHERE {nested}
+         ORDER BY 1,2 LIMIT 502"
+    )))
+    .bind(selected.as_slice())
+    .fetch_all(&h.pool)
+    .await?;
     Ok(NestedDeathSnapshot { items, placements })
 }
 
@@ -2362,6 +2386,36 @@ async fn run_maximum_nested_death_reset(admin: String) -> TestResult {
             ))
         );
         if remaining > 0 && retryable {
+            // PostgreSQL can finish a COMMIT whose answer came too late. Wait until that
+            // backend has no transaction left, so both outcomes below are final.
+            let settled = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_xid IS NOT NULL)")
+                .fetch_one(&h.pool)
+                .await?
+            {
+                assert!(
+                    std::time::Instant::now() < settled,
+                    "the unanswered retirement must end"
+                );
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            if matches!(
+                &retired,
+                Err(DecayRetireError::Unavailable(
+                    DurabilityError::CommitOutcomeUnknown
+                ))
+            ) && h.count("game_item_decay_retire_receipts").await? == 501
+            {
+                // The whole tree retired in that commit; the next pass confirms it.
+                h.root.await_ready().await?;
+                assert!(
+                    h.root
+                        .retire_world_reset_ground(&authority, &h.node, &reset)
+                        .await
+                        .map_err(debug)?
+                );
+                break retirement_elapsed;
+            }
             // A failed attempt cannot retire any part of this tree or publish an audit.
             assert_eq!(nested_death_snapshot(&h, selected).await?, before_drop);
             assert_eq!(h.count("game_item_decay_retire_receipts").await?, 0);

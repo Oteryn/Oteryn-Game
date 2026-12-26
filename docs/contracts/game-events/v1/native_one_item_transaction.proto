@@ -480,10 +480,14 @@ message OneItemNpcPurchaseV1 {
 }
 
 // Shrine apply or clear, combined with its item-only fee in one transaction.
+// One consumed stack of a material. A record before migration 5227 has at most one stack of
+// each source kind and no source parent.
 message OneItemImbuementMaterialV1 {
   OneItemStateV1 before = 1;
   OneItemStateV1 after = 2;
-  uint64 placement_ordinal = 3;
+  uint64 placement_ordinal = 3; // in the backpack, or in source_parent_item_instance_id
+  // The bag inside the main backpack that held the stack. Absent for a direct backpack entry.
+  optional bytes source_parent_item_instance_id = 4;
 }
 message OneItemImbuementV1 {
   bytes occurrence = 1;
@@ -495,7 +499,7 @@ message OneItemImbuementV1 {
   string imbuement_key = 7;
   string imbuement_revision = 8;
   uint32 tier = 9;
-  repeated OneItemImbuementMaterialV1 materials = 10;
+  repeated OneItemImbuementMaterialV1 materials = 10; // 1..18 stacks of at most 3 source kinds
 }
 
 // One BURN line: a live coin stack in a direct entry of the main backpack.
@@ -638,6 +642,9 @@ message OneItemNpcTradeLineV1 {
   OneItemStateV1 after = 3;
   uint64 placement_ordinal = 4; // the entry before a BURN, the new entry of a MINT; non-zero
   optional uint32 source_equipment_slot = 5; // same-transaction slot burn on inclusive SELL_ALL
+  // The bag inside the main backpack that held the item of a SELL item BURN; placement_ordinal
+  // is then an entry of that bag. Absent for a direct backpack entry and for every other line.
+  optional bytes source_parent_item_instance_id = 6;
 }
 
 // NPC trade transaction (NPC-TRADE-1). BUY lines: 1..20 coin BURNs in the fee
@@ -647,7 +654,7 @@ message OneItemNpcTradeLineV1 {
 // positive) and the item MINT last. SELL lines: one item BURN of a non-coin
 // item, then the proceeds as crystal, platinum and gold, each only when
 // positive, at most 100 crystal. MINT entries are consecutive after every BURN
-// entry. A BUY whose carried coins are worth less than the total pays the rest
+// entry of the backpack. A BUY whose carried coins are worth less than the total pays the rest
 // from the buyer's (Account, World) bank balance (BANK-FEE-0 §4.3/§5): it then
 // carries bank_debit, every coin BURN is whole, there is no change MINT and
 // burned_gold_units + bank_debit.debit_gold_units = total_gold_units.
@@ -686,9 +693,10 @@ message OneItemNpcTradeV1 {
   // (DUR03-RL-03-NPC-TRADE-BUY). BUY only, and only under the
   // (2, DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V2) tuple; absent otherwise.
   optional OneItemFeeBankDebitV1 bank_debit = 14;
-  // NPC-TRADE-SELLALL-1: a SELL of every carried stack of the offer item.
+  // NPC-TRADE-SELLALL-1: a SELL of the first 20 carried stacks of the offer item.
   // The item BURN entries (1..20) are whole, of one definition revision and in
-  // descending placement_ordinal (display) order; their units sum to quantity;
+  // descending placement_ordinal (display) order inside each source container;
+  // their units sum to quantity;
   // the cause names the first. SELL only; lines 1..23.
   bool sell_all = 15;
   optional OneItemHirelingPackageV1 hireling_package = 16;
@@ -709,7 +717,7 @@ message OneItemNpcTradeV1 {
 // Closed ItemUseCause (decision ITEM-USE-0 §4.2): the variant and the using
 // command's CommandRef, which is the cause's identity.
 message OneItemUseCauseV1 {
-  uint32 kind = 1; // 1 Food, 2 Potion, 3 PickRefine (one-unit output), 4 RottenEssence, 5 SoulWarSourceUse (Sorrow/MortalEssence/CleansedSanity), 328 MountTaming (burn), 470 HirelingLamp, 471 HirelingFood (burn), 3358 PromotionScroll (Channel carried-item burn)
+  uint32 kind = 1; // 1 Food, 2 Potion, 3 PickRefine (one-unit output), 4 RottenEssence, 5 SoulWarSourceUse (Sorrow/MortalEssence/CleansedSanity), 328 MountTaming (burn), 470 HirelingLamp, 471 HirelingFood (burn), 3358 PromotionScroll (Channel carried-item burn), 5265 RuneCharge (Channel carried-item burn)
   string content_revision = 6;
   string ruleset_revision = 7;
   string sim_revision = 8;

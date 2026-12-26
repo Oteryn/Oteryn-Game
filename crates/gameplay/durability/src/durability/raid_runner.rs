@@ -2,7 +2,9 @@
 pub mod cake;
 mod claustrophobic;
 mod effects;
-pub use claustrophobic::{ClaustrophobicRaidCue, claustrophobic_cue_pending_in_transaction};
+pub use claustrophobic::{
+    ClaustrophobicNext, ClaustrophobicRaidCue, claustrophobic_cue_pending_in_transaction,
+};
 mod end;
 mod feroxa;
 mod feroxa_ground;
@@ -12,7 +14,7 @@ pub use feroxa_map_clock::feroxa_map_elapsed_in_transaction;
 mod live_guard;
 mod pale_count;
 mod pending;
-pub use live_guard::raid_effect_pending_in_transaction;
+pub use live_guard::{ProvenRaidEffect, raid_effect_pending_in_transaction};
 
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::raid_schedule::RaidWrite;
@@ -90,6 +92,8 @@ pub struct RaidFiringCursor {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RaidFiringPage {
     pub firings: Vec<([u8; 16], ProductionKey)>,
+    /// When each of these firings started.
+    pub fired_at_ms: Vec<([u8; 16], i64)>,
     pub next: Option<RaidFiringCursor>,
 }
 
@@ -251,11 +255,10 @@ impl DurabilityRoot {
         &self,
         channel: ChannelId,
     ) -> Result<oteryn_protocol_oteryn::raid_schedule::RaidScheduleState, DurabilityError> {
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+        self.run_unfenced_look(move |tx| Box::pin(async move {
             let row = sqlx::query("SELECT f.raid_key,r.state=1 AND NOT EXISTS(SELECT 1 FROM game_raid_withdrawn_reservations w WHERE w.firing_id=r.firing_id),r.committed_steps,(SELECT count(*) FROM game_world_raid_creatures c JOIN game_world_raid_creature_placements p USING(firing_id,channel_id,wave,entry,creature_index) WHERE c.firing_id=r.firing_id AND c.channel_id=r.channel_id AND c.state=1 AND p.placed)::text FROM game_world_raid_channel_runs r JOIN game_world_raid_firings f USING(firing_id) JOIN game_runtime_scope_assignments a ON a.world_id=f.world_id AND a.channel_id=r.channel_id AND a.scope_kind=1 AND a.state=1 WHERE r.channel_id=encode($1,'hex')::uuid ORDER BY f.fired_at_ms DESC,f.firing_id DESC LIMIT 1")
-                .bind(channel.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let state = if let Some(row) = row {
+                .bind(channel.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+            Ok(if let Some(row) = row {
                 oteryn_protocol_oteryn::raid_schedule::RaidScheduleState {
                     raid_key: row.try_get(0)?, running: row.try_get(1)?,
                     committed_steps: u32::try_from(row.try_get::<i32, _>(2)?)
@@ -267,9 +270,7 @@ impl DurabilityRoot {
                 oteryn_protocol_oteryn::raid_schedule::RaidScheduleState {
                     raid_key: String::new(), running: false, committed_steps: 0, active_creatures: 0,
                 }
-            };
-            commit_semantic_read(tx, deadline).await?;
-            Ok(state)
+            })
         })).await
     }
 
@@ -592,8 +593,15 @@ impl DurabilityRoot {
             fired_at_ms: -1,
             firing_id: [0; 16],
         });
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+        // Every effect of a firing proves its own fence and state again, so this
+        // discovery needs no turn of the write connection.
+        let deadline = tokio::time::Instant::now() + super::db::DB_PASS_DEADLINE;
+        let pool = self.retained_receipt_publisher_pool()?;
+        let mut reader = tokio::time::timeout_at(deadline, pool.acquire())
+            .await
+            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+        let page = tokio::time::timeout_at(deadline, async {
+            let mut tx = begin_semantic_transaction(&mut reader, deadline).await?;
             let mut rows = sqlx::query("SELECT uuid_send(f.firing_id),f.raid_key,f.fired_at_ms FROM game_world_raid_targets t JOIN game_world_raid_firings f USING(firing_id) JOIN game_runtime_scope_assignments a ON a.world_id=f.world_id AND a.channel_id=t.channel_id AND a.scope_kind=1 AND a.state=1 WHERE t.channel_id=encode($1,'hex')::uuid AND NOT EXISTS(SELECT 1 FROM game_raid_withdrawn_reservations w WHERE w.firing_id=f.firing_id) AND (f.fired_at_ms,f.firing_id)>($2,encode($3,'hex')::uuid) AND (f.state=1 OR (f.raid_key='raid:edron.feroxa' AND f.state=2 AND EXISTS(SELECT 1 FROM game_world_reset_active active WHERE active.world_id=f.world_id AND active.reset_epoch=f.reset_epoch)) OR EXISTS(SELECT 1 FROM game_world_raid_channel_runs r WHERE r.firing_id=f.firing_id AND r.channel_id=t.channel_id AND r.state=1 AND (f.state=3 OR r.owner_generation<>a.ownership_generation)) OR EXISTS(SELECT 1 FROM game_world_raid_effects e WHERE e.firing_id=f.firing_id AND e.channel_id=t.channel_id AND e.state=1) OR EXISTS(SELECT 1 FROM game_world_raid_creatures c WHERE c.firing_id=f.firing_id AND c.channel_id=t.channel_id AND c.state=1)) ORDER BY f.fired_at_ms,f.firing_id LIMIT $4")
                 .bind(channel.as_bytes().as_slice()).bind(after.fired_at_ms).bind(after.firing_id.as_slice())
                 .bind(i64::try_from(MAX_CANDIDATES + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
@@ -601,18 +609,30 @@ impl DurabilityRoot {
             let more = rows.len() > MAX_CANDIDATES;
             rows.truncate(MAX_CANDIDATES);
             let mut out = Vec::with_capacity(rows.len());
+            let mut fired_at_ms = Vec::with_capacity(rows.len());
             let mut last = None;
             for row in rows {
                 let id: Vec<u8> = row.try_get(0)?;
                 let bytes = id.try_into().map_err(|_| DurabilityError::InvalidStoredState)?;
                 let raw: String = row.try_get(1)?;
                 let key = ProductionKey::new(&raw).map_err(|_| DurabilityError::InvalidStoredState)?;
-                last = Some(RaidFiringCursor { firing_id: bytes, fired_at_ms: row.try_get(2)? });
+                let fired: i64 = row.try_get(2)?;
+                last = Some(RaidFiringCursor { firing_id: bytes, fired_at_ms: fired });
+                fired_at_ms.push((bytes, fired));
                 out.push((bytes, key));
             }
             commit_semantic_read(tx, deadline).await?;
-            Ok(RaidFiringPage { firings: out, next: if more { last } else { None } })
-        })).await
+            Ok(RaidFiringPage {
+                firings: out,
+                fired_at_ms,
+                next: if more { last } else { None },
+            })
+        })
+        .await;
+        page.unwrap_or_else(|_| {
+            reader.close_on_drop();
+            Err(DurabilityError::RootPassDeadlineExceeded)
+        })
     }
 }
 

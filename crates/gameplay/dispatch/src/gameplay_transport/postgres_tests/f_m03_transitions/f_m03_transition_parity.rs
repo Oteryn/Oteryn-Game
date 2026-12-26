@@ -161,6 +161,10 @@ fn exercise(
         assert_eq!(step.disposition, StepDisposition::Moved);
         let (x, y, floor) = landing;
         let expiry = COMMIT_US + REFERENCE_LOCK_US;
+        // Crystal 201189f8 spells.cpp:433-442 reads the pacification of the transition before
+        // the protection zone, so the zone refuses an aggressive spell only after the lock ends.
+        // The same-floor teleport lands in the fixture's zone (5, 1, 8).
+        let protected = landing == (5, 1, 8);
         {
             let runtime = owner.runtime.lock().await;
             assert_eq!(
@@ -211,12 +215,22 @@ fn exercise(
             assert_eq!(after.1.mana, before.1.mana - 6);
             owner.states.test_owner_time.store(expiry + 1, Relaxed);
         }
-        assert_eq!(
+        // The protection-zone gate is the dispatcher's: the bare owner has no tile facts.
+        let third = if protected {
             owner
-                .cast_spell(actor, session, 3, aim(1)?)
+                .cast_spell_completion(actor, session, 3, aim(1)?)
                 .await
-                .disposition,
-            SpellCastDisposition::TargetRequired
+                .ok_or("protected strike result")?
+        } else {
+            owner.cast_spell(actor, session, 3, aim(1)?).await
+        };
+        assert_eq!(
+            third.disposition,
+            if protected {
+                SpellCastDisposition::Rejected
+            } else {
+                SpellCastDisposition::TargetRequired
+            }
         );
         drop(owner);
         drop(authority);

@@ -413,6 +413,20 @@ fn activate(
     }
 }
 
+impl HostOwner {
+    /// Reads the boss slots once no other boss request, as the catalogue, is pending.
+    pub(in crate::bevy_shell) fn poll_boss_slots(&mut self) {
+        if self.boss_slots_due
+            && let Some(play) = &self.play
+            && !play.link.boss_encounter_panel().pending
+        {
+            self.boss_slots_due = false;
+            play.link
+                .boss_encounter_request(oteryn_client_ui::boss_encounter::Intent::SlotsDetailed);
+        }
+    }
+}
+
 fn toggle_skills(owner: &mut HostOwner, widgets: &mut SidebarWidgets) {
     if widgets.toggle(Widget::Skills) {
         open_toolbar(owner, Control::Skills);
@@ -431,11 +445,8 @@ fn open_extra(owner: &mut HostOwner, extra: Extra) {
             if !owner.settings.preferences.panel_visible("bosstiary") {
                 open_toolbar(owner, Control::Panel("bosstiary"));
             }
-            if let Some(play) = &owner.play {
-                play.link.boss_encounter_request(
-                    oteryn_client_ui::boss_encounter::Intent::SlotsDetailed,
-                );
-            }
+            owner.boss_slots_due = true;
+            owner.poll_boss_slots();
         }
         Extra::LensHelp | Extra::ImbuementTracker | Extra::Friends => {
             let Some(play) = &owner.play else { return };
@@ -513,6 +524,40 @@ pub(in crate::bevy_shell) fn project(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn boss_slots_are_read_after_the_catalogue_reply() -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_client_runtime::boss_encounter::bosstiary_slots::COMMAND_TYPE_BOSSTIARY_SLOTS;
+        let mut owner = HostOwner::new(None)?;
+        let (link, mut commands, outbox) = crate::play::play_channel();
+        outbox.bevy_bosstiary_initialize();
+        owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+            view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+            link,
+        });
+        // The hidden panel opens and asks for its catalogue first.
+        open_extra(&mut owner, Extra::BossSlots);
+        owner.poll_boss_slots();
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(crate::combat_input::PlayCommand::Feature(command))
+                if command.kind != COMMAND_TYPE_BOSSTIARY_SLOTS
+        ));
+        assert!(commands.try_recv().is_err());
+        outbox.bevy_bosstiary_result(&oteryn_session::GatedCommandResult {
+            command_id: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: Vec::new(),
+        });
+        owner.poll_boss_slots();
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(crate::combat_input::PlayCommand::Feature(command))
+                if command.kind == COMMAND_TYPE_BOSSTIARY_SLOTS
+        ));
+        Ok(())
+    }
+
     #[test]
     fn market_grid_opens_beside_prey() -> Result<(), Box<dyn std::error::Error>> {
         let mut owner = HostOwner::new(None)?;

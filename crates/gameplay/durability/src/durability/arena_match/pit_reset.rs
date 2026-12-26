@@ -4,6 +4,7 @@
 //! must call the same validation again in its deciding transaction.
 use super::*;
 use crate::durability::db::commit_semantic_read;
+use crate::durability::db::pass_locks::PassKeys;
 
 impl DurabilityRoot {
     pub async fn read_arena_pit_reset(
@@ -18,7 +19,8 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let expected = expected.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -190,7 +192,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let state = state.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, permit| {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, permit| {
             Box::pin(async move {
                 let mut tx = begin_type2_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;

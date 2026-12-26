@@ -42,6 +42,19 @@ impl From<sqlx::Error> for StoreDurabilityError {
         Self::Unavailable(v.into())
     }
 }
+
+/// Tells the running session of this Character, in the grant's own transaction, that one of its
+/// rows changed outside its channel.
+pub(super) async fn raise_owner_revision(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: &[u8; 16],
+) -> Result<(), DurabilityError> {
+    let character = crate::foundation::CharacterId::decode(character)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    super::super::session_end::raise_external_revision(tx, character).await?;
+    Ok(())
+}
+
 impl DurabilityRoot {
     /// Mint through the native Inbox owner; its audit, placement and this receipt
     /// and outbox commit together. Completed operations reconcile without reacquiring
@@ -134,7 +147,8 @@ impl DurabilityRoot {
         let identity = plan.identity();
         let proof = recovery.clone();
         let current_node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -299,7 +313,8 @@ impl DurabilityRoot {
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let plan = plan.identity();
         let hireling = hireling.cloned();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

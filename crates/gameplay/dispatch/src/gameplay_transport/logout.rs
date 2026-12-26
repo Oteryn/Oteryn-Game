@@ -47,6 +47,28 @@ use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 tokio::task_local! {
     static LOGOUT_COMMAND: (u64, u64);
+    /// The step the running logout is in, for the line of a logout its deadline ended.
+    static LOGOUT_STAGE: std::cell::Cell<&'static str>;
+}
+
+/// Name the step the running logout enters. Releases outside a logout have no stage to name.
+pub(super) fn enter_logout_stage(stage: &'static str) {
+    let _ = LOGOUT_STAGE.try_with(|current| current.set(stage));
+}
+
+/// Run `logout` until `deadline`. An expired logout names the step it was waiting in: its
+/// outcome is unknown and the connection closes, so nothing else would say what held it.
+async fn staged_logout<T>(
+    deadline: tokio::time::Instant,
+    logout: impl std::future::Future<Output = T>,
+) -> Result<T, &'static str> {
+    let logout = Box::pin(logout);
+    LOGOUT_STAGE
+        .scope(std::cell::Cell::new("preflight"), async move {
+            let result = super::within_operation(deadline, logout).await;
+            result.map_err(|_| LOGOUT_STAGE.with(std::cell::Cell::get))
+        })
+        .await
 }
 
 pub(super) fn with_logout_command<F: std::future::Future>(
@@ -55,6 +77,21 @@ pub(super) fn with_logout_command<F: std::future::Future>(
     future: F,
 ) -> impl std::future::Future<Output = F::Output> {
     LOGOUT_COMMAND.scope((session_gen, command_id), future)
+}
+
+/// A logout retries its own checkouts, so a holder refusal it recovered from does not count
+/// against the command: parking a finished logout would run it again on an ended session and
+/// drop its result. Only a logout that still answers `Busy` hands the refusal on.
+pub(super) async fn settled_logout_reply(
+    logout: impl std::future::Future<Output = LogoutReply>,
+) -> LogoutReply {
+    let (reply, refused) = Box::pin(super::observe_parking(logout)).await;
+    if reply == LogoutReply::Result(LogoutResult::Busy)
+        && let Some(busy) = refused
+    {
+        super::park_command(busy);
+    }
+    reply
 }
 
 /// What the connection does after one logout command.
@@ -118,6 +155,17 @@ impl Drop for LogoutAcknowledgement<'_> {
             self.owners.keep(self.hold.clone());
         }
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_expired_logout_names_the_step_it_waited_in() {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
+    let expired = staged_logout(deadline, async {
+        enter_logout_stage("release_monk_save");
+        std::future::pending::<()>().await;
+    })
+    .await;
+    assert_eq!(expired, Err("release_monk_save"));
 }
 
 #[cfg(test)]
@@ -195,7 +243,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn logout_session(&self, admitted: AdmittedSession) -> LogoutReply {
         self.logout_session_as(admitted, false)
             .await
-            .unwrap_or(LogoutReply::Result(LogoutResult::Busy))
+            .unwrap_or_else(|_| {
+                operator_event("event=logout_busy stage=switch_lock");
+                LogoutReply::Result(LogoutResult::Busy)
+            })
     }
 
     /// `channel_switch`: the release is the safe exit of a voluntary Channel switch (chsw) and
@@ -206,12 +257,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         channel_switch: bool,
     ) -> Result<LogoutReply, oteryn_protocol_oteryn::channel_switch::SwitchLock> {
         let deadline = super::operation_deadline(crate::durability::ROOT_RECOVERY_WINDOW);
-        super::within_operation(
+        staged_logout(
             deadline,
             self.logout_session_until(admitted, channel_switch),
         )
         .await
-        .unwrap_or(Ok(LogoutReply::Unknown))
+        .unwrap_or_else(|stage| {
+            operator_event(&format!("event=logout_unknown stage={stage} kind=deadline"));
+            Ok(LogoutReply::Unknown)
+        })
     }
 
     async fn logout_session_until(
@@ -261,16 +315,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(LogoutReply::Result(LogoutResult::Busy));
         };
         if zones.no_logout {
+            operator_event("event=logout_busy stage=no_logout_zone");
             return Err(LogoutReply::NoLogout);
         }
         if self.states.newhaven_travel.held(session) {
             operator_event("event=logout_busy stage=newhaven_travel");
             return Err(LogoutReply::Result(LogoutResult::Busy));
         }
-        if !self
-            .reconcile_spells_before_control_loss(actor, session)
-            .await
-        {
+        // The retained-work recovery is the largest part of a logout; keep it on the heap.
+        if !Box::pin(self.reconcile_spells_before_control_loss(actor, session)).await {
             operator_event("event=logout_busy stage=spell_reconcile");
             return Err(LogoutReply::Result(LogoutResult::Busy));
         }
@@ -299,6 +352,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(LogoutReply::Result(LogoutResult::Busy));
         };
         if zones.no_logout {
+            operator_event("event=logout_busy stage=no_logout_zone");
             return Err(LogoutReply::NoLogout);
         }
         if let Some(retry_after_ms) = self
@@ -435,22 +489,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             store
         };
         let release = TerminalRelease::Logout(controller.transport);
+        enter_logout_stage("paid_quest_callbacks");
         if !self.settle_paid_quest_callbacks(session).await {
+            operator_event("event=logout_busy stage=paid_quest_callbacks");
             return Ok(LogoutReply::Result(LogoutResult::Busy));
         }
         let started = tokio::time::Instant::now();
+        // The attempts leave the last window to the settlement that lifts their write fence. A
+        // holder busy for the whole logout then answers `Busy`, and the player can try again.
+        let deadline = super::operation_deadline(crate::durability::ROOT_RECOVERY_WINDOW);
+        let release_deadline = deadline
+            .checked_sub(super::COMMAND_HOLDER_WINDOW)
+            .filter(|at| *at > started)
+            .unwrap_or(deadline);
         let mut budget = AdmissionRetryBudget::for_command(self.root);
+        budget.deadline = budget.deadline.min(release_deadline);
+        // The waits for the last position leave the second half of the budget to the release.
+        let mut position_wait =
+            super::PositionWait::until(Some(started + super::COMMAND_HOLDER_WINDOW / 2));
         let mut attempts = 0;
         let mut settled_death = None;
         let mut retry_stage = None;
         loop {
             // Nothing is fenced yet when no transition id can be minted.
+            enter_logout_stage("release_token");
             let token = {
                 let mut runtime = self.runtime.lock().await;
                 if attempts > 0 && budget.check_deadline().is_err() {
                     break;
                 }
                 if self.has_pending_paid_quest_callback(session) {
+                    operator_event("event=logout_busy stage=paid_quest_pending");
                     return Ok(LogoutReply::Result(LogoutResult::Busy));
                 }
                 if channel_switch
@@ -470,22 +539,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 finished: false,
             };
             acknowledgement.hold.channel_switch = channel_switch;
+            acknowledgement.hold.position_wait = position_wait;
             let mut kills = None;
             attempts += 1;
             #[cfg(test)]
             pause_durability_retry("before_logout_release").await;
             // The release future contains the full sequence of actor-end saves.
             // Keep it out of the enclosing logout future's stack frame.
-            let (step, refusal) =
-                crate::durability::observe_holder_checkout_refusal(Box::pin(self.release_attempt(
-                    &admitted,
-                    &store,
-                    release,
-                    &mut acknowledgement.hold,
-                    &mut settled_death,
-                    &mut kills,
-                )))
-                .await;
+            let attempt = Box::pin(self.release_attempt(
+                &admitted,
+                &store,
+                release,
+                &mut acknowledgement.hold,
+                &mut settled_death,
+                &mut kills,
+            ));
+            let (step, refusal) = crate::durability::observe_holder_checkout_refusal(
+                crate::durability::with_holder_deadline(release_deadline, attempt),
+            )
+            .await;
+            position_wait = acknowledgement.hold.position_wait;
             let reply = match step {
                 ReleaseAttempt::Done(GraceExpiryResult::Released) => {
                     LogoutReply::Result(LogoutResult::Accepted)
@@ -502,6 +575,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     LogoutReply::Unknown
                 }
                 ReleaseAttempt::Retry(stage) => match if acknowledgement.hold.held {
+                    enter_logout_stage("logout_settle");
                     self.settle_unended(&store, actor, &mut acknowledgement.hold)
                         .await
                 } else {
@@ -513,8 +587,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // Retry only with this attempt's write fence lifted.
                     UnendedSettle::Lifted => {
                         retry_stage = Some((stage, refusal));
+                        enter_logout_stage("release_retry_wait");
                         acknowledgement.finished = true;
                         drop(acknowledgement);
+                        // A familiar save that met a busy holder keeps its exact original. Only
+                        // the preflight of the next logout, or the control loss, may resolve it:
+                        // each attempt here is another actor end, and all of them would refuse.
+                        if self
+                            .states
+                            .spell_states
+                            .lock()
+                            .await
+                            .has_retained_familiar_logout(actor, session)
+                        {
+                            break;
+                        }
                         let remaining = budget
                             .deadline
                             .saturating_duration_since(tokio::time::Instant::now());

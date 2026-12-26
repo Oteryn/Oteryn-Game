@@ -236,8 +236,10 @@ async fn scenario(admin: String, ordinary_timer_failure: bool) -> TestResult {
             // Give a refused background holder checkout a bounded chance to retry.
             let result = async {
                 let mut state = fire_state(&h, item).await?;
-                for _ in 0..8 {
-                    tokio::time::advance(Duration::from_secs(1)).await;
+                for pass in 0..8 {
+                    // Tokio rounds a timer up to the next millisecond, so an exact second can
+                    // leave the sweep's one-second sleep armed with nothing left to wake it.
+                    tokio::time::advance(Duration::from_millis(1_001)).await;
                     swept.notified().await;
                     state = fire_state(&h, item).await?;
                     if state.3 == stage_count {

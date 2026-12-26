@@ -97,11 +97,14 @@ fn serve(arguments: &[std::ffi::OsString]) -> ExitCode {
             .spawn();
         let _ = tracing_subscriber::registry().with(console).try_init();
     }
-    let runtime = match tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_stack_size(NODE_STACK_BYTES)
-        .build()
-    {
+    let mut runtime = tokio::runtime::Builder::new_multi_thread();
+    runtime.enable_all().thread_stack_size(NODE_STACK_BYTES);
+    // Tokio reads its own setting when nothing is set here.
+    if std::env::var_os("TOKIO_WORKER_THREADS").is_none() {
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        runtime.worker_threads(node_workers(cores));
+    }
+    let runtime = match runtime.build() {
         Ok(runtime) => runtime,
         Err(_) => return ExitCode::from(19),
     };
@@ -129,6 +132,13 @@ fn serve(arguments: &[std::ffi::OsString]) -> ExitCode {
         }
         Err(_) => ExitCode::from(19),
     }
+}
+
+/// The workers of the node's runtime. They run the socket and TLS task of every connection and
+/// all other spawned work; the game itself is polled by the "game-node" thread, which keeps one
+/// core. Two at least, so that one long task never holds every socket.
+fn node_workers(cores: usize) -> usize {
+    cores.saturating_sub(1).max(2)
 }
 
 fn import_npc_data(arguments: &[std::ffi::OsString]) -> ExitCode {
@@ -174,6 +184,18 @@ fn import_npc_data(arguments: &[std::ffi::OsString]) -> ExitCode {
                 &format!("NPC data import failed: {error}"),
             );
             ExitCode::from(19)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::node_workers;
+
+    #[test]
+    fn x8n_the_workers_leave_one_core_to_the_game_thread() {
+        for (cores, workers) in [(1, 2), (2, 2), (3, 2), (4, 3), (16, 15), (64, 63)] {
+            assert_eq!(node_workers(cores), workers, "{cores} cores");
         }
     }
 }

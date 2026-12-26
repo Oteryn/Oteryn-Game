@@ -236,6 +236,32 @@ fn item_move_current(
         && admission.has_pending_quest_callback(session) == encounter_pending
 }
 
+/// Crystal `Player:onMoveItem` (data/events/scripts/player.lua:251-256): nobody puts an item on a
+/// tile that holds more than this many, whatever they are; the ground itself is not counted.
+const TILE_ITEMS_MAX: usize = 20;
+
+/// What lies on `at` above its ground, of the map and of the players.
+fn items_on_tile(
+    overlay: &ChannelOverlay,
+    facts: &impl MapFacts,
+    at: WorldTilePosition,
+) -> Option<usize> {
+    let pos = TilePos {
+        x: at.x.try_into().ok()?,
+        y: at.y.try_into().ok()?,
+        floor: at.floor.try_into().ok()?,
+    };
+    let tile = view::compose_tile(overlay, facts, pos).ok()??;
+    let ground = Some(oteryn_world_bundle::bundle::TerrainKind::Ground);
+    let above = |entry: &&view::ComposedEntry| entry.facts.terrain_kind != ground;
+    Some(tile.entries.iter().filter(above).count())
+}
+
+/// Whether the tile of `at` is too full for one more item of a player.
+fn tile_is_full(overlay: &ChannelOverlay, facts: &impl MapFacts, at: WorldTilePosition) -> bool {
+    items_on_tile(overlay, facts, at).is_some_and(|items| items > TILE_ITEMS_MAX)
+}
+
 fn corpse_throw_clear(
     scene: &LoopGroundOverlay,
     map: &crate::map::boot::BundleMap,
@@ -452,6 +478,11 @@ async fn relocate_source_item_attempt(
     let ItemKey::Instance(item) = item else {
         return LoopMoveResult::Refused(LoopMoveRefusal::NotSupported);
     };
+    // The item may be a corpse. The lane is held, so the move is retried after its loot is saved.
+    let moved = [item];
+    let Some(_corpse_write) = admission.states.corpse_write(Corpses::These(&moved)) else {
+        return LoopMoveResult::HolderBusy(super::HolderBusy::deadline());
+    };
     let Some(fence) = command.item_fence else {
         return LoopMoveResult::Refused(LoopMoveRefusal::Rejected);
     };
@@ -665,7 +696,7 @@ async fn observe_container_with_house_capacity_inner(
         };
     }
     if matches!(target, ItemKey::MapBase { .. }) {
-        return map_sources::observe(admission, actor, fence, target).await;
+        return map_sources::observe(admission, actor, fence, target, house_capacity_v2).await;
     }
     let fence = fence?;
     // A busy holder met under the lane is retried here, after the lane is released.

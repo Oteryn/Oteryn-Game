@@ -377,7 +377,7 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let store = fresh_admission::FreshAdmissionStore::from_root(self.clone());
         let mut publish = Some(publish);
-        self.try_issue_semantic_pass()?.run_with_context(&mut publish, move |holder, deadline, publish| {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut publish, move |holder, deadline, publish| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -409,7 +409,8 @@ impl DurabilityRoot {
     ) -> std::result::Result<HouseScopeAssignmentOutcome, AssignmentError> {
         let command = request.encode()?;
         Ok(self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -436,7 +437,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseHandoffError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -469,7 +471,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseHandoffError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -504,7 +507,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseHandoffError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -540,7 +544,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseHandoffError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -616,7 +621,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseHandoffError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -658,7 +664,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseHandoffError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -1221,6 +1228,12 @@ pub async fn commit_house_entry_in_transaction(
     .bind(V2_STALE_TERMINAL)
     .bind(V2_COMMITTED)
     .execute(&mut **tx)
+    .await?;
+    super::session_end::record_session_release(
+        tx,
+        record.source_game_session_id.as_bytes(),
+        super::session_end::SessionRelease::HouseEntry,
+    )
     .await?;
     let terminalized = sqlx::query(
         "UPDATE game_durability_reconnect_sessions \

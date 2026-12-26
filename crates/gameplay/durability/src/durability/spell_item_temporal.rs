@@ -8,6 +8,11 @@ use super::spell_item_transaction::{
 };
 use super::spell_items_abi::{QualifiedItemDefinition, SpellItemTransactionRequest};
 use sqlx::{Postgres, Row, Transaction};
+use std::time::Duration;
+
+/// No further due item is begun after this. A pass has two seconds for everything, and one that
+/// runs out of them keeps nothing: on a slow database a long queue would begin again for ever.
+const DUE_TIME: Duration = Duration::from_millis(500);
 
 pub async fn schedule_minted_item_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
@@ -95,6 +100,43 @@ pub(super) async fn schedule_action_item_in_transaction(
     Ok(())
 }
 
+/// Whether the deadline of one of `items` has come. It asks nothing about who has the item.
+pub(super) async fn is_one_due(
+    tx: &mut Transaction<'_, Postgres>,
+    items: &[[u8; 16]],
+) -> Result<bool, super::DurabilityError> {
+    if items.is_empty() {
+        return Ok(false);
+    }
+    let items: Vec<Vec<u8>> = items.iter().map(|item| item.to_vec()).collect();
+    Ok(sqlx::query_scalar(
+        "WITH held AS ( \
+           SELECT i.item_instance_id FROM unnest($1::bytea[]) AS named(item) \
+             JOIN game_item_instances i ON i.item_instance_id = encode(named.item,'hex')::uuid \
+            WHERE i.lifecycle = 1 \
+         ), clock(now_ms) AS (SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint) \
+         SELECT EXISTS(SELECT 1 FROM held JOIN game_torch_clocks t USING(item_instance_id), clock \
+                        WHERE t.deadline_ms <= clock.now_ms) \
+             OR EXISTS(SELECT 1 FROM held JOIN game_spell_item_temporal_schedules p \
+                         USING(item_instance_id), clock \
+                        WHERE p.expires_at_unix_ms <= clock.now_ms \
+                          AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_receipts done \
+                                          WHERE done.item_instance_id = held.item_instance_id))",
+    )
+    .bind(&items)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+/// How many items one pass changed, and how many of them a Character may carry.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DueItems {
+    pub changed: usize,
+    pub carried: usize,
+    /// The time ended before the due items did.
+    pub rest: bool,
+}
+
 /// Executes original source deadlines on the one actual Item store. Inventory
 /// is eligible only under a currently active Character in this owned Channel;
 /// an offline or foreign-scope item keeps its original overdue schedule. A due
@@ -104,12 +146,12 @@ pub async fn drain_due_items_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemScopeAuthority,
     limit: usize,
-) -> Result<usize, SpellItemError> {
+) -> Result<DueItems, SpellItemError> {
     if limit > 500 {
         return Err(SpellItemError::Rejected("Item timer batch bound"));
     }
     if limit == 0 {
-        return Ok(0);
+        return Ok(DueItems::default());
     }
     check_scope_transaction(tx, authority).await?;
     let world = authority.world_bytes();
@@ -153,8 +195,14 @@ pub async fn drain_due_items_in_transaction(
           AND sess.runtime_scope_channel_id=encode($2,'hex')::uuid AND sess.scope_ownership_generation=$3::text::numeric))
       ORDER BY p.expires_at_unix_ms,i.item_instance_id LIMIT $4 FOR UPDATE OF i,p"#)
         .bind(world.as_slice()).bind(channel.as_slice()).bind(authority.generation().to_string()).bind(i64::try_from(limit).map_err(|_|SpellItemError::Rejected("Item timer batch bound"))?).fetch_all(&mut **tx).await?;
-    let mut changed = 0;
+    let (mut changed, mut carried) = (0, 0);
+    let mut rest = false;
+    let started = tokio::time::Instant::now();
     for row in rows {
+        if changed > 0 && started.elapsed() >= DUE_TIME {
+            rest = true;
+            break;
+        }
         let item: String = row.try_get("item_instance_id")?;
         let transaction: String = row.try_get("transaction_id")?;
         let event: String = row.try_get("event_id")?;
@@ -239,19 +287,25 @@ pub async fn drain_due_items_in_transaction(
         sqlx::query("INSERT INTO game_spell_item_temporal_audit(event_id,transaction_id,envelope,envelope_sha256) VALUES($1::uuid,$2::uuid,$3,sha256($3))")
             .bind(&event).bind(&transaction).bind(bytes).execute(&mut **tx).await?;
         changed += 1;
+        carried += usize::from(kind != 1);
     }
     // Stored (Inbox, depot) scrolls and scrolls of offline Characters, under no session.
     let scrolls: i32 = sqlx::query_scalar("SELECT game_temple_scroll_expire_due(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4)")
         .bind(world.as_slice()).bind(channel.as_slice()).bind(authority.generation().to_string())
         .bind(i32::try_from(limit - changed).map_err(|_| SpellItemError::Rejected("Item timer batch bound"))?)
         .fetch_one(&mut **tx).await?;
-    let changed = changed
-        + usize::try_from(scrolls)
-            .map_err(|_| SpellItemError::Rejected("Item timer batch bound"))?;
+    let scrolls =
+        usize::try_from(scrolls).map_err(|_| SpellItemError::Rejected("Item timer batch bound"))?;
+    let changed = changed + scrolls;
     let floor =
         super::item_loop_move::floor_transform::drain_due(tx, authority, limit - changed).await?;
     let torches = super::torch_lifecycle::drain_due(tx, authority, limit - changed - floor).await?;
-    Ok(changed + floor + torches)
+    // The torches that burn on the ground count as well: the pass does not tell them apart.
+    Ok(DueItems {
+        changed: changed + floor + torches,
+        carried: carried + scrolls + torches,
+        rest,
+    })
 }
 
 /// Every stage is frozen by the complete original source Item policy in the
@@ -287,7 +341,7 @@ pub async fn drain_due_field_chains_in_transaction(
 }
 
 /// Returns the next eligible deadline's distance from the database clock,
-/// within the owner's one-second polling horizon.
+/// within the owner's one-second polling horizon. It is zero when the time of the pass ended first.
 pub(super) async fn drain_field_chains_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemScopeAuthority,
@@ -305,7 +359,11 @@ pub(super) async fn drain_field_chains_in_transaction(
     let channel = authority.channel_bytes();
     let instance = authority.runtime_scope().instance_id();
     let mut changed = 0;
+    let started = tokio::time::Instant::now();
     while changed < limit {
+        if changed > 0 && started.elapsed() >= DUE_TIME {
+            return Ok((changed, Some(0)));
+        }
         let rows=sqlx::query(r#"SELECT i.item_instance_id::text,i.state_revision::text,i.quantity,p.source_stage,
        p.target_family,p.target_production_key,p.target_revision,g.stack_ordinal,
        p.expires_at_unix_ms-floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS due_in_ms,

@@ -22,7 +22,7 @@ pub(super) async fn publication(
     .transpose()
 }
 
-/// The own channel and at most 16 invitations, under the World lock.
+/// The own channel and at most 16 invitations, of one snapshot.
 async fn list_view(
     tx: &mut Transaction<'_, Postgres>,
     fence: &CurrentCharacterItemFence,
@@ -108,7 +108,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             if current(&mut tx,&recovery,&node,&fence,false).await?.is_none() { return Ok(false); }
             lock_world(&mut tx,&fence).await?;
@@ -138,23 +138,16 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    if current(&mut tx, &recovery, &node, &fence, true)
-                        .await?
-                        .is_none()
-                    {
-                        return Ok(None);
-                    }
-                    lock_world(&mut tx, &fence).await?;
-                    let view = list_view(&mut tx, &fence).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Some(view))
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if !observe_current(tx, &node, &fence).await? {
+                    return Ok(None);
+                }
+                let view = list_view(tx, &fence).await?;
+                Ok(Some(view))
             })
-            .await
+        })
+        .await
     }
 
     /// Capabilities 494 and 495: the channel list and, read in the same transaction, the members
@@ -171,28 +164,21 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    if current(&mut tx, &recovery, &node, &fence, true)
-                        .await?
-                        .is_none()
-                    {
-                        return Ok(None);
-                    }
-                    lock_world(&mut tx, &fence).await?;
-                    let view = list_view(&mut tx, &fence).await?;
-                    let (members, active) = members(&mut tx, &fence, &probe).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Some(MemberView {
-                        view,
-                        members,
-                        active,
-                    }))
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if !observe_current(tx, &node, &fence).await? {
+                    return Ok(None);
+                }
+                let view = list_view(tx, &fence).await?;
+                let (members, active) = members(tx, &fence, &probe).await?;
+                Ok(Some(MemberView {
+                    view,
+                    members,
+                    active,
+                }))
             })
-            .await
+        })
+        .await
     }
 
     /// Retain membership, exclusion and session locks through synchronous queue custody.
@@ -213,7 +199,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut callback = Some(accept);
-        self.try_issue_semantic_pass()?.run_with_context(&mut callback,move |holder,deadline,callback| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut callback,move |holder,deadline,callback| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let mut allowed=current(&mut tx,&recovery,&node,&fence,true).await?.is_some();
             if allowed {

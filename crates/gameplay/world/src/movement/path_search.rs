@@ -18,7 +18,7 @@ mod path_kernel;
 mod path_labels;
 mod path_occupancy;
 mod path_tiles;
-pub use path_occupancy::{PathOccupancy, standing_positions};
+pub use path_occupancy::{PathOccupancy, standing_around};
 
 use path_labels::SearchLabels;
 use std::cmp::Reverse;
@@ -36,6 +36,8 @@ pub const ROUTE_STEPS: usize = 128;
 /// `RANGED0-RL-05` (RANGED-0 §8, CREATURE-AI-0 §5.3): the 12-tile search distance of a chase,
 /// from the start (Chebyshev).
 pub const CHASE_SEARCH_DISTANCE: i32 = 12;
+/// The search distance of a creature that returns to its spawn cell (Chebyshev).
+pub const WALK_BACK_DISTANCE: i32 = 50;
 /// The extra cost of a path tile another actor stands on (CREATURE-AI-0 §5.3 "+40 over a
 /// creature"; a player is a creature of the path profile).
 pub const CREATURE_COST: u32 = 40;
@@ -145,7 +147,11 @@ pub fn measured_route(
         start,
         target,
         exact,
-        if exact { 50 } else { CHASE_SEARCH_DISTANCE },
+        if exact {
+            WALK_BACK_DISTANCE
+        } else {
+            CHASE_SEARCH_DISTANCE
+        },
         tile_cost,
     )
 }
@@ -198,7 +204,11 @@ fn default_search_bounds(exact: bool, diagonals: bool) -> SearchBounds {
     SearchBounds {
         work: PATH_SEARCH_WORK,
         route_steps: ROUTE_STEPS,
-        distance: if exact { 50 } else { CHASE_SEARCH_DISTANCE },
+        distance: if exact {
+            WALK_BACK_DISTANCE
+        } else {
+            CHASE_SEARCH_DISTANCE
+        },
         directions: if diagonals { NEIGHBOURS.len() } else { 4 },
     }
 }

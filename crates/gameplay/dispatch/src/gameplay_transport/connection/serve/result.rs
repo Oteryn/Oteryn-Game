@@ -12,7 +12,7 @@ use oteryn_protocol_oteryn::refusal_detail::{
 fn detailed(session: &ServeState, mut payload: Vec<u8>, detail: Option<RefusalDetail>) -> Vec<u8> {
     append_refusal_detail(
         &mut payload,
-        session.selected_capabilities.as_slice(),
+        &session.selected_capabilities.to_vec(),
         detail,
     );
     payload
@@ -35,7 +35,7 @@ fn step_result(
         detailed(
             session,
             encode_step_outcome(
-                session.selected_capabilities.as_slice(),
+                &session.selected_capabilities.to_vec(),
                 disposition,
                 if session.step_wait_receipts {
                     wait_ms
@@ -79,10 +79,10 @@ pub(super) fn unavailable_payload(
         }
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
             let disposition = StepDisposition::Rejected;
-            let mut payload = encode_step_outcome(selected.as_slice(), disposition, 0);
+            let mut payload = encode_step_outcome(&selected.to_vec(), disposition, 0);
             append_refusal_detail(
                 &mut payload,
-                selected.as_slice(),
+                &selected.to_vec(),
                 RefusalDetail::of_step(disposition),
             );
             payload
@@ -271,7 +271,7 @@ pub(super) fn encode(
             });
             append_use_refusal_detail(
                 &mut payload,
-                session.selected_capabilities.as_slice(),
+                &session.selected_capabilities.to_vec(),
                 outcome.disposition,
                 outcome.refusal_detail,
             );
@@ -398,6 +398,9 @@ pub(super) fn encode(
                     == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL)
                     && payload.as_slice()
                         == [oteryn_protocol_oteryn::mail::MailOutcome::TextWritten as u8])
+                // Post-result backpack publication reads whether an imbuement was placed or cleared.
+                || (*status == CommandStatus::Accepted
+                    && forge::imbuement_committed(command, payload))
                 || routing::store::is_committed_claim(command.command_type, *status, payload)
                 || routing::store::committed_character_service(command, *status, payload)
                     .is_some()
@@ -513,7 +516,7 @@ pub(super) fn encode(
             let mut payload = Vec::new();
             append_command_refusal_detail(
                 &mut payload,
-                session.selected_capabilities.as_slice(),
+                &session.selected_capabilities.to_vec(),
                 *detail,
             );
             (CommandStatus::Rejected, payload)

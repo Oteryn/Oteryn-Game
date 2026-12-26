@@ -1,4 +1,6 @@
 #![allow(clippy::expect_used)]
+// A wire case nests the whole connection future; its layout is deeper than the default 128.
+#![recursion_limit = "256"]
 // Dedicated PostgreSQL target for WP5 #414 Character authority. Ordinary
 // workspace runs skip when the routed PostgreSQL service is absent; only
 // configured PostgreSQL 18.6 runs count as qualification evidence.
@@ -336,10 +338,10 @@ struct Wire {
     expires: i64,
 }
 
-/// A distinct valid name (naming policy revision 1) per operation seed.
+/// A distinct valid name per operation seed.
 fn name_for(operation: u8) -> String {
     format!(
-        "Hero {}{}",
+        "Hero {}x{}",
         char::from(b'A' + operation / 26),
         char::from(b'a' + operation % 26)
     )
@@ -683,10 +685,69 @@ async fn bootstrap_audit_flow(database: &Database) -> TestResult {
         )?,
         body
     );
-    let facts = root
-        .account_characters_watermark_facts(&authority)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
+    let facts = {
+        use durability::CheckoutOutcome;
+        use durability::account_characters_projection::AccountCharactersStore;
+        use native_admission_source::account_characters::ProjectionStore;
+        use std::{future::Future, task::Poll};
+
+        let hold = || match root.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => Ok(pass),
+            CheckoutOutcome::Busy(_) => Err("fixture holder was already busy".to_owned()),
+            CheckoutOutcome::Failed(error) => Err(format!("fixture holder checkout: {error:?}")),
+        };
+        let mut store = AccountCharactersStore {
+            root: &root,
+            authority: &authority,
+        };
+
+        // Expiration while still held cannot synthesize or reuse a previous cut.
+        let held = hold()?;
+        let blocked =
+            tokio::time::timeout(std::time::Duration::from_secs(2), store.watermark_facts())
+                .await?;
+        assert!(
+            blocked.is_err(),
+            "a still-held holder must not return facts"
+        );
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+
+        // Poll while still held, and only then return the holder. The old publisher
+        // immediately returned unavailable; the fixed one waits and reads fresh SQL.
+        let held = hold()?;
+        let (allow_older, resume_older) = tokio::sync::oneshot::channel();
+        let mut older = Box::pin(DurabilityRoot::with_holder_owner(async {
+            let _earlier = root.holder_waiter().ok_or("older waiter not registered")?;
+            resume_older.await?;
+            hold()?.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }));
+        std::future::poll_fn(|cx| {
+            assert!(older.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        let mut watermark = Box::pin(store.watermark_facts());
+        std::future::poll_fn(|cx| {
+            assert!(watermark.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        std::future::poll_fn(|cx| {
+            assert!(
+                watermark.as_mut().poll(cx).is_pending(),
+                "older waiter keeps its turn"
+            );
+            Poll::Ready(())
+        })
+        .await;
+        allow_older.send(()).map_err(|()| "older waiter dropped")?;
+        older.await?;
+        watermark
+            .await
+            .map_err(|_| "publisher could not read fresh watermark facts")?
+    };
     assert_eq!(facts.projection_epoch, 1);
     // Never later than the read.
     assert!(retry.source_observed_at * 1000 <= facts.now_ms);
@@ -695,9 +756,45 @@ async fn bootstrap_audit_flow(database: &Database) -> TestResult {
             .oldest_undelivered_ms
             .is_some_and(|oldest| oldest <= facts.now_ms)
     );
-    root.clear_account_characters(&authority, &snapshot.account_id, 1, 1)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
+    {
+        use durability::CheckoutOutcome;
+        use durability::account_characters_projection::AccountCharactersStore;
+        use native_admission_source::account_characters::ProjectionStore;
+        use std::{future::Future, task::Poll};
+
+        let hold = || match root.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => Ok(pass),
+            CheckoutOutcome::Busy(_) => Err("fixture holder was already busy".to_owned()),
+            CheckoutOutcome::Failed(error) => Err(format!("fixture holder checkout: {error:?}")),
+        };
+        let mut store = AccountCharactersStore {
+            root: &root,
+            authority: &authority,
+        };
+        // The writer is busy at the moment the publisher reads its next snapshot, and again
+        // when it clears the accepted one. Both wait for it: a refused clear leaves the row,
+        // which holds the watermark back.
+        let held = hold()?;
+        let mut next = Box::pin(store.next_snapshot());
+        std::future::poll_fn(|cx| {
+            assert!(next.as_mut().poll(cx).is_pending(), "the read must wait");
+            Poll::Ready(())
+        })
+        .await;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        let queued = next.await.map_err(|()| "the read lost its turn")?;
+        assert!(queued.is_some_and(|queued| queued.account_id == snapshot.account_id));
+
+        let held = hold()?;
+        let mut clear = Box::pin(store.clear(&snapshot.account_id, 1, 1));
+        std::future::poll_fn(|cx| {
+            assert!(clear.as_mut().poll(cx).is_pending(), "the clear must wait");
+            Poll::Ready(())
+        })
+        .await;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        clear.await.map_err(|()| "the clear lost its turn")?;
+    }
     assert!(
         root.next_account_characters_snapshot(&authority)
             .await
@@ -1751,7 +1848,7 @@ async fn intent_matrix(database: &Database) -> TestResult {
     )
     .execute(&pool)
     .await?;
-    let after_failure = intent(64, 72, 13)?;
+    let after_failure = intent(69, 72, 13)?;
     assert!(matches!(
         root.bootstrap_character(&authority, &node, &after_failure)
             .await,
@@ -1981,6 +2078,42 @@ async fn name_matrix(database: &Database) -> TestResult {
     ));
     assert_eq!(totals(&pool).await?, before);
     assert_eq!(floor(&pool).await?, 1);
+    // Naming policy revision 2 refuses a blocked name and a reserved one.
+    for (operation, name) in [(94, "Kurwa"), (97, "Gamemaster")] {
+        assert!(matches!(
+            root.bootstrap_character(&authority, &node, &named(operation, 83, 2, name)?)
+                .await,
+            Err(CharacterAuthorityError::Rejected)
+        ));
+    }
+    assert_eq!(totals(&pool).await?, before);
+    assert_eq!(floor(&pool).await?, 1);
+    // A bootstrap committed before that revision is still answered.
+    let refused_today = named(80, 81, 1, "Gamemaster")?;
+    let rebind = async |binding: Vec<u8>| -> TestResult {
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        let rebound = sqlx::query(
+            "UPDATE game_character_operation_receipts SET command_binding = $2
+             WHERE operation_id = $1::uuid",
+        )
+        .bind(uuid(id(80)))
+        .bind(binding)
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(rebound.rows_affected(), 1);
+        Ok(tx.commit().await?)
+    };
+    rebind(refused_today.binding()).await?;
+    assert_eq!(
+        root.bootstrap_character(&authority, &node, &refused_today)
+            .await
+            .map_err(|e| format!("{e:?}"))?,
+        first
+    );
+    rebind(first_intent.binding()).await?;
     // A different key commits.
     root.bootstrap_character(&authority, &node, &named(85, 83, 2, "Aldrik")?)
         .await
@@ -3154,6 +3287,10 @@ fn proficiency_read_public_consumers_reject_current_recovery_provenance_substitu
     })
 }
 
+/// Names that policy revision 2 refuses and that these cases request.
+const POLICY_REFUSED_RESERVATIONS: &str = "SELECT count(*) FROM game_character_name_reservations
+     WHERE name_key IN ('kurwa','gamemaster')";
+
 /// CHAR-CMD-CONSUMER-1: a Platform `CreateCharacter` intent (contract §4.2).
 fn create_intent(
     operation: u8,
@@ -3331,6 +3468,17 @@ async fn character_commands_flow(database: &Database) -> TestResult {
             create_intent(61, 41, 90, 12, "Hero Ch", live),
             "CHAR_CMD_INTENT_INVALID",
         ),
+        // Naming policy revision 2: a blocked name and a reserved one.
+        (
+            75,
+            create_intent(75, 41, 90, 14, "Kurwa", live),
+            "CHAR_CMD_NAME_INVALID",
+        ),
+        (
+            76,
+            create_intent(76, 41, 90, 15, "Gamemaster", live),
+            "CHAR_CMD_NAME_INVALID",
+        ),
     ] {
         let first = decide(operation, Input::Intent(raw.as_bytes())).await;
         assert_eq!(code(&first), expected, "{operation}");
@@ -3369,7 +3517,31 @@ async fn character_commands_flow(database: &Database) -> TestResult {
             "SELECT count(*) FROM game_character_command_receipts"
         )
         .await?,
-        13
+        15
+    );
+    assert_eq!(count(&pool, POLICY_REFUSED_RESERVATIONS).await?, 0);
+
+    // A create accepted before policy revision 2 is answered from its receipt.
+    let refused_today = raw.replace("Hero Ca", "Gamemaster");
+    let mut accepted = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *accepted)
+        .await?;
+    let rebound = sqlx::query(
+        "UPDATE game_character_command_receipts SET command_binding = $2
+         WHERE operation_id = $1::uuid",
+    )
+    .bind(uuid(id(61)))
+    .bind(crate::durability::character_command::intent_binding(
+        refused_today.as_bytes(),
+    ))
+    .execute(&mut *accepted)
+    .await?;
+    assert_eq!(rebound.rows_affected(), 1);
+    accepted.commit().await?;
+    assert_eq!(
+        decide(61, Input::Intent(refused_today.as_bytes())).await,
+        committed
     );
 
     // The 65th listed Character of an account is refused.

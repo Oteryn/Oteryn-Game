@@ -131,7 +131,7 @@ impl ProvenNativeReply {
                     oteryn_protocol_oteryn::world_object::encode_use_result(disposition).ok()?;
                 oteryn_protocol_oteryn::refusal_detail::append_refusal_detail(
                     &mut payload,
-                    selected.as_slice(),
+                    &selected.to_vec(),
                     oteryn_protocol_oteryn::refusal_detail::RefusalDetail::of_use(disposition),
                 );
                 Some((
@@ -226,6 +226,45 @@ impl SessionCommands {
         }
     }
 
+    /// Reserve `command` on the live stream, as the serve loop does, for a test that
+    /// drives a route directly.
+    #[cfg(test)]
+    pub(super) fn reserve_for_test(&self, admitted: &AdmittedSession, command: u64) -> Option<()> {
+        let entry = Arc::clone(self.0.lock().ok()?.get(&admitted.game_session_id)?);
+        let mut stream = SessionCommandStream {
+            state: Some(entry),
+            next: command,
+            selected: admitted.continuity.selected_capabilities,
+        };
+        let reserved = stream.begin(
+            command,
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            false,
+        );
+        // The live connection still owns the stream; dropping this view must not close it.
+        stream.state = None;
+        matches!(reserved, Ok(CommandAction::Execute)).then_some(())
+    }
+
+    /// Continue the session at `next`, as after earlier answered commands, for a test that
+    /// needs a later command without the time the earlier ones take.
+    #[cfg(test)]
+    pub(super) fn start_at_for_test(&self, session: GameSessionId, next: u64) -> Option<()> {
+        let mut commands = self.0.lock().ok()?;
+        let mut state = commands.entry(session).or_default().lock().ok()?;
+        for command in state.ingress.next_command_id()?.get()..next {
+            let id = CommandId::new(command).ok()?;
+            if state.ingress.reserve(id, semantic(id)?) != IngressDecision::Reserved(id) {
+                return None;
+            }
+            let outcome = TerminalSemanticOutcome::new("command-result", "answered", 0).ok()?;
+            state.ingress.terminalize(id, outcome, || {}).ok()?;
+            state.retained = Some(Vec::new());
+        }
+        Some(())
+    }
+
     #[cfg(test)]
     pub(super) fn retain_for_test(
         &self,
@@ -252,6 +291,25 @@ impl SessionCommands {
         {
             pending.write = pending.write.max(write);
         }
+    }
+
+    /// The live stream dispatches this reserved command for the first time and no writer has
+    /// started for it, so no receipt of it can exist. A reconnect, a replay or a caller that
+    /// reserved nothing answers `false` and proves the receipt.
+    pub(super) fn first_dispatch(&self, command: crate::foundation::CommandRef) -> bool {
+        self.0.lock().is_ok_and(|commands| {
+            commands
+                .get(&command.game_session_id())
+                .is_some_and(|entry| {
+                    entry.lock().is_ok_and(|state| {
+                        state.active
+                            && state.pending_delivery.is_some_and(|pending| {
+                                pending.command == command.command_id().get()
+                                    && pending.write == WriteState::NotIssued
+                            })
+                    })
+                })
+        })
     }
 
     pub(super) fn pending(&self, command: crate::foundation::CommandRef) -> bool {
@@ -653,7 +711,7 @@ impl SessionCommands {
         .ok()?;
         refusal_detail::append_refusal_detail(
             &mut payload,
-            selected.as_slice(),
+            &selected.to_vec(),
             refusal_detail::RefusalDetail::of_item_move(outcome),
         );
         state.complete_reconciled(command.command_id(), false, &payload)
@@ -1314,7 +1372,7 @@ impl SessionCommandStream {
         let envelope = oteryn_protocol_oteryn::decode_wire_envelope(frame).ok()?;
         let command = envelope.client_command(generation).ok()?;
         if command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
-            || decode_step_intent_selected(self.selected.as_slice(), command.payload).is_err()
+            || decode_step_intent_selected(&self.selected.to_vec(), command.payload).is_err()
         {
             return None;
         }
@@ -1323,7 +1381,7 @@ impl SessionCommandStream {
             generation,
             server_sequence,
             true,
-            &encode_step_outcome(self.selected.as_slice(), StepDisposition::Rejected, 0),
+            &encode_step_outcome(&self.selected.to_vec(), StepDisposition::Rejected, 0),
         )
     }
 

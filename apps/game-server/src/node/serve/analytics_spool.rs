@@ -28,10 +28,12 @@ pub(super) fn start(
     }
     // Use the same verified runtime endpoint options as the detached chat
     // relay, with one separate connection and no gameplay holder checkout.
-    let pool = PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(REQUEST_TIMEOUT)
-        .connect_lazy_with(root.chat_relay_connect_options()?);
+    let pool = root.slot_member().pool(
+        PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(REQUEST_TIMEOUT),
+        root.chat_relay_connect_options()?,
+    );
     let (spool, drain) = AnalyticsSpool::bounded(scope)?;
     let publisher = oteryn_task_supervisor::spawn_lifecycle_supervised(
         "node.analytics_spool",
@@ -91,11 +93,33 @@ async fn publish(pool: PgPool, mut drain: AnalyticsSpoolDrain) {
                 batch.clear();
             }
             _ = heartbeat.tick() => {
+                abandoned = publish_minutes(&pool, &drain, abandoned, false).await;
                 append(&pool, &drain, &empty, abandoned, false).await;
             }
         }
     }
+    abandoned = publish_minutes(&pool, &drain, abandoned, true).await;
     append(&pool, &drain, &empty, abandoned, true).await;
+}
+
+/// Send the kills and the loot of the minutes that are over. What cannot be sent is lost and
+/// counted in the returned `abandoned`.
+async fn publish_minutes(
+    pool: &PgPool,
+    drain: &AnalyticsSpoolDrain,
+    mut abandoned: u64,
+    is_last: bool,
+) -> u64 {
+    for batch in drain.closed_minutes(is_last).chunks(MAX_BATCH) {
+        let settled = match serde_json::to_value(batch) {
+            Ok(events) => append(pool, drain, &events, abandoned, false).await,
+            Err(_) => false,
+        };
+        if !settled {
+            abandoned = abandoned.saturating_add(batch.len() as u64);
+        }
+    }
+    abandoned
 }
 
 async fn append(

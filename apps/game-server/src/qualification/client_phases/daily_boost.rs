@@ -130,8 +130,10 @@ pub(super) async fn daily_boost(
                 &DailyRewardCommand::Claim,
             )
             .await?;
-            if !matches!(claim.reply, Some(DailyRewardReply::Result(_))) {
-                return Err("daily reward claim result was not decoded".into());
+            // The wall offered the claim, so only disposition 1 (claimed) is a success.
+            if !matches!(claim.reply, Some(DailyRewardReply::Result(result)) if result.disposition == 1)
+            {
+                return Err(format!("offered daily reward claim failed: {:?}", claim.reply).into());
             }
         }
         evidence("mechanic=daily_boost reward=query_and_conditional_claim transport=tls");

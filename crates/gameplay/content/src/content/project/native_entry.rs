@@ -718,6 +718,19 @@ impl NativeEntryMovementCells {
         &self.scope
     }
 
+    /// Mark one source-world tile OTBM NOLOGOUT; the pinned source has no such tile.
+    #[cfg(feature = "test-support")]
+    pub fn with_no_logout_tile_for_test(
+        mut self,
+        cell: crate::content::LogicalCell,
+    ) -> Option<Self> {
+        use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
+        let mut world = self.source_world()?.clone();
+        world.set_no_logout_for_test(cell)?;
+        self.index = Arc::new(NativeMovementCollisionIndex::Source(world));
+        Some(self)
+    }
+
     /// Supply House placement metadata for an authored bundle test fixture.
     #[cfg(feature = "test-support")]
     pub fn with_bundle_house_for_test(

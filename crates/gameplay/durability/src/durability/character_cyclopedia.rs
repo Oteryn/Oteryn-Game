@@ -26,7 +26,8 @@ mod speed;
 mod storage;
 mod world;
 pub use raid_warnings::{CommittedRaidPlan, CyclopediaRaidWarnings};
-pub use world::CyclopediaWorldBinding;
+pub use speed::CyclopediaDiscovery;
+pub use world::{CyclopediaEpochError, CyclopediaWorldBinding};
 
 pub type DiscoveryRoster = std::sync::Arc<[(u32, u32)]>;
 
@@ -78,7 +79,7 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let mut gate = gate;
-        self.try_issue_semantic_pass()?.run_with_context(&mut gate, move |holder, deadline, _gate| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut gate, move |holder, deadline, _gate| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -151,7 +152,7 @@ impl DurabilityRoot {
                     return Ok(Ok((root.revision,bytes,false)));
                 }
                 let Some(change)=request.fee.clone() else { return Ok(Err(CharacterProgressionError::InvalidInput)); };
-                let fee=FeeBurnRequest { cause:FeeBurnCause::AreaDonation {world:fence.runtime_scope.world_id(),area:request.area,occurrence:request.occurrence},fee_gold_units:u64::from(amount),transaction_id:request.transaction,event_id:request.event,occurred_at_unix_ms:request.now,server_build_id:"oteryn-game-server".into(),change };
+                let fee=FeeBurnRequest { cause:FeeBurnCause::AreaDonation {world:fence.runtime_scope.world_id(),area:request.area,occurrence:request.occurrence},fee_gold_units:u64::from(amount),transaction_id:request.transaction,event_id:request.event,occurred_at_unix_ms:request.now,server_build_id:crate::durability::character_authority::SERVER_BUILD_ID.into(),change };
                 match burn_fee_in_transaction(&mut tx,&fence,&fee).await {
                     Ok(FeeBurnOutcome::Burned(_))=>(),
                     Ok(FeeBurnOutcome::AlreadyBurned(_))=>return Err(DurabilityError::InvalidStoredState),

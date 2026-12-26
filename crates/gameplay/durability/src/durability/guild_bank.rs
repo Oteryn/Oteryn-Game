@@ -190,6 +190,13 @@ async fn lock_actor(
     assert_item_only_fence(tx, fence, node)
         .await?
         .map_err(|_| GuildError::NotCurrent)?;
+    actor_account(tx, fence).await
+}
+
+async fn actor_account(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: &CurrentCharacterItemFence,
+) -> Result<[u8; 16]> {
     let account:String=sqlx::query_scalar("SELECT account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1")
         .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
     Ok(uuid_text(&account)?)

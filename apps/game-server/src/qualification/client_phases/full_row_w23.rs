@@ -24,10 +24,17 @@ struct CitizenTile {
     town: u32,
 }
 
-pub(super) async fn run_packet(
-    clients: &SeamClients<'_>,
-    fixture: &mut character_prep::PositionFixture,
-) {
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
+    character_prep::indexed_with_dedicated_character(
+        row,
+        clients,
+        "NODE_BOOT_W23_ACCOUNT",
+        async |clients, fixture| report(clients, fixture).await,
+    )
+    .await;
+}
+
+async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(
         Duration::from_secs(240),
@@ -184,7 +191,8 @@ async fn messages_until(client: &mut DevClientSession, expected: &str) -> TestRe
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "step=server-message observed=timeout expected={expected:?} need=Game-chat-delta"
+                "step=server-message observed=timeout expected={expected:?} position={:?} need=Game-chat-delta",
+                client.world_spatial().actor_position
             )
             .into());
         }
@@ -288,6 +296,13 @@ async fn journey(
     };
     let expected_message = format!("You are now a citizen of {}.", area.name);
     messages_until(&mut client, &expected_message).await?;
+    // The line and the new position travel separately; either may arrive first.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    while client.world_spatial().actor_position != expected_position
+        && tokio::time::Instant::now() < deadline
+    {
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
     if client.world_spatial().actor_position != expected_position {
         return Err(format!(
             "step=temple-teleport observed={:?} need={expected_position:?}",
@@ -300,9 +315,9 @@ async fn journey(
         selected.town
     ));
 
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={logout:?} need=accepted").into());
+    let (logout, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
+    if logout != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=logout observed={detail} need=accepted").into());
     }
     drop(client);
     let mut fresh = connect_world(clients, 0xd9).await?;
@@ -365,9 +380,9 @@ async fn journey(
     if home_town(&mut database, &clients.characters[1]).await? != home {
         return Err("Svargrond refusal changed citizenship".into());
     }
-    let logout = fresh.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=final-logout observed={logout:?} need=accepted").into());
+    let (logout, detail, _, _) = fixture_logout_retrying_busy(&mut fresh).await?;
+    if logout != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=final-logout observed={detail} need=accepted").into());
     }
     Ok(())
 }

@@ -109,7 +109,7 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
                 sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2025-12-13 10:00 Europe/Berlin'; NEW.reset_month='2025-12'; RETURN NEW; END $$")
                     .execute(&h.pool).await?;
             } else if clock == Some("Q115PirateLighthouse") {
-                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=CASE WHEN NEW.reset_epoch=1 THEN TIMESTAMPTZ '2026-12-18 06:00 Europe/Berlin' ELSE TIMESTAMPTZ '2026-12-19 06:00 Europe/Berlin' END; NEW.reset_month=to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'); RETURN NEW; END $$")
+                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=CASE WHEN NEW.reset_epoch<=1 THEN TIMESTAMPTZ '2026-12-18 10:00 Europe/Berlin' ELSE TIMESTAMPTZ '2026-12-19 10:00 Europe/Berlin' END; NEW.reset_month=to_char(game_server_save_day(NEW.activated_at),'YYYY-MM'); RETURN NEW; END $$")
                     .execute(&h.pool).await?;
             } else if clock == Some("Christmas") {
                 sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2025-12-12 10:00 Europe/Berlin'; NEW.reset_month=to_char(game_server_save_day(NEW.activated_at),'YYYY-MM'); RETURN NEW; END $$")
@@ -945,7 +945,8 @@ async fn santa_present_scenario(
         NpcIntentDisposition::Ok
     );
     // Constrain only the fixture input, using the real deterministic decision
-    // domain: both source branches must be exercised for every content digest.
+    // domain: a roll above 90 must be exercised for every content digest.
+    // Crystal 1e5c32f santa_claus.lua:83-97 gives it a normal present.
     // The production NPC caller still performs its own original draws.
     let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
         owner
@@ -955,8 +956,7 @@ async fn santa_present_scenario(
             .content_pin()
             .server_artifact_digest(),
     );
-    let mut normal_command = None;
-    let mut empty_command = None;
+    let mut high_roll_command = None;
     for candidate in 101_u64..10_101 {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
@@ -974,60 +974,28 @@ async fn santa_present_scenario(
             0,
         )
         .map_err(debug)?;
-        if value >= u64::MAX - u64::MAX % 100 {
-            continue;
-        }
-        if value % 100 < 90 {
-            normal_command.get_or_insert(candidate);
-        } else {
-            empty_command.get_or_insert(candidate);
-        }
-        if normal_command.is_some() && empty_command.is_some() {
+        if value < u64::MAX - u64::MAX % 100 && value % 100 >= 90 {
+            high_roll_command = Some(candidate);
             break;
         }
     }
-    let normal_command = normal_command.ok_or("fixture normal source branch")?;
-    let empty_command = empty_command.ok_or("fixture failed source branch")?;
-    let failed = owner
-        .npc_talk(actor, command(empty_command), intent("present"))
-        .await;
-    assert!(
-        failed.inventory_changed,
-        "native Santa present must change inventory: disposition={:?}, unknown={}, conversation={:?}",
-        failed.disposition, failed.unknown, failed.conversation
-    );
-    assert_eq!(failed.disposition, NpcIntentDisposition::Ok);
-    assert!(
-        failed.conversation.is_none(),
-        "the source fails before its Christmas reply"
-    );
-    let failed_counts: (i64,i64,i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_reward_claims WHERE claim_production_key='oteryn:reward-claim.santa-claus-present'),(SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i6510'),(SELECT count(*) FROM game_reward_claim_mint_receipts)").fetch_one(&h.pool).await?;
-    assert_eq!(
-        failed_counts,
-        (0, 1, 1),
-        "the source creates its bag before failure and sets no permanent Santa flag"
-    );
-    let empty_replay = owner
-        .npc_talk(actor, command(empty_command), intent("present"))
-        .await;
-    assert!(empty_replay.inventory_changed);
-    assert!(empty_replay.conversation.is_none());
-    let empty_bags:i64=sqlx::query_scalar("SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i6510'").fetch_one(&h.pool).await?;
-    assert_eq!(
-        empty_bags, 1,
-        "the same failed-script command never mints twice"
-    );
+    let gift_command = high_roll_command.ok_or("fixture roll above 90")?;
     let gift = owner
-        .npc_talk(actor, command(normal_command), intent("present"))
+        .npc_talk(actor, command(gift_command), intent("present"))
         .await;
-    assert!(gift.inventory_changed, "native gift must reach MINT");
+    assert!(
+        gift.inventory_changed,
+        "native gift must reach MINT: disposition={:?}, unknown={}, conversation={:?}",
+        gift.disposition, gift.unknown, gift.conversation
+    );
+    assert_eq!(gift.disposition, NpcIntentDisposition::Ok);
     assert_eq!(
         gift.conversation.as_ref().ok_or("gift conversation")?.lines,
         ["Merry Christmas!"]
     );
     let counts: (i64,i64,i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_reward_claims WHERE claim_production_key='oteryn:reward-claim.santa-claus-present'),(SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i6510'),(SELECT count(*) FROM game_reward_claim_mint_receipts)").fetch_one(&h.pool).await?;
-    assert_eq!(counts, (1, 2, 2));
-    // Four actual talk intents exhausted this source window. Advance the
+    assert_eq!(counts, (1, 1, 1));
+    // The talk intents above may exhaust this source window. Advance the
     // fixture's existing monotonic clock before replay and a fresh request.
     let mut later = (*owner).clone();
     later.clock_origin = owner
@@ -1035,7 +1003,7 @@ async fn santa_present_scenario(
         .checked_sub(std::time::Duration::from_secs(2))
         .ok_or("fixture monotonic clock")?;
     let replay = later
-        .npc_talk(actor, command(normal_command), intent("present"))
+        .npc_talk(actor, command(gift_command), intent("present"))
         .await;
     assert!(replay.inventory_changed);
     let repeated = later

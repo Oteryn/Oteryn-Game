@@ -65,6 +65,14 @@ fn w19_ice_flower_harvest_wire_yield_replay_and_restart() -> TestResult {
 fn w19_ice_flower_harvest_wire_no_seed_cannot_reroll() -> TestResult {
     run_case(13842, false)
 }
+#[test]
+fn a_large_seashell_drops_a_pearl_and_rests_for_twenty_hours() -> TestResult {
+    run_case(197, true)
+}
+#[test]
+fn an_empty_seashell_gives_nothing_and_rests_for_twenty_hours() -> TestResult {
+    run_case(197, false)
+}
 
 #[derive(Clone, Copy)]
 enum ThawingSource {
@@ -427,9 +435,22 @@ fn scenario(
                 roll.and_then(|roll| {
                     oteryn_gameplay_items::event_planting::map_harvest(before, roll)
                 })
-                .is_some_and(|plan| plan.yield_item.is_some() == yields)
+                .is_some_and(|plan| {
+                    plan.yield_item.is_some() == yields
+                        && plan.opening.is_none_or(|opening| opening.damage == 0)
+                })
             })
             .ok_or("bounded source draw fixture")?;
+        let drawn = oteryn_gameplay_items::event_planting::map_harvest_roll(
+            native.source_digest(),
+            *admitted.world_id.as_bytes(),
+            *admitted.channel_id.as_bytes(),
+            &target.placement,
+            epoch,
+            0,
+        )
+        .and_then(|roll| oteryn_gameplay_items::event_planting::map_harvest(before, roll))
+        .ok_or("source draw")?;
         owner.reset_epoch = u64::try_from(epoch)?;
         if source.is_some() {
             let current = if matches!(
@@ -592,7 +613,7 @@ fn scenario(
             owner.reset_epoch = u64::try_from(epoch)?;
             deps.initialize(&owner).await;
         }
-        let (_, result, actual) = if matches!(source, Some(ThawingSource::Daily { .. })) {
+        let (served, result, actual) = if matches!(source, Some(ThawingSource::Daily { .. })) {
             exchange_daily_flower(&owner, initial_admitted, 1, &payload).await?
         } else {
             exchange(&owner, initial_admitted, 1, &payload, None).await?
@@ -668,11 +689,13 @@ fn scenario(
                 .await?,
             i64::from(yields)
         );
-        let output = if before == 3699 {
-            "oteryn:item.tibia.i3588"
-        } else {
-            "oteryn:item.tibia.i13844"
+        let output_key = match (before, drawn.yield_item) {
+            (3699, _) => "oteryn:item.tibia.i3588".to_owned(),
+            (197, Some((pearl, _))) => format!("oteryn:item.tibia.i{pearl}"),
+            (197, None) => "oteryn:item.tibia.i281".to_owned(),
+            _ => "oteryn:item.tibia.i13844".to_owned(),
         };
+        let output = output_key.as_str();
         let quantity: i64 = sqlx::query_scalar("SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1")
             .bind(output).fetch_one(&harness.pool).await?;
         assert_eq!(
@@ -686,20 +709,25 @@ fn scenario(
         if yields {
             let proof: (i64, bool, bool) = sqlx::query_as("SELECT r.output_quantity,a.envelope_sha256=r.envelope_sha256 AND a.envelope_sha256=sha256(a.envelope),r.parent_item_instance_id IS NOT NULL FROM game_map_harvest_records r JOIN game_item_audit_outbox a USING(event_id)")
                 .fetch_one(&harness.pool).await?;
-            assert_eq!(proof, (quantity, true, before != 3699));
-            if before == 3699 {
+            assert_eq!(proof, (quantity, true, before == 13842));
+            if before != 13842 {
                 let position: Vec<u8> = sqlx::query_scalar("SELECT g.spatial_position FROM game_map_harvest_records r JOIN game_item_ground_locations g ON g.item_instance_id=r.output_item_instance_id")
                     .fetch_one(&harness.pool).await?;
                 assert_eq!(
                     position,
-                    crate::durability::map_item_mint_audit::map_item_spatial_position(7, 0, -7)
+                    crate::durability::map_item_mint_audit::map_item_spatial_position(
+                        // The bush keeps its berries, a pearl falls before the player.
+                        if before == 3699 { 7 } else { 6 },
+                        0,
+                        -7
+                    )
                 );
             }
         }
-        let achievement = if before == 3699 {
-            "oteryn:achievement/bluebarian"
-        } else {
-            "oteryn:achievement/ice_harvester"
+        let achievement = match before {
+            3699 => "oteryn:achievement/bluebarian",
+            197 => "oteryn:achievement/shell_seeker",
+            _ => "oteryn:achievement/ice_harvester",
         };
         let progress: Option<i64> = sqlx::query_scalar("SELECT progress FROM game_character_achievement_progress WHERE character_id=encode($1,'hex')::uuid AND achievement_key=$2")
             .bind(fence.character_id.as_bytes().as_slice()).bind(achievement).fetch_optional(&harness.pool).await?;
@@ -731,7 +759,11 @@ fn scenario(
         deps.initialize(&restored).await;
         restored.refresh_terrain_tools().await;
         assert_eq!(restored_map.facts().pinned().object_revision(key), 1);
-        let (next, replayed, _) = exchange(&restored, initial_admitted, 1, &actual, None).await?;
+        // A GameSession never issues a handle number twice, so its counter outlives the reboot:
+        // the handle of the original bytes names nothing now, never another object of the tile.
+        let mut repeated = initial_admitted;
+        repeated.continuity.item_view = served.continuity.item_view;
+        let (next, replayed, _) = exchange(&restored, repeated, 1, &actual, None).await?;
         assert_eq!(replayed, UseDisposition::Committed);
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_terrain_tool_receipts")
@@ -787,6 +819,35 @@ fn scenario(
                     .iter()
                     .any(|entry| entry.facts.appearance_id == before)
             );
+        }
+        if before == 197 {
+            // The closed shell waits for twenty hours of this Character, not of its own.
+            let revision = restored_map.facts().pinned().object_revision(key);
+            let mut intent = intent.clone();
+            intent.target = UseTarget::WorldObject(WorldObjectTarget {
+                expected_revision: revision,
+                ..target.clone()
+            });
+            let payload = encode_item_use_intent(&intent).map_err(debug)?;
+            for (age_hours, expected, receipts) in [
+                (0_i64, UseDisposition::Exhausted, 1_i64),
+                (19, UseDisposition::Exhausted, 1),
+                (21, UseDisposition::Committed, 2),
+            ] {
+                sqlx::query("UPDATE game_terrain_tool_receipts SET committed_at=clock_timestamp()-$1*interval '1 hour'")
+                    .bind(age_hours).execute(&harness.pool).await?;
+                let command = next.continuity.next_command_id;
+                let (current, opened, _) =
+                    exchange(&restored, next, command, &payload, None).await?;
+                next = current;
+                assert_eq!(opened, expected, "last shell {age_hours} hours ago");
+                assert_eq!(
+                    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_terrain_tool_receipts")
+                        .fetch_one(&harness.pool)
+                        .await?,
+                    receipts
+                );
+            }
         }
         if before == 13842 && yields {
             // Every seed is earned by another real USE after four-hour regrowth.

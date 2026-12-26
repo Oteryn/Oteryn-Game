@@ -610,7 +610,8 @@ async fn cast_once(
     let command = client.next_command_id();
     let sequence = client.last_server_sequence();
     let result = client.cast_spell(spell, SpellTarget::None, false).await?;
-    if result.status != CommandStatus::Accepted || result.disposition != SpellCastDisposition::Cast {
+    if result.status != CommandStatus::Accepted || result.disposition != SpellCastDisposition::Cast
+    {
         evidence(&format!(
             "W09 cast refusal spell={spell} command_id={} server_sequence={} status={:?} disposition={:?}",
             result.command_id, result.result_server_sequence, result.status, result.disposition,
@@ -947,6 +948,8 @@ async fn connect_w09_character(scope: &SeamClients<'_>) -> TestResult<DevClientS
     let mut capabilities = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES.to_vec();
     capabilities.push(wire::CAPABILITY_GAMEPLAY_OCCURRENCES_V1);
     capabilities.sort_unstable();
+    // The client offers it by default now; a repeated id is an invalid capability set.
+    capabilities.dedup();
     let client = connect_character_with_capabilities(scope, 0xd2, 0, &capabilities).await?;
     if !client
         .selected_capabilities()
@@ -998,12 +1001,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if quantities(&client)? != expected {
         return Err("W09 missing Aid refusal changed inventory".into());
     }
-    request_fixture_control(
-        uuid_text(preparation_session.as_bytes()),
-        "--profile",
-        "w09-inputs".to_owned(),
-    )
-    .await?;
+    character_prep::grant_items(&client, &[(cube_id, 4), (aid_id, 2), (3043, 2)]).await?;
     evidence(&format!(
         "FIXTURE row=W09.full input=items cube_id={cube_id} cubes=4 aid_id={aid_id} aids=2 crystal_coins=2"
     ));
@@ -1031,7 +1029,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -1042,12 +1040,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if tile(client.world_spatial().actor_position)? != CAST_TILE {
         return Err("W09 admission was not at the planned casting tile".into());
     }
-    let placement = metadata
+    let king = metadata
         .npcs
         .npcs
         .iter()
         .find(|npc| npc.key == "oteryn:npc.king_tibianus")
-        .and_then(|npc| npc.placements.first())
+        .ok_or("W09 compiled King Tibianus absent")?;
+    let placement = king
+        .placements
+        .first()
         .ok_or("W09 compiled King Tibianus placement absent")?;
     let king_tile = TilePos {
         x: placement.x,
@@ -1076,20 +1077,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     walk_castle_floor(&mut client, world, CASTLE_AUDIENCE).await?;
-    let king = {
-        let entities = client.world_entities().ok_or("W09 NPC visibility absent")?;
-        let mut matches = entities.iter().filter(|entry| {
-            entry.kind == oteryn_dev_client::EntityKind::Npc
-                && entry
-                    .display_name
-                    .is_some_and(|name| name.as_str() == Ok("King Tibianus"))
-        });
-        let king = matches.next().ok_or("W09 named King Tibianus absent")?;
-        if matches.next().is_some() || tile(king.position)? != king_tile {
-            return Err("W09 King Tibianus identity or placement ambiguous".into());
-        }
-        king.entity
-    };
+    let king = npc_lookup::live_npc(&mut client, world, king).await?;
     let before = carried_gold(&mut client).await?;
     // Global Hail King transcript: https://www.tibiawiki.com.br/wiki/King_Tibianus
     talk_once(
@@ -1191,13 +1179,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             &payload,
         )
         .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!(
+            "W09 Wheel fixture refused: command_type={} status={:?} payload_len={} payload={}",
+            wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
+            reply.status,
+            reply.payload.len(),
+            super::client_row_p20::hex(&reply.payload)
+        )
+        .into());
+    }
     let saved = wheel::decode_wheel_reply(&reply.payload)
         .map_err(|error| format!("W09 Wheel fixture reply: {error:?}"))?;
-    if reply.status != CommandStatus::Accepted
-        || saved.refused
-        || saved.revision != 1
-        || saved.points != points
-    {
+    if saved.refused || saved.revision != 1 || saved.points != points {
         return Err(format!("W09 Gift of Life allocation failed: {saved:?}").into());
     }
     if gift_remaining_ms(&mut client, None).await? != 0
@@ -1372,14 +1366,28 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
     }).await;
     let (commit, support_deadline, sequence, publication) = reset?;
+    // The recast has to land inside the two-second Support group, so the capture
+    // files are written only after it.
+    let cast_events = cast_paid(&mut client, stance, 400).await?;
+    let ([new_stance, _], stance_recast_commit) =
+        assert_cast_cooldowns(&mut client, stance, 30_000, true, cast_events).await?;
+    if !active_support_until(commit, stance_recast_commit, support_deadline) {
+        return Err(format!("W09 stance recast {stance_recast_commit} did not precede original Support deadline {support_deadline} after Aid {commit}").into());
+    }
     let receipt = format!(
         "{commit} {support_deadline} {publication} {aid_generation} {aid_command} {sequence}"
     );
     for (file, bytes) in [
         ("w09-conjure-server.bin", conjure_capture.inbound.as_slice()),
         ("w09-stance-server.bin", stance_capture.inbound.as_slice()),
-        ("w09-conjure-client.bin", conjure_capture.outbound.as_slice()),
-        ("w09-conjure-session.bin", conjure_session.as_bytes().as_slice()),
+        (
+            "w09-conjure-client.bin",
+            conjure_capture.outbound.as_slice(),
+        ),
+        (
+            "w09-conjure-session.bin",
+            conjure_session.as_bytes().as_slice(),
+        ),
         ("w09-stance-client.bin", stance_capture.outbound.as_slice()),
         ("w09-aid-receipt.txt", receipt.as_bytes()),
         ("w09-aid-server.bin", capture.inbound.as_slice()),
@@ -1391,12 +1399,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     ] {
         use std::io::Write;
         std::fs::File::create_new(capture_dir.join(file))?.write_all(bytes)?;
-    }
-    let cast_events = cast_paid(&mut client, stance, 400).await?;
-    let ([new_stance, _], stance_recast_commit) =
-        assert_cast_cooldowns(&mut client, stance, 30_000, true, cast_events).await?;
-    if !active_support_until(commit, stance_recast_commit, support_deadline) {
-        return Err(format!("W09 stance recast {stance_recast_commit} did not precede original Support deadline {support_deadline} after Aid {commit}").into());
     }
     expected.insert(aid, 1);
     wait_inventory(&mut client, &expected).await?;

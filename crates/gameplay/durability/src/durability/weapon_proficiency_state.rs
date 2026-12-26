@@ -24,22 +24,17 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let item = item.to_owned();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if super::character_progression::assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if super::character_progression::observe_item_only_fence(tx, &fence, &node).await?.is_err() {
                 return Ok(Err(CharacterAuthorityError::Rejected));
             }
-            // Serialize this observation against every Character writer; the root's revision
-            // is NOT the proficiency command's track revision.
-            sqlx::query("SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR SHARE")
-                .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+            // The track and its slots come from one snapshot; the root's revision is NOT the
+            // proficiency command's track revision.
             let track = sqlx::query("SELECT committed_character_revision::text AS revision FROM game_character_proficiency WHERE character_id=encode($1,'hex')::uuid AND item_key=$2")
-                .bind(fence.character_id.as_bytes().as_slice()).bind(&item).fetch_optional(&mut *tx).await?;
+                .bind(fence.character_id.as_bytes().as_slice()).bind(&item).fetch_optional(&mut **tx).await?;
             let revision = track.as_ref().map(|row| super::character_progression::numeric_u64(row,"revision")).transpose()?.unwrap_or(0);
             let rows = sqlx::query("SELECT slot,level,shaping_key,shaping_revision,entry_index,rank,pending_offer,coalesce(pending_offer IS NULL OR (array_ndims(pending_offer)=1 AND array_lower(pending_offer,1)=1),false) AS canonical FROM game_character_proficiency_modifications WHERE character_id=encode($1,'hex')::uuid AND item_key=$2 ORDER BY slot LIMIT 2")
-                .bind(fence.character_id.as_bytes().as_slice()).bind(&item).fetch_all(&mut *tx).await?;
+                .bind(fence.character_id.as_bytes().as_slice()).bind(&item).fetch_all(&mut **tx).await?;
             let mut slots = [None,None];
             for row in rows {
                 if !row.try_get::<bool,_>("canonical")? { return Err(DurabilityError::InvalidStoredState); }
@@ -56,7 +51,6 @@ impl DurabilityRoot {
                 if target.is_some() { return Err(DurabilityError::InvalidStoredState); }
                 *target = Some(perk);
             }
-            commit_semantic_read(tx,deadline).await?;
             Ok(Ok(CommittedProficiencyState { revision,slots }))
         })).await?
     }
@@ -87,7 +81,7 @@ impl DurabilityRoot {
     ) -> Result<Option<ProficiencySubmissionReceipt>, CharacterAuthorityError> {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -169,7 +163,8 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         Ok(self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

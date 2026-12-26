@@ -114,6 +114,9 @@ fn omrafir_attachment_case(
                         let maximum=runtime.companion_snapshot(caster).map_err(debug)?.maximum_health;
                         runtime.set_test_creature_health(caster,maximum-20_000).map_err(debug)?;
                     }
+                    // A whole-World turn past the background budget retires the holder. A turn
+                    // started before its recovery is refused and must not use up an attempt.
+                    owner.root.await_ready().await?;
                     owner.drain_monster_melee().await;
                     let states=owner.states.spell_states.lock().await;
                     selected|=states.monster_melee.creature_ai.last_report_for_test(caster)
@@ -152,7 +155,13 @@ fn omrafir_attachment_case(
                     let speech_cursor=facts.movement_speech_since(0).last().map_or(0,|entry|entry.0);
                     owner.drain_monster_melee().await;
                     owner.clock_origin-=std::time::Duration::from_millis(11);
-                    owner.drain_monster_melee().await;
+                    // The scheduler repeats a turn whose pass found the holder retired.
+                    let deadline=tokio::time::Instant::now()+crate::durability::ROOT_RECOVERY_WINDOW;
+                    while !facts.movement_speech_since(speech_cursor).iter().any(|(_,line)|line.text=="OMRAFIR EXPLODES INTO FLAMES!")
+                        && tokio::time::Instant::now()<deadline {
+                        owner.root.await_ready().await?;
+                        owner.drain_monster_melee().await;
+                    }
                     assert!(facts.movement_speech_since(speech_cursor).iter().any(|(_,line)|line.text=="OMRAFIR EXPLODES INTO FLAMES!"),
                         "actual reserved source onThink must retain its10ms explosion");
                     {
@@ -168,14 +177,23 @@ fn omrafir_attachment_case(
                     assert_eq!(callbacks.omrafir_terminal_failure_for_test(current).await,None,
                         "terminal failure is not emitted before the original26764ms deadline");
                     owner.clock_origin-=std::time::Duration::from_millis(26764);
-                    owner.drain_monster_melee().await;
-                    let next={
-                        let runtime=owner.runtime.lock().await;
-                        assert!(!runtime.positioned_actor_census().map_err(debug)?.iter().any(|(actor,_,_)|
-                            runtime.current_live_creature_identity(*actor).is_ok_and(|key|key==b"oteryn:creature.omrafir2")),
-                            "undefined donor Omrafir2 must never gain fabricated statistics");
-                        runtime.positioned_actor_census().map_err(debug)?.into_iter().find_map(|(actor,_,_)|
-                            (actor!=current && runtime.matches_live_creature_identity(actor,b"oteryn:creature.omrafir")).then_some(actor))
+                    let deadline=tokio::time::Instant::now()+crate::durability::ROOT_RECOVERY_WINDOW;
+                    let next=loop {
+                        owner.root.await_ready().await?;
+                        owner.drain_monster_melee().await;
+                        let next={
+                            let runtime=owner.runtime.lock().await;
+                            assert!(!runtime.positioned_actor_census().map_err(debug)?.iter().any(|(actor,_,_)|
+                                runtime.current_live_creature_identity(*actor).is_ok_and(|key|key==b"oteryn:creature.omrafir2")),
+                                "undefined donor Omrafir2 must never gain fabricated statistics");
+                            runtime.positioned_actor_census().map_err(debug)?.into_iter().find_map(|(actor,_,_)|
+                                (actor!=current && runtime.matches_live_creature_identity(actor,b"oteryn:creature.omrafir")).then_some(actor))
+                        };
+                        if next.is_some()
+                            || callbacks.omrafir_terminal_failure_for_test(current).await.is_some()
+                            || tokio::time::Instant::now()>=deadline {
+                            break next;
+                        }
                     };
                     if terminal && cycle==3 {
                         assert_eq!(callbacks.omrafir_terminal_failure_for_test(current).await,
@@ -190,6 +208,7 @@ fn omrafir_attachment_case(
             } else {
             let mut selected=false;
             for _ in 0..128 {
+                owner.root.await_ready().await?;
                 owner.drain_monster_melee().await;
                 let runtime=owner.runtime.lock().await;
                 let states=owner.states.spell_states.lock().await;
@@ -211,7 +230,13 @@ fn omrafir_attachment_case(
             assert!(selected,"actual restored Omrafir native schedule must select beam");
             let speech_cursor=facts.movement_speech_since(0).last().map_or(0,|entry|entry.0);
             owner.clock_origin-=std::time::Duration::from_secs(4);
-            owner.drain_monster_melee().await;
+            // The scheduler repeats a turn whose pass found the holder retired.
+            let deadline=tokio::time::Instant::now()+crate::durability::ROOT_RECOVERY_WINDOW;
+            while !facts.movement_speech_since(speech_cursor).iter().any(|(_,line)|line.text=="OMRAFIR BREATHES INFERNAL FIRE")
+                && tokio::time::Instant::now()<deadline {
+                owner.root.await_ready().await?;
+                owner.drain_monster_melee().await;
+            }
             assert!(facts.movement_speech_since(speech_cursor).iter().any(|(_,line)|line.text=="OMRAFIR BREATHES INFERNAL FIRE"),"actual retained source beam must fire at4seconds");
             }
             drop(owner);

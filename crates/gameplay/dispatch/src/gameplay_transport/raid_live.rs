@@ -19,7 +19,49 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 struct RaidRetry {
     key: crate::content::ProductionKey,
     terminal: Option<CommittedRaidStep>,
+    pause: std::time::Duration,
+    not_before: tokio::time::Instant,
 }
+
+impl RaidRetry {
+    const FIRST: std::time::Duration = std::time::Duration::from_millis(100);
+    const LONGEST: std::time::Duration = std::time::Duration::from_secs(5);
+    /// A raid with timers finer than one second comes back sooner.
+    const LONGEST_CLOCKED: std::time::Duration = std::time::Duration::from_millis(400);
+
+    /// Each refusal of one firing doubles the pause before its next passes. A connection that
+    /// players keep is no reason to stay away longer: background work gets one short turn in
+    /// some seconds, and a firing that sleeps then misses it every time.
+    fn refused(&mut self, holder_ready: bool) {
+        if !holder_ready {
+            self.not_before = tokio::time::Instant::now() + Self::FIRST;
+            return;
+        }
+        let longest = if follows_source_clock(&self.key) {
+            Self::LONGEST_CLOCKED
+        } else {
+            Self::LONGEST
+        };
+        self.not_before = tokio::time::Instant::now() + self.pause;
+        self.pause = (self.pause * 2).min(longest);
+    }
+
+    fn due(&self) -> bool {
+        tokio::time::Instant::now() >= self.not_before
+    }
+}
+
+/// A firing with every due step acknowledged. Until its next source time only a
+/// death in this Channel can give it work.
+struct RaidWait {
+    generation: ScopeOwnershipGeneration,
+    until_ms: i64,
+    recheck: tokio::time::Instant,
+}
+
+/// Withdrawal, expiry and a world reset change a firing outside this Channel;
+/// a waiting firing is driven again after this at the latest.
+const FIRING_RECHECK: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Clone, Copy)]
 struct RaidPollClock<'a> {
@@ -35,6 +77,11 @@ pub(super) struct RaidEffectProgress {
     source_aborted: BTreeSet<[u8; 16]>,
     settled_ends: BTreeSet<[u8; 16]>,
     retries: BTreeMap<[u8; 16], RaidRetry>,
+    waits: BTreeMap<[u8; 16], RaidWait>,
+    /// Start times of the last read firings.
+    fired_at: BTreeMap<[u8; 16], i64>,
+    /// Last read firings that run timers finer than the firing read.
+    clocked: Vec<([u8; 16], crate::content::ProductionKey)>,
     feroxa_spectators: super::raid_live_world::FeroxaSpectators,
 }
 
@@ -46,6 +93,53 @@ impl RaidEffectProgress {
     }
     pub(super) fn mark_source_applied(&mut self, firing: [u8; 16], ordinal: u32) {
         self.source_applied.insert(firing, ordinal);
+    }
+
+    /// Every step due now is acknowledged. `due` is the next source time, if any.
+    pub(super) fn wait(
+        &mut self,
+        firing: [u8; 16],
+        generation: ScopeOwnershipGeneration,
+        due: Option<i64>,
+    ) {
+        self.waits.insert(
+            firing,
+            RaidWait {
+                generation,
+                until_ms: due.unwrap_or(i64::MAX),
+                recheck: tokio::time::Instant::now() + FIRING_RECHECK,
+            },
+        );
+    }
+
+    /// One page of current firings. The first page of a sweep replaces the rest.
+    fn read_firings(&mut self, first: bool, page: &crate::durability::raid_runner::RaidFiringPage) {
+        if first {
+            self.fired_at.clear();
+            self.clocked.clear();
+        }
+        self.fired_at.extend(page.fired_at_ms.iter().copied());
+        self.clocked.extend(
+            page.firings
+                .iter()
+                .filter(|(_, key)| follows_source_clock(key))
+                .cloned(),
+        );
+        if first && page.next.is_none() {
+            self.waits
+                .retain(|firing, _| self.fired_at.contains_key(firing));
+        }
+    }
+
+    /// A firing whose timers are finer than the read of the firings.
+    fn next_clocked(
+        &self,
+        attempted: &BTreeSet<[u8; 16]>,
+    ) -> Option<([u8; 16], crate::content::ProductionKey)> {
+        self.clocked
+            .iter()
+            .find(|(firing, _)| !attempted.contains(firing))
+            .cloned()
     }
 
     fn begin(&mut self, firing: [u8; 16], key: &crate::content::ProductionKey) -> Result<(), ()> {
@@ -60,6 +154,8 @@ impl RaidEffectProgress {
             RaidRetry {
                 key: key.clone(),
                 terminal: None,
+                pause: RaidRetry::FIRST,
+                not_before: tokio::time::Instant::now(),
             },
         );
         Ok(())
@@ -94,6 +190,7 @@ impl RaidEffectProgress {
 
     pub(super) fn completed_source(&mut self, firing: [u8; 16]) {
         self.source_applied.remove(&firing);
+        self.clocked.retain(|(clocked, _)| *clocked != firing);
         self.retries.remove(&firing);
     }
     fn completed(&mut self, firing: [u8; 16]) {
@@ -169,6 +266,24 @@ fn creature_identity(identity: RaidSpawnIdentity) -> RaidCreatureIdentity {
         entry: identity.entry,
         index: identity.index,
     }
+}
+
+/// The first source time of this firing after `now_ms`. The caller proved that
+/// every earlier step is acknowledged.
+fn next_source_time(
+    definition: &oteryn_gameplay_encounter_rules::raid::RaidDefinition,
+    fired_at_ms: i64,
+    now_ms: i64,
+) -> Option<i64> {
+    definition
+        .announcements
+        .iter()
+        .map(|announcement| i64::from(announcement.delay_ms))
+        .chain(definition.waves.iter().map(|wave| i64::from(wave.delay_ms)))
+        .filter_map(|delay| fired_at_ms.checked_add(delay))
+        .chain(definition.deadline(fired_at_ms).ok())
+        .filter(|due| *due > now_ms)
+        .min()
 }
 
 fn has_unrecorded_death(
@@ -579,11 +694,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.root
             .with_background_operation(async {
                 progress.begin(firing, key)?;
+                progress.waits.remove(&firing);
                 let result = self
                     .drive_retained_raid_firing(firing, key, catalogue, seed, clock, progress)
                     .await;
                 if result.is_ok() {
                     progress.retries.remove(&firing);
+                } else if let Some(retry) = progress.retries.get_mut(&firing) {
+                    retry.refused(self.root.background_holder_ready());
                 }
                 result
             })
@@ -663,6 +781,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.apply_current_raid_step(&terminal, &selected, progress, seed, now_ms)
                 .await?;
         }
+        let mut settled = false;
         // Drain every action already due in order. A one-action-per-second loop
         // would stretch a source wave with multiple events beyond its source delay.
         for _ in 0..MAX_WAVES + MAX_ANNOUNCEMENTS + 2 {
@@ -698,6 +817,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.observe_raid_deaths(identity, &selected, progress, seed, now_ms)
                 .await?;
             if !progress.boss_end_open(firing) {
+                settled = true;
                 break;
             }
             let Some(step) = self
@@ -718,6 +838,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|_| ())?
             else {
+                settled = true;
                 break;
             };
             let Some(terminal) = self
@@ -755,7 +876,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 progress.completed(firing);
             }
         }
+        // Feroxa's map and the Pale Count's lair project their own clocks on
+        // every drive. Every other firing sleeps until its next source time.
+        if settled
+            && !follows_source_clock(key)
+            && selected.pale_count_lair.is_none()
+            && let Some(&fired_at_ms) = progress.fired_at.get(&firing)
+        {
+            let due = next_source_time(&selected.definition, fired_at_ms, now_ms);
+            progress.wait(firing, generation, due);
+        }
         Ok(())
+    }
+
+    /// Whether this firing has nothing to do now, decided from memory only.
+    async fn raid_firing_waits(
+        &self,
+        firing: [u8; 16],
+        now_ms: i64,
+        progress: &RaidEffectProgress,
+    ) -> bool {
+        let Some(wait) = progress.waits.get(&firing) else {
+            return false;
+        };
+        if !super::monster_profile_cycle::memory_turn::enabled()
+            || now_ms >= wait.until_ms
+            || tokio::time::Instant::now() >= wait.recheck
+        {
+            return false;
+        }
+        let runtime = self.runtime.lock().await;
+        runtime
+            .owner_fence()
+            .is_ok_and(|_| runtime.binding().scope_generation() == wait.generation)
+            && runtime.raid_creatures(firing).is_ok_and(|statuses| {
+                !has_unrecorded_death(&statuses, &progress.seen_dead)
+                    // A reserved body waits for the extraction machine.
+                    && !statuses.iter().any(|status| {
+                        matches!(status.outcome, RaidSpawnOutcome::Placed(actor)
+                            if runtime.actor_spell_reserved(actor))
+                    })
+            })
     }
 
     /// Polled beside the existing world respawn owner for the node's lifetime.
@@ -782,16 +943,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return RespawnExit::StaleOwner;
             }
         };
-        let mut cursor: Option<RaidFiringCursor> = None;
+        let mut discovery = FiringDiscovery::new();
+        let mut pause = RoundPause::new();
         let mut pending_page = VecDeque::new();
         let mut progress = RaidEffectProgress::default();
         loop {
+            let mut refused = false;
+            let mut source_clock = false;
             if self.runtime.lock().await.owner_fence().is_err() {
                 return RespawnExit::StaleOwner;
             }
             if let Some(now_ms) = clock() {
-                let mut attempted = BTreeSet::new();
                 let mut retries = VecDeque::from(progress.retry_work());
+                // A refused firing keeps its pause, also when the page has it.
+                let mut attempted = progress
+                    .retries
+                    .iter()
+                    .filter(|(_, retry)| !retry.due())
+                    .map(|(&firing, _)| firing)
+                    .collect::<BTreeSet<_>>();
+                retries.retain(|(firing, _)| !attempted.contains(firing));
                 for unit in 0..MAX_CANDIDATES {
                     // Publication, discovery of one page and its first firing share
                     // one bounded grant. Later firings arbitrate independently.
@@ -800,30 +971,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .with_background_operation(async {
                             if unit == 0 {
                                 if self.publish_raid_activity(now_ms).await.is_err() {
+                                    refused = true;
                                     super::operator_event("raid_activity_projection_retry");
                                 }
                                 if pending_page.is_empty()
                                     && progress.retries.len() < MAX_CANDIDATES
+                                    && discovery.due()
                                 {
-                                    match self.root.page_raid_firings(self.channel_id, cursor).await
+                                    match self
+                                        .root
+                                        .page_raid_firings(self.channel_id, discovery.cursor)
+                                        .await
                                     {
                                         Ok(page) => {
-                                            cursor = page.next;
+                                            progress
+                                                .read_firings(discovery.cursor.is_none(), &page);
+                                            discovery.read(page.next);
                                             pending_page.extend(page.firings);
                                         }
-                                        Err(error) => super::operator_event(&format!(
-                                            "raid_effect_read_retry reason={error}"
-                                        )),
+                                        Err(error) => {
+                                            refused = true;
+                                            super::operator_event(&format!(
+                                                "raid_effect_read_retry reason={error}"
+                                            ));
+                                        }
                                     }
                                 }
                             }
-                            let work = retries.pop_front().or_else(|| {
-                                next_page_firing(&mut pending_page, &attempted, &progress)
-                            });
+                            let work = retries
+                                .pop_front()
+                                .or_else(|| {
+                                    next_page_firing(&mut pending_page, &attempted, &progress)
+                                })
+                                .or_else(|| progress.next_clocked(&attempted));
                             let Some((firing, key)) = work else {
                                 return Ok(false);
                             };
                             if !attempted.insert(firing) {
+                                return Ok(true);
+                            }
+                            if self.raid_firing_waits(firing, now_ms, &progress).await {
+                                source_clock |= follows_source_clock(&key);
                                 return Ok(true);
                             }
                             let Some(result) = super::world_respawns::stopping_first(
@@ -849,6 +1037,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     "raid_effect_retry key={}",
                                     key.as_str()
                                 ));
+                            } else {
+                                source_clock |= follows_source_clock(&key);
                             }
                             Ok(true)
                         })
@@ -861,7 +1051,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             if super::world_respawns::stopping_first(
-                tokio::time::sleep(std::time::Duration::from_millis(100)),
+                tokio::time::sleep(
+                    pause.after(refused || !progress.retries.is_empty(), source_clock),
+                ),
                 shutdown,
             )
             .await
@@ -871,6 +1063,73 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
     }
+}
+
+/// The pause between two rounds of the effect loop. A refused round met a busy holder and its
+/// retries are several passes each, so it comes back later every time until one succeeds.
+struct RoundPause(std::time::Duration);
+
+impl RoundPause {
+    const SHORT: std::time::Duration = std::time::Duration::from_millis(100);
+    const LONG: std::time::Duration = std::time::Duration::from_millis(500);
+
+    fn new() -> Self {
+        Self(Self::SHORT)
+    }
+
+    /// `source_clock`: a raid with timers finer than one second ran in this round.
+    fn after(&mut self, refused: bool, source_clock: bool) -> std::time::Duration {
+        if !refused {
+            self.0 = Self::SHORT;
+            return Self::SHORT;
+        }
+        let pause = self.0;
+        self.0 = (pause * 2).min(Self::LONG);
+        if source_clock { Self::SHORT } else { pause }
+    }
+}
+
+/// Source raid events are at least one second apart (`RAID_MINTICKS`), and one
+/// drive drains every step already due.
+const FIRING_DISCOVERY_PERIOD: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// When the effect loop reads its firings again. Each read is a durable pass and
+/// each firing it returns costs several more, so a World with nothing due must
+/// not repeat them on every round of the loop.
+struct FiringDiscovery {
+    cursor: Option<RaidFiringCursor>,
+    due_at: tokio::time::Instant,
+}
+
+impl FiringDiscovery {
+    fn new() -> Self {
+        Self {
+            cursor: None,
+            due_at: tokio::time::Instant::now(),
+        }
+    }
+
+    fn due(&self) -> bool {
+        tokio::time::Instant::now() >= self.due_at
+    }
+
+    /// A page was read. More rows follow at once; the last page ends the turn. A
+    /// failed read never gets here and stays due.
+    fn read(&mut self, next: Option<RaidFiringCursor>) {
+        self.cursor = next;
+        if next.is_none() {
+            self.due_at = tokio::time::Instant::now() + FIRING_DISCOVERY_PERIOD;
+        }
+    }
+}
+
+/// These raids also run map, spectator or cue timers finer than one second.
+fn follows_source_clock(key: &crate::content::ProductionKey) -> bool {
+    key.as_str() == "raid:edron.feroxa"
+        || oteryn_gameplay_encounter_rules::raid::source_claustrophobic::Raid::from_key(
+            key.as_str(),
+        )
+        .is_some()
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

@@ -2,6 +2,7 @@
 //! Canary `global_server_save.lua:29,48` broadcasts once a minute from 5 to 1 minutes before
 //! the save. Countdown reads and due-save publication have separate authority.
 use super::ComposedFreshAdmission;
+use super::channel_journal::Corpses;
 use crate::durability::server_save_sweep::{
     GroundSweepBinding, GroundSweepFacts, GroundSweepItemFacts, GroundSweepPlacement,
     GroundSweepPolicy, GroundSweepRoot, GroundSweepTileFacts, ServerSaveCleanup, ServerSaveOwner,
@@ -191,6 +192,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !poll.needs_pass {
             return Ok(());
         }
+        // The sweep takes corpses with what is in them. While loot from any is unsaved, the next
+        // poll tries again.
+        let Some(_corpse_write) = self.states.corpse_write(Corpses::Any) else {
+            return Ok(());
+        };
         let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(());
         };

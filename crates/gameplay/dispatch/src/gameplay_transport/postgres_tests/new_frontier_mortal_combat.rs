@@ -5,6 +5,7 @@ use crate::foundation::{CommandId, CommandRef, GameSessionId, OwnerDamageCommand
 use crate::gameplay_transport::{
     encounter_phases,
     kill_reward::{DrainOutcome, KillSink, record_creature_kill},
+    spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture},
 };
 use crate::map::view::MapFacts;
 use oteryn_gameplay_quests::quest::world_callbacks::{self, Position};
@@ -36,7 +37,7 @@ fn arena_world(
     native: &crate::content::native_gameplay::NativeGameplayState,
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    use super::l6_world_pickups_fixtures::{NativeCrop, native_scene};
+    use super::l6_world_pickups_fixtures::{ExpectedTeleport, NativeCrop, native_scene};
     macro_rules! crop {
         ($floor:literal, $file:literal, $bounds:expr, $start:expr) => {
             NativeCrop {
@@ -74,7 +75,11 @@ fn arena_world(
                 (33062, 31029)
             ),
         ],
-        &[],
+        &[ExpectedTeleport {
+            position: (33062, 31020, 7),
+            ordinal: 1,
+            destination: (33080, 31022, 2),
+        }],
     )
 }
 
@@ -156,7 +161,27 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         capacity,
     )?;
     deps.combat_room = Some(arena_room.clone());
+    // The New Frontier is a Premium quest: the writer refuses the victory of a fighter whose
+    // account (40 and the observer's 100) holds no current entitlement.
+    let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+    let (_, _, _, peer_premium) = purchase_fixture::current(id(100));
+    consumer.prove_for_test(peer_premium);
+    h.root
+        .latch_premium_activation(
+            &activation.activation_id,
+            activation.switch_over_us,
+            activation.switch_over_us + 60_000_000,
+        )
+        .await
+        .map_err(debug)?;
+    let premium = SpellPremiumCoordinator::new(
+        consumer,
+        Some(clock),
+        Some(activation),
+        Some(h.root.clone()),
+    );
     let mut owner = deps.owner(&h, &authority);
+    owner.premium_coordinator = Some(&premium);
     owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&arena_room), Some(&arena_room));
     owner.movement_cells = (&cells).into();
     owner.active_generation = Some(generation);
@@ -226,6 +251,12 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *import)
             .await?;
+        sqlx::query(include_str!(
+            "../../../../../../apps/game-server/tests/support/advanced_character_fixture.sql"
+        ))
+        .bind(fence.character_id.as_bytes().as_slice())
+        .execute(&mut *import)
+        .await?;
         sqlx::query("INSERT INTO game_character_quest_tracks(character_id, track_key, quest_key, value, committed_character_revision)
                      SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice()).bind(questline).bind(&lever.quest).bind(eligible)
@@ -233,10 +264,14 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         import.commit().await?;
     }
     let mut admitted = deps.admitted;
+    // The wire connections below join a session that has already entered the world.
+    admitted.first_entry = super::FirstEntryOutcome::Positioned;
+    admitted.item_fence = Some(first_fence.item_fence());
     owner.admit_progression_session(&mut admitted).await;
     let mut observer = super::AdmittedSession {
         game_session_id: peer,
         runtime_actor: None,
+        item_fence: Some(peer_fence.item_fence()),
         ..admitted
     };
     owner.admit_progression_session(&mut observer).await;
@@ -263,6 +298,8 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
             )
             .ok_or("first spell state")?;
     }
+    owner.admit_premium(id(40), session);
+    owner.admit_premium(id(100), peer);
     owner.refresh_quest_session(session, true).await;
     let trigger = |ordinal: u8, at: Position| -> TestResult<WorldObjectTarget> {
         let key = oteryn_world_bundle::bundle::placement_key(at.floor, at.x, at.y, ordinal)
@@ -423,7 +460,7 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
             .commit_damage_for_bound_attacker(
                 terminal,
                 first,
-                CommandRef::new(session, CommandId::new(3).map_err(debug)?),
+                CommandRef::new(session, CommandId::new(1_000).map_err(debug)?),
                 0,
                 OwnerDamageCommand {
                     target: rule.creature.as_bytes(),
@@ -523,7 +560,14 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
             .ok_or("wardrobe fence")?
             .item_fence(),
     );
-    let claim = use_target(&mut owner, &mut admitted, 4, &trigger(4, wardrobe)?).await?;
+    let command = admitted.continuity.next_command_id;
+    let claim = use_target(
+        &mut owner,
+        &mut admitted,
+        command,
+        &trigger(4, wardrobe)?,
+    )
+    .await?;
     assert_eq!(claim, UseDisposition::Committed);
     let outfits: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key='oteryn:outfit.warmaster/quest-grant/0'")
         .fetch_one(&h.pool).await?;

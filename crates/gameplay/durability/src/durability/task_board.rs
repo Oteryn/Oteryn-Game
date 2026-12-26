@@ -33,6 +33,7 @@ pub use entitlements::read_promotion_points_in_transaction;
 pub use talisman::{
     BountyTalismanSnapshot, read_talisman_in_item_transaction, read_talisman_in_transaction,
 };
+pub(super) use talisman::{observe_board, observe_talisman};
 
 /// Immutable, bounded server content resolved from the active native generation.
 #[derive(Debug, Clone)]

@@ -1,4 +1,7 @@
 use super::*;
+use crate::gameplay_transport::actor_spell::native_combat_cast::CastCaller;
+use crate::gameplay_transport::channel_journal::Unsaved;
+use crate::gameplay_transport::owner_copy::Part;
 
 enum CastFeedback<'a> {
     Chat,
@@ -135,6 +138,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actor_spell::native_combat_cast::ordinary_combat::permits_self_origin,
                 ))
         {
+            command_refused(command_id, "cast_self_origin");
             return Some(actor_spell::SpellCastOutcome::rejected());
         }
         // Convert once before all ordinary, native combat and world-item consumers.
@@ -173,11 +177,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // A payable Find Fiend proves the durable mute together with its
         // receipt. The no-feedback route still checks the sanction first.
         let staff_muted = if missing_fiend_feedback {
-            self.observe_staff_mute(game_session_id).await?
+            let Some(muted) = self.observe_staff_mute(game_session_id).await else {
+                CastCaller::Foreground.keep_pending("staff_mute", "unavailable");
+                return None;
+            };
+            muted
         } else {
             !find_fiend && self.staff_muted(game_session_id).await
         };
         if staff_muted {
+            command_refused(command_id, "cast_staff_muted");
             return Some(actor_spell::SpellCastOutcome::rejected());
         }
         // CHAT-0 §6: a muted character cannot cast any spell.
@@ -223,34 +232,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
         }
         if find_fiend && fiend_origin.is_none() {
+            command_refused(command_id, "cast_find_fiend_origin");
             return Some(actor_spell::SpellCastOutcome::rejected());
         }
-        if self
+        if let Some(conjure) = self
             .spells
             .source_indexed(intent.spell)
-            .is_some_and(|(spell, _)| spell.aggressive)
+            .filter(|(spell, _)| spell.aggressive)
+            .map(|(spell, _)| matches!(spell.execution, crate::spell::Execution::Conjure { .. }))
         {
             let (mut runtime, states, _) = self.lock_spell_cast_owners(false).await;
             // Do not replace a retained commit's result with a new protection-zone refusal.
-            if states.get(&runtime, actor, game_session_id).is_some()
+            let in_protection_zone = states.get(&runtime, actor, game_session_id).is_some()
                 && !states.has_pending_spell_commit(actor, game_session_id)
                 && actor_spell::qualified_protection_zone(
                     &mut runtime,
                     self.movement_cells(),
                     actor,
-                ) == Some(true)
-            {
-                drop(states);
-                drop(runtime);
-                use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
-                self.states.tutorial_sessions.notice(
-                    game_session_id,
-                    TutorialNotice::StatusText(
-                        "This action is not permitted in a protection zone.".into(),
-                    ),
-                );
-                return Some(actor_spell::SpellCastOutcome::rejected());
-            }
+                ) == Some(true);
+            // Crystal 201189f8 spells.cpp:433,439 checks the stairhop exhaust before the zone.
             if states
                 .get(&runtime, actor, game_session_id)
                 .is_some_and(|state| {
@@ -267,24 +267,160 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     vitals: None,
                 });
             }
+            if in_protection_zone {
+                drop(states);
+                drop(runtime);
+                use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
+                self.states.tutorial_sessions.notice(
+                    game_session_id,
+                    TutorialNotice::StatusText(
+                        "This action is not permitted in a protection zone.".into(),
+                    ),
+                );
+                // A conjure continues: the item writer refuses a black skull first, without
+                // detail, and reports the protection zone itself otherwise.
+                if !conjure {
+                    return Some(actor_spell::SpellCastOutcome {
+                        refusal_detail: Some(
+                            oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail::ProtectionZone,
+                        ),
+                        ..actor_spell::SpellCastOutcome::rejected()
+                    });
+                }
+            }
         }
-        if !self.ensure_source_map_initialized().await {
-            return None;
+        let conjures = self
+            .spells
+            .source_indexed(intent.spell)
+            .is_some_and(|(spell, _)| actor_spell::grants_items(spell));
+        if conjures
+            && parameter.is_none()
+            && let Some(outcome) =
+                Box::pin(self.grant_from_memory(actor, game_session_id, command_id, &intent)).await
+        {
+            return Some(outcome);
+        }
+        // A stored cast takes its reagent from the rows, and fills the stacks that they show. The
+        // wait comes before every lane.
+        let _writing = if conjures {
+            // A cast that is committed already only fetches its result.
+            let committed = self
+                .states
+                .spell_states
+                .lock()
+                .await
+                .has_pending_spell_commit(actor, game_session_id);
+            let unsaved = if committed {
+                Unsaved::Overtake
+            } else {
+                self.save_items_of(game_session_id).await;
+                Unsaved::RefuseAny
+            };
+            let writing = self
+                .states
+                .server_item_write(game_session_id, Part::Worn, unsaved);
+            if writing.is_none() {
+                // Nothing ran yet: the cast is repeated once the save is through.
+                crate::gameplay_transport::flag_busy(
+                    crate::gameplay_transport::HolderBusy::deadline(),
+                );
+                command_refused(command_id, "cast_items_unsaved");
+                return Some(actor_spell::SpellCastOutcome::rejected());
+            }
+            writing
+        } else {
+            None
+        };
+        // A cast that memory can answer needs neither of the reads below, nor a lane.
+        let from_memory =
+            parameter.is_none() && !conjures && self.may_cast_from_memory(game_session_id, &intent);
+        let known_access = if from_memory {
+            let budget = AdmissionRetryBudget::for_command(self.root);
+            let access = self
+                .refresh_and_apply_spell_access_with_budget(actor, game_session_id, Some(&budget))
+                .await;
+            let cast = Box::pin(self.cast_from_memory(
+                actor,
+                game_session_id,
+                command_id,
+                &intent,
+                &access,
+            ))
+            .await;
+            if let Some(outcome) = cast {
+                self.party_spell_feedback(game_session_id, &intent, &outcome);
+                return Some(outcome);
+            }
+            Some(access)
+        } else {
+            None
+        };
+        // A stored cast reads the gear from the rows.
+        if self.states.owes_worn(game_session_id) {
+            self.save_items_of(game_session_id).await;
+            if self.states.owes_worn(game_session_id) {
+                // Nothing ran yet: the cast is repeated once the save is through.
+                crate::gameplay_transport::flag_busy(
+                    crate::gameplay_transport::HolderBusy::deadline(),
+                );
+                command_refused(command_id, "cast_worn_unsaved");
+                return Some(actor_spell::SpellCastOutcome::rejected());
+            }
+        }
+        // Both steps below can wait for a lane that another writer holds. Like the cast's own
+        // lane wait, theirs ends with the command's holder window.
+        let lane_deadline = crate::gameplay_transport::operation_deadline(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        );
+        if !crate::durability::with_holder_deadline(
+            lane_deadline,
+            self.ensure_source_map_initialized(),
+        )
+        .await
+        {
+            let (Some(content), Ok(command)) = (
+                self.active_generation
+                    .and_then(|active| active.native_gameplay()),
+                crate::foundation::CommandId::new(command_id),
+            ) else {
+                CastCaller::Foreground.keep_pending("source_map", "not_initialized");
+                return None;
+            };
+            let command = crate::foundation::CommandRef::new(game_session_id, command);
+            return match self
+                .refuse_unstarted_native_cast("source_map", actor, command, content)
+                .await
+            {
+                actor_spell::NativeCastDispatch::Outcome(outcome) => Some(outcome),
+                _ => None,
+            };
         }
         if self
             .active_generation
             .and_then(|active| active.native_gameplay())
             .is_some()
         {
-            let _ = self
-                .refresh_source_party_presence(actor, game_session_id)
-                .await;
+            let _ = crate::durability::with_holder_deadline(
+                lane_deadline,
+                self.refresh_source_party_presence(actor, game_session_id),
+            )
+            .await;
         }
         // This explicit unavailable producer grants no commercial, Wheel or
         // control benefit. A configured authenticated owner replaces this port.
-        let access = self
-            .refresh_and_apply_spell_access(actor, game_session_id)
-            .await;
+        // A busy holder is waited for, within the command's holder window: without its reads a
+        // Premium spell would be refused as if the account had no Premium.
+        let access = if let Some(access) = known_access {
+            access
+        } else {
+            let access_budget = AdmissionRetryBudget::for_command(self.root);
+            self.refresh_and_apply_spell_access_with_budget(
+                actor,
+                game_session_id,
+                Some(&access_budget),
+            )
+            .await
+        };
         if let Some(parameter) = parameter {
             let dispatch = self
                 .cast_parameters_at(
@@ -305,6 +441,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     vitals: None,
                 },
                 actor_spell::NativeCastDispatch::RuneRefused(_) => {
+                    command_refused(command_id, "cast_rune_refused");
                     actor_spell::SpellCastOutcome::rejected()
                 }
             };
@@ -320,12 +457,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(outcome);
         }
         match self
-            .cast_native_familiar(actor, game_session_id, command_id, &intent, &access)
+            .cast_native_familiar(
+                actor,
+                game_session_id,
+                command_id,
+                &intent,
+                &access,
+                CastCaller::Foreground,
+            )
             .await
         {
             actor_spell::NativeCastDispatch::Outcome(outcome) => return Some(outcome),
             actor_spell::NativeCastDispatch::Pending => return None,
             actor_spell::NativeCastDispatch::RuneRefused(_) => {
+                command_refused(command_id, "cast_rune_refused");
                 return Some(actor_spell::SpellCastOutcome::rejected());
             }
             actor_spell::NativeCastDispatch::NotApplicable => (),
@@ -337,6 +482,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             actor_spell::NativeCastDispatch::Outcome(outcome) => return Some(outcome),
             actor_spell::NativeCastDispatch::Pending => return None,
             actor_spell::NativeCastDispatch::RuneRefused(_) => {
+                command_refused(command_id, "cast_rune_refused");
                 return Some(actor_spell::SpellCastOutcome::rejected());
             }
             actor_spell::NativeCastDispatch::NotApplicable => (),
@@ -346,12 +492,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             actor_spell::NativeCastDispatch::Outcome(outcome) => {
-                self.drain_committed_cast_rewards(game_session_id).await;
                 self.party_spell_feedback(game_session_id, &intent, &outcome);
                 Some(outcome)
             }
             actor_spell::NativeCastDispatch::Pending => None,
             actor_spell::NativeCastDispatch::RuneRefused(_) => {
+                command_refused(command_id, "cast_rune_refused");
                 Some(actor_spell::SpellCastOutcome::rejected())
             }
             actor_spell::NativeCastDispatch::NotApplicable => {
@@ -365,6 +511,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .has_pending_spell_commit(actor, game_session_id)
                 {
+                    CastCaller::Foreground.keep_pending("cast_spell", "original_unsettled");
                     None
                 } else {
                     Some(outcome)

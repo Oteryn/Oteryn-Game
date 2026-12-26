@@ -160,6 +160,15 @@ impl FrozenGrizzlyDeath {
                 .is_some_and(|roster| roster.contains(recipient))
     }
 
+    /// Whether a quest of somebody gets anything from this death. Every accepted death is
+    /// captured, most of them with nothing in it.
+    pub(super) fn has_credit(&self) -> bool {
+        !self.recipients.is_empty()
+            || !self.native.is_empty()
+            || self.native_goals.is_some()
+            || self.sequence_terminal
+    }
+
     pub(super) fn loot_objectives(&self, principal: &[u8; 16]) -> Vec<&str> {
         self.recipients
             .iter()
@@ -589,7 +598,13 @@ pub(super) fn capture(
                     return false;
                 }
                 use crate::durability::quest_state::native_kills::{NativeDeathSource, QualifiedDeath};
-                let NativeDeathSource::Party(party) = &recipient.death.source else { return false; };
+                // A counter with a death area arrives with its position; the area was checked above.
+                let (NativeDeathSource::Party(party)
+                | NativeDeathSource::PositionedParty { source: party, hunt_at: None, .. }) =
+                    &recipient.death.source
+                else {
+                    return false;
+                };
                 let equipment = cache.equipment.get(&recipient.session)
                     .filter(|(actor, equipment)| *actor == recipient.actor
                         && equipment.character == recipient.character
@@ -764,10 +779,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return None;
                     }
                     let actor = runtime
-                        .positioned_actor_census()
+                        .positioned_player_census()
                         .ok()?
                         .into_iter()
-                        .find(|(_, _, observed)| *observed == Some(session))?
+                        .find(|(_, _, observed)| *observed == session)?
                         .0;
                     let lease = runtime.bound_attacker_lease(actor, session).ok()?;
                     let hit_snapshot = self.quest_catalogue.as_ref().and_then(|catalogue| {
@@ -1424,6 +1439,7 @@ mod encounter_credit_tests {
                     character: CharacterId::decode(&p.character)
                         .map_err(|_| CarrierError::PlanConflict)?,
                     total: (i as u64 + 1) * 10,
+                    summon: 0,
                     lease_generation: Some(p.lease_generation),
                     session: Some(p.session),
                     last_damage_at_ms: Some(1),

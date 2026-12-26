@@ -1,7 +1,11 @@
 //! HOUSE-TRANSFER-1 exercises the production composition through framed dispatch.
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
-use super::house_transfer_fixtures::{RecoveryIdentifiers, RecoverySource, TRANSFER_TEST_HOUSE as HOUSE, bytes, drive, drive_frames, prepare_owned_session, prepare_transfer_scene, initialize_transfer_source, resume_same_session, scalar};
+use super::house_transfer_fixtures::{
+    RecoveryIdentifiers, RecoverySource, TRANSFER_TEST_HOUSE as HOUSE, bytes, drive, drive_frames,
+    house_transfer_imbuement_remaining, initialize_transfer_source, prepare_owned_session,
+    prepare_transfer_scene, resume_same_session, scalar, seed_house_transfer_imbuement,
+};
 
 use super::*;
 use crate::foundation::{MessageType, MovementLocalPosition, decode_wire_envelope};
@@ -511,21 +515,6 @@ async fn install_reconnect_conditions(
     let snapshot = next.owned_conditions().clone();
     assert!(states.commit(&runtime, deps.actor, deps.admitted.game_session_id, next));
     Ok(snapshot)
-}
-
-async fn seed_house_transfer_imbuement(h: &Harness) -> TestResult {
-    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,8,'oteryn:imbuement.featherweight','r1',1,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
-        .bind(id(70).as_slice()).execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(())
-}
-
-async fn house_transfer_imbuement_remaining(h: &Harness) -> TestResult<i64> {
-    Ok(sqlx::query_scalar("SELECT remaining_ms FROM game_item_imbuements WHERE item_instance_id=encode($1,'hex')::uuid AND slot=0")
-        .bind(id(70).as_slice()).fetch_one(&h.pool).await?)
 }
 
 async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
@@ -1637,6 +1626,17 @@ enum SavedHouseJoinCase {
     TempleRelocation,
     Tracker,
     WideSelectionRestore,
+    ViewsHolderReplaced,
+    OtherContent,
+    OtherContentTileGone,
+    OtherContentRecovery,
+    TileTakenBeforeLogin,
+    HouseFullBeforeLogin,
+    AccessLostBeforeLogin,
+    EntranceTakenBeforeLogin,
+    HouseRemovedBeforeLogin,
+    HouseHeldByAnotherNodeBeforeLogin,
+    HouseFencedBeforeLogin,
 }
 
 const BUNDLE_REQUIRED_CAPABILITIES: &[u32] = &[
@@ -1716,8 +1716,253 @@ fn saved_house_badge_retry_runs_on_cadence_without_hireling_postgres() -> TestRe
 }
 
 #[test]
+fn saved_house_login_repeats_its_view_reads_after_a_replaced_holder_postgres() -> TestResult {
+    run_saved_house_join_case("saved_house_views_holder", SavedHouseJoinCase::ViewsHolderReplaced)
+}
+
+#[test]
 fn capability_handoff_225_saved_house_restore_postgres() -> TestResult {
     run_saved_house_join_case("wide_house_restore", SavedHouseJoinCase::WideSelectionRestore)
+}
+
+#[test]
+fn saved_house_row_of_other_content_restores_the_house_tile_postgres() -> TestResult {
+    run_saved_house_join_case("saved_house_content", SavedHouseJoinCase::OtherContent)
+}
+
+#[test]
+fn saved_house_row_of_other_content_without_its_tile_takes_the_nearest_house_tile_postgres()
+-> TestResult {
+    run_saved_house_join_case(
+        "saved_house_tile_gone",
+        SavedHouseJoinCase::OtherContentTileGone,
+    )
+}
+
+#[test]
+fn saved_house_row_of_other_content_recovers_a_lost_ack_postgres() -> TestResult {
+    run_saved_house_join_case(
+        "saved_house_content_ack",
+        SavedHouseJoinCase::OtherContentRecovery,
+    )
+}
+
+#[test]
+fn saved_house_tile_taken_before_login_enters_the_free_house_tile_beside_it_postgres() -> TestResult
+{
+    run_saved_house_join_case(
+        "saved_house_tile_taken",
+        SavedHouseJoinCase::TileTakenBeforeLogin,
+    )
+}
+
+#[test]
+fn saved_house_without_a_free_tile_enters_at_the_house_entrance_postgres() -> TestResult {
+    run_saved_house_join_case("saved_house_full", SavedHouseJoinCase::HouseFullBeforeLogin)
+}
+
+#[test]
+fn saved_house_that_no_longer_admits_the_character_enters_at_the_house_entrance_postgres()
+-> TestResult {
+    run_saved_house_join_case(
+        "saved_house_access_lost",
+        SavedHouseJoinCase::AccessLostBeforeLogin,
+    )
+}
+
+#[test]
+fn saved_house_entrance_taken_before_login_enters_the_free_street_tile_near_it_postgres()
+-> TestResult {
+    run_saved_house_join_case(
+        "saved_house_street",
+        SavedHouseJoinCase::EntranceTakenBeforeLogin,
+    )
+}
+
+#[test]
+fn saved_house_that_content_no_longer_has_enters_the_entry_start_and_reports_it_postgres()
+-> TestResult {
+    run_saved_house_join_case(
+        "saved_house_removed",
+        SavedHouseJoinCase::HouseRemovedBeforeLogin,
+    )
+}
+
+/// A restarted Node, or the Node a dead one hands the Channel to, does not hold the House scope.
+#[test]
+fn saved_house_held_by_another_node_enters_at_the_house_entrance_postgres() -> TestResult {
+    run_saved_house_join_case(
+        "saved_house_other_node",
+        SavedHouseJoinCase::HouseHeldByAnotherNodeBeforeLogin,
+    )
+}
+
+#[test]
+fn saved_house_under_a_content_fence_enters_at_the_house_entrance_postgres() -> TestResult {
+    run_saved_house_join_case(
+        "saved_house_fenced",
+        SavedHouseJoinCase::HouseFencedBeforeLogin,
+    )
+}
+
+/// Mark the saved House row as written by other content. `tile_gone` also puts it on the
+/// recorded origin, a Channel tile, as if the House had lost its saved tile.
+async fn save_house_row_under_other_content(
+    h: &Harness,
+    tile_gone: bool,
+) -> TestResult<(i32, i32, i16)> {
+    let mut tx = h.pool.begin().await?;
+    // Only the content changes: the order key stays the one the release wrote.
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    let tile = sqlx::query_as(
+        "UPDATE game_character_last_positions
+         SET coordinate_frame_digest=$2,map_revision_digest=$3,server_artifact_digest=$4,
+             tile_x=CASE WHEN $5 THEN origin_tile_x ELSE tile_x END,
+             tile_y=CASE WHEN $5 THEN origin_tile_y ELSE tile_y END,
+             tile_floor=CASE WHEN $5 THEN origin_tile_floor ELSE tile_floor END
+         WHERE character_id=encode($1,'hex')::uuid AND house_key IS NOT NULL
+         RETURNING tile_x,tile_y,tile_floor",
+    )
+    .bind(id(41).as_slice())
+    .bind([0xa1_u8; 32].as_slice())
+    .bind([0xa2_u8; 32].as_slice())
+    .bind([0xa3_u8; 32].as_slice())
+    .bind(tile_gone)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(tile)
+}
+
+/// The Channel entry start of the cases that must not confuse it with the House entrance.
+const STREET_ENTRY_START: (i32, i32, i16) = (32304, 32804, 7);
+
+fn blocks_saved_house_place(case: SavedHouseJoinCase) -> bool {
+    matches!(
+        case,
+        SavedHouseJoinCase::TileTakenBeforeLogin
+            | SavedHouseJoinCase::HouseFullBeforeLogin
+            | SavedHouseJoinCase::AccessLostBeforeLogin
+            | SavedHouseJoinCase::EntranceTakenBeforeLogin
+            | SavedHouseJoinCase::HouseRemovedBeforeLogin
+            | SavedHouseJoinCase::HouseHeldByAnotherNodeBeforeLogin
+            | SavedHouseJoinCase::HouseFencedBeforeLogin
+    )
+}
+
+/// Something the logged-out Character cannot change keeps it off its saved House place.
+async fn block_saved_house_place(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    case: SavedHouseJoinCase,
+    left: &oteryn_gameplay_entities::carrier::house_custody::HouseActorState,
+) -> TestResult {
+    if case == SavedHouseJoinCase::HouseRemovedBeforeLogin {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let moved = sqlx::query(
+            "UPDATE game_character_last_positions SET house_key='oteryn:content.house.removed' \
+             WHERE character_id=encode($1,'hex')::uuid AND house_key IS NOT NULL",
+        )
+        .bind(id(41).as_slice())
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(moved.rows_affected(), 1);
+        tx.commit().await?;
+        return Ok(());
+    }
+    let closed = match case {
+        SavedHouseJoinCase::HouseHeldByAnotherNodeBeforeLogin => Some(
+            // The assignment must equal its latest receipt, or no fresh admission is accepted.
+            "WITH receipt AS (UPDATE game_runtime_scope_assignment_receipts r \
+                 SET holder_node_id=encode($3,'hex')::uuid FROM game_runtime_scope_assignments a \
+                 WHERE a.scope_key=game_house_scope_key(encode($1,'hex')::uuid,$2) AND a.state=1 \
+                 AND r.scope_key=a.scope_key AND r.source_revision=a.source_revision) \
+             UPDATE game_runtime_scope_assignments SET holder_node_id=encode($3,'hex')::uuid \
+             WHERE scope_key=game_house_scope_key(encode($1,'hex')::uuid,$2) AND state=1",
+        ),
+        SavedHouseJoinCase::HouseFencedBeforeLogin => Some(
+            "UPDATE game_house_properties SET content_fence_operation=encode($3,'hex')::uuid \
+             WHERE world_id=encode($1,'hex')::uuid AND house_key=$2",
+        ),
+        _ => None,
+    };
+    if let Some(closed) = closed {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let changed = sqlx::query(closed)
+            .bind(owner.world_id.as_bytes().as_slice())
+            .bind(HOUSE)
+            .bind(id(97).as_slice())
+            .execute(&mut *tx)
+            .await?;
+        assert_eq!(changed.rows_affected(), 1);
+        tx.commit().await?;
+        return Ok(());
+    }
+    let list = match case {
+        SavedHouseJoinCase::AccessLostBeforeLogin
+        | SavedHouseJoinCase::EntranceTakenBeforeLogin => Some("guest"),
+        // Without its door list a guest may not stand on the threshold either.
+        SavedHouseJoinCase::HouseFullBeforeLogin => Some("door:32309:32804:-7"),
+        _ => None,
+    };
+    if let Some(list) = list {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let removed = sqlx::query(
+            "DELETE FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid \
+             AND house_key=$2 AND list_key=$3 AND character_id=encode($4,'hex')::uuid",
+        )
+        .bind(owner.world_id.as_bytes().as_slice())
+        .bind(HOUSE)
+        .bind(list)
+        .bind(id(41).as_slice())
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(removed.rows_affected(), 1);
+        sqlx::query(
+            "UPDATE game_house_properties SET revision=revision+1,acl_revision=acl_revision+1 \
+             WHERE world_id=encode($1,'hex')::uuid AND house_key=$2",
+        )
+        .bind(owner.world_id.as_bytes().as_slice())
+        .bind(HOUSE)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+    }
+    if case != SavedHouseJoinCase::AccessLostBeforeLogin {
+        let entrance = (case == SavedHouseJoinCase::EntranceTakenBeforeLogin)
+            .then(|| crate::gameplay_transport::house_query::entrance(HOUSE))
+            .flatten();
+        let mut resident = left.clone();
+        resident.lease = crate::foundation::CharacterLease::new(
+            crate::foundation::CharacterId::decode(&id(94)).map_err(debug)?,
+            1,
+        )
+        .map_err(debug)?;
+        owner
+            .runtime
+            .lock()
+            .await
+            .restore_transfer_actor(
+                GameSessionId::decode(&id(95)).map_err(debug)?,
+                GameSessionId::decode(&id(94)).map_err(debug)?,
+                resident.lease,
+                entrance.unwrap_or(resident.position),
+                entrance.is_none().then_some(resident),
+            )
+            .map_err(debug)?;
+    }
+    Ok(())
 }
 
 async fn wide_house_support(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult<Vec<u32>> {
@@ -1746,6 +1991,33 @@ async fn wide_house_support(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestR
     assert_eq!(supported.len(), 225, "the saved-House fixture must offer 225 selectable capabilities");
     assert!(supported.contains(&wire::CAPABILITY_HOUSE_TRANSFER_V1));
     Ok(supported)
+}
+
+/// PostgreSQL retains a selection as wide as `SELECTED_CAPACITY` and none wider.
+async fn assert_retained_selection_bound(pool: &sqlx::PgPool, session: &[u8]) -> TestResult {
+    let bound = i32::try_from(crate::gameplay_transport::capabilities::SELECTED_CAPACITY)?;
+    let wide = (1..=bound).collect::<Vec<i32>>();
+    let over = (1..=bound + 1).collect::<Vec<i32>>();
+    const STORE: &str = "UPDATE game_house_transfer_receipts SET selection=$2 \
+        WHERE destination_game_session_id=encode($1,'hex')::uuid RETURNING selection";
+    const VALID: &str = "SELECT game_activity_selection_valid($1::bigint[])";
+    let mut tx = pool.begin().await?;
+    // Receipts are immutable for the runtime; only their CHECK constraints are under test here.
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
+    let stored: Vec<i32> =
+        sqlx::query_scalar(STORE).bind(session).bind(&wide).fetch_one(&mut *tx).await?;
+    assert_eq!(stored, wide);
+    assert!(sqlx::query_scalar::<_, bool>(VALID).bind(&wide).fetch_one(&mut *tx).await?);
+    assert!(!sqlx::query_scalar::<_, bool>(VALID).bind(&over).fetch_one(&mut *tx).await?);
+    let refused = sqlx::query_scalar::<_, Vec<i32>>(STORE)
+        .bind(session).bind(&over).fetch_one(&mut *tx).await;
+    assert_eq!(
+        refused.err().and_then(|error| error.as_database_error()
+            .and_then(|error| error.constraint().map(str::to_owned))).as_deref(),
+        Some("game_house_transfer_receipts_selection_check"),
+    );
+    tx.rollback().await?;
+    Ok(())
 }
 
 fn run_saved_house_join_case(tag: &'static str, case: SavedHouseJoinCase) -> TestResult {
@@ -2075,11 +2347,22 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let (content, cells, deps) = prepare_transfer_scene(h).await?;
+    let (content, cells, deps) = if blocks_saved_house_place(case) {
+        super::house_transfer_fixtures::prepare_transfer_scene_starting_at(h, STREET_ENTRY_START)
+            .await?
+    } else {
+        prepare_transfer_scene(h).await?
+    };
     let mut owner = deps.owner(h, &authority);
     owner.movement_cells = (&cells).into();
     owner.evidence = &evidence.evidence;
-    let guest = case == SavedHouseJoinCase::AccessLostAfterPlacement;
+    let guest = matches!(
+        case,
+        SavedHouseJoinCase::AccessLostAfterPlacement
+            | SavedHouseJoinCase::HouseFullBeforeLogin
+            | SavedHouseJoinCase::AccessLostBeforeLogin
+            | SavedHouseJoinCase::EntranceTakenBeforeLogin
+    );
     let mut source = if guest {
         use super::house_transfer_fixtures::{
             create_other_house_owner, initialize_transfer_source_for_owner,
@@ -2090,7 +2373,8 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         ).await?;
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)")
+        // The entrance is an exact door: a guest also needs its door list.
+        sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) SELECT encode($1,'hex')::uuid,$2,list,encode($3,'hex')::uuid FROM unnest(ARRAY['guest','door:32309:32804:-7']) AS list")
             .bind(source.world_id.as_bytes().as_slice()).bind(HOUSE).bind(id(41).as_slice())
             .execute(&mut *tx).await?;
         tx.commit().await?;
@@ -2258,6 +2542,15 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
     }
     assert_eq!(owner.write_due_last_positions(true).await, 0);
     let controller = inside.controller.ok_or("House controller")?;
+    let left = owner
+        .runtime
+        .lock()
+        .await
+        .house_actor_state(
+            inside.runtime_actor.ok_or("House actor")?,
+            inside.game_session_id,
+        )
+        .map_err(debug)?;
     assert_eq!(
         tokio::time::timeout(
             Duration::from_secs(10),
@@ -2275,6 +2568,19 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             inside.continuity.selected_capabilities.as_slice(),
         ))
         .await;
+    }
+    let other_content = match case {
+        SavedHouseJoinCase::OtherContent
+        | SavedHouseJoinCase::OtherContentTileGone
+        | SavedHouseJoinCase::OtherContentRecovery => Some(
+            save_house_row_under_other_content(h, case == SavedHouseJoinCase::OtherContentTileGone)
+                .await?,
+        ),
+        _ => None,
+    };
+    let blocked_before_login = blocks_saved_house_place(case);
+    if blocked_before_login {
+        block_saved_house_place(h, &owner, case, &left).await?;
     }
     let token = RecoverySource::fresh_token(93)?;
     let source_session = GameSessionId::decode(&id(93)).map_err(debug)?;
@@ -2322,7 +2628,196 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         .fetch_one(&h.pool)
         .await?;
         assert!(persisted.iter().copied().map(i64::from).eq(supported.iter().copied().map(i64::from)));
+        assert_retained_selection_bound(&h.pool, admitted.game_session_id.as_bytes().as_slice()).await?;
         eprintln!("CAPABILITY_HANDOFF POSTGRES_CASE_COMPLETED saved_house_restore selected={}", persisted.len());
+        return Ok(());
+    }
+    if case == SavedHouseJoinCase::ViewsHolderReplaced {
+        // The handoff is committed and placed; the holder goes before the views are read.
+        let barrier = Arc::new(SavedHouseJoinBarrier {
+            stage: SavedHouseJoinPause::BeforeViews,
+            reached: Notify::new(),
+            release: Notify::new(),
+        });
+        let (mut server, _client) = tokio::io::duplex(1 << 20);
+        let candidate = Candidate(source_session);
+        let admit = SAVED_HOUSE_JOIN_BARRIER.scope(
+            Arc::clone(&barrier),
+            admit_frame_by(
+                &mut server,
+                &frame,
+                &owner,
+                &candidate,
+                tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+            ),
+        );
+        let replace = async {
+            barrier.reached.notified().await;
+            h.root.await_ready().await.map_err(debug)?;
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())
+                .map_err(debug)?
+                .close()
+                .await
+                .map_err(debug)?;
+            assert!(!h.root.is_ready());
+            barrier.release.notify_one();
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (admitted, replaced) = Box::pin(async { tokio::join!(admit, replace) }).await;
+        replaced?;
+        let admitted =
+            admitted.map_err(|end| format!("a replaced holder refused the House login: {end:?}"))?;
+        let fence = admitted.item_fence.ok_or("saved House fence")?;
+        assert!(matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ));
+        return Ok(());
+    }
+    if let Some((x, y, floor)) = other_content
+        && case != SavedHouseJoinCase::OtherContentRecovery
+    {
+        let (mut server, _client) = tokio::io::duplex(1 << 20);
+        let admitted = Box::pin(admit_frame_by(
+            &mut server,
+            &frame,
+            &owner,
+            &Candidate(source_session),
+            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+        ))
+        .await
+        .map_err(|end| format!("login with a House row of other content: {end:?}"))?;
+        assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
+        let actor = admitted.runtime_actor.ok_or("restored actor")?;
+        let scope = admitted.item_fence.ok_or("restored fence")?.runtime_scope;
+        let (x, y, floor) = if case == SavedHouseJoinCase::OtherContentTileGone {
+            // The row stands on the street tile; the House tile north of it is the nearest.
+            assert_eq!((x, y, floor), (32309, 32805, 7));
+            (32309, 32804, 7)
+        } else {
+            (x, y, floor)
+        };
+        assert!(matches!(
+            scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ));
+        h.root.await_ready().await?;
+        let healed = h
+            .root
+            .house_transfer_recovery(admitted.game_session_id)
+            .await?
+            .ok_or("saved House receipt")?
+            .placement
+            .record;
+        let runtime = owner.runtime.lock().await;
+        assert_eq!(
+            runtime
+                .house_actor_state(actor, admitted.game_session_id)
+                .map_err(debug)?
+                .position,
+            crate::foundation::LocalPosition { x, y, floor },
+        );
+        assert_eq!(
+            (healed.cell.x, healed.cell.y, healed.cell.floor),
+            (x, y, floor)
+        );
+        let pin = runtime.content_pin();
+        assert_eq!(healed.coordinate_frame_digest, pin.frame_binding_digest());
+        assert_eq!(healed.map_revision_digest, runtime.map_revision_digest());
+        assert_eq!(healed.server_artifact_digest, pin.server_artifact_digest());
+        eprintln!("SAVED_HOUSE_OTHER_CONTENT POSTGRES_CASE_COMPLETED");
+        return Ok(());
+    }
+    if blocked_before_login {
+        let (mut server, _client) = tokio::io::duplex(1 << 20);
+        let candidate = Candidate(source_session);
+        let mut login = Box::pin(admit_frame_by(
+            &mut server,
+            &frame,
+            &owner,
+            &candidate,
+            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+        ));
+        let mut lines = Vec::new();
+        let admitted = std::future::poll_fn(|cx| {
+            let mut polled = std::task::Poll::Pending;
+            lines.extend(oteryn_error_codes::capture(|| {
+                polled = login.as_mut().poll(cx);
+            }));
+            polled
+        })
+        .await
+        .map_err(|end| format!("login while the saved House place is blocked: {end:?} {lines:?}"))?;
+        drop(login);
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|line| line.contains("event=house_entrance_unavailable"))
+                .count(),
+            usize::from(case == SavedHouseJoinCase::HouseRemovedBeforeLogin),
+            "{lines:?}"
+        );
+        assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
+        let actor = admitted.runtime_actor.ok_or("admitted actor")?;
+        let scope = admitted.item_fence.ok_or("admitted fence")?.runtime_scope;
+        // The last login read may still be handing its connection back.
+        h.root.await_ready().await?;
+        let receipt = h
+            .root
+            .house_transfer_recovery(admitted.game_session_id)
+            .await?;
+        if case == SavedHouseJoinCase::TileTakenBeforeLogin {
+            // The threshold is the only other tile of this House and its owner may stand on it.
+            assert_eq!(scope, left.scope);
+            let receipt = receipt.ok_or("saved House receipt")?;
+            assert!(receipt.admission_restore);
+            let placed = receipt.placement.record.cell;
+            assert_eq!((placed.x, placed.y, placed.floor), (32309, 32804, 7));
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .house_actor_state(actor, admitted.game_session_id)
+                    .map_err(debug)?
+                    .position,
+                crate::foundation::LocalPosition {
+                    x: placed.x,
+                    y: placed.y,
+                    floor: placed.floor,
+                },
+            );
+            let transfers: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_house_transfer_receipts \
+                 WHERE source_game_session_id=encode($1,'hex')::uuid",
+            )
+            .bind(source_session.as_bytes().as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(transfers, 1, "a probed tile commits nothing");
+        } else {
+            assert_eq!(admitted.game_session_id, source_session);
+            assert!(matches!(
+                scope,
+                crate::foundation::RuntimeScopeRefV1::Channel { .. }
+            ));
+            assert!(receipt.is_none(), "no House handoff may commit");
+            let entrance =
+                crate::gameplay_transport::house_query::entrance(HOUSE).ok_or("House entrance")?;
+            let expected = match case {
+                // The only free street tile within 3 of the entrance.
+                SavedHouseJoinCase::EntranceTakenBeforeLogin => (32306, 32804, 7),
+                SavedHouseJoinCase::HouseRemovedBeforeLogin => STREET_ENTRY_START,
+                _ => (entrance.x, entrance.y, entrance.floor),
+            };
+            let runtime = owner.runtime.lock().await;
+            let placed = runtime
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position();
+            assert_eq!((placed.x, placed.y, placed.floor), expected);
+        }
+        eprintln!("SAVED_HOUSE_PLACE_BLOCKED POSTGRES_CASE_COMPLETED");
         return Ok(());
     }
     if case == SavedHouseJoinCase::BadgeRetry {
@@ -2685,6 +3180,25 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             replacement.continuity.connection_generation,
             recovered.continuity.connection_generation + 1,
         );
+    }
+    if case == SavedHouseJoinCase::OtherContentRecovery {
+        // The committed handoff loses its acknowledgement across another release.
+        save_house_row_under_other_content(h, false).await?;
+        let token = RecoverySource::token(7)?;
+        let replacement = Box::pin(resume_same_session(
+            &owner,
+            recovered.game_session_id,
+            &token,
+            10,
+            recovered.continuity.selected_capabilities.as_slice(),
+        ))
+        .await?;
+        assert_eq!(replacement.runtime_actor, recovered.runtime_actor);
+        assert_eq!(
+            replacement.continuity.connection_generation,
+            recovered.continuity.connection_generation + 1,
+        );
+        eprintln!("SAVED_HOUSE_OTHER_CONTENT_RECOVERY POSTGRES_CASE_COMPLETED");
     }
     let active: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_durability_reconnect_sessions WHERE session_state = 2",

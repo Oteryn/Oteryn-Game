@@ -100,6 +100,8 @@ pub async fn maintain_authority_ready<
 }
 
 thread_local! {
+    /// Admit with the stored vocation, level and skills instead of the fixture defaults.
+    static ADMIT_DURABLE_CAST_FACTS: Cell<bool> = const { Cell::new(false) };
     static HOST_NOW: Cell<Option<i64>> = const { Cell::new(None) };
     static SAVES: Cell<usize> = const { Cell::new(0) };
     static NOT_EXPIRED: Cell<usize> = const { Cell::new(0) };
@@ -123,6 +125,25 @@ fn reset() {
 #[cfg(oteryn_pg_shard_primary)]
 mod fresh_session;
 use fresh_session_fixtures::prepare_current_session;
+
+/// Commits the typed admission of the fixture's session and returns its fence. The seeded rows of
+/// a harness have no admission receipt, so no owner reads a current session from them.
+pub(in crate::gameplay_transport) async fn admitted_item_fence(
+    root: &crate::durability::DurabilityRoot,
+    pool: &sqlx::PgPool,
+    node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+) -> TestResult<crate::durability::item_transfer::CurrentCharacterItemFence> {
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(pool)
+            .await?;
+    let request =
+        fresh_session_fixtures::commit_typed_admission((root, pool, node), now, id(40)).await?;
+    let (current, _) = FreshAdmissionStore::from_root(root.clone())
+        .current_session_at(request.binding().candidate_session)
+        .await?;
+    crate::gameplay_transport::item_fence_of(current).ok_or_else(|| "typed session fence".into())
+}
 
 struct Dependencies {
     runtime: Mutex<ChannelRuntimeV1>,
@@ -337,7 +358,7 @@ impl Dependencies {
             CastFactsLoad, load_character_cast_facts,
         };
 
-        let facts = if q115_rookie_mission02_fixtures::ADMIT_DURABLE_CAST_FACTS.get()
+        let facts = if ADMIT_DURABLE_CAST_FACTS.get()
             && let Ok(Some(fence)) = owner.current_quest_fence(session).await
             && let CastFactsLoad::Ready { facts, .. } =
                 load_character_cast_facts(owner.root, owner.character, fence.character_id).await
@@ -349,6 +370,15 @@ impl Dependencies {
                 ..crate::gameplay_transport::actor_spell::tests::FACTS
             }
         };
+        // Harmony and forced Serene are Monk state; any other vocation loads none.
+        let monk_state = if matches!(
+            facts.vocation,
+            crate::spell::Vocation::Monk | crate::spell::Vocation::ExaltedMonk
+        ) {
+            (3, 7_000_000)
+        } else {
+            (0, 0)
+        };
         let runtime = self.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
         assert!(
@@ -358,7 +388,7 @@ impl Dependencies {
                     actor,
                     session,
                     facts,
-                    (3, 7_000_000),
+                    monk_state,
                     owner.owner_now(),
                 )
                 .is_some()
@@ -722,12 +752,26 @@ fn boundary_removed_actor_cannot_save_values_from_its_old_slot() -> TestResult {
 
 /// OPS-SAVE-1: tracks the admitted session as the node does after a successful admission read.
 fn track(owner: &ComposedFreshAdmission<'_, '_, '_>, dependencies: &Dependencies) -> TestResult {
+    let lease_generation = fence(1)?.character_lease_generation;
+    track_with_lease(owner, dependencies, lease_generation)
+}
+
+/// The same with the lease of the admitted session. The list of the Channel holds the position
+/// and the items of a session in one entry only when both name the same lease.
+fn track_with_lease(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    dependencies: &Dependencies,
+    character_lease_generation: u64,
+) -> TestResult {
     use crate::gameplay_transport::last_position::AdmissionPosition;
     assert!(owner.track_restored(
         dependencies.admitted.game_session_id,
         dependencies.actor,
         &AdmissionPosition::FirstLogin,
-        fence(1)?,
+        crate::durability::character_progression::CurrentCharacterGameplayFence {
+            character_lease_generation,
+            ..fence(1)?
+        },
     ));
     Ok(())
 }

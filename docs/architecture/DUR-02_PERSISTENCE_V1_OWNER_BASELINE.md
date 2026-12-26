@@ -154,6 +154,90 @@ Separately:
 
 Exact runtime checkpoint cadence, WAL/archive cadence, RPO and RTO remain downstream OPS/PERF/product policy.
 
+### 6.1 Amendment: channel-batched play mutations
+
+**Status: PENDING.** This clause has no effect until an independent review accepts it. Basis: section 14, an explicit
+owner decision. On 2026-12-22 the owner answered "Tak, 5 s i limit 10 s" ("Yes, 5 s and a limit of 10 s") to a save
+of play about every 5 s with at most about 10 s of rollback after a server failure; on 2026-12-24 the owner ordered it
+to be built. Rationale and failure rules: `reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md`.
+
+What it changes: for the mutations it names, the reply no longer implies a commit. What it does not change: everything
+above for every other mutation, and the rule that a committed result survives a restart.
+
+A mutation class may be declared *channel-batched*. For such a class the reply reports a result applied by the current
+runtime owner. It is not a durable acknowledgement in the sense of section 6, and the implication "success acknowledged =>
+owning PostgreSQL transaction committed" does not apply to it until the commit of the batch that contains it.
+
+All of the following are required:
+
+(a) every mutation of the class is recorded in one total order per runtime scope, and the durable state of the scope is always
+a prefix of that order. The order may be committed in several consecutive PostgreSQL transactions. Only a mutation that the durable owner refuses permanently may be left out,
+together with every later mutation of each Character it touched and every later mutation that depends on one left out; every session touched is then ended and reloaded;
+(b) the age of the oldest applied mutation without a known commit never exceeds 10 seconds while simulation advances. At this
+limit the scope stops simulation until the commit is known;
+(c) an unplanned loss of the owning process or its authority may lose only a suffix of that order, for the scope as a whole;
+after it no session of the scope resumes without a reload from durable state;
+(d) a mutation that is not channel-batched and depends on, or touches, state of the scope commits in the same transaction as
+the outstanding prefix or after it. An exemption is named by the owning contract and limited to outstanding values that cannot leave their Character;
+(e) logout, scope change and planned shutdown commit the outstanding order completely before authority is released;
+(f) each logical transaction keeps its own identity, receipt, audit and outbox evidence, evidence is published only after the commit, and
+no proof of one logical transaction may satisfy a guard for another in the same physical transaction;
+(g) all effects of one command, including progression paid for by an item, are committed together or not at all;
+(h) the unit of a background save is a prefix of that order **across all Characters of the scope**, never the outstanding
+changes of one Character. If A drops an item and B picks it up, the save that holds B's pickup also holds A's drop, or an earlier save
+does. Saving B alone would leave the item with both after a crash. Test: `a_crash_between_two_saves_leaves_a_prefix_across_characters`;
+(i) the database enforces one location per item by itself: the deferred constraint triggers that call `game_item_location_exclusivity_guard()`
+(migrations 0025, 0035, 0076, 0128, 0151, 0191, 0994, 2807, 2809, 2842, 3645) count the twelve location tables at commit and refuse a live
+item without exactly one location. In each table the item is a key of its own, so it cannot stand there twice either, and an
+ItemInstanceId is the primary key of a row that cannot be deleted, so it is never used again. The triggers stay as they are and no save may
+bypass them. `game_item_custody_findings()` (migration 5282) lists every id that breaks this; it must be empty after every crash test;
+(j) an action that commits first freezes **every** Character whose stored rows it reads or changes and commits after the outstanding changes of
+all of them, both sides of a trade included. Tests: `a_trade_saves_the_pending_play_of_both_sides_first`,
+`a_trade_does_not_start_while_the_play_before_it_is_unsaved`;
+(k) a background write never overwrites a newer committed state. Experience and training compare the values they started from, position and conditions
+compare lease and age in the statement itself. A session that has ended, or whose lease was replaced, writes nothing.
+Tests: `a_save_never_covers_newer_values`, `an_ended_session_writes_nothing`;
+(l) the writer is **on by default** (owner decision of 2026-12-24). `background_save = false` in the `[database]` section of the node turns it off.
+While it is off every mutation is written at once as in section 6. Because no setting means on, a node may construct the writer only in the
+change that also gives **every** commit-first action its call of (j). Tests: `the_background_save_is_on_unless_it_is_turned_off`,
+`while_it_is_off_everything_is_written_at_once`.
+
+**What "prefix" means when mutations share nothing.** Two mutations depend on each other when they have a Character, an item or a container in common, and
+through a chain of such mutations. In (a), (c) and (h) only this order counts. A mutation is committed with or after every earlier one that it depends on; two that do not depend
+on each other have no order, and their saves may run at once on several connections. What is durable is then a set that is closed under "depends on": it never holds
+an effect without its cause, for one Character or across several. No save is sent while one that it depends on has no answer, and the drops, pickups, loot and corpses of a Channel are one owner, so one save of them runs at a time.
+Each scope has up to 63 streams of save numbers (migrations 5280, 5284 and 5286); within one stream a save is sent only after the answer to the one before it, and an unknown COMMIT is asked
+again with the same number in the same stream. (b) counts the oldest mutation of all. Tests: `an_entry_waits_for_every_save_that_shares_an_owner`, `independent_groups_are_saved_at_once`,
+`two_independent_saves_run_on_two_connections_postgres`, `two_saves_of_one_corpse_keep_their_order_postgres`.
+
+Never channel-batched: player trade, market, mail, Store, bank, NPC purchase and sale, houses, depot and stash, bazaar, forge,
+imbuing, NPC dice, Character deletion, rename and World transfer, login and session fences, receipts that Platform acknowledges, and
+any other operation in which value is paid for a random result. A class that no accepted contract
+declares channel-batched is not. Section 6 applies to all of these without change. Disaster RPO remains separate.
+
+Declared with this amendment, and nothing else (stage C1, design section 8.2): XP of an ordinary kill, skill and magic
+tries, the stamina debit that belongs to them, HP and mana, conditions and cooldowns, and position. An item class is
+declared only by a later amendment that shows its table by table proof.
+
+**Second declaration, PENDING as well (design section 8.3.1; ordered by the owner on 2026-12-24).** These item classes, and no
+other: a use of plain food or of a plain potion outside of the Tibiadrome; a drink from, or a pour between, carried vessels; a move or sort inside
+the backpack tree of one Character; a drop of a carried item on a plain Ground tile; a TRANSFER of one entry of a monster's corpse into the main backpack, by hand or by one Quick Loot command for several
+entries; a pickup of a stack whose own drop still waits in the same order; one shot from the quiver with the ammunition it spends; one
+charge of a rune cast on a monster; a conjure with the stack it makes;
+a piece of gear put on, changed or taken off between the main backpack and its slot, by hand or with an equipment hotkey, when it has no imbuement, no charges and no contents. It may run out by time while it is worn: the receipt has the moment of the move, which the database checks;
+the time that such an item was worn;
+USE of a torch that lies in the main backpack itself: it lights or puts out the torch at the moment of the use, which the database checks in the same way;
+the MINT of the corpse of an ordinary kill in a Channel with its loot, by the Character who did the most damage.
+Their proof is that nothing is proven anew: each is one entry of the order and is written by its ordinary writer with every guard of its tables, with ids and expected
+values that were fixed before it entered the order. Several share a physical transaction only while no two change the same item or the worn items of
+the same Character, and the deferred constraints are checked after each. Two that only read one container, or that put different items into it, may share one. Several
+sorts, and the worn time of several items, may share one since migration 5283: the database keeps one receipt for each of them, and still refuses a second write to one timed item.
+Drops, pickups, loot and corpses share a physical transaction among themselves, under the spell lane of the Channel, which is taken once for all of them. The MINT of a corpse
+and loot out of that corpse are never in one transaction. Every other change of gear, a pickup of a stored item, craft, charges, the end of a timed item and quest rewards are not declared.
+
+The node records less than what is declared: these item classes, position with HP, mana and rest, conditions, and skill and magic tries with
+their stamina debit. Experience of a kill is still written by its own background route. Section 8.2.1 of the design names the exceptions.
+
 ## 7. Accepted rule 5 — PITR and restore safety envelope
 
 Production Persistence v1 must be PITR-capable and restore-tested before production-readiness claims.

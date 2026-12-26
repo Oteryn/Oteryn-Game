@@ -70,7 +70,7 @@ async fn capture(
             full_e2ef5::rune_corridor(world, at).is_some()
         })
         .ok_or("C16b no reachable non-PZ equal-ground target corridor")?;
-        full_e2ef5::with_observer_liveness(caster, walk(&mut target, world, &path)).await?;
+        full_e2ef5::with_idle_observer(caster, walk(&mut target, world, &path)).await?;
         let cells = full_e2ef5::rune_corridor(world, tile(target.world_spatial().actor_position)?)
             .ok_or("C16b target corridor vanished")?;
         let approach = route(world, tile(caster.world_spatial().actor_position)?, |at| {
@@ -83,7 +83,7 @@ async fn capture(
                     .is_some_and(|tile| !tile.protection_zone())
         })
         .ok_or("C16b caster cannot approach the independent target")?;
-        full_e2ef5::with_observer_liveness(&mut target, walk(caster, world, &approach)).await?;
+        full_e2ef5::with_idle_observer(&mut target, walk(caster, world, &approach)).await?;
         caster.service_liveness(Duration::from_millis(50)).await?;
         let entity = target
             .world_entities()
@@ -144,7 +144,7 @@ async fn capture(
         Ok::<(), Box<dyn std::error::Error>>(())
     })
     .await;
-    let cleanup = verdict::observe(full_e2ef5::with_observer_liveness(
+    let cleanup = verdict::observe(full_e2ef5::with_idle_observer(
         caster,
         full_e2ef5::rune_cleanup(&mut target, world),
     ))

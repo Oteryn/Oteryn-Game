@@ -192,6 +192,9 @@ pub struct PlayerSpellState {
     pub(super) training: Option<super::mana_training::LiveManaTraining>,
     pub(super) training_checkpoint: Option<Box<super::mana_training::RetainedTrainingCheckpoint>>,
     pub(super) training_payment: Option<super::mana_training::TrainingPaymentWitness>,
+    /// The list of the Channel saves the training of this actor, so the stored build may be behind
+    /// `training`. A paid action banks its mana here and asks for no build write of its own.
+    pub(super) training_listed: bool,
 }
 
 /// The Serene world of a runtime actor. No party service exists, so every monk is solo (§4
@@ -286,6 +289,7 @@ impl PlayerSpellState {
                 timed_equipment: None,
                 training: None,
                 training_payment: None,
+                training_listed: false,
                 field_attack_history: super::field_history::FieldAttackHistory::default(),
                 training_checkpoint: None,
             })

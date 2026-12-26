@@ -1,6 +1,7 @@
 use super::autowalk_fixtures::{read, send};
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
 use super::fixture::{Harness, debug, id, join_two, run};
+use super::held_spell_lane_fixtures::HeldSpellLane;
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -112,17 +113,56 @@ fn native_combat_runtime_wait_leaves_the_durability_holder_ready() -> TestResult
     pg_case("native_combat_runtime_wait", Case::AttackLock)
 }
 
+/// ARCH-SPELL-LOCK-2 §1.5: the caster's rows are read with no Channel guard held, and a cast
+/// at the held target follows the target the caster holds afterwards.
+#[test]
+fn a_target_switched_during_the_caster_reads_takes_the_strike() -> TestResult {
+    pg_case(
+        "a_target_switched_during_the_caster_reads_takes_the_strike",
+        Case::TargetSwitched,
+    )
+}
+
+/// §1.5: the tiles of a cast whose target stays are all read before the guarded span.
+#[test]
+fn a_target_kept_during_the_caster_reads_leaves_no_tile_to_read() -> TestResult {
+    pg_case(
+        "a_target_kept_during_the_caster_reads_leaves_no_tile_to_read",
+        Case::TargetKept,
+    )
+}
+
+#[test]
+fn a_target_cleared_during_the_caster_reads_refuses_the_strike() -> TestResult {
+    pg_case(
+        "a_target_cleared_during_the_caster_reads_refuses_the_strike",
+        Case::TargetCleared,
+    )
+}
+
+#[test]
+fn busy_spell_lane_refuses_a_fresh_cast_and_keeps_the_connection() -> TestResult {
+    pg_case(
+        "busy_spell_lane_refuses_a_fresh_cast_and_keeps_the_connection",
+        Case::BusyLane,
+    )
+}
+
 #[derive(Clone, Copy)]
 enum Case {
     Client,
     ClientFocus,
     ClientChallenge,
     AttackLock,
+    BusyLane,
     Payment,
     Deadline,
     LostReply,
     Refusals,
     Secondary,
+    TargetKept,
+    TargetSwitched,
+    TargetCleared,
 }
 
 pub(super) fn client_case(name: &'static str) -> TestResult {
@@ -191,13 +231,17 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let room = pin.qualified_room().clone();
-    let secondary = matches!(case, Case::Secondary);
+    let target_change = matches!(
+        case,
+        Case::TargetKept | Case::TargetSwitched | Case::TargetCleared
+    );
+    let secondary = target_change || matches!(case, Case::Secondary);
     let focus = matches!(case, Case::ClientFocus);
     let challenge = matches!(case, Case::ClientChallenge);
     let premium_cast = secondary || focus || challenge;
     let level = match case {
         Case::ClientFocus => 150,
-        Case::Secondary => 80,
+        Case::Secondary | Case::TargetKept | Case::TargetSwitched | Case::TargetCleared => 80,
         Case::Refusals => 22,
         _ => 20,
     };
@@ -347,27 +391,33 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 .companion_policy(creature)
                 .map_err(debug)?
                 .maximum_health;
-            runtime
-                .realize_activation_spawns(vec![(
-                    vec![(
-                        origin.x + if challenge { -1 } else { 1 },
-                        origin.y,
-                        origin.floor,
-                    )],
-                    60_000,
-                    5_000,
-                    creature.into(),
-                    u64::try_from(health)?,
-                )])
-                .map_err(debug)?;
+            let mut spawns = vec![(
+                vec![(
+                    origin.x + if challenge { -1 } else { 1 },
+                    origin.y,
+                    origin.floor,
+                )],
+                60_000,
+                5_000,
+                creature.into(),
+                u64::try_from(health)?,
+            )];
+            if target_change {
+                let mut other = spawns[0].clone();
+                other.0[0].0 = origin.x - 1;
+                spawns.push(other);
+            }
+            runtime.realize_activation_spawns(spawns).map_err(debug)?;
             let visible = runtime.visible_entities();
             let rat = visible.creatures.first().ok_or("strike target")?;
             runtime.companion_snapshot(rat.actor).map_err(debug)?;
             if secondary {
-                // Neither of the two strikes can kill the shared test target.
-                runtime
-                    .set_test_creature_health(rat.actor, 10_000)
-                    .map_err(debug)?;
+                // No strike can kill a test target.
+                for rat in &visible.creatures {
+                    runtime
+                        .set_test_creature_health(rat.actor, 10_000)
+                        .map_err(debug)?;
+                }
             }
             Some((
                 rat.actor,
@@ -548,6 +598,19 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .1;
         if let Some((target, target_ref)) = target {
             let ice = index(book, "exori gran frigo")?;
+            if target_change {
+                strike_after_target_change(
+                    &owner,
+                    &mut client,
+                    (actor, session),
+                    ice,
+                    target_ref,
+                    case,
+                )
+                .await?;
+                client.shutdown().await?;
+                return Ok(());
+            }
             let terra = index(book, "exori gran tera")?;
             let mismatched_floor =
                 actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
@@ -867,6 +930,74 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             return Ok(());
         }
 
+        if matches!(case, Case::BusyLane) {
+            let lane = HeldSpellLane::take(&owner).await?;
+            send_cast(&mut client, 1, exura).await?;
+            let refused = reply(&mut client, 1).await?;
+            assert_eq!(refused.status, CommandStatus::Rejected);
+            assert_eq!(
+                actor_spell::decode_spell_cast_result_with_detail(&refused.payload)
+                    .map_err(debug)?,
+                (Cast::Rejected, None)
+            );
+            assert!(refused.cooldowns.is_empty());
+            assert!(paid_receipts(h).await?.is_empty());
+            assert_eq!(
+                owner
+                    .observe_vitals(actor, session)
+                    .await
+                    .ok_or("refused vitals")?
+                    .1,
+                before
+            );
+            lane.release().await?;
+
+            // The same connection casts again and pays once.
+            send_cast(&mut client, 2, exura).await?;
+            let cast = reply(&mut client, 2).await?;
+            assert_eq!(
+                (cast.status, cast.payload.as_slice()),
+                (CommandStatus::Accepted, &[8, Cast::Cast as u8][..])
+            );
+            assert_eq!(cast_vitals(&mut client).await?.mana, before.mana - 20);
+
+            // A committed original is never refused: its command stays owed until it replays.
+            let intent = actor_spell::SpellCastIntent {
+                spell: exura,
+                target: actor_spell::SpellTarget::None,
+                aim_at_target: false,
+            };
+            let lane = HeldSpellLane::take(&owner).await?;
+            let owed = lane
+                .past_deadline(owner.cast_native_combat(
+                    actor,
+                    session,
+                    2,
+                    &intent,
+                    &NonPremiumAccess,
+                ))
+                .await?;
+            assert!(matches!(owed, NativeCastDispatch::Pending), "{owed:?}");
+            lane.release().await?;
+            // A command has its own holder owner. The connection polled by this task may hold the
+            // spell lane now, and under its owner the fence read could not wait for its turn.
+            let replay = crate::durability::DurabilityRoot::with_holder_owner(
+                owner.cast_native_combat(actor, session, 2, &intent, &NonPremiumAccess),
+            )
+            .await;
+            assert!(
+                matches!(replay, NativeCastDispatch::Outcome(outcome)
+                    if outcome.disposition == Cast::Cast),
+                "{replay:?}"
+            );
+            let receipts = paid_receipts(h).await?;
+            assert_eq!(
+                receipts.iter().map(|receipt| receipt.0).collect::<Vec<_>>(),
+                [2]
+            );
+            client.shutdown().await?;
+            return Ok(());
+        }
         send_cast(&mut client, 1, exura).await?;
         if matches!(case, Case::LostReply) {
             // The cooldown publication follows payment and precedes the command result.
@@ -961,9 +1092,13 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             | Case::ClientFocus
             | Case::ClientChallenge
             | Case::AttackLock
+            | Case::BusyLane
             | Case::LostReply
             | Case::Refusals
-            | Case::Secondary => {
+            | Case::Secondary
+            | Case::TargetKept
+            | Case::TargetSwitched
+            | Case::TargetCleared => {
                 return Err("unexpected C04 cast scenario".into());
             }
         }
@@ -1221,6 +1356,122 @@ async fn send_aimed_cast(client: &mut DuplexStream, command: u64, spell: NonZero
         &payload,
     )
     .await
+}
+
+/// Holds the cast right after its caster reads, changes the held target there and checks who is
+/// hit. The other owners take every Channel guard while the cast waits.
+async fn strike_after_target_change(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    client: &mut DuplexStream,
+    (actor, session): (
+        crate::foundation::ExactActorRef,
+        crate::foundation::GameSessionId,
+    ),
+    spell: NonZeroU32,
+    first: EntityRef,
+    case: Case,
+) -> TestResult {
+    use crate::gameplay_transport::rune_use_bridge::test_faults::{
+        Read, pause_after, take_guarded_tile_sql, take_tile_reads,
+    };
+    let health = async || -> TestResult<Vec<(EntityRef, u64)>> {
+        let runtime = owner.runtime.lock().await;
+        runtime
+            .visible_entities()
+            .creatures
+            .iter()
+            .map(|rat| {
+                let entity = EntityRef {
+                    identity: rat.actor.placement_identity(),
+                    generation: rat.generation,
+                };
+                let health = runtime
+                    .live_creature_health(rat.actor)
+                    .ok_or("rat health")?;
+                Ok((entity, health))
+            })
+            .collect()
+    };
+    let before = health().await?;
+    let second = before
+        .iter()
+        .map(|(rat, _)| *rat)
+        .find(|rat| *rat != first)
+        .ok_or("second rat")?;
+    let struck = match case {
+        Case::TargetKept => Some(first),
+        Case::TargetSwitched => Some(second),
+        _ => None,
+    };
+    assert_eq!(
+        owner
+            .select_attack_target(actor, session, 1, Some(first))
+            .await,
+        attack::AttackIntentDisposition::Ok,
+    );
+    let mana = owner
+        .observe_vitals(actor, session)
+        .await
+        .ok_or("vitals before the strike")?
+        .1
+        .mana;
+    take_tile_reads();
+    take_guarded_tile_sql();
+    let pause = pause_after(Read::Caster);
+    send_aimed_cast(client, 1, spell).await?;
+    tokio::time::timeout(Duration::from_secs(30), pause.reached.notified())
+        .await
+        .map_err(|_| "the cast never finished its caster reads")?;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let runtime = owner.runtime.lock().await;
+        let _states = owner.states.spell_states.lock().await;
+        let _objects = owner.door.lock().await;
+        let mut attack = owner.states.attack.lock().await;
+        assert_eq!(
+            attack.set_target(
+                &runtime,
+                owner.rooms().gate_attack_target(),
+                actor,
+                session,
+                owner.owner_now(),
+                struck,
+                2,
+            ),
+            attack::AttackIntentDisposition::Ok,
+        );
+    })
+    .await
+    .map_err(|_| "a Channel guard was held across the caster reads")?;
+    pause.resume.notify_one();
+    let answer = reply(client, 1).await?;
+    let (prefetched, missing) = take_tile_reads();
+    match case {
+        Case::TargetKept => assert!(prefetched > 0 && missing == 0),
+        // The new target's own tile was not planned. The cast reads it in another round.
+        Case::TargetSwitched => assert!(prefetched > 0 && missing > 0),
+        _ => {}
+    }
+    assert_eq!(
+        take_guarded_tile_sql(),
+        0,
+        "a tile was read under the Channel guards"
+    );
+    let expected = if struck.is_some() {
+        Cast::Cast
+    } else {
+        Cast::TargetRequired
+    };
+    assert_eq!(
+        (answer.status, answer.payload.as_slice()),
+        (CommandStatus::Accepted, &[8, expected as u8][..])
+    );
+    if struck.is_some() {
+        assert_eq!(cast_vitals(client).await?.mana, mana - 60);
+    }
+    for ((rat, before), (_, after)) in before.into_iter().zip(health().await?) {
+        assert_eq!(after < before, struck == Some(rat), "{rat:?}");
+    }
+    Ok(())
 }
 
 async fn wait_for_snapshot(client: &mut DuplexStream) -> TestResult<presentation::ActorCooldowns> {

@@ -1,5 +1,6 @@
 //! Current shared-counter observation; caller clocks/counts never enter authority.
 use super::*;
+use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::{
     DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
@@ -40,7 +41,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (permit, native);
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (permit, native) = *context;
@@ -123,7 +125,7 @@ impl DurabilityRoot {
                         return Ok(None);
                     }
 
-                    tx.commit(deadline).await?;
+                    tx.commit_read(deadline).await?;
                     Ok(Some(result))
                 })
             })

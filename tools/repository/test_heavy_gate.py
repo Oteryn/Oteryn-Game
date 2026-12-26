@@ -1075,7 +1075,9 @@ print(json.dumps([{"jobs": run["jobs"]}]))
             for item in planned:
                 folder = temp / "shards" / f"{prefix}{item['name']}"
                 folder.mkdir(parents=True)
-                rows = [{"id": f"{item['name']}-s", "status": status, "seconds": 1.0}] if item["world"] and scenarios else []
+                declared = sorted(matrix.group_rows(item, matrix.journey_groups())) or [f"{item['name']}-s"]
+                rows = [{"id": row, "status": status, "seconds": 1.0}
+                        for row in declared] if item["world"] and scenarios else []
                 rows += [{"id": row["scenario"], "status": status, "seconds": 1.0}
                          for row in item["expected_rows"]] if scenarios else []
                 folder.joinpath("result.json").write_text(json.dumps({

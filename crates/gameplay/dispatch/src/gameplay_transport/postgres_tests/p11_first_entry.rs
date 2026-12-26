@@ -3,7 +3,9 @@ use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_reque
 use super::{Dependencies, TestResult};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId, GameSessionState};
-use crate::gameplay_transport::composed_admission::{FRESH_ENTRY_BARRIER, FreshEntryBarrier};
+use crate::gameplay_transport::composed_admission::{
+    FIRST_ENTRY_LANE, FRESH_ENTRY_BARRIER, FirstEntryLaneProbe, FreshEntryBarrier,
+};
 use crate::gameplay_transport::connection::{
     ConnectionIdentifiers, LivenessPolicy, admit_frame, serve_admitted,
 };
@@ -61,6 +63,41 @@ fn p11_first_entry_after_release_reaches_live_start_postgres() -> TestResult {
             return Err("first entry did not reach live start".into());
         }
         Ok::<(), Box<dyn std::error::Error>>(())
+    })
+}
+
+/// Every monster cast takes the spell lane, so on a populated Channel the predecessor moves
+/// at every attempt of a login to prove its loaded state. The state is not loaded again, and after
+/// three such attempts the login keeps the lane for its proof.
+#[test]
+fn first_entry_keeps_its_loaded_state_across_monster_casts_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("first-entry-lane", || {
+        run(async |admin| {
+            let harness =
+                Harness::create_with_admission_seed(admin, "first_entry_lane", true, false).await?;
+            let probe = FirstEntryLaneProbe {
+                casts: usize::MAX,
+                ..FirstEntryLaneProbe::default()
+            };
+            let result = FIRST_ENTRY_LANE
+                .scope(probe, async {
+                    scenario(&harness).await?;
+                    let loads = FIRST_ENTRY_LANE.with(|probe| probe.interventions.borrow().clone());
+                    if loads.len() != 3 || loads.iter().any(|load| *load != loads[0]) {
+                        return Err(format!(
+                            "a monster cast restarted the state load: loads at each cast {loads:?}"
+                        )
+                        .into());
+                    }
+                    Ok(())
+                })
+                .await;
+            let cleanup = harness.cleanup().await;
+            result.and(cleanup)
+        })
     })
 }
 

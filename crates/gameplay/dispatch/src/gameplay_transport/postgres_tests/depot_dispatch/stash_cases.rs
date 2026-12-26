@@ -1,12 +1,12 @@
 use super::super::TestResult;
-use super::super::fixture::{debug, id};
+use super::super::fixture::{debug, id, join_two};
 use super::SCENARIO_LIVENESS;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::ExactActorRef;
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    AdmittedSession, FreshAdmissionAuthority, UseCommand, serve_admitted,
+    AdmittedSession, ConnectionEnd, FreshAdmissionAuthority, UseCommand, serve_admitted,
 };
 use oteryn_protocol_oteryn::{CommandStatus, MessageType, item_view::ItemHandle, stash::*};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
@@ -562,12 +562,59 @@ pub(super) async fn receipt_identity(
         character_lease_generation: fence.character_lease_generation + 1,
         ..fence
     });
-    exchange(owner, &mut wrong_fence, async |client| {
-        send_bytes(client, 1, COMMAND_TYPE_STASH_INTENT, &original).await?;
-        let reply = decode_stash_reply(&raw_result(client, 1, CommandStatus::Rejected).await?).map_err(debug)?;
-        assert_eq!((reply.outcome, reply.transaction), (StashOutcome::Rejected, None));
-        Ok(())
-    }).await?;
+    // A stale lease generation cannot join, so no command reaches the wire under it: the join
+    // ends at its item observation with one join refusal, and the receipt probe the command
+    // routes use is asked directly.
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async move {
+        let end = serve_admitted(&mut server, wrong_fence, owner, SCENARIO_LIVENESS).await;
+        drop(server);
+        end
+    };
+    let reading = async move {
+        let mut sent = Vec::new();
+        client.read_to_end(&mut sent).await?;
+        Ok::<_, std::io::Error>(sent)
+    };
+    let (end, sent) = join_two(Box::pin(serving), Box::pin(reading)).await;
+    let refusal = oteryn_protocol_oteryn::encode_protocol_error(
+        oteryn_protocol_oteryn::FoundationProtocolError::SessionJoinUnavailable,
+        wrong_fence.continuity.connection_generation,
+    )
+    .map_err(debug)?;
+    let sent = sent?;
+    let mut reader = sent.as_slice();
+    let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut reader).await?;
+    assert_eq!(frame, refusal, "a stale item fence is refused at the join");
+    assert!(reader.is_empty(), "nothing follows the join refusal");
+    assert!(
+        matches!(
+            &end,
+            ConnectionEnd::AdmittedThenDisconnected(ended)
+                if ended.game_session_id == admitted.game_session_id
+                    && ended.item_fence == wrong_fence.item_fence
+        ),
+        "a stale item fence cannot join: {end:?}"
+    );
+    let probe = owner
+        .root
+        .probe_stash_receipt(
+            crate::durability::command_replay::ReceiptKey {
+                command: crate::foundation::CommandRef::new(
+                    admitted.game_session_id,
+                    crate::foundation::CommandId::new(1).map_err(debug)?,
+                ),
+                command_type: COMMAND_TYPE_STASH_INTENT,
+                payload: &original,
+            },
+            wrong_fence.item_fence.ok_or("wrong item fence")?,
+        )
+        .await
+        .map_err(debug)?;
+    assert!(matches!(
+        probe,
+        Some(crate::durability::command_replay::CommandReceipt::Stale)
+    ));
 
     let mut tx = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;

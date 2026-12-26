@@ -273,6 +273,8 @@ fn scenario_after_mint(
         .lock()
         .map_err(|_| "map pickup test gate poisoned")?;
     run(async move |admin| {
+        // Boot loads this catalogue; here the first carried drop would parse it inside its held pass.
+        oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()?;
         let harness =
             Harness::create_with_admission_seed(admin, "map_pickup_dispatch", true, false).await?;
         if epoch != 0 {
@@ -804,7 +806,11 @@ fn scenario_after_mint(
                     }
                     let after = footprint(&harness.pool).await?;
                     assert_eq!(after[0], before[0]);
-                    assert_eq!(after[1..3], [before[1] + 1, before[2] + 1]);
+                    // A refused holder charges nothing; a write that rolled back does.
+                    assert_eq!(
+                        after[1..3],
+                        [before[1] + 1, before[2] + i64::from(rollback)]
+                    );
                     assert_eq!(after[3..], before[3..]);
 
                     // A fresh projection and a different command must be able to take the source.
@@ -1305,31 +1311,28 @@ async fn rollback_ground_drop_at_commit(
 
     super::maintain_ready(owner.root).await?;
     let armed = Arc::new(AtomicBool::new(false));
-    let mut competitor = None;
+    let staged = tokio::sync::Notify::new();
     let operation = DurabilityRoot::with_holder_owner(with_commit_transport_loss(
         Arc::clone(&armed),
         item_move(owner, actor, command, payload, SELECTION, false, items),
     ));
-    let result =
+    // A different caller takes the next holder, so the disconnected command
+    // cannot reconcile inline.
+    let result = crate::gameplay_transport::with_next_checkout_taken(
+        owner.root,
+        staged.notified(),
         super::ground_move_interleaving::while_receipt_staged(&harness.pool, operation, async {
-            // Reserve the next holder turn for a different caller so the
-            // disconnected command cannot reconcile inline.
-            competitor = Some(
-                owner
-                    .root
-                    .holder_waiter()
-                    .ok_or("competing holder waiter")?,
-            );
             armed.store(true, Ordering::Release);
+            staged.notify_one();
             Ok(())
-        })
-        .await?;
+        }),
+    )
+    .await?;
     assert_eq!(result, ItemMoveStep::IssuedUnknown);
     assert!(
         !armed.load(Ordering::Acquire),
         "the drop reached the COMMIT transport fault"
     );
-    drop(competitor);
     super::maintain_ready(owner.root).await
 }
 
@@ -1344,12 +1347,12 @@ async fn refuse_ground_drop_checkout(
     use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::{WriteState, with_command_write};
 
-    // Park the work charge while the root holder is checked out. Queue another owner
-    // before returning it, so the subsequent mint-and-move checkout is refused.
+    // Park the work charge while the root holder is checked out. Another owner
+    // takes it at its return, so the subsequent mint-and-move checkout is refused.
     sqlx::raw_sql(
         "CREATE FUNCTION wait_for_drop_checkout() RETURNS trigger LANGUAGE plpgsql AS $$
          BEGIN PERFORM pg_advisory_xact_lock(8040); RETURN NEW; END $$;
-         CREATE TRIGGER wait_for_drop_checkout BEFORE UPDATE OF work_units_used
+         CREATE TRIGGER wait_for_drop_checkout BEFORE INSERT
          ON game_map_item_mint_reservations FOR EACH ROW EXECUTE FUNCTION wait_for_drop_checkout()",
     )
     .execute(&harness.pool)
@@ -1365,26 +1368,26 @@ async fn refuse_ground_drop_checkout(
     ));
     tokio::pin!(operation);
     tokio::select! {
-        result = &mut operation => return Err(format!("drop finished before the work charge: {result:?}").into()),
+        result = &mut operation => return Err(format!("drop finished before its reservation: {result:?}").into()),
         waiting = super::ground_move_interleaving::wait_for_drop_gate(&harness.pool, 8040) => waiting?,
     }
     assert!(matches!(
         crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()),
         Err(crate::durability::DurabilityError::RootNotReady)
     ));
-    let waiter = owner
-        .root
-        .holder_waiter()
-        .ok_or("competing holder waiter")?;
     gate.commit().await?;
-    let (outcome, write) = operation.await;
+    let (outcome, write) = crate::gameplay_transport::with_next_checkout_taken(
+        owner.root,
+        std::future::ready(()),
+        operation,
+    )
+    .await;
     assert!(matches!(outcome, ItemMoveStep::HolderBusy(_)));
     assert_eq!(
         write,
         WriteState::not_issued(),
         "refused checkout issued no MINT"
     );
-    drop(waiter);
     super::maintain_ready(owner.root).await
 }
 

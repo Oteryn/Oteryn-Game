@@ -1,8 +1,15 @@
 //! Civic tally and settlement in the existing World change owner.
+use crate::durability::character_authority::assert_recovery_fence;
+use crate::durability::db::{begin_semantic_transaction, lock_admission_relations};
+use crate::durability::db::pass_locks::PassKeys;
 use super::*;
-use crate::durability::character_progression::{CurrentCharacterGameplayFence, assert_gameplay_fence};
+use crate::durability::character_progression::{
+    CurrentCharacterGameplayFence, assert_gameplay_fence,
+};
 use crate::durability::quest_state::QuestCause;
-use oteryn_gameplay_world_change::owner::civic::{Ballot, Election, rathleton, rathleton_dungeon_fallback};
+use oteryn_gameplay_world_change::owner::civic::{
+    Ballot, Election, rathleton, rathleton_dungeon_fallback,
+};
 
 async fn lock_and_read_clock(
     tx: &mut Transaction<'_, Postgres>,
@@ -91,7 +98,7 @@ impl DurabilityRoot {
         let election = rathleton().ok_or(DurabilityError::InvalidStoredState)?;
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id)).await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

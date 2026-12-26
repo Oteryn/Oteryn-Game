@@ -126,7 +126,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let command = reference.command_id().get();
         let request = canonical(&request);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -163,7 +164,8 @@ impl DurabilityRoot {
         let node = node.clone();
         let operation = request.operation;
         let request = canonical(&request);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -210,7 +212,8 @@ impl VipWrite {
             return Err(DurabilityError::Unavailable);
         }
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -251,7 +254,8 @@ impl VipWrite {
                 return Err(DurabilityError::Unavailable);
             }
             self.root
-                .try_issue_semantic_pass()?
+                .issue_semantic_pass_in_turn()
+                .await?
                 .run(move |holder, deadline| {
                     Box::pin(async move {
                         let mut tx = begin_semantic_transaction(holder, deadline).await?;

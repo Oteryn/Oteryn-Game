@@ -572,8 +572,10 @@ fn at_the_corpse_cap_the_death_settles_but_no_corpse_or_loot_is_created() -> Tes
             node: &harness.node,
         };
 
-        // A permanent body occupies the last live Ground corpse slot.
-        let cap = u32::try_from(crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE)?;
+        // A permanent body occupies the last live Ground corpse slot. A Channel has thousands of
+        // them; the same limit is made small enough to fill.
+        let cap = 64_u32;
+        crate::durability::item_mint::limit_ground_corpses_for_test(&harness.pool, cap).await?;
         for offset in 0..cap {
             let corpse = if offset == cap - 1 {
                 definition("Item", "oteryn:item.tibia.i35136", "definition-r1")
@@ -857,6 +859,7 @@ mod kill_reward_live {
                 .acquire(CharacterId::from_bytes(id(41)).map_err(debug)?)
                 .await;
             let input = CreatureDeathRewardInput {
+                recorded: None,
                 boss_achievement: None,
                 tutorial_corruptor: None,
                 atomic_source_loot: false,

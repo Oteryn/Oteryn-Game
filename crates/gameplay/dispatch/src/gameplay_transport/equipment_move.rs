@@ -202,14 +202,6 @@ pub(super) async fn read_current_equipment(
     game_session_id: GameSessionId,
 ) -> Option<character_equipment::EquipmentSnapshot> {
     let retry = super::AdmissionRetryBudget::for_command(admission.root);
-    read_current_equipment_within(admission, game_session_id, &retry).await
-}
-
-async fn read_current_equipment_within(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    game_session_id: GameSessionId,
-    retry: &super::AdmissionRetryBudget<'_>,
-) -> Option<character_equipment::EquipmentSnapshot> {
     let store = FreshAdmissionStore::from_root(admission.root.clone());
     // Join snapshots interleave these reads for multiple admitted players.
     // A busy holder proves neither an absent equipment view nor stale control.
@@ -223,32 +215,50 @@ async fn read_current_equipment_within(
         return None;
     }
     let fence = super::item_fence_of(current)?;
-    let digest = {
-        let runtime = admission
-            .root
-            .without_holder_reservation(admission.runtime.lock())
-            .await;
-        if fence.runtime_scope != runtime.binding().runtime_scope()
-            || fence.scope_ownership_generation != runtime.binding().scope_generation()
-        {
-            return None;
-        }
-        let digest = runtime.content_pin().server_artifact_digest();
-        pinned_index(&runtime, admission.active_generation)?;
-        if admission
-            .active_generation?
-            .native_gameplay()?
-            .source_digest()
-            != digest
-        {
-            return None;
-        }
-        digest
-    };
-    read_equipment_within(admission, retry, &fence, digest).await
+    let digest = pinned_equipment_digest(admission, &fence).await?;
+    read_equipment_within(admission, &retry, &fence, digest).await
 }
 
-/// Read equipment under an already resolved active or reconnectable fence.
+/// The Content digest of this runtime, when `fence` still names its scope and generation.
+async fn pinned_equipment_digest(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> Option<[u8; 32]> {
+    let runtime = admission
+        .root
+        .without_holder_reservation(admission.runtime.lock())
+        .await;
+    if fence.runtime_scope != runtime.binding().runtime_scope()
+        || fence.scope_ownership_generation != runtime.binding().scope_generation()
+    {
+        return None;
+    }
+    let digest = runtime.content_pin().server_artifact_digest();
+    pinned_index(&runtime, admission.active_generation)?;
+    if admission
+        .active_generation?
+        .native_gameplay()?
+        .source_digest()
+        != digest
+    {
+        return None;
+    }
+    Some(digest)
+}
+
+/// The runtime checks of an equipment read whose durable part is one snapshot.
+async fn require_pinned_equipment(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> Result<(), ()> {
+    pinned_equipment_digest(admission, fence)
+        .await
+        .map(|_| ())
+        .ok_or(())
+}
+
+/// Read equipment under an already resolved active or reconnectable fence, with the changes of
+/// gear that are not saved yet.
 pub(super) async fn read_equipment_within(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     retry: &super::AdmissionRetryBudget<'_>,
@@ -284,51 +294,8 @@ pub(super) async fn read_equipment_within(
     if read.fence() != fence || read.equipment().content_digest != digest {
         return None;
     }
-    Some(read.equipment().clone())
-}
-
-/// Read-only sibling for an admitted named House. The actual scope is retained
-/// through the native equipment reader; no Channel actor ref is manufactured.
-pub(super) async fn read_current_house_equipment(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: crate::foundation::ExactActorRef,
-    session: GameSessionId,
-    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-) -> Option<character_equipment::EquipmentSnapshot> {
-    let (current, _) = FreshAdmissionStore::from_root(admission.root.clone())
-        .current_session_at(session)
-        .await
-        .ok()?;
-    if current.session_state() != GameSessionState::Active
-        || super::item_fence_of(current) != Some(fence)
-    {
-        return None;
-    }
-    read_fenced_house_equipment(admission, actor, session, fence).await
-}
-
-/// The item owner independently proves active or reconnectable item custody.
-pub(super) async fn read_fenced_house_equipment(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: crate::foundation::ExactActorRef,
-    session: GameSessionId,
-    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-) -> Option<character_equipment::EquipmentSnapshot> {
-    match ClockCheckpointError::classify(
-        read_house_equipment_for(admission, actor, session, fence, false)
-            .await
-            .map_err(ClockCheckpointError::from),
-    ) {
-        super::CheckoutOutcome::Acquired(snapshot) => Some(snapshot),
-        super::CheckoutOutcome::Busy(busy) => {
-            super::flag_busy(busy);
-            None
-        }
-        super::CheckoutOutcome::Failed(error) => {
-            error.report();
-            None
-        }
-    }
+    let worn = &admission.states.owner_copies;
+    Some(worn.wears(fence.game_session_id, read.equipment().clone()))
 }
 
 pub(super) async fn read_house_clock_equipment(
@@ -418,22 +385,115 @@ pub(super) async fn observe_character_equipment(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     game_session_id: GameSessionId,
 ) -> Option<Vec<(EquipmentSlot, ViewItem)>> {
-    let equipment = read_current_equipment(admission, game_session_id).await?;
+    let equipment = observe_current_equipment(admission, game_session_id).await?;
     equipment_view(admission, equipment).await
 }
 
-/// The same domain-9 projection under the actual named-House actor and session.
+/// [`read_current_equipment`] for a picture: one snapshot on a read connection, without a lock.
+/// No write may be decided by it.
+async fn observe_current_equipment(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    game_session_id: GameSessionId,
+) -> Option<character_equipment::EquipmentSnapshot> {
+    use super::connection::AdmissionRefusal::{Rejected, Unavailable};
+    let digest = admission
+        .root
+        .without_holder_reservation(admission.runtime.lock())
+        .await
+        .content_pin()
+        .server_artifact_digest();
+    let mut refused = None;
+    let read = super::AdmissionRetryBudget::for_command(admission.root)
+        .retry_unavailable(async || {
+            admission
+                .root
+                .observe_movement_equipment(
+                    admission.character,
+                    admission.holder,
+                    game_session_id,
+                    digest,
+                )
+                .await
+                .map_err(|error| match error {
+                    character_equipment::EquipmentError::Durability(error)
+                        if super::transient_preparation(&error) =>
+                    {
+                        refused = super::checkout_outcome(&error);
+                        Unavailable
+                    }
+                    _ => {
+                        refused = None;
+                        Rejected
+                    }
+                })
+        })
+        .await;
+    let Ok(read) = read else {
+        // The enclosing attempt retries where this read may not wait.
+        if let Some(busy) = refused {
+            super::flag_busy(busy);
+        }
+        return None;
+    };
+    if pinned_equipment_digest(admission, read.fence()).await? != digest {
+        return None;
+    }
+    let worn = &admission.states.owner_copies;
+    Some(worn.wears(game_session_id, read.equipment().clone()))
+}
+
+/// The same domain-9 projection under the actual named-House actor and session. The actual
+/// scope is retained through the native equipment reader; no Channel actor ref is manufactured.
+/// As for the inventory half, a busy holder is waited for: it must not end a House join.
 pub(super) async fn observe_house_character_equipment(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
     game_session_id: GameSessionId,
 ) -> Option<Vec<(EquipmentSlot, ViewItem)>> {
-    let (current, _) = FreshAdmissionStore::from_root(admission.root.clone())
-        .current_session_at(game_session_id)
-        .await
-        .ok()?;
-    let fence = super::item_fence_of(current)?;
-    let equipment = read_current_house_equipment(admission, actor, game_session_id, fence).await?;
+    use super::connection::AdmissionRefusal::{Rejected, Unavailable};
+    let mut refused = None;
+    let equipment = super::AdmissionRetryBudget::for_command(admission.root)
+        .retry_unavailable(async || {
+            let (current, _) = FreshAdmissionStore::from_root(admission.root.clone())
+                .current_session_at(game_session_id)
+                .await
+                .map_err(|error| {
+                    refused = super::checkout_outcome(&error);
+                    if super::transient_preparation(&error) {
+                        Unavailable
+                    } else {
+                        Rejected
+                    }
+                })?;
+            if current.session_state() != GameSessionState::Active {
+                return Err(Rejected);
+            }
+            let fence = super::item_fence_of(current).ok_or(Rejected)?;
+            match ClockCheckpointError::classify(
+                read_house_equipment_for(admission, actor, game_session_id, fence, false)
+                    .await
+                    .map_err(ClockCheckpointError::from),
+            ) {
+                super::CheckoutOutcome::Acquired(snapshot) => Ok(snapshot),
+                super::CheckoutOutcome::Busy(busy) => {
+                    refused = Some(busy);
+                    Err(Unavailable)
+                }
+                super::CheckoutOutcome::Failed(error) => {
+                    refused = None;
+                    error.report();
+                    Err(Rejected)
+                }
+            }
+        })
+        .await;
+    let Ok(equipment) = equipment else {
+        // The enclosing attempt retries where this read may not wait.
+        if let Some(busy) = refused {
+            super::flag_busy(busy);
+        }
+        return None;
+    };
     equipment_view(admission, equipment).await
 }
 
@@ -744,6 +804,8 @@ async fn move_equipment_inner(
     let refused = |stage: RejectionStage| {
         if hotkey {
             stage.log(command.command_id);
+        } else {
+            super::command_refused(command.command_id, stage.token());
         }
         EquipmentMoveResult::Refused(EquipmentMoveRefusal::Rejected)
     };

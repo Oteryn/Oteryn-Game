@@ -2,6 +2,7 @@
 //! are consumed by the existing dispatch/monster owner after durable admission.
 pub(super) mod bank_robbery;
 mod creature_cycles;
+mod watch;
 pub(super) mod world_changes;
 use super::{
     boot_report::{self, Step},
@@ -201,6 +202,23 @@ pub(crate) fn candidates(
         .collect()
 }
 
+/// A failing check repeats every turn of the loop, so each distinct failure is named once.
+fn raid_check_failed(last: &mut Option<(&'static str, String)>, step: &'static str, error: String) {
+    let failure = Some((step, error));
+    if *last == failure {
+        return;
+    }
+    if let Some((step, error)) = &failure {
+        emit(
+            PROCESS,
+            &Line::new(Level::Warn, "node", "raid_schedule_failed")
+                .field("step", FieldValue::Token(step))
+                .field("error", FieldValue::Owned(error.clone())),
+        );
+    }
+    *last = failure;
+}
+
 pub(super) async fn run(
     scheduler: RaidScheduler<'_, '_, '_>,
     admin: Option<&super::config::AdminConfig>,
@@ -243,13 +261,17 @@ pub(super) async fn run(
     let operator = super::admin_socket::raid::Context::from_config(&scheduler, admin)
         .ok()
         .flatten();
+    let mut robbery = watch::Watch::new();
+    let mut horses = watch::Watch::new();
+    let mut changes = world_changes::Shown::default();
     let mut next_check = 0_i64;
     let mut next_seasonal_check = 0_i64;
     let mut previous_season = Vec::new();
+    let mut last_failure = None;
     loop {
         let now_ms = i64::try_from(oteryn_error_codes::unix_ms()).unwrap_or(i64::MAX);
         if let Some(sites) = robbery_sites {
-            bank_robbery::observe(&scheduler, generation, sites).await;
+            bank_robbery::observe(&scheduler, generation, sites, &mut robbery).await;
         }
         if let Some(operator) = &operator
             && let Err(error) = super::admin_socket::raid::schedule::fire_due(operator).await
@@ -261,14 +283,15 @@ pub(super) async fn run(
                     .field("error", FieldValue::Owned(format!("{error:?}"))),
             );
         }
-        creature_cycles::observe(&scheduler, generation).await;
+        creature_cycles::observe(&scheduler, generation, &mut horses).await;
         if scheduler.reset_epoch != 0 {
             let pass = pass(
                 Worker::WorldChanges,
                 "world_changes_pass",
                 Some(Duration::from_secs(1)),
             );
-            pass.finish(world_changes::observe(&scheduler, generation).await.is_ok());
+            let done = world_changes::observe(&scheduler, generation, &mut changes).await;
+            pass.finish(done.is_ok());
             if now_ms >= next_seasonal_check {
                 world_changes::observe_seasonal(&scheduler, generation, &mut previous_season).await;
                 next_seasonal_check = now_ms.saturating_add(5_000);
@@ -285,7 +308,10 @@ pub(super) async fn run(
             };
             let pass = pass(Worker::Raid, "raid_schedule_pass", None);
             let succeeded = match candidates(&catalogue, &scheduler, now_ms, bundle_digest) {
-                Err(_) => false,
+                Err(error) => {
+                    raid_check_failed(&mut last_failure, "candidates", error.to_string());
+                    false
+                }
                 Ok(candidates) => {
                     let request = RaidSchedulerCheck {
                         world: scheduler.world,
@@ -315,10 +341,16 @@ pub(super) async fn run(
                             }
                             true
                         }
-                        Err(_) => false,
+                        Err(error) => {
+                            raid_check_failed(&mut last_failure, "check", error.to_string());
+                            false
+                        }
                     }
                 }
             };
+            if succeeded {
+                last_failure = None;
+            }
             pass.finish_after(
                 succeeded,
                 Duration::from_millis(

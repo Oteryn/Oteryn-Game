@@ -48,6 +48,28 @@ fn tile(at: MovementLocalPosition) -> Option<TilePos> {
     })
 }
 
+/// How long a Guild exit that could not move its player keeps running.
+const EXIT_RUNS_FOR: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Every end of a travel that leaves the player where they stand names its stage.
+pub(super) fn report_stone_move(stage: &'static str, cause: &str) {
+    super::operator_event(&format!(
+        "event=guild_stone_move_unfinished stage={stage} cause={cause}"
+    ));
+}
+
+fn movement_cause(error: &crate::movement::MovementError) -> &'static str {
+    match error {
+        crate::movement::MovementError::Blocked => "blocked",
+        _ => "refused",
+    }
+}
+
+fn unfinished<T>(stage: &'static str, cause: &str) -> Option<T> {
+    report_stone_move(stage, cause);
+    None
+}
+
 // Prevent periodic captures of the old position between the durable write and its live install.
 // A travel whose outcome is not proven keeps its record, including when the operation is
 // cancelled, until movement, capture or resume settles it (the Dawnport departure pattern).
@@ -55,8 +77,14 @@ fn tile(at: MovementLocalPosition) -> Option<TilePos> {
 pub(super) struct GuildStoneMoves {
     moving: Mutex<HashSet<GameSessionId>>,
     pending: Mutex<HashMap<GameSessionId, PendingStone>>,
+    // Since when a Guild exit runs again because it could not move its player.
+    exits: Mutex<HashMap<GameSessionId, tokio::time::Instant>>,
     #[cfg(test)]
     pub(super) lose_outcome: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    pub(super) busy_lookup: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    pub(super) reject_once: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Clone, Copy)]
@@ -79,6 +107,28 @@ impl GuildStoneMoves {
     pub(super) fn forget(&self, session: GameSessionId) {
         if let Ok(mut pending) = self.pending.lock() {
             pending.remove(&session);
+        }
+    }
+
+    /// Whether the exit of this session may run once more. The time counts from its first
+    /// failed run, so an exit that can never finish does not hold the player's other work.
+    pub(super) fn exit_may_run_again(&self, session: GameSessionId) -> bool {
+        let Ok(mut exits) = self.exits.lock() else {
+            return false;
+        };
+        let since = *exits
+            .entry(session)
+            .or_insert_with(tokio::time::Instant::now);
+        let again = since.elapsed() < EXIT_RUNS_FOR;
+        if !again {
+            exits.remove(&session);
+        }
+        again
+    }
+
+    pub(super) fn exit_is_over(&self, session: GameSessionId) {
+        if let Ok(mut exits) = self.exits.lock() {
+            exits.remove(&session);
         }
     }
 
@@ -137,7 +187,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !matches!(
             fence.runtime_scope,
             crate::foundation::RuntimeScopeRefV1::Channel { .. }
-        ) || !self.refresh_pvp_locks(actor, session).await
+        ) || !self.refresh_pvp_locks_for_use(actor, session).await
         {
             return Err(self.refuse_stone(session));
         }
@@ -286,7 +336,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _hold = self
             .states
             .guild_stone_moves
-            .start(session, stored.is_some())?;
+            .start(session, stored.is_some())
+            .or_else(|| unfinished("start", "travel_running"))?;
         // Travel advances the quest and Character root together. It follows the
         // same spell lane then Character revision order as other quest callbacks.
         let mut revision = self.revision_sequencer.acquire(fence.character_id).await;
@@ -294,22 +345,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let (runtime, states) =
                 super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
                     .await;
-            let state = states.get(&runtime, actor, session)?;
-            let lease = runtime.bound_attacker_lease(actor, session).ok()?;
+            let state = states
+                .get(&runtime, actor, session)
+                .or_else(|| unfinished("actor", "no_spell_state"))?;
+            let lease = runtime
+                .bound_attacker_lease(actor, session)
+                .ok()
+                .or_else(|| unfinished("actor", "no_lease"))?;
             if runtime.binding().runtime_scope() != fence.runtime_scope
                 || runtime.binding().scope_generation() != fence.scope_ownership_generation
                 || lease.character_id().as_bytes() != fence.character_id.as_bytes()
                 || lease.generation() != fence.character_lease_generation
                 || states.is_dead(actor)
             {
-                return None;
+                return unfinished("actor", "changed");
             }
             // A resumed travel installs from the live position; its landing is the stored one.
             let from = match stored {
-                Some(_) => runtime.read_actor_position(actor).ok()?,
+                Some(_) => runtime
+                    .read_actor_position(actor)
+                    .ok()
+                    .or_else(|| unfinished("actor", "no_position"))?,
                 None => expected,
             };
-            let proof = crate::map::floor::prepare_quest_callback_teleport(
+            // Crystal 201189f8 src/game/game.cpp:3275 `internalTeleport` uses `FLAG_NOLIMIT`:
+            // another creature on the temple tile does not refuse the landing.
+            let proof = crate::map::floor::prepare_quest_step_refusal(
                 &runtime,
                 self.movement_cells(),
                 actor,
@@ -319,6 +380,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::pvp_live::pz_blocked(&states, actor, session, self.owner_now()),
                 &closed,
             )
+            .inspect_err(|error| report_stone_move("landing", movement_cause(error)))
             .ok()?;
             let placed = stored.unwrap_or_else(|| {
                 let mut placed = self.placed_record(&runtime, destination);
@@ -349,13 +411,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
         };
+        #[cfg(test)]
+        if self
+            .states
+            .guild_stone_moves
+            .reject_once
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            // The store refused this run and kept nothing of it.
+            self.states.guild_stone_moves.forget(session);
+            return unfinished("commit", "test_rejected");
+        }
         let result = budget.retry_command_guard(attempt).await;
-        let result = if matches!(
+        #[cfg(test)]
+        let busy_lookup = self
+            .states
+            .guild_stone_moves
+            .busy_lookup
+            .swap(false, std::sync::atomic::Ordering::SeqCst);
+        #[cfg(test)]
+        let result = if busy_lookup && stored.is_none() {
+            result.and(Err(
+                crate::durability::DurabilityError::CommitOutcomeUnknown,
+            ))
+        } else {
+            result
+        };
+        let lost = matches!(
             result,
             Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
-        ) {
+        );
+        let result = if lost {
             // Resolve the same command and captured landing through its immutable receipt.
             budget.retry_command_guard(attempt).await
+        } else {
+            result
+        };
+        #[cfg(test)]
+        let result = if busy_lookup {
+            // The commit happened, its outcome was lost and the lookup, or the resume, found
+            // the holder busy.
+            result.and(Err(crate::durability::DurabilityError::HolderBusy(
+                crate::durability::HolderBusy::for_test(),
+            )))
         } else {
             result
         };
@@ -375,14 +473,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         revision.observe_endgame_progression();
         if let Err(error) = result {
+            // A busy checkout issued nothing, but an earlier attempt of this travel may have
+            // committed: its outcome was lost, or this is the resume of such a travel.
+            let unproven = lost || stored.is_some();
             let busy = super::checkout_outcome(&error);
-            // Only a proven refusal or an unstarted checkout releases the record; an unknown
+            report_stone_move("commit", super::logout::durability_failure_kind(&error));
+            // Only a proven refusal or an unstarted travel releases the record; an unknown
             // outcome keeps it, so the committed landing is installed before any capture.
-            if busy.is_some() || matches!(error, crate::durability::DurabilityError::CommitRejected)
+            if (busy.is_some() && !unproven)
+                || matches!(error, crate::durability::DurabilityError::CommitRejected)
             {
                 self.states.guild_stone_moves.forget(session);
             }
-            if matches!(travel, GuildStoneTravel::Enter { .. })
+            // A resumed travel keeps its own retry; both fresh travels report a busy holder.
+            // Running a lost travel again would read the origin it already consumed.
+            if !lost
+                && (stored.is_none() || matches!(travel, GuildStoneTravel::Enter { .. }))
                 && let Some(busy) = busy
             {
                 super::park_command(busy);
@@ -390,7 +496,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let mut runtime = self.runtime.lock().await;
-        let arrival = runtime.commit_source_step(proof).ok()?;
+        let arrival = runtime
+            .commit_source_step(proof)
+            .ok()
+            .or_else(|| unfinished("install", "refused"))?;
         self.states.guild_stone_moves.forget(session);
         let _ = map.facts.emit_movement_effect(
             tile(from.position())?,

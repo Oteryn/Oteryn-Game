@@ -3,6 +3,7 @@ use crate::combat_input::PlayCommand;
 use crate::play::{
     Outbox, PlayLink, PlayView,
     mailbox::{Mailbox, lock, logout::ExchangeSlot},
+    session_loop::routes::FeatureRoute,
 };
 use oteryn_client_ui::{cyclopedia_character::ItemSummary, death_protection::DeathProtection};
 use oteryn_renderer::BatchError;
@@ -195,22 +196,10 @@ impl Mailbox {
     }
 
     pub(in crate::play) fn cancel_world_gameplay_requests(&mut self) {
-        self.cancel_world_gameplay_requests_with_reservations(
-            self.owns_exchange_slot(ExchangeSlot::ItemMove),
-            #[cfg(bevy_shell)]
-            self.owns_exchange_slot(ExchangeSlot::ManagedMove),
-        );
-    }
-
-    pub(in crate::play) fn cancel_world_gameplay_requests_with_reservations(
-        &mut self,
-        owns_item_move: bool,
-        #[cfg(bevy_shell)] owns_managed_move: bool,
-    ) {
         self.battle.pending = false;
         self.battle.pending_command = None;
         self.reset_live_status();
-        if !owns_item_move {
+        if !self.owns_exchange_slot(ExchangeSlot::ItemMove) {
             self.item_movement.pending = false;
             self.containers.bulk = Default::default();
         }
@@ -221,7 +210,7 @@ impl Mailbox {
         #[cfg(bevy_shell)]
         {
             self.item_rotate.pending = false;
-            if !owns_managed_move {
+            if !self.owns_exchange_slot(ExchangeSlot::ManagedMove) {
                 self.managed_move.active = None;
             }
         }
@@ -243,6 +232,8 @@ impl Mailbox {
                 self.death.deaths = self.death.deaths.saturating_add(1);
                 self.death.observed = ObservedDeath::from_lethal_vitals(vitals);
                 self.death.clear_receipt();
+                // The dying life's query no longer answers this death.
+                self.death.pending = false;
                 self.death.protection_refused = false;
                 self.death.report_finished = false;
                 self.death.report_retried = false;
@@ -461,6 +452,26 @@ fn accepted(result: &GatedCommandResult) -> bool {
     )
 }
 
+impl DeathState {
+    /// The session stopped this query before its answer: the next poll asks again.
+    pub(in crate::play) fn query_dropped(&mut self, route: FeatureRoute) {
+        if !std::mem::take(&mut self.pending) {
+            return;
+        }
+        if route == FeatureRoute::DeathOccurrence {
+            if let Some((_, query @ OccurrenceQuery::Pending)) = &mut self.occurrence_query {
+                *query = OccurrenceQuery::Due;
+            }
+            return;
+        }
+        self.refresh = self.selected;
+        if route == FeatureRoute::DeathReport {
+            self.retained_report_queried = false;
+            self.report_retried = false;
+        }
+    }
+}
+
 impl Mailbox {
     pub(in crate::play) fn retire_death_scope(&mut self) {
         self.death.pending = false;
@@ -482,6 +493,7 @@ pub(in crate::play) fn receive_command(
                 mailbox.activity_reset_commands = false;
                 return Ok(command);
             }
+            mailbox.settle_retired_scope(command);
         }
         mailbox.activity_reset_commands = false;
     }
@@ -570,9 +582,10 @@ pub(in crate::play) fn receive_command(
         if !blocked || !(world_input || movement_control || feature_input) {
             return Ok(command);
         }
-        if matches!(command, PlayCommand::MovementSpeech(_)) {
-            mailbox.chat_public.pending = false;
-        }
+        mailbox.settle_unsent(
+            command,
+            crate::play::mailbox::logout::unsent::Fate::NotSent,
+        );
         mailbox.cancel_world_gameplay_requests();
     }
 }

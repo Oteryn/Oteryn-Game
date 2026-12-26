@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "ready_object",
+      "callback": "oteryn:quest-callback/uneasy-alliance-crystal",
+      "appearance": 10186
+    },
+    {
+      "kind": "ready_object",
+      "callback": "oteryn:quest-callback/dreamers-challenge-fire-bug-entry",
+      "appearance": 1949
+    },
+    {
+      "kind": "ready_object",
+      "callback": "oteryn:quest-callback/dreamers-challenge-fire-bug-ignite",
+      "appearance": 3134
+    },
+    {
+      "kind": "ready_object",
+      "callback": "oteryn:quest-callback/questpc7-goblin-sign-1",
+      "appearance": 17679
+    },
+    {
+      "kind": "ready_object",
+      "callback": "oteryn:quest-callback/questpc7-goblin-sign-2",
+      "appearance": 17679
+    },
+    {
+      "kind": "ready_object",
+      "callback": "oteryn:quest-callback/questpc7-goblin-sign-3",
+      "appearance": 17679
+    },
+    {
+      "kind": "ready_object",
+      "callback": "oteryn:quest-callback/questpc7-goblin-trunk-1",
+      "appearance": 17677
+    },
+    {
+      "kind": "ready_object",
+      "callback": "oteryn:quest-callback/questpc7-goblin-trunk-2",
+      "appearance": 17677
+    },
+    {
+      "kind": "ready_object",
+      "callback": "oteryn:quest-callback/questpc7-goblin-trunk-3",
+      "appearance": 17677
+    },
+    {
+      "kind": "ready_object",
+      "callback": "oteryn:quest-callback/questpc7-goblin-trunk-1-last",
+      "appearance": 17677
+    },
+    {
+      "kind": "ready_object",
+      "callback": "oteryn:quest-callback/questpc7-goblin-trunk-2-last",
+      "appearance": 17677
+    },
+    {
+      "kind": "ready_object",
+      "callback": "oteryn:quest-callback/questpc7-goblin-trunk-3-last",
+      "appearance": 17677
+    }
+  ]
+}

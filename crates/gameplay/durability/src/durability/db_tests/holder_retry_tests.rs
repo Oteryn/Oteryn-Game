@@ -446,7 +446,7 @@ fn postgres_backend_termination_reestablishes_the_single_holder() -> TestResult 
                 result,
                 Err(crate::durability::DurabilityError::Database(
                     crate::durability::SqlxFailureClass::Transport
-                        | crate::durability::SqlxFailureClass::Database(None)
+                        | crate::durability::SqlxFailureClass::ServerCondition
                 ))
             ),
             "expected an issued SQL failure after backend termination, got {result:?}"
@@ -566,6 +566,46 @@ fn foreground_admission_waits_for_the_busy_holder() -> TestResult {
         })).await?;
         assert_eq!(value, 1);
         release.await?;
+        database.cleanup(&root.pool).await
+    })
+}
+
+#[test]
+fn a_refused_step_of_one_turn_waits_for_the_holder_under_the_spell_lane() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_step_turn").await?;
+        let root = ready_root(&url).await?;
+        let hold = Duration::from_millis(200);
+        let step = async || {
+            root.issue_step_pass()
+                .await?
+                .run(|_, _| Box::pin(async { Ok(()) }))
+                .await
+        };
+        let soon = |time| tokio::time::Instant::now() + time;
+        let ticket = root.holder_waiter_by(soon(Duration::from_secs(5)));
+        let lane = crate::durability::db::NoHolderWait::enter();
+
+        let (held, refused) = tokio::join!(hold_holder(&root, hold), step());
+        held?;
+        assert!(refused.is_err(), "outside a turn a step has one attempt");
+
+        let (held, (stepped, busy)) = tokio::join!(
+            hold_holder(&root, hold),
+            super::DurabilityRoot::with_step_turns(soon(Duration::from_secs(5)), step())
+        );
+        held?;
+        stepped?;
+        assert!(busy.is_none());
+
+        let (held, (stepped, busy)) = tokio::join!(
+            hold_holder(&root, hold),
+            super::DurabilityRoot::with_step_turns(soon(hold / 4), step())
+        );
+        held?;
+        assert!(stepped.is_err(), "the turn bounds the wait");
+        assert!(busy.is_some_and(|step| step.file().ends_with("holder_retry_tests.rs")));
+        drop((lane, ticket));
         database.cleanup(&root.pool).await
     })
 }
@@ -708,6 +748,74 @@ fn a_busy_holder_retry_wins_against_background_passes() -> TestResult {
     })
 }
 
+/// One login of many passes against owners that ask again at once. Its queue place brings it
+/// through within the admission window; the same login on a plain backoff does not get there.
+#[test]
+fn a_login_of_many_passes_finishes_against_fast_retriers() -> TestResult {
+    use crate::durability::DurabilityError;
+    const LOGIN_PASSES: usize = 59;
+    const LOGIN_WINDOW: Duration = Duration::from_secs(5);
+    const PASS: Duration = Duration::from_millis(2);
+
+    async fn login(root: &super::DurabilityRoot, queued: bool) -> Result<(), DurabilityError> {
+        let backoff = Duration::from_millis(50);
+        let deadline = tokio::time::Instant::now() + LOGIN_WINDOW;
+        let mut place = None;
+        for _ in 0..LOGIN_PASSES {
+            loop {
+                match hold_holder(root, PASS).await {
+                    Ok(()) => break,
+                    Err(DurabilityError::RootNotReady) if queued => {
+                        if place.is_none() {
+                            place = root.holder_waiter_by(deadline);
+                        }
+                        let now = tokio::time::Instant::now();
+                        root.wait_holder_turn(now, now + backoff).await;
+                    }
+                    Err(DurabilityError::RootNotReady) => tokio::time::sleep(backoff).await,
+                    Err(error) => return Err(error),
+                }
+            }
+            // Work between two passes.
+            tokio::task::yield_now().await;
+        }
+        Ok(())
+    }
+
+    run_postgres_test(async {
+        let (database, database_url) = migrated_database("holder_login_retriers").await?;
+        let root = ready_root(&database_url).await?;
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let retriers: Vec<_> = (0..8)
+            .map(|_| {
+                let root = root.clone();
+                let stop = std::sync::Arc::clone(&stop);
+                tokio::spawn(async move {
+                    while !stop.load(Ordering::Acquire) {
+                        match hold_holder(&root, PASS).await {
+                            Ok(()) => {}
+                            Err(DurabilityError::RootNotReady) => tokio::task::yield_now().await,
+                            Err(error) => return Err(error),
+                        }
+                    }
+                    Ok::<(), DurabilityError>(())
+                })
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let queued = tokio::time::timeout(LOGIN_WINDOW, login(&root, true)).await;
+        eprintln!("LOGIN_AGAINST_RETRIERS queued_ms={}", started.elapsed().as_millis());
+        let plain = tokio::time::timeout(LOGIN_WINDOW, login(&root, false)).await;
+        stop.store(true, Ordering::Release);
+        for retrier in retriers {
+            retrier.await??;
+        }
+        queued.map_err(|_| "the queued login did not finish in the admission window")??;
+        assert!(plain.is_err(), "a plain backoff is expected to starve");
+        database.cleanup(&root.pool).await
+    })
+}
+
 #[test]
 fn foreground_demand_survives_holder_return_without_background_gap() -> TestResult {
     run_postgres_test(async {
@@ -764,10 +872,20 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
         });
         let ticket = ticket.await?.ok_or("waiting owner's ticket")?;
         assert!(root.pool.num_idle() > 0);
-        assert!(matches!(
-            root.try_issue_semantic_pass(),
-            Err(crate::durability::DurabilityError::RootNotReady)
-        ));
+        let ordinary_turn = || -> Result<super::Turn, Box<dyn Error>> {
+            let now = tokio::time::Instant::now();
+            let mut queue = root.holder_queue.lock().map_err(|_| "holder queue")?;
+            queue.returned(now);
+            Ok(queue.turn(super::holder_queue::current_owner(), now))
+        };
+        assert_eq!(ordinary_turn()?, super::Turn::Kept, "a returned holder goes to the ticket");
+        assert!(
+            matches!(
+                root.try_issue_semantic_pass(),
+                Err(crate::durability::DurabilityError::RootNotReady)
+            ),
+            "a checkout at the return is refused for the ticket"
+        );
         assert!(
             matches!(
                 root.try_issue_background_semantic_pass(),
@@ -782,10 +900,11 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
         })
         .await
         .map_err(|_| "background never became eligible while the FIFO ticket was live")?;
-        assert!(matches!(
-            root.try_issue_semantic_pass(),
-            Err(crate::durability::DurabilityError::RootNotReady)
-        ));
+        // The ticket's owner never came for the idle holder. It orders the queue, but it does
+        // not keep the connection idle against an owner that asks now.
+        root.try_issue_semantic_pass()?
+            .run(|_, _| Box::pin(async { Ok(()) }))
+            .await?;
         let pass = root.try_issue_background_semantic_pass();
         assert!(
             pass.is_ok(),
@@ -808,12 +927,17 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
             ),
             "one background pass renews foreground preference"
         );
+        assert_eq!(
+            ordinary_turn()?,
+            super::Turn::Kept,
+            "background service must preserve the waiting ticket"
+        );
         assert!(
             matches!(
                 root.try_issue_semantic_pass(),
                 Err(crate::durability::DurabilityError::RootNotReady)
             ),
-            "background service must preserve the waiting ticket"
+            "the ticket still holds an ordinary checkout back"
         );
         drop(ticket);
         drop(foreground);
@@ -931,6 +1055,19 @@ pub(super) fn expired_join_deadline_case() -> TestResult {
         super::with_holder_deadline(join_deadline, async {
             let issued = root.try_issue_semantic_pass_by(join_deadline + Duration::from_secs(1))?;
             assert!(issued.deadline > join_deadline);
+            issued.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            // The deadline has passed: an idle holder still serves, a busy one is refused.
+            root.await_ready().await?;
+            let held = root.issue_ready_semantic_pass().await?;
+            assert!(matches!(
+                root.await_ready().await,
+                Err(crate::durability::DurabilityError::RootNotReady)
+            ));
+            assert!(matches!(
+                root.issue_ready_semantic_pass().await,
+                Err(crate::durability::DurabilityError::RootNotReady)
+            ));
+            drop(held);
             Ok::<(), crate::durability::DurabilityError>(())
         })
         .await?;
@@ -1176,5 +1313,326 @@ fn blocked_commit_ends_within_the_pass_deadline() -> TestResult {
         database.cleanup(&pool).await?;
         assert!(ended < Duration::from_millis(1150), "the COMMIT ran {ended:?}");
         Ok(())
+    })
+}
+
+/// Read one number on a read connection, in the transaction every pooled read opens.
+async fn pooled_number(
+    root: &super::DurabilityRoot,
+    sql: &'static str,
+) -> Result<i64, crate::durability::DurabilityError> {
+    root.run_pooled_read(&mut (), move |connection, deadline, ()| {
+        Box::pin(async move {
+            let mut tx = super::begin_observation_transaction(connection, deadline).await?;
+            let value = sqlx::query_scalar(sql).fetch_one(&mut *tx).await?;
+            super::commit_semantic_read(tx, deadline).await?;
+            Ok(value)
+        })
+    })
+    .await
+}
+
+#[test]
+fn pooled_reads_run_beside_a_held_holder_and_cannot_write() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("read_pool_parallel").await?;
+        let root = ready_root(&url).await?.with_test_read_connections(2);
+        let holder = root.try_acquire_ready()?;
+        // Both reads are open at the same moment while the only write connection is taken.
+        let (first, second) = tokio::join!(
+            pooled_number(&root, "SELECT 1::bigint FROM pg_sleep(0.2)"),
+            pooled_number(&root, "SELECT 2::bigint FROM pg_sleep(0.2)"),
+        );
+        assert_eq!((first?, second?), (1, 2));
+        assert_eq!(root.read_pool()?.ok_or("read pool")?.size(), 2);
+        drop(holder);
+
+        // A transaction opened without a mode of its own is read-only too.
+        let refused = root
+            .run_pooled_read(&mut (), |connection, _, ()| {
+                Box::pin(async move {
+                    let written = sqlx::query("CREATE TABLE read_pool_probe (id integer)")
+                        .execute(&mut **connection)
+                        .await;
+                    Ok(matches!(
+                        &written,
+                        Err(sqlx::Error::Database(error))
+                            if error.code().as_deref() == Some("25006")
+                    ))
+                })
+            })
+            .await?;
+        assert!(refused, "a read connection accepted a write");
+        eprintln!("HOLDER_PG pooled_reads_beside_holder");
+        root.close_test_pools().await;
+        database.cleanup(&root.pool).await
+    })
+}
+
+// A command that read on a read connection repeats after a refused holder, but a finished
+// read never vouches for an earlier holder pass that ended without a read commit.
+#[test]
+fn a_pooled_read_counts_as_one_completed_read_of_the_attempt() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("read_pool_attempt").await?;
+        let root = ready_root(&url).await?.with_test_read_connections(1);
+        let read_then_refused = super::track_holder_use(async {
+            pooled_number(&root, "SELECT 1::bigint").await?;
+            super::note_refused_checkout_for_test();
+            Ok::<_, crate::durability::DurabilityError>(super::checkout_refusal_ended_attempt(
+                false,
+            ))
+        })
+        .await?;
+        assert!(read_then_refused.is_some(), "a completed read may repeat");
+
+        let unproven_pass_then_read = super::track_holder_use(async {
+            root.try_issue_semantic_pass()?
+                .run(|_, _| Box::pin(async { Ok(()) }))
+                .await?;
+            pooled_number(&root, "SELECT 1::bigint").await?;
+            super::note_refused_checkout_for_test();
+            Ok::<_, crate::durability::DurabilityError>(super::checkout_refusal_ended_attempt(
+                false,
+            ))
+        })
+        .await?;
+        let fields = super::track_holder_use(async {
+            pooled_number(&root, "SELECT 1::bigint").await?;
+            let read = super::holder_use_fields();
+            root.try_issue_semantic_pass()?
+                .run(|_, _| Box::pin(async { Ok(()) }))
+                .await?;
+            Ok::<_, crate::durability::DurabilityError>((read, super::holder_use_fields()))
+        })
+        .await?;
+        let read = fields.0.ok_or("a tracked attempt has no fields")?;
+        assert!(read.ends_with("unproven=none"), "{read}");
+        let unproven = fields.1.ok_or("a tracked attempt has no fields")?;
+        assert!(
+            unproven.starts_with("passes=2 commits=1 read_commits=1 "),
+            "{unproven}"
+        );
+        assert!(!unproven.ends_with("unproven=none"), "{unproven}");
+        assert!(
+            unproven_pass_then_read.is_none(),
+            "the read must not hide the unproven holder pass"
+        );
+        eprintln!("HOLDER_PG pooled_read_counts_as_read");
+        root.close_test_pools().await;
+        database.cleanup(&root.pool).await
+    })
+}
+
+/// The Channel's task computes creature turns between two polls of a read it asked for. The
+/// one holder must not stand idle for it.
+#[test]
+fn a_read_returns_the_holder_while_its_caller_is_busy() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("read_as_task").await?;
+        let root = ready_root(&url).await?;
+        let mut caller = Box::pin(super::track_holder_use(async {
+            root.try_issue_semantic_pass()?
+                .run_read_as_task(|holder, deadline| {
+                    Box::pin(async move {
+                        let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
+                        for _ in 0..3 {
+                            sqlx::query("SELECT 1").execute(&mut *tx).await?;
+                        }
+                        super::commit_semantic_read(tx, deadline).await
+                    })
+                })
+                .await?;
+            super::note_refused_checkout_for_test();
+            Ok::<_, crate::durability::DurabilityError>(super::checkout_refusal_ended_attempt(
+                false,
+            ))
+        }));
+        let started = std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(caller.as_mut().poll(cx).is_pending())
+        })
+        .await;
+        assert!(started, "the read cannot end in its caller's first turn");
+        assert!(!root.is_ready(), "the read has the holder");
+
+        // The caller is not polled here, as while it computes.
+        let returned = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let returned = root.holder_return_notification();
+                if root.is_ready() {
+                    break;
+                }
+                returned.await;
+            }
+        })
+        .await;
+        assert!(returned.is_ok(), "the holder waited for a busy caller");
+        assert!(
+            caller.await?.is_some(),
+            "an attempt that only read may repeat after a refusal"
+        );
+        eprintln!("HOLDER_PG read_as_task");
+        database.cleanup(&root.pool).await
+    })
+}
+
+/// The House entry cases lose the connection inside a read. Its own task must still see that.
+#[test]
+fn a_read_as_its_own_task_meets_the_callers_commit_faults() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("read_as_task_faults").await?;
+        let root = ready_root(&url).await?;
+        let read = async || {
+            root.try_issue_semantic_pass()?
+                .run_read_as_task(|holder, deadline| {
+                    Box::pin(async move {
+                        let tx = super::begin_semantic_transaction(holder, deadline).await?;
+                        super::commit_semantic_read(tx, deadline).await
+                    })
+                })
+                .await
+        };
+        let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let lost =
+            super::with_commit_transport_loss(std::sync::Arc::clone(&armed), read()).await;
+        assert!(lost.is_err(), "the read ended although its connection was lost");
+        assert!(!armed.load(std::sync::atomic::Ordering::Acquire));
+        root.maintain_ready_once().await?;
+        let (stalled, reached) = super::with_stalled_commit_response(read()).await;
+        assert!(stalled.is_err());
+        assert!(reached, "the caller does not learn that its read stalled");
+        root.maintain_ready_once().await?;
+        read().await?;
+        eprintln!("HOLDER_PG read_as_task_faults");
+        database.cleanup(&root.pool).await
+    })
+}
+
+// Design 4.3: a write whose answer was lost may have committed. A read on another connection
+// must not show the state before it, so reads stop until the holder is replaced.
+#[test]
+fn an_unknown_commit_stops_pooled_reads_until_the_holder_is_replaced() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("read_pool_unknown").await?;
+        let root = ready_root(&url).await?.with_test_read_connections(1);
+        assert_eq!(pooled_number(&root, "SELECT 1::bigint").await?, 1);
+        let pass = root.try_issue_semantic_pass()?;
+        let (committed, stalled) =
+            super::with_stalled_commit_response(pass.run(move |holder, deadline| {
+                Box::pin(async move {
+                    let tx = super::begin_semantic_transaction(holder, deadline).await?;
+                    super::commit_semantic_transaction(tx, deadline).await
+                })
+            }))
+            .await;
+        assert!(stalled, "the pass must reach the stalled COMMIT");
+        assert!(matches!(
+            committed,
+            Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+        ));
+        // Nothing awaited since the pass ended, so the replacement cannot have run yet.
+        let read = pooled_number(&root, "SELECT 1::bigint").await;
+        assert!(
+            matches!(read, Err(crate::durability::DurabilityError::HolderBusy(_))),
+            "{read:?}"
+        );
+        assert!(root.maintain_ready_once().await?);
+        assert_eq!(pooled_number(&root, "SELECT 1::bigint").await?, 1);
+        eprintln!("HOLDER_PG pooled_reads_after_unknown_commit");
+        root.close_test_pools().await;
+        database.cleanup(&root.pool).await
+    })
+}
+
+#[test]
+fn deadline_wrappers_keep_the_operation_off_the_callers_stack() {
+    async fn large() -> u8 {
+        let state = [1_u8; 256 * 1024];
+        tokio::task::yield_now().await;
+        state[state.len() - 1]
+    }
+    assert!(std::mem::size_of_val(&large()) >= 256 * 1024);
+    let deadline = tokio::time::Instant::now();
+    let nested = super::outside_holder_deadline(super::with_pass_issuance_deadline(
+        deadline,
+        super::with_holder_deadline(
+            deadline,
+            super::fresh_pass_issuance_deadline(deadline, super::observe_refused_checkout(large())),
+        ),
+    ));
+    let bytes = std::mem::size_of_val(&nested);
+    assert!(bytes < 1024, "nested wrappers hold {bytes} bytes");
+}
+
+#[test]
+fn a_refused_attempt_repeats_only_after_completed_reads() {
+    let used = |acquired, commits, read_commits| super::HolderUse {
+        acquired,
+        commits,
+        read_commits,
+        refused_last: true,
+        ..Default::default()
+    };
+    assert!(used(0, 0, 0).only_read());
+    assert!(used(2, 2, 2).only_read());
+    // A pass without a commit (an error or a rollback) is not proof of a read.
+    assert!(!used(1, 0, 0).only_read());
+    // One of the commits was a write.
+    assert!(!used(2, 2, 1).only_read());
+    // One pass committed a read and then a write.
+    assert!(!used(1, 2, 1).only_read());
+}
+
+/// A command of several passes whose first one wrote is not repeated, so its next pass waits like
+/// a payment. A command that only read is repeated by its owner and keeps the short turn.
+#[test]
+fn a_command_that_wrote_waits_longer_for_its_next_pass() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_turn_after_write").await?;
+        let root = ready_root(&url).await?;
+        let busy = std::time::Duration::from_millis(600);
+        for wrote in [true, false] {
+            let next = super::track_holder_use(async {
+                root.issue_semantic_pass_in_turn()
+                    .await?
+                    .run(move |holder, deadline| {
+                        Box::pin(async move {
+                            let tx = super::begin_semantic_transaction(holder, deadline).await?;
+                            if wrote {
+                                super::commit_semantic_transaction(tx, deadline).await
+                            } else {
+                                super::commit_semantic_read(tx, deadline).await
+                            }
+                        })
+                    })
+                    .await?;
+                // Another owner takes the holder between the two passes of this command.
+                let other = tokio::spawn({
+                    let root = root.clone();
+                    async move { hold_holder(&root, busy).await }
+                });
+                while !root.holder_contended() && !other.is_finished() {
+                    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                }
+                let next = root.issue_semantic_pass_in_turn().await.map(drop);
+                other
+                    .await
+                    .map_err(|_| crate::durability::DurabilityError::RootTaskFailed)??;
+                Ok::<_, crate::durability::DurabilityError>(next)
+            })
+            .await?;
+            if wrote {
+                assert!(next.is_ok(), "the second pass was refused: {next:?}");
+            } else {
+                assert!(
+                    next.is_err_and(|error| error.is_holder_unavailable()),
+                    "an owner that only read is refused after its short turn"
+                );
+            }
+            // Dropping an issued pass can retire its connection.
+            assert!(root.maintain_ready_once().await?);
+        }
+        root.close_test_pools().await;
+        database.cleanup(&root.pool).await
     })
 }

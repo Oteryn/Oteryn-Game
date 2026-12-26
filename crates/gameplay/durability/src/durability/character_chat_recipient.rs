@@ -47,7 +47,7 @@ impl DurabilityRoot {
         let root = self.clone();
         let key = name.comparison_key();
         let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -119,16 +119,13 @@ impl DurabilityRoot {
         }
         let keys: Vec<String> = names.iter().map(CharacterName::comparison_key).collect();
         let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
             let mut levels = Vec::with_capacity(keys.len());
             for key in keys {
                 let level: Option<i64> = sqlx::query_scalar("SELECT p.level FROM game_character_roots r JOIN game_character_progression_state p USING(character_id) WHERE r.world_id=encode($1,'hex')::uuid AND r.name_key=$2 AND r.lifecycle=1 AND NOT game_account_closure_detached(r.character_id) LIMIT 1")
-                    .bind(world.as_slice()).bind(key).fetch_optional(&mut *tx).await?;
+                    .bind(world.as_slice()).bind(key).fetch_optional(&mut **tx).await?;
                 levels.push(level.and_then(|value| u32::try_from(value).ok()).filter(|value| *value > 0));
             }
-            commit_semantic_read(tx, deadline).await?;
             Ok(Ok(levels))
         })).await?
     }

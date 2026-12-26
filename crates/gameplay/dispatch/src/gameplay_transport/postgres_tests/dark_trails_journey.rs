@@ -35,6 +35,12 @@ async fn seed(h: &Harness, tracks: &[(&str, String, i64)]) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
+    sqlx::query(include_str!(
+        "../../../../../../apps/game-server/tests/support/advanced_character_fixture.sql"
+    ))
+    .bind(id(41).as_slice())
+    .execute(&mut *tx)
+    .await?;
     for (quest_key, track, value) in tracks {
         sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value,committed_character_revision=EXCLUDED.committed_character_revision")
             .bind(id(41).as_slice())
@@ -147,7 +153,7 @@ fn scenario() -> TestResult {
             1,
             1,
             "runtime-scope-assignment:1",
-            4,
+            16,
             pin,
         )
         .map_err(debug)?;
@@ -205,6 +211,8 @@ fn scenario() -> TestResult {
             ],
         )
         .await?;
+        // The seed advances the root, which needs the progression state bound here.
+        owner.admit_progression_session(&mut admitted).await;
         // Oramond's own questline, the placed glooth probe and both kills are
         // separate systems: their donor results are seeded, not built here.
         // Doubleday's probe report itself is driven below.
@@ -221,7 +229,6 @@ fn scenario() -> TestResult {
             ],
         )
         .await?;
-        owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
         owner.admit_quest_session(&admitted).await;
 
@@ -306,7 +313,17 @@ fn scenario() -> TestResult {
             progress(o, a, au, &oramond("the_ancient_sewers/mission")).await?,
             -1
         );
-        say(o, a, &mut command, jacob, &["abandoned sewers"]).await?;
+        // The task track is reset, so no Jacob rule answers the keyword again.
+        command += 1;
+        super::classic_quests_fixtures::talk_expecting(
+            o,
+            a,
+            jacob,
+            command,
+            "abandoned sewers",
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+        )
+        .await?;
         assert_eq!(
             receipts(
                 &h,
@@ -320,6 +337,8 @@ fn scenario() -> TestResult {
         // Mission 5 is the aid 25001 ritual step-in. This harness world does not
         // carry that placement; `dark_trails_world_bindings` proves the real one.
         seed(&h, &[(quest::QUEST, dark("mission05"), 1)]).await?;
+        // The seed bypasses the owner, so the session reads its quest tracks again.
+        o.refresh_quest_session(a.game_session_id, true).await;
         say(o, a, &mut command, jacob, &["abandoned sewers", "report"]).await?;
         assert_eq!(progress(o, a, au, &dark("mission06")).await?, 1);
         say(o, a, &mut command, barazbaz, &["hi", "ritual"]).await?;
@@ -336,7 +355,8 @@ fn scenario() -> TestResult {
         .await?;
         assert_eq!(progress(o, a, au, &dark("mission08")).await?, 1);
         assert_eq!(progress(o, a, au, &oramond("voting_points")).await?, 50);
-        say(o, a, &mut command, barazbaz, &["abandoned sewers"]).await?;
+        // Marvin holds the conversation now, so Barazbaz needs a new greeting.
+        say(o, a, &mut command, barazbaz, &["hi", "abandoned sewers"]).await?;
         assert_eq!(progress(o, a, au, &dark("mission09")).await?, 1);
 
         // Mission 10: Doubleday's probe report marks the probing task, then the
@@ -349,7 +369,7 @@ fn scenario() -> TestResult {
         assert_eq!(carried(&h, 21124).await?, 1);
 
         // Mission 12: the notebook is handed over.
-        let notebook = say(o, a, &mut command, barazbaz, &["notebook"]).await?;
+        let notebook = say(o, a, &mut command, barazbaz, &["hi", "notebook"]).await?;
         assert_eq!(notebook, reply(&callbacks, "barazbaz-notebook")?);
         assert_eq!(progress(o, a, au, &dark("mission12")).await?, 1);
         assert_eq!(carried(&h, 11450).await?, 0);
@@ -363,7 +383,8 @@ fn scenario() -> TestResult {
         // Mission 14 step 2 is the uid 20001 corpse. This harness world does not
         // carry that placement; `dark_trails_world_bindings` proves the real one.
         seed(&h, &[(quest::QUEST, dark("mission14"), 2)]).await?;
-        say(o, a, &mut command, sholley, &["quandon"]).await?;
+        o.refresh_quest_session(a.game_session_id, true).await;
+        say(o, a, &mut command, sholley, &["hi", "quandon"]).await?;
         assert_eq!(progress(o, a, au, &dark("mission15")).await?, 1);
 
         // Mission 15: the pollen and the seance.
@@ -403,7 +424,17 @@ fn scenario() -> TestResult {
             receipts(&h, "oteryn:quest-reward/l3-glooth-engineer-base").await?,
             1
         );
-        say(o, a, &mut command, ezebeth, &["outfit"]).await?;
+        // The mission track moved on, so no Ezebeth rule answers the keyword again.
+        command += 1;
+        super::classic_quests_fixtures::talk_expecting(
+            o,
+            a,
+            ezebeth,
+            command,
+            "outfit",
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+        )
+        .await?;
         assert_eq!(
             receipts(&h, "oteryn:quest-reward/l3-glooth-engineer-base").await?,
             1

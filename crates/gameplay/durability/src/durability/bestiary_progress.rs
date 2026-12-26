@@ -17,12 +17,11 @@
 //! This component does not prove that Combat legitimately produced the
 //! occurrence or that the kill was credited; `combat::death_reward` does.
 
-use crate::durability::db::commit_semantic_read;
 use super::account_achievement::grant_missing;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
-    state_matches_root, stored_context_matches, uuid_text, valid_revision,
+    observe_gameplay_fence, state_matches_root, stored_context_matches, uuid_text, valid_revision,
 };
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
@@ -33,6 +32,7 @@ use crate::content::ProjectEvidenceLimits;
 use crate::domain::bestiary::BestiaryRace;
 use crate::domain::progression::ProgressionRevisionContext;
 use crate::domain::{CharacterId, CharacterRevision};
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::RuntimeScopeRefV1;
 use oteryn_gameplay_progression::bestiary_achievement::{
     SOURCE_KIND, completion_keys, deepling_defeats, kill_count_keys,
@@ -78,8 +78,8 @@ pub struct BestiaryKillRequest {
 }
 
 /// A read-qualified lethal-event projection, never a client-supplied bonus.
-/// Only `capture_bestiary_talisman` constructs it under current Character/root
-/// authority. A pending death retains it across rollback and party task credit.
+/// Constructed by `capture_bestiary_talisman` under current Character/root or from a kill picture;
+/// a pending death retains it across rollback and party task credit.
 #[derive(Debug, Clone)]
 pub struct CapturedBountyTalismanKill {
     fence: CurrentCharacterGameplayFence,
@@ -90,6 +90,24 @@ pub struct CapturedBountyTalismanKill {
 }
 
 impl CapturedBountyTalismanKill {
+    /// The capture of a kill whose picture was read for `fence.character_id` a moment ago. The
+    /// writer still admits its current fence, as for a capture out of the store.
+    #[must_use]
+    pub fn from_picture(
+        fence: CurrentCharacterGameplayFence,
+        occurrence: BestiaryKillOccurrence,
+        race: &BestiaryRace,
+        projection: &super::task_board::BountyTalismanSnapshot,
+    ) -> Self {
+        Self {
+            fence,
+            occurrence,
+            race: race.key().to_owned(),
+            increment: talisman_bestiary_increment(occurrence, projection.bonuses(race.key())[3]),
+            projection: projection.clone(),
+        }
+    }
+
     #[must_use]
     pub fn bonuses(&self, race: &str) -> [i64; 4] {
         self.projection.bonuses(race)
@@ -109,6 +127,78 @@ impl CapturedBountyTalismanKill {
             && self.fence.runtime_scope == fence.runtime_scope
             && self.fence.scope_ownership_generation == fence.scope_ownership_generation
     }
+}
+
+/// The Bestiary kill of the principal of a death, as a background save writes it. Its count comes
+/// from the stored row at that time, so it needs no value of the running game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BestiaryCredit {
+    occurrence: BestiaryKillOccurrence,
+    race: BestiaryRace,
+    increment: u8,
+}
+
+impl BestiaryCredit {
+    /// `talisman` is that of the principal when the creature died.
+    #[must_use]
+    pub fn of(
+        occurrence: BestiaryKillOccurrence,
+        race: &BestiaryRace,
+        talisman: &super::task_board::BountyTalismanSnapshot,
+    ) -> Self {
+        Self {
+            occurrence,
+            race: race.clone(),
+            increment: talisman_bestiary_increment(occurrence, talisman.bonuses(race.key())[3]),
+        }
+    }
+
+    #[must_use]
+    pub const fn race(&self) -> &BestiaryRace {
+        &self.race
+    }
+
+    pub(super) const fn occurrence(&self) -> BestiaryKillOccurrence {
+        self.occurrence
+    }
+
+    pub(super) const fn increment(&self) -> u8 {
+        self.increment
+    }
+
+    /// The count after this kill. `None`: the race is complete, and nothing is counted.
+    pub(super) fn count_after(&self, before: u32) -> Option<u32> {
+        let first = self.race.next_kill_count(before)?;
+        Some(count_with_bonus(&self.race, first, self.increment))
+    }
+
+    /// The command of the direct writer for the same kill, with its two digests. A kill has the
+    /// same receipt on both ways.
+    pub(super) fn command(
+        &self,
+        character: CharacterId,
+        rules: &dyn super::channel_batch::ExperienceRules,
+    ) -> Result<(BestiaryKillRequest, Vec<u8>, [u8; 32])> {
+        let request = BestiaryKillRequest {
+            occurrence: self.occurrence,
+            race: self.race.clone(),
+            context: rules.context().clone(),
+            policy_revision: rules.policy_revision().to_owned(),
+            reward_revision: rules.reward_revision().to_owned(),
+        };
+        if !all_revisions(&request).all(valid_revision) {
+            return Err(BestiaryProgressError::InvalidInput);
+        }
+        let binding = command_binding(character, &request)?;
+        let digest = race_digest(&self.race)?;
+        Ok((request, binding, digest))
+    }
+}
+
+fn count_with_bonus(race: &BestiaryRace, first: u32, increment: u8) -> u32 {
+    first
+        .saturating_add(u32::from(increment.saturating_sub(1)))
+        .min(race.final_kill_threshold())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -209,30 +299,24 @@ impl DurabilityRoot {
             .map_err(|_| BestiaryProgressError::AuthorityRejected)?;
         let node = node.clone();
         let race = race.key().to_owned();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {
-                        return Ok(Err(fence_error(error)));
-                    }
-                    let projection =
-                        super::task_board::read_talisman_in_transaction(&mut tx, fence).await?;
-                    let increment =
-                        talisman_bestiary_increment(occurrence, projection.bonuses(&race)[3]);
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(CapturedBountyTalismanKill {
-                        fence,
-                        occurrence,
-                        race,
-                        increment,
-                        projection,
-                    }))
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if let Err(error) = observe_gameplay_fence(tx, &fence, &node).await? {
+                    return Ok(Err(fence_error(error)));
+                }
+                let projection = super::task_board::observe_talisman(tx, fence).await?;
+                let increment =
+                    talisman_bestiary_increment(occurrence, projection.bonuses(&race)[3]);
+                Ok(Ok(CapturedBountyTalismanKill {
+                    fence,
+                    occurrence,
+                    race,
+                    increment,
+                    projection,
+                }))
             })
-            .await?
+        })
+        .await?
     }
 
     /// Record one credited kill. Exact occurrence replay returns its retained
@@ -263,14 +347,15 @@ impl DurabilityRoot {
         captured: Option<CapturedBountyTalismanKill>,
     ) -> Result<BestiaryKillOutcome> {
         validate_request(&fence, &request)?;
-        let binding = command_binding(&fence, &request)?;
+        let binding = command_binding(fence.character_id, &request)?;
         let race_digest = race_digest(&request.race)?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| BestiaryProgressError::AuthorityRejected)?;
         let node = node.clone();
 
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -350,14 +435,9 @@ impl DurabilityRoot {
                     };
                     let Some(first_kill_count) = request.race.next_kill_count(kill_count_before)
                     else {
-                        if let Some(key) = deepling_achievement(
-                            &mut tx, fence.character_id, request.race.key(), kill_count_before,
-                        ).await? {
-                            grant_missing(
-                                &mut tx, fence.character_id, &[key], SOURCE_KIND,
-                                request.occurrence.as_bytes(),
-                            ).await?;
-                        }
+                        grant_when_complete(
+                            &mut tx, fence.character_id, &request, kill_count_before,
+                        ).await?;
                         commit_semantic_transaction(tx, deadline).await?;
                         return Ok(Ok(BestiaryKillOutcome::Saturated {
                             race_key: request.race.key().to_owned(),
@@ -373,9 +453,8 @@ impl DurabilityRoot {
                         let talisman = super::task_board::read_talisman_in_transaction(&mut tx, fence).await?;
                         talisman_bestiary_increment(request.occurrence, talisman.bonuses(request.race.key())[3])
                     };
-                    let kill_count_after = first_kill_count
-                        .saturating_add(u32::from(increment - 1))
-                        .min(request.race.final_kill_threshold());
+                    let kill_count_after =
+                        count_with_bonus(&request.race, first_kill_count, increment);
                     let committed_revision = root_revision
                         .checked_add(1)
                         .ok_or(DurabilityError::InvalidStoredState)?;
@@ -524,7 +603,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| BestiaryProgressError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -555,7 +635,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| BestiaryProgressError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -690,13 +771,10 @@ fn race_digest(race: &BestiaryRace) -> Result<[u8; 32]> {
 /// between a first attempt and its replay (an XP award that failed first and
 /// committed on retry), and that must not turn a replay into a conflict.
 /// Session, connection, lease and scope generations are excluded like XP.
-fn command_binding(
-    fence: &CurrentCharacterGameplayFence,
-    request: &BestiaryKillRequest,
-) -> Result<Vec<u8>> {
+fn command_binding(character: CharacterId, request: &BestiaryKillRequest) -> Result<Vec<u8>> {
     let mut semantic = vec![COMMAND_BINDING_VERSION];
     semantic.extend_from_slice(&request.occurrence.0);
-    semantic.extend_from_slice(fence.character_id.as_bytes());
+    semantic.extend_from_slice(character.as_bytes());
     semantic.extend_from_slice(&race_digest(&request.race)?);
     for revision in all_revisions(request) {
         push_text(&mut semantic, revision)?;
@@ -811,9 +889,25 @@ async fn deepling_achievement(
     Ok(eligible.then_some(rule.key))
 }
 
+/// A kill of a race that is complete already changes no count, but it may still be owed the
+/// achievement of its history.
+pub(super) async fn grant_when_complete(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    request: &BestiaryKillRequest,
+    kill_count: u32,
+) -> std::result::Result<(), DurabilityError> {
+    let race = request.race.key();
+    let Some(key) = deepling_achievement(tx, character, race, kill_count).await? else {
+        return Ok(());
+    };
+    let event = request.occurrence.as_bytes();
+    grant_missing(tx, character, &[key], SOURCE_KIND, event).await
+}
+
 /// P11: the Bestiary achievements of this kill, in its fenced, root-locked transaction. The
 /// completion counts are read only when this kill fully unlocks its entry.
-async fn grant_achievements(
+pub(super) async fn grant_achievements(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,
     request: &BestiaryKillRequest,
@@ -902,6 +996,50 @@ mod tests {
         }
     }
 
+    /// A death that is settled by one way after the other must find its receipt.
+    #[test]
+    fn a_saved_kill_is_the_command_of_the_direct_writer() {
+        let request = request();
+        let rules = crate::domain::progression::FiniteProgressionPolicy {
+            context: request.context.clone(),
+            policy_revision: request.policy_revision.clone(),
+            reward_revision: request.reward_revision.clone(),
+            death_policy_revision: "death-1".into(),
+            declared_difference_revision: "declaration-1".into(),
+            thresholds: [crate::domain::progression::LevelThreshold {
+                level: 1,
+                minimum_experience: oteryn_simulation_determinism::ExactI64::new(0),
+            }],
+            terminal_exclusive_experience: oteryn_simulation_determinism::ExactI64::new(100),
+            death_loss_numerator: 1,
+            death_loss_denominator: 1,
+            death_loss_rounding: oteryn_simulation_determinism::RoundingMode::Floor,
+        };
+        let talisman = super::super::task_board::BountyTalismanSnapshot::default();
+        let credit = BestiaryCredit::of(request.occurrence, &request.race, &talisman);
+        let character = fence().character_id;
+        let (saved, binding, digest) = credit.command(character, &rules).expect("command");
+        assert_eq!(saved, request);
+        assert_eq!(
+            binding,
+            command_binding(character, &request).expect("binding")
+        );
+        assert_eq!(digest, race_digest(&request.race).expect("digest"));
+
+        let double = BestiaryCredit {
+            increment: 2,
+            ..credit.clone()
+        };
+        assert_eq!(credit.count_after(0), Some(1));
+        assert_eq!(double.count_after(498), Some(500));
+        assert_eq!(
+            double.count_after(499),
+            Some(500),
+            "never above the last stage"
+        );
+        assert_eq!(double.count_after(500), None);
+    }
+
     #[test]
     fn sealed_talisman_capture_survives_same_session_resume_only() {
         let request = request();
@@ -953,7 +1091,7 @@ mod tests {
     #[test]
     fn binding_excludes_retry_local_authority_and_revision_but_includes_the_race() {
         let kill = request();
-        let binding = command_binding(&fence(), &kill).expect("binding");
+        let binding = command_binding(fence().character_id, &kill).expect("binding");
         assert_eq!(binding.len(), 33);
 
         let mut retried = fence();
@@ -962,12 +1100,15 @@ mod tests {
         retried.character_lease_generation = 8;
         retried.scope_ownership_generation = ScopeOwnershipGeneration::new(9).expect("scope");
         retried.expected_character_revision = CharacterRevision::new(4).expect("revision");
-        assert_eq!(command_binding(&retried, &kill).expect("retried"), binding);
+        assert_eq!(
+            command_binding(retried.character_id, &kill).expect("retried"),
+            binding
+        );
 
         let mut other_character = fence();
         other_character.character_id = CharacterId::from_bytes(id(6)).expect("character");
         assert_ne!(
-            command_binding(&other_character, &kill).expect("character"),
+            command_binding(other_character.character_id, &kill).expect("character"),
             binding
         );
         for race in [
@@ -981,12 +1122,15 @@ mod tests {
         ] {
             let mut changed = kill.clone();
             changed.race = race.expect("race");
-            assert_ne!(command_binding(&fence(), &changed).expect("race"), binding);
+            assert_ne!(
+                command_binding(fence().character_id, &changed).expect("race"),
+                binding
+            );
         }
         let mut changed_context = kill;
         changed_context.context.content = "content-2".into();
         assert_ne!(
-            command_binding(&fence(), &changed_context).expect("context"),
+            command_binding(fence().character_id, &changed_context).expect("context"),
             binding
         );
     }

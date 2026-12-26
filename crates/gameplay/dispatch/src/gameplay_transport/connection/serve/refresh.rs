@@ -382,6 +382,10 @@ where
                 ));
             }
         }
+        // Everything below follows the socket write of the line, not its place in the queue.
+        delivered(stream).await.map_err(|error| {
+            command::disconnected("refresh.chat.flush", format_args!("{:?}", error.kind()))
+        })?;
         if session.selected_capabilities.contains(290) {
             authority.cast_heard(session.admitted, &line).await;
         }
@@ -744,7 +748,7 @@ where
     } else {
         tick.await
     };
-    pvp_expert::refresh(stream, authority, session).await?;
+    pvp_expert::refresh(stream, authority, session, false).await?;
     let Some(state) = state else {
         return Ok(());
     };
@@ -798,17 +802,38 @@ where
             Ok(()) => {}
             Err(
                 ObservationError::HolderBusy
+                | ObservationError::SlowReads
                 | ObservationError::Changed { .. }
-                | ObservationError::RespawnPending
-                | ObservationError::ObjectLookUnavailable,
+                | ObservationError::RespawnPending,
             ) => return Ok(()),
             Err(ObservationError::Unavailable) => {
+                if step == "entity_names"
+                    && retired_by_activity_switch(authority, session.admitted).await
+                {
+                    return Ok(());
+                }
                 operator_event(&format!("event=visibility_refresh_refused step={step}"));
                 return Err(ServeEnd::Disconnected);
             }
         }
     }
     combat_state(stream, session, state).await
+}
+
+/// An activity return can retire the source actor while a refresh reads it. The read then
+/// refuses, but the session goes on: settle the handoff and let the serve loop write the
+/// barrier for the exact pending successor.
+async fn retired_by_activity_switch<A: FreshAdmissionAuthority>(
+    authority: &A,
+    source: AdmittedSession,
+) -> bool {
+    Box::pin(authority.settle_activity_connection(source))
+        .await
+        .is_ok_and(|current| current.game_session_id != source.game_session_id)
+        && authority
+            .pending_activity_switch(source)
+            .await
+            .is_ok_and(|switch| switch.is_some())
 }
 
 async fn combat_state<S: AsyncWrite + Unpin>(
@@ -848,26 +873,6 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    let deadline = crate::gameplay_transport::operation_deadline(
-        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-    );
-    crate::gameplay_transport::within_operation(
-        deadline,
-        Box::pin(chase_with_deadline(stream, authority, session)),
-    )
-    .await
-    .map_err(|_| ServeEnd::Disconnected)?
-}
-
-async fn chase_with_deadline<S, A>(
-    stream: &mut S,
-    authority: &A,
-    session: &mut ServeState,
-) -> Result<(), ServeEnd>
-where
-    S: AsyncRead + AsyncWrite + Unpin,
-    A: FreshAdmissionAuthority,
-{
     // CHASE-1: a client step waiting in the buffer wins over the chase.
     session.chase_due = None;
     session.chase_yielded = false;
@@ -885,9 +890,20 @@ where
         session.chase_due = Some(due);
         return Ok(());
     }
-    let step = authority
-        .chase_step(session.actor, session.admitted.game_session_id)
-        .await;
+    // The window bounds the holder waits of the step, not the connection: a chase step that met
+    // a busy store takes no step, and the next combat tick asks again.
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    let step = crate::durability::with_holder_deadline(
+        deadline,
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            authority.chase_step(session.actor, session.admitted.game_session_id),
+        ),
+    )
+    .await
+    .map_err(|_| command::disconnected("refresh.chase.step_timeout", "elapsed"))?;
     let duration = step.as_ref().and_then(|(_, duration)| *duration);
     record_actor_step(
         &mut session.pacer,
@@ -908,6 +924,28 @@ where
         }
         return Ok(());
     };
+    // The answer has its own window: the step may have used all of the first one.
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    crate::gameplay_transport::within_operation(
+        deadline,
+        Box::pin(publish_chase(stream, authority, session, outcome)),
+    )
+    .await
+    .map_err(|_| command::disconnected("refresh.chase.publish_timeout", "elapsed"))?
+}
+
+async fn publish_chase<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    outcome: StepOutcome,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
     if outcome.disposition == StepDisposition::Moved {
         authority
             .committed_paced_movement(session.admitted, outcome.moved_to)
@@ -962,25 +1000,15 @@ where
     )
     .await
     .unwrap_or(Err(ServeEnd::Disconnected));
-    // A return can retire the source during its map read. Release the
-    // background grant before settling that handoff and let the serve loop
-    // write the barrier for the exact pending successor.
+    // The background grant is released here, before the handoff settles. Neither step has
+    // written a frame when its read refuses.
     if matches!(
         &result,
         Err(ServeEnd::Disconnected | ServeEnd::CommandFailure(_))
-    ) && step == "world_map"
+    ) && matches!(step, "world_map" | "entity_names")
+        && retired_by_activity_switch(authority, session.admitted).await
     {
-        let source = session.admitted;
-        if Box::pin(authority.settle_activity_connection(source))
-            .await
-            .is_ok_and(|current| current.game_session_id != source.game_session_id)
-            && authority
-                .pending_activity_switch(source)
-                .await
-                .is_ok_and(|switch| switch.is_some())
-        {
-            return Ok(());
-        }
+        return Ok(());
     }
     if result.is_err() {
         operator_event(&format!("event=visibility_refresh_refused step={step}"));
@@ -1106,59 +1134,26 @@ where
             party_skull::refresh(stream, authority, session, false).await?;
             inventory_capacity::refresh(stream, authority, session).await?;
             guild_emblem::refresh(stream, authority, session).await?;
-            // MAP-WIRE-2: tiles in view changed by others (an item dropped, a door opened).
-            *step = "world_map";
-            // Keep the requested replacement as the next domain 17 publication.
-            if !session.map_resync_pending
-                && let (Some(view), Some(items)) =
-                    (session.world_map.as_mut(), session.item_view.as_mut())
-            {
-                let update = world_map_frames(
-                    authority,
-                    session.actor,
-                    session.generation,
-                    session.sequence,
-                    view,
-                    items,
-                )
-                .await;
-                session.admitted.continuity.item_view = items.continuity();
-                let Some(update) = update else {
-                    return Err(command::disconnected(
-                        "refresh.visibility_inner.world_map_update",
-                        "none",
-                    ));
-                };
-                if let Some((next_sequence, frames)) = update {
-                    *step = "world_map_write";
-                    session.sequence = next_sequence;
-                    session.admitted.continuity.server_sequence = session.sequence;
-                    session.admitted.continuity.world_map_revision = view.revision();
-                    for frame in frames {
-                        if let Err(error) = write_frame(stream, &frame).await {
-                            return Err(command::disconnected(
-                                "refresh.visibility_inner.write_world_map",
-                                format_args!("{:?}", error.kind()),
-                            ));
-                        }
-                    }
-                }
-            }
+            world_map(stream, authority, session, step).await?;
             *step = "cyclopedia_tracker_write";
             cyclopedia_tracker::emit(stream, session).await?;
         }
-        Err(ObservationError::HolderBusy) => {
+        Err(ObservationError::HolderBusy | ObservationError::SlowReads) => {
             // The last published interest set still identifies the client's visible peers.
             *step = "party_skull";
             party_skull::refresh(stream, authority, session, false).await?;
+            // The tiles do not wait for the creatures: a wall that rose on a busy Channel
+            // blocks steps at once. Only while the client knows where its Character stands,
+            // because the map follows the live position.
+            if authority.observe(session.actor).await == Some(session.own_spatial) {
+                world_map(stream, authority, session, step).await?;
+            }
         }
         // The discarded candidate consumed no appearance, visibility or item cursor.
         // A pending respawn fences the dead Character's appearance only until its
         // placement; the next refresh observes it again.
         Err(ObservationError::Changed { .. } | ObservationError::RespawnPending) => {}
-        Err(ObservationError::Unavailable | ObservationError::ObjectLookUnavailable) => {
-            return Err(ServeEnd::Disconnected);
-        }
+        Err(ObservationError::Unavailable) => return Err(ServeEnd::Disconnected),
     }
     *step = "world_clock";
     // CLOCK-1 (§11.3): a due domain 18 delta, at most one per 10,000 ms.
@@ -1228,6 +1223,57 @@ where
     }
     Ok(())
 }
+/// Publish the tiles in view that others changed.
+async fn world_map<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    step: &mut &'static str,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    // MAP-WIRE-2: tiles in view changed by others (an item dropped, a door opened).
+    *step = "world_map";
+    // Keep the requested replacement as the next domain 17 publication.
+    if !session.map_resync_pending
+        && let (Some(view), Some(items)) = (session.world_map.as_mut(), session.item_view.as_mut())
+    {
+        let update = world_map_frames(
+            authority,
+            session.actor,
+            session.generation,
+            session.sequence,
+            view,
+            items,
+        )
+        .await;
+        session.admitted.continuity.item_view = items.continuity();
+        let Some(update) = update else {
+            return Err(command::disconnected(
+                "refresh.visibility_inner.world_map_update",
+                "none",
+            ));
+        };
+        if let Some((next_sequence, frames)) = update {
+            *step = "world_map_write";
+            session.sequence = next_sequence;
+            session.admitted.continuity.server_sequence = session.sequence;
+            session.admitted.continuity.world_map_revision = view.revision();
+            for frame in frames {
+                if let Err(error) = write_frame(stream, &frame).await {
+                    return Err(command::disconnected(
+                        "refresh.visibility_inner.write_world_map",
+                        format_args!("{:?}", error.kind()),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 async fn spatial_entities<S, A>(
     stream: &mut S,
     authority: &A,

@@ -109,7 +109,7 @@ impl Scene {
         let scale = f32::from(self.label_scale) / 100.;
         let half_width = label.width / 2. * scale;
         let left = (x + self.view.tile_px() as f32 / 2. - half_width).max(0.);
-        Some([left + half_width + 2., (y - 14. * scale).max(0.) - 4.])
+        Some([left + half_width + 2., (y - 14. * scale - 4.).max(0.)])
     }
 
     pub(crate) fn set_own_identity(&mut self, identity: [u8; 16]) {
@@ -126,10 +126,12 @@ impl Scene {
         markers: &[TileCoord],
         entities: &[Targetable],
     ) -> Result<(), BatchError> {
+        // Animation phases and new tiles share the base atlas, so its cells stay valid.
+        let same_atlas = std::ptr::eq(world.atlas(), self.world.atlas());
         let same_world = Arc::ptr_eq(&world, &self.world);
         let mut next = Self::centered_with(world, anchor, own, facing, markers, entities)?;
         next.cache = std::mem::take(&mut self.cache);
-        if !same_world {
+        if !same_atlas || (!same_world && next.cache.crowded()) {
             next.cache.reset_atlas();
         }
         next.stack_depth = self.stack_depth;

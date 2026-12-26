@@ -420,9 +420,13 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  owner.coins=Some(std::sync::Arc::new(tokio::sync::Mutex::new(peer::client(&shared))));
  deps.initialize(owner).await;
  let mut admitted=deps.admitted;
+ // Gifts run under STORE_V1, which is offered only with a Store peer.
+ if case == Scenario::Gift { owner.store = Some(super::store_fixtures::platform(admitted.world_id.as_bytes())); }
  let current=crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone()).current_session_at(admitted.game_session_id).await?.0;
  admitted.item_fence=crate::gameplay_transport::item_fence_of(current);admitted.first_entry=FirstEntryOutcome::Positioned;
  admitted.continuity.selected_capabilities=crate::gameplay_transport::capabilities::SelectedCapabilities::select(owner.offered_capabilities(),&[4,6,18,37,63,154]).ok_or("coin capabilities")?;
+ assert!(admitted.continuity.selected_capabilities.contains(wire::CAPABILITY));
+ assert_eq!(case == Scenario::Gift, admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::coin_transfer::CAPABILITY));
  if case == Scenario::CappedFee {
      return check_capped_fee(h, owner, &mut admitted).await;
  }

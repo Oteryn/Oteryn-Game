@@ -234,6 +234,8 @@ fn a_carried_corpse_uses_its_current_instance_timer_postgres() -> TestResult {
 }
 
 async fn prove_carried_corpse(h: &fixture::Harness) -> TestResult {
+    // Boot loads the reward callbacks; a debug build would parse them inside the pass.
+    oteryn_gameplay_quests::quest::reward_callbacks::load()?;
     let origin = fixture::fence(1)?;
     let world = origin.runtime_scope.world_id();
     let instance = ready_instance(h).await?;

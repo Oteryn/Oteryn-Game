@@ -545,6 +545,7 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
             .checked_add(1)
             .ok_or(ServeEnd::Disconnected)?;
         combat.expert_sent = Some(state);
+        combat.expert_read(state, tokio::time::Instant::now());
         domains.push(OwnedDomain {
             domain_id: oteryn_protocol_oteryn::pvp_expert::STATE_DOMAIN_EXPERT_FIGHT_MODES,
             revision: combat.expert_revision,

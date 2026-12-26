@@ -531,8 +531,10 @@ async fn seed_quest_revision_with_experience(
     crate::durability::character_progression::CurrentCharacterGameplayFence,
     u64,
 )> {
+    use crate::durability::DurabilityError::CommitOutcomeUnknown;
     use crate::durability::character_progression::{
-        ExperienceAwardRequest, ExperienceCommitOutcome, ExperienceRewardOccurrence,
+        CharacterProgressionError, ExperienceAwardRequest, ExperienceCommitOutcome,
+        ExperienceRewardOccurrence,
     };
     let binding = owner.progression_binding(session).ok_or("progression")?;
     let fence = owner
@@ -540,31 +542,53 @@ async fn seed_quest_revision_with_experience(
         .await
         .map_err(|_| "prerequisite fence")?
         .ok_or("prerequisite fence")?;
-    let outcome = owner
-        .revision_sequencer
-        .acquire(fence.character_id)
-        .await
+    let request = ExperienceAwardRequest {
+        occurrence: ExperienceRewardOccurrence::from_bytes(super::fixture::id(occurrence))
+            .map_err(debug)?,
+        amount: oteryn_simulation_determinism::ExactI64::new(experience.unwrap_or(1)),
+        context: binding.context.clone(),
+        policy_revision: binding.policy_revision.clone(),
+        reward_revision: binding.reward_revision.clone(),
+        policy: binding.policy.clone(),
+    };
+    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+    let first = slot
         .commit_experience(
             owner.root,
             owner.character,
             owner.holder,
             fence,
-            ExperienceAwardRequest {
-                occurrence: ExperienceRewardOccurrence::from_bytes(super::fixture::id(occurrence))
-                    .map_err(debug)?,
-                amount: oteryn_simulation_determinism::ExactI64::new(experience.unwrap_or(1)),
-                context: binding.context.clone(),
-                policy_revision: binding.policy_revision.clone(),
-                reward_revision: binding.reward_revision.clone(),
-                policy: binding.policy.clone(),
-            },
+            request.clone(),
             None,
         )
-        .await
-        .map_err(debug)?;
-    let ExperienceCommitOutcome::Committed(receipt) = outcome else {
-        return Err("prerequisite history did not commit".into());
+        .await;
+    let receipt = match first {
+        Ok(ExperienceCommitOutcome::Committed(receipt)) => receipt,
+        Ok(ExperienceCommitOutcome::AlreadyCommitted(_)) => {
+            return Err("prerequisite history did not commit".into());
+        }
+        // A lost COMMIT answer is settled by the same occurrence at its original revision.
+        Err(CharacterProgressionError::Unavailable(CommitOutcomeUnknown)) => {
+            owner.root.await_ready().await?;
+            match slot
+                .commit_experience(
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    fence,
+                    request,
+                    Some(fence.expected_character_revision),
+                )
+                .await
+                .map_err(debug)?
+            {
+                ExperienceCommitOutcome::Committed(receipt)
+                | ExperienceCommitOutcome::AlreadyCommitted(receipt) => receipt,
+            }
+        }
+        Err(error) => return Err(debug(error)),
     };
+    drop(slot);
     assert_eq!(
         receipt.original_character_revision,
         fence.expected_character_revision
@@ -2070,9 +2094,10 @@ pub(super) async fn exercise(
     } else {
         vec![]
     };
-    // Ice Islands and Ape City own these prerequisite tracks. Arrange their
-    // prior progress as saved state before exercising the outfit hand-ins.
-    let import_prerequisites = matches!(family, "norseman" | "knight");
+    // Ice Islands, Ape City, The Secret Library and The Demon Oak own these
+    // prerequisite tracks. Arrange their prior progress as saved state before
+    // exercising the outfit hand-ins.
+    let import_prerequisites = matches!(family, "battle-mage" | "demon" | "norseman" | "knight");
     let mut setup = BTreeMap::<String, Vec<QuestEffect>>::new();
     for (key, value) in initial.iter().filter(|_| !import_prerequisites) {
         let track = tracks.get(key).ok_or("setup track")?;

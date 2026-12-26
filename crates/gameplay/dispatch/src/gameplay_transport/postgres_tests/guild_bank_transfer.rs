@@ -52,7 +52,14 @@ async fn exercise(h: &Harness) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let deps = Dependencies::new()?;
+    // Two players and the banker share the runtime.
+    let world = super::fixture::fence(1)?.runtime_scope.world_id();
+    let deps = Dependencies::with_content_and_capacity(
+        crate::foundation::ChannelContentPin::test(world),
+        crate::content::qualify_native_entry_room(world).map_err(debug)?,
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        3,
+    )?;
     let coordinator =
         crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator::new(
             Default::default(),
@@ -224,6 +231,11 @@ async fn exercise(h: &Harness) -> TestResult {
     .ok_or("retained NPC transfer outcome")?;
     assert_eq!(replay.disposition, completed.disposition);
     assert_eq!(bank_seed::financial_snapshot(h).await?, before_replay);
+    // A new talk window: the banker admits four messages per second (NPC0-RL-04).
+    owner.states.test_owner_time.store(
+        owner.owner_now().get() + oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS + 1,
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let refused_prompt = talk(13, "guild transfer 71").await;
     assert!(
         refused_prompt.conversation.is_some_and(|conversation| {

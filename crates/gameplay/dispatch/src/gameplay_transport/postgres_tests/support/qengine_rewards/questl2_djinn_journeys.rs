@@ -276,6 +276,11 @@ pub(super) async fn exercise(
         ..right
     };
     use_at(owner, admitted, right, UseDisposition::Rejected).await?;
+    // The Orc King's first visit is his ambush, which ends the conversation.
+    assert_eq!(
+        talk(owner, admitted, actor("oteryn:npc.the_orc_king")?, 18200, "hi").await?,
+        NpcIntentDisposition::Ok
+    );
     act!(faction, "lamp-issue", NpcIntentDisposition::Ok);
     assert_eq!(track(h, faction, "door_to_lamp").await?, 1);
     assert_eq!(quantity(h, 3231).await?, 1);
@@ -441,8 +446,9 @@ pub(super) async fn black_bert(
                 y: 31677,
                 floor: -15,
             },
-            item: "oteryn:item.tibia.i3035".into(),
-            count: 40,
+            // Crystal coins: 40,000 gold, the client capture price.
+            item: "oteryn:item.tibia.i3043".into(),
+            count: 4,
         },
         192,
         true,
@@ -464,7 +470,7 @@ pub(super) async fn black_bert(
     )
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(bought, 1, "exactly 4,000 gold buys one Dust of Arthei");
+    assert_eq!(bought, 1, "exactly 40,000 gold buys one Dust of Arthei");
     Ok(())
 }
 

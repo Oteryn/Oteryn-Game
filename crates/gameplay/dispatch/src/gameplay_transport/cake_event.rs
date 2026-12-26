@@ -444,7 +444,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(sources) = self.cake_sources() else {
             return false;
         };
-        let Ok(projection) = self
+        let projection = match self
             .root
             .project_world_cake(
                 self.holder,
@@ -454,8 +454,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 sources,
             )
             .await
-        else {
-            return false;
+        {
+            Ok(projection) => projection,
+            Err(error) => {
+                super::flag_checkout(error);
+                return false;
+            }
         };
         let runtime = self.runtime.lock().await;
         if !runtime
@@ -556,6 +560,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let native = self.active_generation?.native_gameplay()?;
         let candidate = self.immutable_cake_candidate(target);
         if !candidate {
+            // The route has looked for the receipt of this command already, cake bites included.
+            if super::connection::probed(reference) {
+                return None;
+            }
             let budget = super::AdmissionRetryBudget::for_command(self.root);
             let has_receipt = match self
                 .root
@@ -720,10 +728,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 disposition
             }
             Ok((disposition, None)) => disposition,
-            Err(_) => UseDisposition::NotPossible,
+            Err(error) => {
+                // A bite the busy database refused is repeated under the same command.
+                super::flag_checkout(error);
+                UseDisposition::NotPossible
+            }
         };
         if disposition == UseDisposition::Committed {
-            let _ = self.refresh_cake_world_map().await;
+            let _ = super::without_command_parking(self.refresh_cake_world_map()).await;
         }
         Some(outcome(disposition))
     }
@@ -801,7 +813,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return;
             }
         }
-        if self
+        let Some(_writing) = self.states.server_item_write(
+            session,
+            super::owner_copy::Part::Worn,
+            super::channel_journal::Unsaved::RefuseAny,
+        ) else {
+            // The step stays at this phase and is tried again after the save.
+            super::flag_busy(super::HolderBusy::deadline());
+            return;
+        };
+        if let Err(error) = self
             .root
             .record_cake_errand_step(
                 permit,
@@ -815,8 +836,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 source,
             )
             .await
-            .is_err()
         {
+            // As above: the step stays at this phase and is tried again.
+            super::flag_checkout(error);
             super::operator_event("cake_errand_step_transaction_failed");
         }
     }

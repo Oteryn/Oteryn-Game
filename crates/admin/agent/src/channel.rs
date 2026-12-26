@@ -637,6 +637,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .as_ref()
             .is_some_and(|world| !self.config.worlds.contains(world))
             || (self.config.environment_trust.is_some()
+                && !self.config.nodes.is_empty()
                 && r.target
                     .node_id
                     .as_ref()
@@ -647,6 +648,20 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
 
         let expires = crate::policy::timestamp(&r.expires_at).ok_or(E::AdmExpired)?;
         let deadline = tokio::time::Instant::now() + self.clock.until(expires);
+        // Before the journal, so a Node that was replaced is refused without an attempt.
+        tokio::time::timeout_at(
+            deadline,
+            crate::read::check_live_node(
+                op,
+                &r.target,
+                &self.config,
+                &self.policy,
+                self.read_pool.as_ref(),
+                deadline,
+            ),
+        )
+        .await
+        .map_err(|_| E::AdmExpired)??;
         if r.kind == Kind::Command {
             *delivery_evidence = if self.journal(r, &replay_digest, deadline).await? {
                 DeliveryEvidence::LegacyJournal
@@ -744,13 +759,26 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let finished = if retains_adm4_result(op) {
             let worlds = crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)
                 .map_err(FinishError::NotIssued)?;
+            let mut nodes = self.config.nodes.clone();
+            if nodes.is_empty()
+                && op == Operation::OpsAlertsAck
+                && let Some(pool) = &self.read_pool
+            {
+                nodes = tokio::time::timeout_at(
+                    deadline,
+                    crate::read::live_nodes(&worlds, pool, deadline),
+                )
+                .await
+                .map_err(|_| FinishError::NotIssued(E::AdmExpired))?
+                .map_err(FinishError::NotIssued)?;
+            }
             let commit = crate::store::CommandCommit {
                 request: r,
                 replay_digest: &params_digest,
                 response: &response,
                 worlds: &worlds,
                 world_inventory: &self.config.worlds,
-                nodes: &self.config.nodes,
+                nodes: &nodes,
                 signing_key: &self.signing_key,
                 now,
                 deadline,
@@ -822,11 +850,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 .world_id
                 .as_ref()
                 .is_some_and(|id| id != &route.world_id)
-            || request
-                .target
-                .node_id
-                .as_ref()
-                .is_some_and(|id| id != &route.node_id)
+            // Without a fixed list, `check_live_node` has matched the Node already,
+            // and the node itself refuses a request for another Node.
+            || (!self.config.nodes.is_empty()
+                && request
+                    .target
+                    .node_id
+                    .as_ref()
+                    .is_some_and(|id| id != &route.node_id))
         {
             return Err(FinishError::NotIssued(E::AdmTargetNotFound));
         }

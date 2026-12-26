@@ -24,6 +24,7 @@ use std::time::Duration;
 
 const WORN_BOOTS: &str = "oteryn:item.tibia.i6530";
 const ACTIVE_BOOTS: &str = "oteryn:item.tibia.i6529";
+const AMULET: &str = "oteryn:item.tibia.i3081";
 const GOLD: &str = "oteryn:item.tibia.i3031";
 
 #[derive(Clone, Copy)]
@@ -190,7 +191,12 @@ async fn exercise(h: &Harness, scenario: Scenario) -> TestResult {
     if !conjure {
         deps.initialize(&owner).await;
     }
-    seed_main_backpack(h, &[(WORN_BOOTS, 1), (GOLD, 1), (ACTIVE_BOOTS, 1)]).await?;
+    let timed = if matches!(scenario, Scenario::LostExpiry) {
+        AMULET
+    } else {
+        ACTIVE_BOOTS
+    };
+    seed_main_backpack(h, &[(WORN_BOOTS, 1), (GOLD, 1), (timed, 1)]).await?;
     if matches!(scenario, Scenario::Refusals) {
         seed_character_backpack(h, 101, 80, &[(WORN_BOOTS, 1)]).await?;
     }
@@ -231,8 +237,10 @@ async fn exercise(h: &Harness, scenario: Scenario) -> TestResult {
         .await
         .map_err(debug)?
         .ok_or("current fence")?;
-    if matches!(scenario, Scenario::LostExpiry | Scenario::Deadline) {
-        seed_equipped_boots(h).await?;
+    match scenario {
+        Scenario::Deadline => seed_equipped_boots(h).await?,
+        Scenario::LostExpiry => seed_last_charge(h).await?,
+        Scenario::Refusals | Scenario::Conjure => {}
     }
     match scenario {
         Scenario::Refusals => repair_refusals(&owner, h, &deps, npc.ok_or("Aldo")?, fence).await,
@@ -366,6 +374,38 @@ async fn seed_equipped_boots(h: &Harness) -> TestResult {
     Ok(())
 }
 
+// Setup only. The expiry of this last charge is written by the production owner.
+async fn seed_last_charge(h: &Harness) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_item_timed_states(item_instance_id,charges,state_revision) VALUES($1,1,1)")
+        .bind(sqlx::types::Uuid::from_bytes(id(73)))
+        .execute(&mut *tx).await?;
+    // The join of the resumed session reads the equipment, which every admission creates.
+    sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES($1,1)")
+        .bind(sqlx::types::Uuid::from_bytes(id(41)))
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Lifecycle, stored charges and revision, write count and backpack custody of the amulet.
+async fn amulet_row(h: &Harness) -> TestResult<(i16, Option<i32>, String, i64, bool)> {
+    Ok(sqlx::query_as(
+        "SELECT i.lifecycle,t.charges,t.state_revision::text,
+                (SELECT count(*) FROM game_item_timed_state_writes w WHERE w.item_instance_id=i.item_instance_id),
+                EXISTS(SELECT 1 FROM game_item_container_entries e WHERE e.item_instance_id=i.item_instance_id)
+         FROM game_item_instances i JOIN game_item_timed_states t USING(item_instance_id)
+         WHERE i.item_instance_id=$1",
+    )
+    .bind(sqlx::types::Uuid::from_bytes(id(73)))
+    .fetch_one(&h.pool)
+    .await?)
+}
+
 async fn expiry_row(h: &Harness) -> TestResult<(String, Option<i64>, String, i64, Option<i16>)> {
     Ok(sqlx::query_as(
         "SELECT i.definition_production_key,t.remaining_ms,t.state_revision::text,
@@ -407,18 +447,12 @@ async fn reconnect(
         },
         ..deps.admitted
     };
-    {
-        let _permit = owner.spell_lane_permit().await?;
-        owner
-            .checkpoint_equipment_clock(deps.actor, session, false)
-            .await
-            .map_err(debug)?;
-    }
-    owner.clock_origin -= Duration::from_millis(14_400_001);
+    // A use expires an item by its last charge; an item without charges ends by the owner
+    // clock only, so its use is refused.
     let payload = encode_timed_item_intent(TimedItemIntent {
         action: TimedAction::Use,
-        target: ItemHandle::new(7).ok_or("boots handle")?,
-        expected_revision: 0,
+        target: ItemHandle::new(7).ok_or("amulet handle")?,
+        expected_revision: 1,
         npc: None,
     })
     .map_err(debug)?;
@@ -443,8 +477,8 @@ async fn reconnect(
         reply.is_none(),
         "the first connection lost the committed expiry reply"
     );
-    let expired = (WORN_BOOTS.to_owned(), None, "1".to_owned(), 1, Some(4));
-    assert_eq!(expiry_row(h).await?, expired);
+    let expired = (2, Some(1), "1".to_owned(), 1, false);
+    assert_eq!(amulet_row(h).await?, expired);
     // The first route lost its reply after issuing the write. Record the same
     // unresolved delivery state as the framed connection at transport loss.
     let ingress = &owner.states.command_ingress;
@@ -480,7 +514,7 @@ async fn reconnect(
     let ticking = async {
         barrier.ready.notified().await;
         owner.tick_timed_items().await;
-        let row = expiry_row(h).await;
+        let row = amulet_row(h).await;
         barrier.release.notify_one();
         assert_eq!(row?, expired);
         Ok::<_, Box<dyn std::error::Error>>(())
@@ -495,6 +529,7 @@ async fn reconnect(
         TimedItemResult {
             disposition: TimedDisposition::Ok,
             revision: 1,
+            retired: true,
             ..TimedItemResult::refused(TimedDisposition::Ok)
         },
     );
@@ -524,7 +559,7 @@ async fn reconnect(
     );
     owner.clock_origin -= Duration::from_secs(61);
     owner.tick_timed_items().await;
-    assert_eq!(expiry_row(h).await?, expired);
+    assert_eq!(amulet_row(h).await?, expired);
     assert_eq!(snapshot(h).await?, before);
     Ok(())
 }

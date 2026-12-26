@@ -83,6 +83,8 @@ tokio::task_local! {
         (std::cell::Cell<u32>, Arc<ExerciseCommitBarrier>);
     pub(in crate::gameplay_transport) static EXERCISE_READBACK_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub(in crate::gameplay_transport) static EXERCISE_SESSION_READ_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 const EXERCISE_INTERVAL_US: u64 = 2_000_000;
@@ -593,6 +595,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
         }
+        #[cfg(test)]
+        if let Ok(barrier) = EXERCISE_SESSION_READ_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         // The revision and build reads are historical evidence. Read the
         // current session before renewing the reservation or publishing.
         let fresh = FreshAdmissionStore::from_root(self.root.clone())
@@ -850,9 +857,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(TrainingResult::REFUSED);
             }
         }
+        // Only the revision is reported, so a busy holder must not end the session.
         let root = self
             .root
-            .read_current_character(self.character, item.character_id)
+            .observe_current_character(self.character, item.character_id)
             .await
             .ok()?;
         let state = match exercise {

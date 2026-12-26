@@ -278,6 +278,39 @@ impl PreProductionPositionContext {
     }
 }
 
+/// One positioned committed player of a census.
+pub type PositionedPlayer = (ExactActorRef, MovementPositionSnapshot, GameSessionId);
+
+/// One positioned actor of a census; a creature has no session.
+pub type PositionedActor = (
+    ExactActorRef,
+    MovementPositionSnapshot,
+    Option<GameSessionId>,
+);
+
+/// The rows of one [`ChannelRuntimeV1::positioned_actor_census`] around one place, with the place
+/// they were asked for: the same question can be put again to see whether anything there changed.
+#[derive(Debug, Clone)]
+pub struct PositionedActorsNear {
+    centre: MovementLocalPosition,
+    reach: u16,
+    rows: Vec<PositionedActor>,
+}
+
+impl PositionedActorsNear {
+    pub fn centre(&self) -> MovementLocalPosition {
+        self.centre
+    }
+}
+
+impl std::ops::Deref for PositionedActorsNear {
+    type Target = [PositionedActor];
+
+    fn deref(&self) -> &Self::Target {
+        &self.rows
+    }
+}
+
 impl ChannelRuntimeV1 {
     /// The Movement owner context of this runtime's fixed Content pin; a step is eligible only
     /// for a position initialized under exactly this context.
@@ -398,8 +431,8 @@ impl ChannelRuntimeV1 {
         reserved_by: Option<ExactActorRef>,
     ) -> Result<bool, CarrierError> {
         let context = self.pinned_position_context();
-        if self.carrier.slots.iter().any(|slot| {
-            matches!(slot, Slot::Occupied { committed: false, position: Some(held), .. }
+        if self.carrier.slots.player_indexes().any(|index| {
+            matches!(&self.carrier.slots[index], Slot::Occupied { committed: false, position: Some(held), .. }
                 if held.context == context && held.position == position)
         }) {
             return Ok(false);
@@ -444,21 +477,22 @@ impl ChannelRuntimeV1 {
                 }
             })
             .transpose()?;
-        if self.carrier.house_exit_reserves(
-            LocalPosition {
-                x: destination.x,
-                y: destination.y,
-                floor: destination.floor,
-            },
-            except_house_exit.map(|actor| actor.0),
-        ) {
+        let cell = LocalPosition {
+            x: destination.x,
+            y: destination.y,
+            floor: destination.floor,
+        };
+        if self
+            .carrier
+            .house_exit_reserves(cell, except_house_exit.map(|actor| actor.0))
+        {
             return Ok(true);
         }
         if source_index.is_some_and(|index| matches!(&self.carrier.slots[index], Slot::Occupied { position: Some(_), lifecycle, .. } if lifecycle.staff_ghost))
         {
             return Ok(false);
         }
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.slots_at(context, cell) {
             if Some(index) == source_index
                 || matches!(slot, Slot::Occupied { lifecycle, .. } if lifecycle.staff_ghost)
             {
@@ -519,13 +553,7 @@ impl ChannelRuntimeV1 {
                 }
                 continue;
             }
-            if version.position
-                == (LocalPosition {
-                    x: destination.x,
-                    y: destination.y,
-                    floor: destination.floor,
-                })
-            {
+            if version.position == cell {
                 if let (
                     Some(can_walk_through),
                     Slot::Occupied {
@@ -661,6 +689,107 @@ impl ChannelRuntimeV1 {
     > {
         self.census(true)
     }
+    /// The rows of [`Self::positioned_melee_census`] that a pass over the played areas needs, in
+    /// the same order: every player, the creatures at most `reach` columns and rows from one of
+    /// `centres`, some farther ones, and the `also` named creatures wherever they stand.
+    pub fn positioned_melee_census_near(
+        &self,
+        centres: impl IntoIterator<Item = MovementLocalPosition>,
+        reach: u16,
+        also: impl IntoIterator<Item = ExactActorRef>,
+    ) -> Result<
+        Vec<(
+            ExactActorRef,
+            MovementPositionSnapshot,
+            Option<GameSessionId>,
+        )>,
+        CarrierError,
+    > {
+        let slots = &self.carrier.slots;
+        let mut indexes = slots
+            .player_indexes()
+            .collect::<std::collections::BTreeSet<_>>();
+        for centre in centres {
+            let centre = LocalPosition {
+                x: centre.x,
+                y: centre.y,
+                floor: centre.floor,
+            };
+            indexes.extend(slots.indexes_near(self.pinned_position_context(), centre, reach));
+        }
+        indexes.extend(
+            also.into_iter()
+                .filter_map(|actor| usize::try_from(actor.actor_local_id()).ok()?.checked_sub(1)),
+        );
+        self.census_of(indexes.into_iter(), true)
+    }
+    /// The live creatures standing on `cell`, with their positions, in the order of
+    /// [`Self::positioned_melee_census`]. Only that cell's slots are read.
+    pub fn positioned_creatures_at(
+        &self,
+        cell: MovementLocalPosition,
+    ) -> Vec<(ExactActorRef, MovementPositionSnapshot)> {
+        let at = LocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor: cell.floor,
+        };
+        let indexes = self
+            .carrier
+            .slots
+            .indexes_at(self.pinned_position_context(), at);
+        self.census_of(indexes, true)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, position, session)| session.is_none() && position.position() == cell)
+            .map(|(actor, position, _)| (actor, position))
+            .collect()
+    }
+    /// Whether the Channel holds any positioned live creature. The first one answers.
+    pub fn any_positioned_live_creature(&self) -> bool {
+        self.carrier.slots.iter().any(|slot| {
+            matches!(slot, Slot::CreatureOccupied { health, position: Some(_), .. } if *health > 0)
+        })
+    }
+    /// The players of [`Self::positioned_melee_census`], in the same order, without reading the
+    /// position of every creature of the World first.
+    pub fn positioned_player_sessions(
+        &self,
+    ) -> Result<Vec<(ExactActorRef, GameSessionId)>, CarrierError> {
+        self.carrier.validate_current_continuity(&self.continuity)?;
+        self.owner_fence()?;
+        let mut players = Vec::new();
+        for index in self.carrier.slots.player_indexes() {
+            if let Some(Slot::Occupied {
+                generation,
+                game_session_id: Some(session),
+                committed: true,
+                position: Some(_),
+                ..
+            }) = self.carrier.slots.get(index)
+            {
+                players.push((index, *generation, *session));
+            }
+        }
+        players
+            .into_iter()
+            .map(|(index, generation, session)| {
+                let actor = ExactActorRef(ActorRef::from_scoped_owner_parts(
+                    self.binding.runtime_scope,
+                    self.binding.scope_generation,
+                    ActorLocalId(
+                        u32::try_from(index + 1)
+                            .map_err(|_| CarrierError::CapacityArithmeticOverflow)?,
+                    ),
+                    ActorLocalGeneration(generation),
+                ));
+                if self.read_actor_position(actor)?.context() != self.pinned_movement_context() {
+                    return Err(CarrierError::PositionContextMismatch);
+                }
+                Ok((actor, session))
+            })
+            .collect()
+    }
     fn census(
         &self,
         include_control_lost: bool,
@@ -672,23 +801,181 @@ impl ChannelRuntimeV1 {
         )>,
         CarrierError,
     > {
-        self.carrier.validate_current_continuity(&self.continuity)?;
-        self.owner_fence()?;
         // SPAWN-CEILINGS-1 (Codex 4242381774): the census reads the occupied index in slot order,
         // so a pass costs the actors present, not the capacity, and its order is unchanged.
         let mut indexes = Vec::new();
         indexes
             .try_reserve_exact(self.carrier.occupied.len())
             .map_err(|_| CarrierError::AllocationFailed)?;
-        indexes.extend_from_slice(&self.carrier.occupied);
+        for &index in &self.carrier.occupied {
+            indexes.push(
+                usize::try_from(index).map_err(|_| CarrierError::CapacityArithmeticOverflow)?,
+            );
+        }
         indexes.sort_unstable();
+        self.census_of(indexes.into_iter(), include_control_lost)
+    }
+    /// The players of [`Self::positioned_actor_census`], in the same order, read without a visit
+    /// to the World's creatures.
+    pub fn positioned_player_census(&self) -> Result<Vec<PositionedPlayer>, CarrierError> {
+        self.player_census(false)
+    }
+    /// The players of [`Self::positioned_melee_census`], in the same order, read without a visit
+    /// to the World's creatures.
+    pub fn positioned_melee_player_census(&self) -> Result<Vec<PositionedPlayer>, CarrierError> {
+        self.player_census(true)
+    }
+    /// The players of [`Self::positioned_melee_player_census`] at most `reach` columns and rows
+    /// from `centre`, on every floor, in the same order; without `include_control_lost` those of
+    /// [`Self::positioned_player_census`]. What it costs follows the players there.
+    pub fn positioned_players_near(
+        &self,
+        centre: MovementLocalPosition,
+        reach: u16,
+        include_control_lost: bool,
+    ) -> Result<Vec<PositionedPlayer>, CarrierError> {
+        let centre = LocalPosition {
+            x: centre.x,
+            y: centre.y,
+            floor: centre.floor,
+        };
+        let slots = &self.carrier.slots;
+        let players = slots
+            .indexes_near(self.pinned_position_context(), centre, reach)
+            .filter(|index| matches!(slots.get(*index), Some(Slot::Occupied { .. })));
+        Ok(self
+            .census_of(players, include_control_lost)?
+            .into_iter()
+            .filter_map(|(actor, position, session)| Some((actor, position, session?)))
+            .collect())
+    }
+    /// The players and live creatures of [`Self::positioned_actor_census`] at most `reach` columns
+    /// and rows from `centre`, on every floor, in the same order. What it costs follows the actors
+    /// there, not the World's population.
+    pub fn positioned_actors_near(
+        &self,
+        centre: MovementLocalPosition,
+        reach: u16,
+    ) -> Result<PositionedActorsNear, CarrierError> {
+        let place = LocalPosition {
+            x: centre.x,
+            y: centre.y,
+            floor: centre.floor,
+        };
+        let slots = &self.carrier.slots;
+        let mut rows = self.census_of(
+            slots.indexes_near(self.pinned_position_context(), place, reach),
+            false,
+        )?;
+        rows.retain(|(_, position, _)| {
+            let at = position.position();
+            at.x.abs_diff(centre.x) <= u32::from(reach)
+                && at.y.abs_diff(centre.y) <= u32::from(reach)
+        });
+        Ok(PositionedActorsNear {
+            centre,
+            reach,
+            rows,
+        })
+    }
+    /// The players and live creatures of [`Self::positioned_actor_census`] in the smallest
+    /// rectangle that holds all of `cells` (column, row, floor), on every floor and in the same
+    /// order; `include_control_lost` adds the players of [`Self::positioned_melee_census`].
+    pub fn positioned_actors_around(
+        &self,
+        cells: impl IntoIterator<Item = (i32, i32, i16)>,
+        include_control_lost: bool,
+    ) -> Result<Vec<PositionedActor>, CarrierError> {
+        let mut cells = cells.into_iter();
+        let Some((x, y, floor)) = cells.next() else {
+            return Ok(Vec::new());
+        };
+        let (mut low, mut high) = ((x, y), (x, y));
+        for (x, y, _) in cells {
+            low = (low.0.min(x), low.1.min(y));
+            high = (high.0.max(x), high.1.max(y));
+        }
+        let half = |low: i32, high: i32| high.abs_diff(low).div_ceil(2);
+        let (across, down) = (half(low.0, high.0), half(low.1, high.1));
+        let slots = &self.carrier.slots;
+        let mut rows = match u16::try_from(across.max(down)) {
+            Ok(reach) => {
+                let centre = LocalPosition {
+                    x: low.0.saturating_add_unsigned(across),
+                    y: low.1.saturating_add_unsigned(down),
+                    floor,
+                };
+                self.census_of(
+                    slots.indexes_near(self.pinned_position_context(), centre, reach),
+                    include_control_lost,
+                )?
+            }
+            Err(_) => self.census_of(0..slots.len(), include_control_lost)?,
+        };
+        rows.retain(|(_, position, _)| {
+            let at = position.position();
+            (low.0..=high.0).contains(&at.x) && (low.1..=high.1).contains(&at.y)
+        });
+        Ok(rows)
+    }
+    /// The rows of [`Self::positioned_melee_census`] that are players, so each has a session,
+    /// read without a visit to the World's creatures.
+    pub fn positioned_melee_player_rows(&self) -> Result<Vec<PositionedActor>, CarrierError> {
+        self.census_of(self.carrier.slots.player_indexes(), true)
+    }
+    /// Refuses when anybody came to, left or moved within the place `expected` was read at.
+    pub fn validate_positioned_actors_near(
+        &self,
+        expected: &PositionedActorsNear,
+    ) -> Result<(), CarrierError> {
+        let current = self.positioned_actors_near(expected.centre, expected.reach)?;
+        if current.rows == expected.rows {
+            Ok(())
+        } else {
+            Err(CarrierError::PlayerReservationMismatch)
+        }
+    }
+    /// The session `actor` has in [`Self::positioned_melee_player_census`]. Reads one slot.
+    pub fn positioned_player_session(&self, actor: ExactActorRef) -> Option<GameSessionId> {
+        let index = usize::try_from(actor.actor_local_id())
+            .ok()?
+            .checked_sub(1)?;
+        self.census_of(std::iter::once(index), true)
+            .ok()?
+            .into_iter()
+            .find(|(found, ..)| *found == actor)?
+            .2
+    }
+    fn player_census(
+        &self,
+        include_control_lost: bool,
+    ) -> Result<Vec<PositionedPlayer>, CarrierError> {
+        Ok(self
+            .census_of(self.carrier.slots.player_indexes(), include_control_lost)?
+            .into_iter()
+            .filter_map(|(actor, position, session)| Some((actor, position, session?)))
+            .collect())
+    }
+    fn census_of(
+        &self,
+        indexes: impl Iterator<Item = usize>,
+        include_control_lost: bool,
+    ) -> Result<
+        Vec<(
+            ExactActorRef,
+            MovementPositionSnapshot,
+            Option<GameSessionId>,
+        )>,
+        CarrierError,
+    > {
+        self.carrier.validate_current_continuity(&self.continuity)?;
+        self.owner_fence()?;
+        let context = self.pinned_movement_context();
         let mut result = Vec::new();
         result
-            .try_reserve(indexes.len())
+            .try_reserve(indexes.size_hint().0)
             .map_err(|_| CarrierError::CapacityArithmeticOverflow)?;
         for index in indexes {
-            let index =
-                usize::try_from(index).map_err(|_| CarrierError::CapacityArithmeticOverflow)?;
             let Some(slot) = self.carrier.slots.get(index) else {
                 continue;
             };
@@ -721,65 +1008,12 @@ impl ChannelRuntimeV1 {
                 ActorLocalGeneration(generation),
             ));
             let position = self.read_actor_position(actor)?;
-            if position.context() != self.pinned_movement_context() {
+            if position.context() != context {
                 return Err(CarrierError::PositionContextMismatch);
             }
             result.push((actor, position, session));
         }
         Ok(result)
-    }
-    /// Revalidate a previously staged complete census without allocating after COMMIT.
-    pub fn validate_positioned_actor_census(
-        &self,
-        expected: &[(
-            ExactActorRef,
-            MovementPositionSnapshot,
-            Option<GameSessionId>,
-        )],
-    ) -> Result<(), CarrierError> {
-        self.carrier.validate_current_continuity(&self.continuity)?;
-        self.owner_fence()?;
-        let mut cursor = 0usize;
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
-            let (generation, session) = match slot {
-                Slot::Occupied {
-                    generation,
-                    game_session_id: Some(session),
-                    committed: true,
-                    lifecycle,
-                    position: Some(_),
-                    ..
-                } if lifecycle.control_loss.is_none() => (*generation, Some(*session)),
-                Slot::CreatureOccupied {
-                    generation,
-                    health,
-                    position: Some(_),
-                    ..
-                } if *health > 0 => (*generation, None),
-                _ => continue,
-            };
-            let actor = ExactActorRef(ActorRef::from_scoped_owner_parts(
-                self.binding.runtime_scope,
-                self.binding.scope_generation,
-                ActorLocalId(
-                    u32::try_from(index + 1)
-                        .map_err(|_| CarrierError::CapacityArithmeticOverflow)?,
-                ),
-                ActorLocalGeneration(generation),
-            ));
-            let position = self.read_actor_position(actor)?;
-            if position.context() != self.pinned_movement_context() {
-                return Err(CarrierError::PositionContextMismatch);
-            }
-            if expected.get(cursor) != Some(&(actor, position, session)) {
-                return Err(CarrierError::PlayerReservationMismatch);
-            }
-            cursor += 1;
-        }
-        if cursor != expected.len() {
-            return Err(CarrierError::PlayerReservationMismatch);
-        }
-        Ok(())
     }
     /// Local, bounded owner lookup for an independently resolved current GameSession.
     /// Names and privacy permission are resolved by their owners before using this read.
@@ -789,7 +1023,7 @@ impl ChannelRuntimeV1 {
     ) -> Result<Option<(ExactActorRef, MovementPositionSnapshot)>, CarrierError> {
         self.carrier.validate_current_continuity(&self.continuity)?;
         let mut result = None;
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.player_slots() {
             let Slot::Occupied {
                 generation,
                 game_session_id: Some(current),
@@ -823,6 +1057,53 @@ impl ChannelRuntimeV1 {
             result = Some((actor, position));
         }
         Ok(result)
+    }
+    /// What [`Self::positioned_player_for_session`] finds for each session that has a player here,
+    /// read in one pass over the players. A session it refuses is left out.
+    pub fn positioned_players_by_session(
+        &self,
+    ) -> Result<std::collections::HashMap<GameSessionId, MovementPositionSnapshot>, CarrierError>
+    {
+        self.carrier.validate_current_continuity(&self.continuity)?;
+        let context = self.pinned_movement_context();
+        let mut found = std::collections::HashMap::new();
+        for (index, slot) in self.carrier.slots.player_slots() {
+            let Slot::Occupied {
+                generation,
+                game_session_id: Some(session),
+                committed: true,
+                lifecycle,
+                position: Some(_),
+                ..
+            } = slot
+            else {
+                continue;
+            };
+            if lifecycle.control_loss.is_some() {
+                continue;
+            }
+            let actor = ExactActorRef(ActorRef::from_scoped_owner_parts(
+                self.binding.runtime_scope,
+                self.binding.scope_generation,
+                ActorLocalId(
+                    u32::try_from(index + 1)
+                        .map_err(|_| CarrierError::CapacityArithmeticOverflow)?,
+                ),
+                ActorLocalGeneration(*generation),
+            ));
+            let position = self
+                .read_actor_position(actor)
+                .ok()
+                .filter(|position| position.context() == context);
+            found
+                .entry(*session)
+                .and_modify(|held| *held = None)
+                .or_insert(position);
+        }
+        Ok(found
+            .into_iter()
+            .filter_map(|(session, position)| Some((session, position?)))
+            .collect())
     }
     /// The compact position context of this runtime's fixed Content pin.
     pub(super) fn pinned_position_context(&self) -> PreProductionPositionContext {
@@ -1424,22 +1705,31 @@ impl ChannelRuntimeV1 {
         {
             return true;
         }
-        self.carrier.slots.iter().enumerate().any(|(i, slot)| {
-            if i == excluded
-                || matches!(slot, Slot::Occupied { lifecycle, .. } if lifecycle.staff_ghost)
-            {
-                return false;
-            }
-            let position = match slot {
-                Slot::Occupied {
-                    position: Some(p), ..
+        let place = LocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor: cell.floor,
+        };
+        let context = self.pinned_position_context();
+        self.carrier
+            .slots
+            .slots_at(context, place)
+            .any(|(i, slot)| {
+                if i == excluded
+                    || matches!(slot, Slot::Occupied { lifecycle, .. } if lifecycle.staff_ghost)
+                {
+                    return false;
                 }
-                | Slot::CreatureOccupied {
-                    position: Some(p), ..
-                } => p.position,
-                _ => return false,
-            };
-            position.x == cell.x && position.y == cell.y && position.floor == cell.floor
-        })
+                let position = match slot {
+                    Slot::Occupied {
+                        position: Some(p), ..
+                    }
+                    | Slot::CreatureOccupied {
+                        position: Some(p), ..
+                    } => p.position,
+                    _ => return false,
+                };
+                position.x == cell.x && position.y == cell.y && position.floor == cell.floor
+            })
     }
 }

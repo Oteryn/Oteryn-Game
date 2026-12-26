@@ -376,12 +376,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 window.install();
                 outcome(result)
             }
-            Err(
-                error @ (DurabilityError::CommitRejected
-                | DurabilityError::CommitTransactionTimeout
-                | DurabilityError::HolderBusy(_)),
-            ) => {
-                if let DurabilityError::HolderBusy(busy) = error {
+            Err(error)
+                if matches!(
+                    error,
+                    DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout
+                ) || super::super::checkout_outcome(&error).is_some() =>
+            {
+                if let Some(busy) = super::super::checkout_outcome(&error) {
                     super::super::park_command(busy);
                 }
                 let runtime = self.runtime.lock().await;

@@ -7,6 +7,9 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 use crate::gameplay_transport::item_view::ItemKey;
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
+};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use crate::content::prepare_death_reward;
 use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
@@ -48,9 +51,8 @@ fn poltergeist_prepare_death_spectator_grants_once_and_redeems_both_vouchers() -
             native.spell_book().clone(),
             16,
         )?;
-        let h =
-            Harness::create_with_admission_seed(admin, "poltergeist_prepare_death", false, false)
-                .await?;
+        // A voucher grants its addon only to a Character with a creation sex.
+        let h = Harness::create_quest_reward(admin, "poltergeist_prepare_death", false).await?;
         let evidence = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
         super::house_transfer_fixtures::prepare_owned_session(&h).await?;
         super::srx3_soul_war_world_fixture_fixtures::issue_world_pins(
@@ -63,6 +65,13 @@ fn poltergeist_prepare_death_spectator_grants_once_and_redeems_both_vouchers() -
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
+        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+        let premium = SpellPremiumCoordinator::new(
+            consumer,
+            Some(clock),
+            Some(activation),
+            Some(h.root.clone()),
+        );
         let mut owner = deps.owner(&h, &authority);
         owner.evidence = &evidence.evidence;
         owner.active_generation = Some(active);
@@ -82,9 +91,13 @@ fn poltergeist_prepare_death_spectator_grants_once_and_redeems_both_vouchers() -
             y: boss_at.y,
             floor: i16::try_from(boss_at.z)?,
         };
-        for kill in [
-            b"poltergeist:first".as_slice(),
-            b"poltergeist:repeat".as_slice(),
+        // An unattributed damage binding starts with its occurrence and a NUL.
+        for (kill, binding) in [
+            (
+                b"poltergeist:first".as_slice(),
+                b"poltergeist:first\0damage".as_slice(),
+            ),
+            (b"poltergeist:repeat", b"poltergeist:repeat\0damage"),
         ] {
             let now = owner.owner_now();
             let boss = {
@@ -109,6 +122,10 @@ fn poltergeist_prepare_death_spectator_grants_once_and_redeems_both_vouchers() -
                 let boss = runtime
                     .admit_source_pinned_lab_creature(death_position, rule.creature, health)
                     .map_err(debug)?;
+                // Only an installed policy gives the boss a native death notice.
+                runtime
+                    .install_creature_policy(boss, rule.creature)
+                    .map_err(debug)?;
                 let hit = runtime
                     .borrow_exact_actor_commit_at_us(now.get())
                     .commit_damage(
@@ -116,7 +133,7 @@ fn poltergeist_prepare_death_spectator_grants_once_and_redeems_both_vouchers() -
                         OwnerDamageCommand {
                             target: rule.creature.as_bytes(),
                             occurrence: kill,
-                            binding: kill,
+                            binding,
                             damage: health,
                         },
                     )
@@ -156,6 +173,9 @@ fn poltergeist_prepare_death_spectator_grants_once_and_redeems_both_vouchers() -
             .fetch_one(&h.pool).await?;
         assert_eq!((received, outfits, achievements, atomic), (1, 1, 1, true));
 
+        // Both source addons are Premium outfits.
+        owner.premium_coordinator = Some(&premium);
+        owner.admit_premium(id(40), admitted.game_session_id);
         let vouchers = ["oteryn:item.tibia.i32630", "oteryn:item.tibia.i32631"];
         super::item_look_fixtures::seed_main_backpack(&h, &vouchers.map(|key| (key, 1))).await?;
         for offset in 0..vouchers.len() {

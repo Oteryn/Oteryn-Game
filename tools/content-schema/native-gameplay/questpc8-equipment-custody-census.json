@@ -5,15 +5,15 @@
   "inputs": [
     {
       "path": "content/items/definitions/spell-native-profiles.json",
-      "sha256": "5e1e6c82ce0f03d6f27726b8a121036596dd2efb3e0ad6a806f388fcb3ee2607"
+      "sha256": "f50ca0fc839f9719cda19e73f2a2126edc5bdf3a9d4bc9611196c8acecb9d2a0"
     },
     {
       "path": "content/items/definitions/srx1-item-updates.json",
-      "sha256": "a6c0d7133f1e4ac015a162446516dc7b9632c1c154ca942a23ca3bbfa5a0512c"
+      "sha256": "d26c1b943f81c91e96be5b9eaaafd8413dc589a58fbc6fe65929575e685b3b2c"
     },
     {
       "path": "content/items/definitions/starting-loadout-profiles.json",
-      "sha256": "83660accd22efdefa89f0bc7e84125a75d43d0e6b2cf96c42d2c10dabcc0f93c"
+      "sha256": "e8137623fbfeaa17d8e8c0c4a184d60164438357fc02991ad3721e9cb4887b39"
     }
   ],
   "added_keys": [
@@ -510,6 +510,7 @@
     "oteryn:item.tibia.i12732",
     "oteryn:item.tibia.i12733",
     "oteryn:item.tibia.i12736",
+    "oteryn:item.tibia.i12740",
     "oteryn:item.tibia.i12741",
     "oteryn:item.tibia.i12784",
     "oteryn:item.tibia.i12785",
@@ -1691,6 +1692,7 @@
     "oteryn:item.tibia.i20314",
     "oteryn:item.tibia.i20315",
     "oteryn:item.tibia.i20341",
+    "oteryn:item.tibia.i20355",
     "oteryn:item.tibia.i20356",
     "oteryn:item.tibia.i20357",
     "oteryn:item.tibia.i2043",
@@ -4935,7 +4937,9 @@
     "oteryn:item.tibia.i3544",
     "oteryn:item.tibia.i3545",
     "oteryn:item.tibia.i3546",
+    "oteryn:item.tibia.i3547",
     "oteryn:item.tibia.i35479",
+    "oteryn:item.tibia.i3548",
     "oteryn:item.tibia.i35495",
     "oteryn:item.tibia.i35508",
     "oteryn:item.tibia.i35514",
@@ -7402,6 +7406,11 @@
     "oteryn:item.tibia.i53132",
     "oteryn:item.tibia.i53158",
     "oteryn:item.tibia.i53167",
+    "oteryn:item.tibia.i53168",
+    "oteryn:item.tibia.i53169",
+    "oteryn:item.tibia.i53170",
+    "oteryn:item.tibia.i53171",
+    "oteryn:item.tibia.i53172",
     "oteryn:item.tibia.i53197",
     "oteryn:item.tibia.i53199",
     "oteryn:item.tibia.i53201",
@@ -7833,6 +7842,7 @@
     "oteryn:item.tibia.i6110",
     "oteryn:item.tibia.i6111",
     "oteryn:item.tibia.i6112",
+    "oteryn:item.tibia.i6113",
     "oteryn:item.tibia.i6119",
     "oteryn:item.tibia.i6123",
     "oteryn:item.tibia.i6124",
@@ -8667,6 +8677,8 @@
     "oteryn:item.tibia.i9617",
     "oteryn:item.tibia.i9618",
     "oteryn:item.tibia.i9619",
+    "oteryn:item.tibia.i9626",
+    "oteryn:item.tibia.i9627",
     "oteryn:item.tibia.i9695",
     "oteryn:item.tibia.i9696",
     "oteryn:item.tibia.i9697",

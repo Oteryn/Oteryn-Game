@@ -23,9 +23,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
             let row: Option<(String, String, String, Vec<u8>)> = sqlx::query_as(
                 "SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref,g.spatial_position
                  FROM game_item_instances i JOIN game_item_ground_locations g USING (item_instance_id,world_id)
@@ -34,8 +32,7 @@ impl DurabilityRoot {
                    AND g.runtime_scope_ownership_generation=$4::text::numeric
                    AND game_item_plain_corpse_source(i.item_instance_id)",
             ).bind(item.as_slice()).bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
-                .bind(fence.scope_ownership_generation.get().to_string()).fetch_optional(&mut *tx).await?;
-            super::super::db::commit_semantic_read(tx, deadline).await?;
+                .bind(fence.scope_ownership_generation.get().to_string()).fetch_optional(&mut **tx).await?;
             row.map(|(family, production_key, revision_ref, spatial)| {
                 let cell = super::super::spell_items_abi::decode_ground_cell(&spatial)
                     .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -75,7 +72,7 @@ impl DurabilityRoot {
         let definition = source.definition.clone();
         let creature = source.creature.to_owned();
         let mut context = weights;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, weights| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, weights| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

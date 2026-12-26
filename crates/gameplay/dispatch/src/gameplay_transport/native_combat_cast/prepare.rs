@@ -16,6 +16,29 @@ struct EquipmentCast<'a> {
     damage_percent: i64,
 }
 
+/// The tiles, targets and sight lines a cast needs, resolved from the Channel state alone.
+struct SpatialPlan {
+    position: TilePosition,
+    direction_available: bool,
+    is_delayed: bool,
+    is_divine_grenade: bool,
+    is_field: bool,
+    aimed: bool,
+    held: Option<(ExactActorRef, TilePosition)>,
+    bash: bool,
+    bash_held: bool,
+    facing_direction: Direction,
+    origin: TilePosition,
+    sight_origin: TilePosition,
+    equipment_geometry: Vec<BTreeSet<TilePosition>>,
+    field_positions: Vec<TilePosition>,
+    bindings: Vec<LiveActorBinding>,
+    attackable: BTreeSet<u64>,
+    targets: Vec<NativeTargetFact>,
+    footprint: BTreeSet<TilePosition>,
+    paths: BTreeMap<(TilePosition, TilePosition), Vec<(TilePosition, bool)>>,
+}
+
 struct SpatialPhase {
     position: TilePosition,
     bindings: Vec<LiveActorBinding>,
@@ -67,7 +90,7 @@ mod weapon_damage_tests;
 
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_from_owners(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut CastReads<'_, '_>,
     root: &crate::durability::DurabilityRoot,
     authority: &SpellItemAuthority,
     runtime: &mut ChannelRuntimeV1,
@@ -155,7 +178,7 @@ pub async fn prepare_from_owners(
         .clone();
     let before = &before_snapshot;
     let cast_origin_tile = qualify_aggressive_cast_origin(
-        tx,
+        reads,
         authority,
         room,
         runtime,
@@ -173,8 +196,8 @@ pub async fn prepare_from_owners(
             crate::spell::Vocation::Monk | crate::spell::Vocation::ExaltedMonk
         ) {
         Some(
-            crate::gameplay_transport::party_spell_owner::read_source_party_world_in_transaction(
-                tx, root, authority, runtime, states, b.actor, b.session,
+            crate::gameplay_transport::party_spell_owner::cast_party_world(
+                reads, root, authority, runtime, states, b.actor, b.session,
             )
             .await
             .map_err(|_| SpellCastDisposition::Rejected)?,
@@ -248,34 +271,19 @@ pub async fn prepare_from_owners(
     } else {
         ElementalStance::None
     }; // unconsumed for these recipes
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
-    let creatures = roster
-        .iter()
-        .filter(|(_, _, s)| s.is_none())
-        .map(|(actor, _, _)| {
-            runtime
-                .companion_snapshot(*actor)
-                .map_err(|_| SpellCastDisposition::Rejected)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let player_predecessors: Vec<(ExactActorRef, GameSessionId, PlayerSpellState)> = states
-        .actors
-        .iter()
-        .filter(|(a, s, _)| states.get(runtime, *a, *s).is_some())
-        .cloned()
-        .collect();
+    let roster = cast_roster(runtime, actor)?;
+    let creatures = roster_creatures(runtime, &roster)?;
+    let player_predecessors = roster_players(runtime, states, actor, &roster, &creatures);
     let SpatialPhase {
         position,
         bindings,
-        tiles,
+        mut tiles,
         operational,
         facts,
         delayed,
         equipment_geometry,
     } = prepare_spatial(
-        tx,
+        reads,
         authority,
         runtime,
         states,
@@ -299,6 +307,15 @@ pub async fn prepare_from_owners(
         before,
     )
     .await?;
+    let carnage = super::outgoing_charms::carnage_tiles(runtime, states, actor, &roster, |at| {
+        tiles.contains_key(at)
+    });
+    tiles.extend(
+        super::outgoing_charms::read_carnage_tiles(
+            reads, authority, room, runtime, objects, carnage,
+        )
+        .await?,
+    );
     let equipment = equipment_facts
         .as_ref()
         .zip(equipment_plan.as_ref())
@@ -431,13 +448,9 @@ pub async fn prepare_from_owners(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn prepare_spatial(
-    tx: &mut Transaction<'_, Postgres>,
-    authority: &SpellItemAuthority,
+fn plan_spatial(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
-    room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
     spell: &SpellDefinition,
     intent: &SpellCastIntent,
     aim: Option<super::ordinary_combat::Aim>,
@@ -445,9 +458,7 @@ async fn prepare_spatial(
     equipment_plan: Option<&EquipmentAttackPlan>,
     actor: ExactActorRef,
     stage: u8,
-    elemental: ElementalStance,
     now: SemanticTimeMicros,
-    caster: &crate::spell::CasterState,
     roster: &[(
         ExactActorRef,
         MovementPositionSnapshot,
@@ -455,10 +466,7 @@ async fn prepare_spatial(
     )],
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     saved: Option<&crate::spell::delayed_execution::SavedStrike>,
-    cast_origin_tile: Option<TileFlags>,
-    owned: &OwnedCastFacts,
-    before: &PlayerSpellState,
-) -> Result<SpatialPhase, SpellCastDisposition> {
+) -> Result<SpatialPlan, SpellCastDisposition> {
     let current = runtime
         .read_actor_position(actor)
         .map_err(|_| SpellCastDisposition::Rejected)?;
@@ -500,7 +508,7 @@ async fn prepare_spatial(
     let is_delayed = parameters.get("delay_ms").is_some();
     let is_divine_grenade = parameters["spell_name"] == "divine grenade";
     let held = (is_delayed && !is_divine_grenade && intent.target != SpellTarget::SelfOrigin)
-        .then(|| delayed_strikes::held_target(runtime, attack_target))
+        .then(|| delayed_strikes::held_target(runtime, actor, attack_target))
         .flatten();
     let bash = spell.key == monk_equipment::SHIELD_BASH;
     let bash_held = bash && matches!(intent.target, SpellTarget::None | SpellTarget::AttackTarget);
@@ -622,7 +630,7 @@ async fn prepare_spatial(
     let TargetPhase {
         bindings,
         attackable,
-        mut targets,
+        targets,
     } = collect_targets(
         runtime,
         states,
@@ -694,11 +702,142 @@ async fn prepare_spatial(
     if candidates.len() > MAX_WORLD_TILES {
         return reject();
     }
+    let direction_available = needs_direction || facing.is_some() || aimed.is_some();
+    let aimed = aimed.is_some();
+    Ok(SpatialPlan {
+        position,
+        direction_available,
+        is_delayed,
+        is_divine_grenade,
+        is_field,
+        aimed,
+        held,
+        bash,
+        bash_held,
+        facing_direction,
+        origin,
+        sight_origin,
+        equipment_geometry,
+        field_positions,
+        bindings,
+        attackable,
+        targets,
+        footprint: candidates,
+        paths,
+    })
+}
+
+/// The highest Wheel stage: it turns on the enhanced area and the beam sides.
+const HIGHEST_WHEEL_STAGE: u8 = 3;
+
+/// ARCH-SPELL-LOCK-2 §1.5: the tiles this cast would read if it were prepared now, for the
+/// highest Wheel stage because the caster's own stage is read later. The guarded preparation
+/// plans again, so a wrong answer costs reads and decides nothing.
+pub(in crate::gameplay_transport) fn planned_tiles(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    spell: &SpellDefinition,
+    intent: &SpellCastIntent,
+    actor: ExactActorRef,
+    attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    now: SemanticTimeMicros,
+) -> Result<BTreeSet<TilePosition>, SpellCastDisposition> {
+    let Execution::NativeProfile(profile) = &spell.execution else {
+        return reject();
+    };
+    let recipe = &profile.spell()["execution"]["native_behavior"];
+    let key = recipe["key"]
+        .as_str()
+        .ok_or(SpellCastDisposition::Rejected)?;
+    let roster = cast_roster(runtime, actor)?;
+    plan_spatial(
+        runtime,
+        states,
+        spell,
+        intent,
+        native_aim(key, spell, intent)?,
+        &recipe["parameters"],
+        None,
+        actor,
+        HIGHEST_WHEEL_STAGE,
+        now,
+        &roster,
+        attack_target,
+        None,
+    )
+    .map(|plan| plan.footprint)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn prepare_spatial(
+    reads: &mut CastReads<'_, '_>,
+    authority: &SpellItemAuthority,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    objects: &LocalObjectRuntime,
+    spell: &SpellDefinition,
+    intent: &SpellCastIntent,
+    aim: Option<super::ordinary_combat::Aim>,
+    parameters: &Value,
+    equipment_plan: Option<&EquipmentAttackPlan>,
+    actor: ExactActorRef,
+    stage: u8,
+    elemental: ElementalStance,
+    now: SemanticTimeMicros,
+    caster: &crate::spell::CasterState,
+    roster: &[(
+        ExactActorRef,
+        MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )],
+    attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    saved: Option<&crate::spell::delayed_execution::SavedStrike>,
+    cast_origin_tile: Option<TileFlags>,
+    owned: &OwnedCastFacts,
+    before: &PlayerSpellState,
+) -> Result<SpatialPhase, SpellCastDisposition> {
+    let SpatialPlan {
+        position,
+        direction_available,
+        is_delayed,
+        is_divine_grenade,
+        is_field,
+        aimed,
+        held,
+        bash,
+        bash_held,
+        facing_direction,
+        origin,
+        sight_origin,
+        equipment_geometry,
+        field_positions,
+        bindings,
+        attackable,
+        mut targets,
+        footprint,
+        paths,
+    } = plan_spatial(
+        runtime,
+        states,
+        spell,
+        intent,
+        aim,
+        parameters,
+        equipment_plan,
+        actor,
+        stage,
+        now,
+        roster,
+        attack_target,
+        saved,
+    )?;
+    let caster_id = u64::from(actor.actor_local_id());
     let mut tiles = BTreeMap::new();
-    for p in candidates {
+    for p in footprint {
         let flags = match cast_origin_tile {
             Some(flags) if p == position => flags,
-            _ => read_tile(tx, authority, room, runtime, objects, p).await?,
+            _ => cast_tile(reads, authority, room, runtime, objects, p).await?,
         };
         tiles.insert(p, flags);
     }
@@ -756,7 +895,7 @@ async fn prepare_spatial(
     };
     let target_position = match intent.target {
         _ if bash => Some(origin),
-        _ if aimed.is_some() => None,
+        _ if aimed => None,
         _ if is_delayed
             && spell
                 .authored
@@ -774,7 +913,7 @@ async fn prepare_spatial(
         target: bash_target.clone(),
         line_of_sight_clear: target_position
             .map(|p| p == position || clear_sight.contains(&(position, p))),
-        direction_available: needs_direction || facing.is_some() || aimed.is_some(),
+        direction_available,
         wheel_unlocked: (parameters.get("wheel").is_some()
             || spell
                 .authored
@@ -1652,16 +1791,27 @@ pub(in crate::gameplay_transport) async fn prepare_strike_due(
     } else {
         0
     };
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+    // As in `plan_spatial`: a due area hits where it was placed, a due chain starts at the caster.
+    let roster = if parameters.get("chain").is_none() {
+        let at = saved.scheduled.position;
+        cast_roster_at(
+            runtime,
+            MovementLocalPosition {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            },
+        )?
+    } else {
+        cast_roster(runtime, saved.binding.caster)?
+    };
     let intent = SpellCastIntent {
         spell: index,
         target: SpellTarget::None,
         aim_at_target: false,
     };
     let spatial = prepare_spatial(
-        tx,
+        &mut CastReads::Stored(tx),
         authority,
         runtime,
         states,

@@ -171,7 +171,7 @@ impl ChannelActorCarrier {
         for event in &self.cloak_blood_events {
             occurrences.push(event.occurrence);
         }
-        for slot in self.slots.iter() {
+        for slot in self.slots.reservation_slots() {
             let state = match slot {
                 Slot::Occupied { spell_combat, .. }
                 | Slot::CreatureOccupied { spell_combat, .. } => spell_combat,

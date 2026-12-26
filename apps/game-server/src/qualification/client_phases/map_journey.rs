@@ -1,6 +1,9 @@
 //! MAPBOT-1: bounded map checks through a real admitted client session.
 include!("map_model.rs");
 
+/// The most an actor sample can report: an actor of its kind was seen, its identity was not.
+const ACTOR_SEEN: &str = "VIS-2_actor_has_no_content_id_identity_unverifiable";
+
 pub(super) async fn run(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
@@ -12,6 +15,8 @@ pub(super) async fn run(
         return Err(format!("map journey expected to begin at {TOWN:?}, got {start:?}").into());
     }
     let mut totals: BTreeMap<&str, [usize; 3]> = BTreeMap::new();
+    // Whether any sample of each selected actor kind saw its actor.
+    let mut actors = BTreeMap::<&str, bool>::new();
     for sample in samples {
         let result = check(client, model, &sample, start, &returnable).await;
         let (index, reason) = match result {
@@ -20,6 +25,9 @@ pub(super) async fn run(
             Err(error) => (1, error.to_string().replace(['\n', '\r'], " ")),
         };
         totals.entry(sample.kind).or_default()[index] += 1;
+        if matches!(sample.kind, "npc" | "monster_spawn") {
+            *actors.entry(sample.kind).or_default() |= reason == ACTOR_SEEN;
+        }
         let at = sample.position;
         evidence(&format!(
             "MAP_CHECK {} {},{},{} {} {}{}",
@@ -62,6 +70,14 @@ pub(super) async fn run(
         evidence(&format!(
             "MAP_SUMMARY kind={kind} pass={pass} fail={fail} skipped={skipped}"
         ));
+    }
+    for (kind, seen) in actors {
+        if !seen {
+            failures += 1;
+            evidence(&format!(
+                "MAP_MINIMUM kind={kind} FAIL no_sample_saw_an_actor"
+            ));
+        }
     }
     if failures != 0 {
         return Err(format!("map journey: {failures} failed checks").into());
@@ -246,7 +262,7 @@ async fn check(
         }
         // VIS-2 actors have appearance_ref, not a content definition id. Do not claim
         // that a different creature near the spawn proves the requested identity.
-        return Ok(Some("VIS-2_actor_has_no_content_id_identity_unverifiable"));
+        return Ok(Some(ACTOR_SEEN));
     }
     if sample.kind == "ladder" && landing.is_none_or(|landed| landed.floor == at.floor) {
         return Ok(Some(
@@ -309,7 +325,7 @@ async fn use_map_tool(
         encode_item_use_intent(&intent).map_err(|error| format!("map tool encode: {error:?}"))?;
     let response = client.session_mut().world_context_use(&payload).await?;
     if response.status != CommandStatus::Accepted
-        || decode_use_result(&response.payload)
+        || crate::qualification::decode_use_reply(&response.payload)
             .map_err(|error| format!("map tool result: {error:?}"))?
             != UseDisposition::Committed
     {

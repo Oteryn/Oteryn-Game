@@ -73,14 +73,27 @@ pub(super) async fn accept_tls(
 }
 
 pub(super) async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> io::Result<Vec<u8>> {
+    let length = read_frame_length(reader).await?;
+    read_frame_body(reader, length).await
+}
+
+pub(super) async fn read_frame_length<R: AsyncRead + Unpin>(
+    reader: &mut R,
+) -> io::Result<crate::foundation::FrameLength> {
     let mut prefix = [0u8; 4];
     reader
         .read_exact(&mut prefix)
         .await
         .inspect_err(|error| record_failure("read", error))?;
-    let length = crate::foundation::FrameLength::from_prefix(&prefix)
+    crate::foundation::FrameLength::from_prefix(&prefix)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-        .inspect_err(|error| record_failure("frame_length", error))?;
+        .inspect_err(|error| record_failure("frame_length", error))
+}
+
+pub(super) async fn read_frame_body<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    length: crate::foundation::FrameLength,
+) -> io::Result<Vec<u8>> {
     let mut body = vec![0; length.get() as usize];
     reader
         .read_exact(&mut body)
@@ -186,11 +199,25 @@ tokio::task_local! {
     pub(in crate::gameplay_transport) static STALL_FRAME_WRITE: fn(&[u8]) -> bool;
 }
 
+/// Writes one frame and waits until it was written to the socket.
 pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
     writer: &mut W,
     body: &[u8],
 ) -> io::Result<()> {
     write_frame_with_progress(writer, body, &mut false).await
+}
+
+/// Writes one frame without waiting for its flush. On a connection of the listener that is a
+/// place in the bounded queue of its socket task: only a full queue waits. What must know that
+/// the frame was written flushes after it.
+pub(super) async fn queue_frame<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    body: &[u8],
+) -> io::Result<()> {
+    let prefix = frame_prefix(body)?;
+    put_frame(writer, prefix, body, &mut false)
+        .await
+        .inspect_err(record_write_failure)
 }
 
 /// Mark the first accepted byte, before awaiting the rest of the frame or its flush.
@@ -199,6 +226,16 @@ pub(super) async fn write_frame_with_progress<W: AsyncWrite + Unpin>(
     body: &[u8],
     started: &mut bool,
 ) -> io::Result<()> {
+    let prefix = frame_prefix(body)?;
+    let result = async {
+        put_frame(writer, prefix, body, started).await?;
+        writer.flush().await
+    }
+    .await;
+    result.inspect_err(record_write_failure)
+}
+
+fn frame_prefix(body: &[u8]) -> io::Result<[u8; 4]> {
     let length = u32::try_from(body.len()).map_err(|_| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -207,33 +244,36 @@ pub(super) async fn write_frame_with_progress<W: AsyncWrite + Unpin>(
     })?;
     let length = crate::foundation::FrameLength::new(length)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-    let prefix = length.to_prefix();
-    let result = async {
-        #[cfg(test)]
-        if FAIL_FRAME_WRITE
-            .try_with(|fail| fail(body))
-            .unwrap_or(false)
-        {
-            return Err(io::ErrorKind::BrokenPipe.into());
-        }
-        #[cfg(test)]
-        if STALL_FRAME_WRITE
-            .try_with(|stall| stall(body))
-            .unwrap_or(false)
-        {
-            std::future::pending::<()>().await;
-        }
-        let written = writer.write(&prefix).await?;
-        if written == 0 {
-            return Err(io::ErrorKind::WriteZero.into());
-        }
-        *started = true;
-        writer.write_all(&prefix[written..]).await?;
-        writer.write_all(body).await?;
-        writer.flush().await
+    Ok(length.to_prefix())
+}
+
+async fn put_frame<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    prefix: [u8; 4],
+    body: &[u8],
+    started: &mut bool,
+) -> io::Result<()> {
+    #[cfg(test)]
+    if FAIL_FRAME_WRITE
+        .try_with(|fail| fail(body))
+        .unwrap_or(false)
+    {
+        return Err(io::ErrorKind::BrokenPipe.into());
     }
-    .await;
-    result.inspect_err(record_write_failure)
+    #[cfg(test)]
+    if STALL_FRAME_WRITE
+        .try_with(|stall| stall(body))
+        .unwrap_or(false)
+    {
+        std::future::pending::<()>().await;
+    }
+    let written = writer.write(&prefix).await?;
+    if written == 0 {
+        return Err(io::ErrorKind::WriteZero.into());
+    }
+    *started = true;
+    writer.write_all(&prefix[written..]).await?;
+    writer.write_all(body).await
 }
 
 pub(super) fn record_write_failure(error: &io::Error) {

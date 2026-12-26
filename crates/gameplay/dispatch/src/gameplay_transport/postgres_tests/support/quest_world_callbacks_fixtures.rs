@@ -324,7 +324,8 @@ async fn input_item_seed(
             TypedDefinitionRef,
         },
         item_transfer::{
-            ItemTransferDestination, ItemTransferError, ItemTransferOutcome, ItemTransferRequest,
+            ItemTransferDestination, ItemTransferError, ItemTransferOutcome, ItemTransferRefusal,
+            ItemTransferRequest,
         },
     };
     use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, generation_item_facts};
@@ -424,38 +425,48 @@ async fn input_item_seed(
                 .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?,
         ))
     };
-    let mut transfer = owner
-        .root
-        .freeze_item_transfer(
-            owner.character,
-            owner.holder,
-            fence,
-            ItemTransferRequest {
-                weight_generation_digest: native.source_digest(),
-                command: command(0)?,
-                source_item_instance_id: item.item_instance_id,
-                destination: ItemTransferDestination::MainBackpack,
-                item: facts,
-                backpack: Some(
-                    generation_item_facts(
-                        native,
-                        &TypedDefinitionRef {
-                            family: "Item".into(),
-                            production_key: "oteryn:item.tibia.i2854".into(),
-                            revision_ref: "definition-r1".into(),
-                        },
-                    )
+    let request = |backpack: &TypedDefinitionRef| -> TestResult<_> {
+        Ok(ItemTransferRequest {
+            weight_generation_digest: native.source_digest(),
+            command: command(0)?,
+            source_item_instance_id: item.item_instance_id,
+            destination: ItemTransferDestination::MainBackpack,
+            item: facts.clone(),
+            backpack: Some(
+                generation_item_facts(native, backpack)
                     .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?,
-                ),
-                content_revision: "content-1".into(),
-                ruleset_revision: "ruleset-1".into(),
-                sim_revision: "sim-1".into(),
-            },
-            &NativeItemWeights(native),
-        )
-        .await
-        .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
+            ),
+            content_revision: "content-1".into(),
+            ruleset_revision: "ruleset-1".into(),
+            sim_revision: "sim-1".into(),
+        })
+    };
     let weights = NativeItemWeights(native);
+    let freeze = async |request: ItemTransferRequest| {
+        owner
+            .root
+            .freeze_item_transfer(owner.character, owner.holder, fence, request, &weights)
+            .await
+    };
+    let standard = TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: "oteryn:item.tibia.i2854".into(),
+        revision_ref: "definition-r1".into(),
+    };
+    let mut transfer = match freeze(request(&standard)?).await {
+        // The Character wears another main backpack: freeze with that definition.
+        Err(ItemTransferError::Refused(ItemTransferRefusal::DefinitionMismatch)) => {
+            let worn = owner
+                .root
+                .read_character_backpack(owner.character, fence.character_id)
+                .await
+                .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?
+                .ok_or("main backpack")?;
+            freeze(request(&worn.backpack.definition)?).await
+        }
+        outcome => outcome,
+    }
+    .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
     let commit = async |transfer: &mut _| {
         owner
             .root
@@ -616,7 +627,10 @@ pub(super) fn world_cells(
     {
         // Scene evacuation requires source-aware tile facts at its landings.
         data.manifest.palette[0].key = "oteryn:terrain.tibia.i423".into();
-    } else if callback.key == oteryn_gameplay_quests::quest::targuna_ram::KEY {
+    } else if callback.key == oteryn_gameplay_quests::quest::targuna_ram::KEY
+        // The hatch raid places only on ground with a known source item.
+        || callback.key.contains("/spring_into_life/")
+    {
         data.manifest.palette[0].key = "oteryn:terrain.tibia.i4515".into();
     } else if distinct_seals {
         data.manifest.palette[0].key = "oteryn:terrain.tibia.i6685".into();
@@ -703,7 +717,7 @@ pub(super) fn world_cells(
         .or_else(|| distinct_seals.then_some(7178))
         .unwrap_or(appearance);
     if callback.key == "oteryn:quest-callback/l6-carried-step-fixture"
-        && let Some(recipe) = oteryn_gameplay_quests::quest::carried_step::RECIPES
+        && let Some(recipe) = oteryn_gameplay_quests::quest::carried_step::recipes()
             .iter()
             .find(|recipe| Some(recipe.unique) == callback.selector.unique)
     {
@@ -1534,6 +1548,29 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
                     .map_err(debug)?;
                 assert_eq!(command.command_id, id);
                 result = Some(command.payload.to_vec());
+                client.shutdown().await?;
+            } else if envelope.message_type() == MessageType::ProtocolError
+                && kind == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+            {
+                // A stale targeted USE is answered by the map resync control, not by a result
+                // (serve/command.rs). The session reads it as StaleState (command_result.rs).
+                let error = oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())
+                    .map_err(debug)?;
+                assert_eq!(error.related_command_id, id, "protocol error {error:?}");
+                assert_eq!(
+                    error.error_code,
+                    crate::foundation::FoundationProtocolError::StateRevisionMismatch.code()
+                );
+                assert_eq!(
+                    error.disposition,
+                    oteryn_protocol_oteryn::ProtocolDisposition::ResyncRequired
+                );
+                result = Some(
+                    oteryn_protocol_oteryn::world_object::encode_use_result(
+                        UseDisposition::StaleState,
+                    )
+                    .map_err(debug)?,
+                );
                 client.shutdown().await?;
             } else if let Some(expected) = expected
                 && result.is_some()

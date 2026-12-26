@@ -312,17 +312,22 @@ fn off_scenario() -> TestResult {
             .await;
             assert_eq!(status, CommandStatus::Accepted);
             let response = wire::decode_catalogue_page(&response).map_err(debug)?;
-            assert!(
-                response
-                    .offers
-                    .iter()
-                    .all(
-                        |row| oteryn_gameplay_economy::store::prey_offer(&row.offer_key).is_none()
-                    )
-            );
+            // The v1 catalogue sells the permanent slot itself; no other v2 offer is listed.
+            let listed: Vec<_> = response
+                .offers
+                .iter()
+                .filter(|row| oteryn_gameplay_economy::store::prey_offer(&row.offer_key).is_some())
+                .map(|row| row.offer_key.as_str())
+                .collect();
+            assert_eq!(listed, ["store:permanent-prey-slot"]);
+            let (_, v2) = store::prey_store_price_list_pair(true).ok_or("v2 price list")?;
+            let revision = super::store_fixtures::sha256(&v2);
             for offer in oteryn_gameplay_economy::store::PREY_OFFERS {
                 let (kind, bytes) =
                     super::store_fixtures::purchase_request(93, offer.key, offer.unit_price)?;
+                let mut request = wire::decode_purchase_request(&bytes).map_err(debug)?;
+                request.catalog_revision.clone_from(&revision);
+                let bytes = wire::encode_purchase_request(&request).map_err(debug)?;
                 let (status, reply) = store::execute(&owner, admitted, 2, kind, &bytes).await;
                 assert_eq!(status, CommandStatus::Accepted);
                 let reply = wire::decode_purchase_result(&reply).map_err(debug)?;

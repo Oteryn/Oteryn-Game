@@ -187,15 +187,19 @@ pub(super) async fn escort_turn_in(
     slot.observe_endgame_progression();
     drop(slot);
     drop(permit);
+    // The live escort drain refreshes every credited session (spite_step/creature.rs).
+    owner.refresh_quest_session(session, false).await;
     assert_eq!(progress(owner, admitted, authority, &effect.track).await?, cap);
     talk(owner, admitted, npc, 34013, "hi").await?;
     let reply = talk(owner, admitted, npc, 34014, "ordnance").await?;
     assert!(reply.iter().any(|line| line.contains("Please return to me later")));
+    // One task point, and one more for the extra objective (TibiaWiki, Dangerous Depths Quest).
+    // The donor adds them to its unset value -1, so its first report counts one less.
     let points = format!("{PREFIX}gnomes/points");
-    assert_eq!(progress(owner, admitted, authority, &points).await?, if bonus { 1 } else { 0 });
+    assert_eq!(progress(owner, admitted, authority, &points).await?, if bonus { 2 } else { 1 });
     assert_eq!(progress(owner, admitted, authority, &rule.stage_track).await?, 3);
     let cooldown = talk(owner, admitted, npc, 34015, "ordnance").await?;
     assert!(cooldown.iter().any(|line| line == "I don't need your help for now. Come back later."));
-    assert_eq!(progress(owner, admitted, authority, &points).await?, if bonus { 1 } else { 0 });
+    assert_eq!(progress(owner, admitted, authority, &points).await?, if bonus { 2 } else { 1 });
     Ok(())
 }

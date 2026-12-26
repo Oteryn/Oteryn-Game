@@ -5,6 +5,7 @@
 
 use super::ComposedFreshAdmission;
 use super::item_ref_admission::pinned_index;
+use super::item_use::from_memory::{Remembered, SAVED_BEFORE_COMMAND};
 use super::item_view::{ItemKey, SessionItemView, ViewItem};
 use super::world_spatial::ActorPosition;
 use crate::content::item_ref::{ITEM_FAMILY, ItemDefinitionIndex};
@@ -390,9 +391,30 @@ pub(super) async fn look_item(
     views: &SessionItemView,
     target: ItemHandle,
 ) -> LookReply {
-    match observe_look_item(admission, actor, session, fence, views, target).await {
-        Ok(result) => result,
-        Err(refusal) => LookReply::plain(ItemLookResult::Refused(refusal)),
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    loop {
+        let (observed, busy) = super::observe_parking(Box::pin(observe_look_item(
+            admission, actor, session, fence, views, target,
+        )))
+        .await;
+        // A busy holder says nothing about the item: look again before answering.
+        let contended = match &observed {
+            Ok(_) => false,
+            Err(ItemObservationError::HolderBusy) => true,
+            Err(ItemObservationError::Refused(_)) => busy.is_some(),
+        };
+        if contended
+            && budget
+                .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                .await
+        {
+            continue;
+        }
+        if let Some(busy) = busy {
+            super::flag_busy(busy);
+        }
+        return observed
+            .unwrap_or_else(|error| LookReply::plain(ItemLookResult::Refused(error.into())));
     }
 }
 #[derive(Debug)]
@@ -482,7 +504,11 @@ pub(super) async fn observe_item(
         }
         ItemKey::Instance(instance) => {
             if let Some(slot) = views.equipped_slot(&key) {
-                let equipment = super::equipment_move::read_current_equipment(admission, session)
+                if !admission.saved_for_a_look(session).await {
+                    return Err(ItemObservationError::HolderBusy);
+                }
+                let equipment = admission
+                    .worn_equipment(actor, session)
                     .await
                     .ok_or(unavailable)?;
                 let item = equipment
@@ -496,8 +522,7 @@ pub(super) async fn observe_item(
                 (item.definition, item.quantity, -1)
             } else if let Some(corpse) = &corpse {
                 let contents = admission
-                    .root
-                    .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+                    .read_shown_corpse(corpse.item.item_instance_id)
                     .await
                     .map_err(ItemObservationError::corpse_read)?
                     .ok_or(unavailable)?;
@@ -507,16 +532,28 @@ pub(super) async fn observe_item(
                     .ok_or(unavailable)?;
                 (entry.item.definition, entry.item.quantity, -1)
             } else {
+                // What the player did a moment ago may not be saved, so memory comes first.
+                let remembered = match &fence {
+                    Some(fence) => tokio::time::timeout(
+                        SAVED_BEFORE_COMMAND,
+                        admission.remembered_container(fence, instance),
+                    )
+                    .await
+                    .unwrap_or(Remembered::Behind),
+                    None => Remembered::Stored,
+                };
                 // This fenced owner read admits only the Character's carried tree, including
                 // the main backpack. A handle may instead name a durable Ground item, which
                 // needs no carried-item fence: without one the look goes straight to the map.
-                let read = match fence {
-                    Some(fence) => admission
+                let read = match (remembered, fence) {
+                    (Remembered::Known(read), _) => Some(read),
+                    (Remembered::Behind, _) => return Err(ItemObservationError::HolderBusy),
+                    (Remembered::Stored, Some(fence)) => admission
                         .root
                         .read_item_loop_container(admission.character, fence.character_id, instance)
                         .await
                         .map_err(ItemObservationError::carried_read)?,
-                    None => None,
+                    (Remembered::Stored, None) => None,
                 };
                 match read {
                     Some(read) => (read.container.definition, read.container.quantity, -1),
@@ -559,7 +596,7 @@ async fn observe_look_item(
     fence: Option<CurrentCharacterItemFence>,
     views: &SessionItemView,
     target: ItemHandle,
-) -> Result<LookReply, ItemLookRefusal> {
+) -> Result<LookReply, ItemObservationError> {
     use super::item_ref_admission::definition_ref;
     let unavailable = ItemLookRefusal::NotAvailable;
     let key = views.resolve(target).ok_or(unavailable)?;
@@ -661,6 +698,9 @@ async fn observe_look_item(
             .ok_or(unavailable)?;
         let pin = content_generation(&runtime);
         drop(runtime);
+        if !admission.saved_for_a_look(session).await {
+            return Err(ItemObservationError::HolderBusy);
+        }
         let inscription = admission
             .root
             .read_authored_item_text(
@@ -671,7 +711,7 @@ async fn observe_look_item(
                 &definition,
             )
             .await
-            .map_err(|_| unavailable)?;
+            .map_err(ItemObservationError::carried_read)?;
         let current = observe_item(admission, actor, session, fence, views, target).await?;
         let runtime = admission
             .root
@@ -681,7 +721,7 @@ async fn observe_look_item(
             || content_generation(&runtime) != pin
             || !owner_is_current(&runtime, item_fence)
         {
-            return Err(unavailable);
+            return Err(unavailable.into());
         }
         if let Some(inscription) = inscription {
             let description = if let Some(difficulty) = arena_difficulty
@@ -713,12 +753,12 @@ async fn observe_look_item(
                 instance,
             )
             .await
-            .map_err(|_| unavailable)?;
+            .map_err(ItemObservationError::carried_read)?;
         if let Some(inscription) = inscription {
             let (current, _, current_distance) =
                 observe_item(admission, actor, session, fence, views, target).await?;
             if current != definition || current_distance > 4 {
-                return Err(unavailable);
+                return Err(unavailable.into());
             }
             ordinary.append_private_text(&inscription);
         }
@@ -738,7 +778,7 @@ async fn observe_look_item(
                 },
                 result: ItemLookResult::Text(text),
             })
-            .ok_or(unavailable);
+            .ok_or(unavailable.into());
     }
     // A House resident's item fence names the House Instance while this runtime is bound to
     // its origin Channel; the live House custody proves that owner instead.
@@ -768,6 +808,9 @@ async fn observe_look_item(
         let shown = text.len();
         let pin = content_generation(&runtime);
         drop(runtime);
+        if !admission.saved_for_a_look(session).await {
+            return Err(ItemObservationError::HolderBusy);
+        }
         let Ok(Some((current_definition, inscription))) = admission
             .root
             .read_carried_item_text(
@@ -1085,7 +1128,7 @@ pub(super) fn runtime_look_creature(
     target: EntityRef,
 ) -> Result<RuntimeLook, ItemLookRefusal> {
     let position = actor_position(runtime, actor).ok_or(ItemLookRefusal::NotAvailable)?;
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_entities_naming(actor, target.identity);
     let found = visible
         .players
         .iter()
@@ -1129,14 +1172,7 @@ pub(super) fn runtime_look_creature(
     // visible players whose control was lost; the normal census excludes those players.
     // `positioned_player_for_session` is the inverse lookup and requires an already known session.
     let session = runtime
-        .positioned_melee_census()
-        .ok()
-        .and_then(|census| {
-            census
-                .into_iter()
-                .find(|(actor, _, _)| *actor == found.actor)
-                .and_then(|(_, _, session)| session)
-        })
+        .positioned_player_session(found.actor)
         .ok_or(ItemLookRefusal::NotAvailable)?;
     Ok(RuntimeLook::Player {
         actor: found.actor,
@@ -1147,6 +1183,7 @@ pub(super) fn runtime_look_creature(
 fn creature_inspection<'a>(
     runtime: &ChannelRuntimeV1,
     generation: Option<&'a ActiveGeneration>,
+    viewer: ExactActorRef,
     target: EntityRef,
 ) -> Option<&'a str> {
     use crate::content::ProjectV2AuthoringProfileData;
@@ -1157,7 +1194,7 @@ fn creature_inspection<'a>(
         return None;
     }
     pinned_index(runtime, Some(generation))?;
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_entities_naming(viewer, target.identity);
     let creature = visible.creatures.iter().find(|entry| {
         entry.actor.placement_identity() == target.identity && entry.generation == target.generation
     })?;
@@ -1165,13 +1202,7 @@ fn creature_inspection<'a>(
     let policy = &snapshot.state.policy;
     let record = generation
         .native_gameplay()?
-        .creature_profiles()
-        .records
-        .iter()
-        .find(|record| {
-            record.profile.target.key == policy.definition_key
-                && record.profile.target.revision == policy.definition_revision
-        })?;
+        .creature_record_at(&policy.definition_key, &policy.definition_revision)?;
     let ProjectV2AuthoringProfileData::Creature(profile) = &record.profile.data else {
         return None;
     };
@@ -1197,7 +1228,7 @@ pub(super) async fn look_creature(
                 // Runtime policy owns identity/visibility; the same pinned content generation
                 // supplies the source inspection (including its article), never a guessed one.
                 if let Some(name) =
-                    creature_inspection(&runtime, admission.active_generation, target)
+                    creature_inspection(&runtime, admission.active_generation, actor, target)
                 {
                     return look_text(Looked::Creature { name });
                 }

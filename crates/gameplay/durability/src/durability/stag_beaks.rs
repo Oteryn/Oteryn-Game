@@ -1,11 +1,9 @@
 //! M41: bounded self-skinning provenance; an inventory beak is never a quest credit.
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::db::begin_semantic_transaction;
+use super::character_authority::ReconciledCharacterAuthority;
 use super::item_mint_audit::Type2Transaction;
 use super::item_transfer::CurrentCharacterItemFence;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::CharacterId;
-use crate::durability::db::commit_semantic_read;
 use std::collections::BTreeMap;
 
 pub const HARTFORD: &str = "oteryn:npc.guard_captain_hartford";
@@ -100,17 +98,13 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    let count = count(&mut tx, character).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(StagBeakPreview { character, count })
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                let count = count(tx, character).await?;
+                Ok(StagBeakPreview { character, count })
             })
-            .await
+        })
+        .await
     }
 }
 

@@ -1,8 +1,7 @@
 //! WU26 T188/T197: durable Moonsilver first-drop pity (capability 492), one row per
 //! character and boss. The rule is `oteryn_gameplay_encounter_rules::boss::pity`.
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::assert_runtime_scope_fence;
-use super::db::{begin_semantic_transaction, commit_semantic_read, lock_admission_relations};
+use super::character_authority::ReconciledCharacterAuthority;
+use super::character_progression::observe_runtime_scope_fence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
@@ -34,25 +33,20 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
-                        return Err(DurabilityError::InvalidStoredState);
-                    }
-                    let mut out = Vec::with_capacity(participants.len());
-                    for character in participants {
-                        let state = read_state(&mut tx, character, &pity_key, false).await?;
-                        out.push((character, state.bonus_permille()));
-                    }
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(out)
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if !observe_runtime_scope_fence(tx, scope, generation, &node).await? {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                let mut out = Vec::with_capacity(participants.len());
+                for character in participants {
+                    let state = read_state(tx, character, &pity_key, false).await?;
+                    out.push((character, state.bonus_permille()));
+                }
+                Ok(out)
             })
-            .await
+        })
+        .await
     }
 }
 

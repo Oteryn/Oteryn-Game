@@ -60,6 +60,10 @@ mod timed_passages_tests;
 mod rafzane_elevator;
 pub use rafzane_elevator::RafzaneElevator;
 
+#[path = "quest_timed_swap.rs"]
+mod timed_swap;
+pub use timed_swap::{TimedSwapOwner, TimedSwapTile};
+
 #[path = "arena_pillars.rs"]
 mod arena_pillars;
 pub use arena_pillars::ArenaPillarProjection;
@@ -251,6 +255,7 @@ pub(super) struct CallbackStates {
     presences: BTreeMap<u64, (TilePos, EntryId)>,
     naginata_picks: Vec<NaginataPick>,
     mummy_projection: Option<(u8, bool, bool)>,
+    pub(super) swaps: BTreeMap<TilePos, timed_swap::SwappedTile>,
 }
 
 impl BundleFacts {
@@ -960,6 +965,7 @@ impl CallbackStates {
             + self.paid_scene_items.len()
             + self.merchant_barricades.len()
             + self.batch_blockers.len()
+            + self.swap_footprint()
             + self.movement_items.values().map(Vec::len).sum::<usize>();
         used.saturating_add(additional) < super::super::overlay::OVERLAY_BUDGET_BYTES / 512
     }
@@ -1240,10 +1246,9 @@ impl BundleFacts {
             .presences
             .iter()
             .find(|(_, (pos, id))| *pos == position && *id == entry)?;
+        // The owner may be hidden: a use that removes its target keeps the item it placed.
         let revision = states.changed.get(&owner).map_or(0, |(rev, _)| *rev);
-        states
-            .readset_matches([(owner, revision)])
-            .then_some((owner, revision))
+        (revision != u64::MAX).then_some((owner, revision))
     }
 
     /// A transformed or removed entry changes floor routing with its visible stack.
@@ -1680,6 +1685,7 @@ impl BundleFacts {
                     .map(|(due, _, _)| *due),
             )
             .chain(states.timed_obstructions.values().map(|(due, _)| *due))
+            .chain(states.next_swap_due())
             .min()
     }
 
@@ -1690,7 +1696,7 @@ impl BundleFacts {
             return 0;
         };
         let states = Arc::make_mut(&mut states);
-        let mut changed = 0;
+        let mut changed = states.expire_swaps(now);
         while states
             .timed_placements
             .first_key_value()
@@ -2275,6 +2281,16 @@ impl BundleFacts {
         })
     }
 
+    /// Create a silent item and return its key, for an owner that follows it.
+    pub fn place_movement_item(&self, pos: TilePos, appearance: u16) -> Option<u64> {
+        let mut placed = None;
+        let created = self.create_movement_item_inner(pos, appearance, 0, None, |key| {
+            placed = Some(key);
+            Some(None)
+        });
+        placed.filter(|_| created)
+    }
+
     /// Tag the added item with the exact creature removed by the same callback.
     pub(crate) fn create_captured_movement_item(
         &self,
@@ -2438,6 +2454,55 @@ impl BundleFacts {
         apply: impl FnOnce() -> bool,
     ) -> bool {
         self.remove_current_movement_item(pos, key, appearance, Some(now), apply)
+    }
+
+    /// Put one callback-created item on another tile, as its last thing. Its identity, its
+    /// transforms and its timers stay.
+    pub fn move_movement_item(&self, key: u64, from: TilePos, to: TilePos) -> bool {
+        if key >> 62 != 2 || from == to || self.house_tile(to) {
+            return false;
+        }
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        if states.position_reserved(from)
+            || states.position_reserved(to)
+            || states.captures.contains_key(&key)
+            || states
+                .timed_obstructions
+                .get(&from)
+                .is_some_and(|(_, id)| *id == key)
+        {
+            return false;
+        }
+        let Some((at, id)) = states.movement_item(key).filter(|(at, _)| *at == from) else {
+            return false;
+        };
+        let Some(sequence) = states.movement_sequence.checked_add(1) else {
+            return false;
+        };
+        let states = Arc::make_mut(&mut states);
+        let Some(entries) = states.movement_items.get_mut(&at) else {
+            return false;
+        };
+        let Some(index) = entries
+            .iter()
+            .position(|entry| entry.source == view::EntrySource::Added(id))
+        else {
+            return false;
+        };
+        let entry = entries.remove(index);
+        if entries.is_empty() {
+            states.movement_items.remove(&at);
+        }
+        states.movement_items.entry(to).or_default().push(entry);
+        for ((_, timed), position) in &mut states.timed_movement_items {
+            if *timed == key {
+                *position = to;
+            }
+        }
+        states.movement_sequence = sequence;
+        true
     }
 
     fn remove_current_movement_item(
@@ -3792,6 +3857,9 @@ impl BundleFacts {
         };
         if states.phase_has_dynamic_blocker(pos) || states.arena_pillar_closed_at(pos) {
             return true;
+        }
+        if let Some(swapped) = states.swaps.get(&pos) {
+            return swapped.blocked;
         }
         if states.phase_entry(pos, 0).is_some() {
             return states

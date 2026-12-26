@@ -7,6 +7,7 @@ use crate::domain::hireling::catalogue::{DECORATION_KIT_ITEM_ID, wrapped_trade_i
 use crate::durability::house_scope_handoff::HouseId;
 use crate::durability::house_wrap::HouseWrapCommand;
 use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::{DurabilityError, SqlxFailureClass};
 use oteryn_protocol_oteryn::house_wrap as wire;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
@@ -275,8 +276,11 @@ pub(super) async fn execute(
         .await
     {
         Ok(target) => target,
-        Err(_) => {
-            super::command_write::record_read_failed();
+        Err(error) => {
+            // The route tells a recorded failed read as busy.
+            if super::database_unreadable(&error) {
+                super::command_write::record_read_failed();
+            }
             return refuse(wire::Refusal::Stale);
         }
     };
@@ -288,151 +292,213 @@ pub(super) async fn execute(
             request,
         },
     );
-    let _lane = owner.optional_spell_lane_permit().await?;
-    let blocked_doors = owner.door.lock().await.blocking_cells().clone();
-    let (placement_blocked, actor_position) = {
-        let runtime = owner.runtime.lock().await;
-        let Some(index) =
-            super::item_ref_admission::pinned_index(&runtime, owner.active_generation)
-        else {
-            return refuse(wire::Refusal::Stale);
-        };
-        // The pair comes from reference evidence; its definitions must belong to this pin.
-        if index
-            .definition_ref("Item", FURNITURE, "definition-r1")
-            .is_none()
-            || index.definition_ref("Item", KIT, "definition-r1").is_none()
-        {
-            return refuse(wire::Refusal::NotWrapable);
-        }
-
-        if let Some(target) = &target
-            && (index
-                .definition_ref(&target.family, &target.production_key, &target.revision_ref)
-                .is_none()
-                || index
-                    .definition_ref(
-                        "Item",
-                        &format!("oteryn:item.tibia.i{DECORATION_KIT_ITEM_ID}"),
-                        &target.revision_ref,
-                    )
-                    .is_none())
-        {
-            return refuse(wire::Refusal::NotWrapable);
-        }
-
-        let Ok(state) = runtime.house_actor_state(actor, admitted.game_session_id) else {
-            return refuse(wire::Refusal::NotInHouse);
-        };
-        if state.house != house.house_key()
-            || state.scope != fence.runtime_scope
-            || state.generation != fence.scope_ownership_generation
-            || state.lease.generation() != fence.character_lease_generation
-            || state.lease.character_id().as_bytes() != fence.character_id.as_bytes()
-        {
-            return refuse(wire::Refusal::Stale);
-        }
-        let placement_blocked = if request.action == wire::Action::Unwrap {
-            let Ok(floor) = request.position[2].try_into() else {
-                return refuse(wire::Refusal::Blocked);
-            };
-            let cell = crate::foundation::LocalPosition {
-                x: request.position[0],
-                y: request.position[1],
-                floor,
-            };
-            state.position == cell
-                || blocked_doors.contains(&crate::content::LogicalCell {
-                    x: cell.x,
-                    y: cell.y,
-                    z: i32::from(cell.floor),
-                })
-                || runtime
-                    .house_cell_occupied_except(actor, admitted.game_session_id, cell)
-                    .ok()?
-                || owner.movement_cells().index().lookup(
-                    owner.movement_cells().scope(),
-                    crate::content::LogicalCell {
-                        x: cell.x,
-                        y: cell.y,
-                        z: i32::from(cell.floor),
-                    },
-                ) != Ok(crate::content::CollisionClass::Walkable)
-        } else {
-            false
-        };
-        (
-            placement_blocked,
-            [
-                state.position.x,
-                state.position.y,
-                i32::from(state.position.floor),
-            ],
-        )
-    };
-    let native = owner.active_generation?.native_gameplay()?.clone();
-    let outcome = owner
-        .root
-        .wrap_house_furniture(
-            owner.holder,
-            fence,
-            HouseWrapCommand {
-                house,
-                command,
-                request,
-                reach_origin: admitted
-                    .continuity
-                    .selected_capabilities
-                    .contains(wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1)
-                    .then_some(actor_position),
-            },
-            // The native owner checks the exact immutable receipt before it
-            // validates a fresh conversion. A replay may legitimately find its
-            // original target cell blocked now. None closes the proposed fresh
-            // pair, while preserving that authoritative receipt lookup.
-            move |key| {
-                if placement_blocked {
-                    None
-                } else {
-                    draft(request, key, target.as_ref())
-                }
-            },
-            move |key| {
-                let policy = native.item_policy(key, "definition-r1")?;
-                let ReferenceItemField::Known(container) = &policy.record().semantics.container
+    // The first read of a repeated attempt finds the receipt, if one was stored after all.
+    let budget = super::AdmissionRetryBudget::for_item_command(owner.root);
+    loop {
+        // An attempt gives the spell lane back before the next one waits for the holder.
+        let attempt = Box::pin(async {
+            let _lane = owner
+                .queued_spell_lane()
+                .await
+                .map_err(|error| ("lane", error))?;
+            let blocked_doors = owner.door.lock().await.blocking_cells().clone();
+            let (placement_blocked, actor_position) = {
+                let runtime = owner.runtime.lock().await;
+                let Some(index) =
+                    super::item_ref_admission::pinned_index(&runtime, owner.active_generation)
                 else {
-                    return None;
+                    return Ok(refuse(wire::Refusal::Stale));
                 };
-                let ReferenceItemField::Known(capacity) = container.capacity else {
-                    return None;
+                // The pair comes from reference evidence; its definitions must belong to this pin.
+                if index
+                    .definition_ref("Item", FURNITURE, "definition-r1")
+                    .is_none()
+                    || index.definition_ref("Item", KIT, "definition-r1").is_none()
+                {
+                    return Ok(refuse(wire::Refusal::NotWrapable));
+                }
+
+                if let Some(target) = &target
+                    && (index
+                        .definition_ref(&target.family, &target.production_key, &target.revision_ref)
+                        .is_none()
+                        || index
+                            .definition_ref(
+                                "Item",
+                                &format!("oteryn:item.tibia.i{DECORATION_KIT_ITEM_ID}"),
+                                &target.revision_ref,
+                            )
+                            .is_none())
+                {
+                    return Ok(refuse(wire::Refusal::NotWrapable));
+                }
+
+                let Ok(state) = runtime.house_actor_state(actor, admitted.game_session_id) else {
+                    return Ok(refuse(wire::Refusal::NotInHouse));
                 };
-                u8::try_from(capacity).ok()
-            },
-        )
-        .await;
-    let reply = match outcome {
-        Ok(reply) => reply,
-        Err(crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected) => {
-            // PostgreSQL confirmed rollback.
-            wire::Reply::Refused(wire::Refusal::Stale)
+                if state.house != house.house_key()
+                    || state.scope != fence.runtime_scope
+                    || state.generation != fence.scope_ownership_generation
+                    || state.lease.generation() != fence.character_lease_generation
+                    || state.lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                {
+                    return Ok(refuse(wire::Refusal::Stale));
+                }
+                let placement_blocked = if request.action == wire::Action::Unwrap {
+                    let Ok(floor) = request.position[2].try_into() else {
+                        return Ok(refuse(wire::Refusal::Blocked));
+                    };
+                    let cell = crate::foundation::LocalPosition {
+                        x: request.position[0],
+                        y: request.position[1],
+                        floor,
+                    };
+                    let Ok(occupied) =
+                        runtime.house_cell_occupied_except(actor, admitted.game_session_id, cell)
+                    else {
+                        return Ok(None);
+                    };
+                    state.position == cell
+                        || blocked_doors.contains(&crate::content::LogicalCell {
+                            x: cell.x,
+                            y: cell.y,
+                            z: i32::from(cell.floor),
+                        })
+                        || occupied
+                        || owner.movement_cells().index().lookup(
+                            owner.movement_cells().scope(),
+                            crate::content::LogicalCell {
+                                x: cell.x,
+                                y: cell.y,
+                                z: i32::from(cell.floor),
+                            },
+                        ) != Ok(crate::content::CollisionClass::Walkable)
+                } else {
+                    false
+                };
+                (
+                    placement_blocked,
+                    [
+                        state.position.x,
+                        state.position.y,
+                        i32::from(state.position.floor),
+                    ],
+                )
+            };
+            let Some(native) = owner
+                .active_generation
+                .and_then(|generation| generation.native_gameplay())
+                .cloned()
+            else {
+                return Ok(None);
+            };
+            let target = target.clone();
+            let reply = owner
+                .root
+                .wrap_house_furniture(
+                    owner.holder,
+                    fence,
+                    HouseWrapCommand {
+                        house: house.clone(),
+                        command,
+                        request,
+                        reach_origin: admitted
+                            .continuity
+                            .selected_capabilities
+                            .contains(wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1)
+                            .then_some(actor_position),
+                    },
+                    // The native owner checks the exact immutable receipt before it
+                    // validates a fresh conversion. A replay may legitimately find its
+                    // original target cell blocked now. None closes the proposed fresh
+                    // pair, while preserving that authoritative receipt lookup.
+                    move |key| {
+                        if placement_blocked {
+                            None
+                        } else {
+                            draft(request, key, target.as_ref())
+                        }
+                    },
+                    move |key| {
+                        let policy = native.item_policy(key, "definition-r1")?;
+                        let ReferenceItemField::Known(container) = &policy.record().semantics.container
+                        else {
+                            return None;
+                        };
+                        let ReferenceItemField::Known(capacity) = container.capacity else {
+                            return None;
+                        };
+                        u8::try_from(capacity).ok()
+                    },
+                )
+                .await
+                .map_err(|error| ("pass", error))?;
+            // Keep durable replay and current authority outcomes intact. Only the
+            // fresh pair rejected for our live placement check receives Blocked.
+            Ok::<_, (&'static str, DurabilityError)>(Some(
+                if placement_blocked && reply == wire::Reply::Refused(wire::Refusal::NotWrapable) {
+                    wire::Reply::Refused(wire::Refusal::Blocked)
+                } else {
+                    reply
+                },
+            ))
+        });
+        let (stage, error) = match super::observe_parking(attempt).await.0 {
+            Ok(reply) => return reply,
+            Err(failed) => failed,
+        };
+        if passes_later(&error)
+            && budget
+                .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                .await
+        {
+            record_failure(stage, "retried", &error);
+            continue;
         }
-        Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
-            super::record_unresolved();
-            return None;
-        }
-        Err(_) => return None,
-    };
-    // Keep durable replay and current authority outcomes intact. Only the
-    // fresh pair rejected for our live placement check receives Blocked.
-    Some(
-        if placement_blocked && reply == wire::Reply::Refused(wire::Refusal::NotWrapable) {
-            wire::Reply::Refused(wire::Refusal::Blocked)
-        } else {
-            reply
-        },
-    )
+        return match error {
+            // Rolled back or never run: the furniture is as it was and the session goes on.
+            DurabilityError::CommitTransactionTimeout
+            | DurabilityError::CommitRejected
+            | DurabilityError::RootNotReady
+            | DurabilityError::HolderBusy(_)
+            | DurabilityError::Database(_)
+            | DurabilityError::InvalidStoredState => {
+                record_failure(stage, "refused", &error);
+                if super::database_unreadable(&error) {
+                    super::command_write::record_read_failed();
+                }
+                refuse(wire::Refusal::Stale)
+            }
+            _ => {
+                record_failure(stage, "unresolved", &error);
+                if matches!(error, DurabilityError::CommitOutcomeUnknown) {
+                    super::record_unresolved();
+                }
+                None
+            }
+        };
+    }
 }
 
+/// A busy holder, or a statement PostgreSQL refused before COMMIT because of another
+/// transaction's lock or a time limit: nothing was stored, and the same work can pass later.
+fn passes_later(error: &DurabilityError) -> bool {
+    error.is_holder_unavailable()
+        || matches!(
+            error,
+            DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+        )
+}
+
+fn record_failure(stage: &str, outcome: &str, error: &DurabilityError) {
+    let error = match error {
+        DurabilityError::Database(class) => format!("{class:?}"),
+        error => super::durability_error_token(error).to_owned(),
+    };
+    super::operator_event(&format!(
+        "event=house_wrap_failed stage={stage} outcome={outcome} error={error}"
+    ));
+}
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {

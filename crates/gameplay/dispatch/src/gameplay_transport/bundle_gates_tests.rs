@@ -92,9 +92,16 @@ const INVENTORY: &[Entry] = &[
             // Preparation and the durable sight read use the same attack-target room.
             ("gameplay_transport/player_trade/observation.rs", 2),
             ("gameplay_transport/player_trade/ports.rs", 1),
+            // SPELL-LOCK-2: a target change while a cast reads its caster rows.
+            ("gameplay_transport/postgres_tests/f_c04_native_cast.rs", 1),
             // Trade sight fixture reads both participants' current fences.
             (
                 "gameplay_transport/postgres_tests/support/player_trade_fixtures.rs",
+                1,
+            ),
+            // A cleave on players reads the attack-target room of its swing.
+            (
+                "gameplay_transport/postgres_tests/melee_cleave_players.rs",
                 1,
             ),
             (
@@ -166,6 +173,9 @@ const INVENTORY: &[Entry] = &[
         calls: &[
             ("gameplay_transport/activity_runtime.rs", 1),
             ("gameplay_transport/native_combat_cast.rs", 2),
+            // The casts from the memory of the Channel, with and without a rune, read the room
+            // of the stored cast.
+            ("gameplay_transport/native_combat_cast/from_memory.rs", 2),
             ("gameplay_transport/rune_use_bridge/revision.rs", 1),
             // SRX-3: install the same source-qualified combat room and read Soulpit terrain.
             ("gameplay_transport/serving.rs", 1),
@@ -376,7 +386,11 @@ const INVENTORY: &[Entry] = &[
         state: Gate::AllocatedOpen {
             task: "MAGIC-ITEMS-1",
         },
-        calls: &[("gameplay_transport/world_item_cast.rs", 2)],
+        calls: &[
+            ("gameplay_transport/world_item_cast.rs", 2),
+            // The cast from memory holds its guards from the room to the installation.
+            ("gameplay_transport/world_item_cast/from_memory.rs", 1),
+        ],
     },
     // Field ingress is the WORLDINT-ADMIT-1 child of LOOP-WORLD-1 (plan row MAGIC-SUMMON-1).
     Entry {
@@ -472,6 +486,8 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/creature_push.rs", 1),
             ("gameplay_transport/paced_movement.rs", 1),
             ("gameplay_transport/paced_movement/autowalk.rs", 1),
+            // A plain map object is answered from memory only in a bundle World.
+            ("gameplay_transport/plain_object.rs", 1),
             (
                 "gameplay_transport/postgres_tests/spite_step_instance_activation.rs",
                 1,
@@ -1197,6 +1213,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/fsboot_spite_global.rs",
         1,
     ),
+    // The leftover and full-anchor Spite cases supply the scene room as both rooms.
+    (
+        "gameplay_transport/postgres_tests/spite_global_leftover.rs",
+        1,
+    ),
     (
         "gameplay_transport/postgres_tests/support/item_cosmetics_fixtures.rs",
         1,
@@ -1502,6 +1523,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         2,
     ),
     ("gameplay_transport/postgres_tests/wrath_payback.rs", 1),
+    // The two-player world binds only its published combat room; it never builds a bundle World.
+    (
+        "gameplay_transport/postgres_tests/support/two_player_world_fixtures.rs",
+        1,
+    ),
 ];
 
 #[test]

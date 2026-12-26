@@ -1,4 +1,4 @@
-use super::protocol::{refresh_notice, submit};
+use super::protocol::{poll, refresh_notice, submit};
 use crate::play::{PlayLink, mailbox::lock, activity_scope::PanelRead};
 use oteryn_client_ui::party::Intent;
 
@@ -9,6 +9,11 @@ impl PlayLink {
 
     pub fn party_request(&self, intent: Intent) {
         submit(&mut lock(&self.mailbox), &self.commands, intent);
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn party_poll(&self) {
+        poll(&mut lock(&self.mailbox), &self.commands);
     }
 
     pub(in crate::play) fn party_notice_refresh(&self, now: std::time::Instant) {
@@ -68,7 +73,7 @@ impl PlayLink {
                     {
                         continue;
                     }
-                    submit(&mut mailbox, &commands, Intent::Refresh);
+                    poll(&mut mailbox, &commands);
                 }
             })
             .is_err()

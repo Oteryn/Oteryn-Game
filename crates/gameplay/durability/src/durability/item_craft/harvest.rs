@@ -24,6 +24,10 @@ pub struct MapHarvestRequest {
 pub struct MapHarvestResult {
     pub disposition: UseDisposition,
     pub fresh: bool,
+    /// The outcome that this command has just committed, for its presentation.
+    pub plan: Option<fishing::MapHarvest>,
+    /// The text of a refused use.
+    pub refusal: Option<&'static str>,
 }
 
 struct HarvestOwner<'a> {
@@ -47,7 +51,12 @@ fn equipment_refused<T>(
 }
 
 fn result(disposition: UseDisposition, fresh: bool) -> MapHarvestResult {
-    MapHarvestResult { disposition, fresh }
+    MapHarvestResult {
+        disposition,
+        fresh,
+        plan: None,
+        refusal: None,
+    }
 }
 
 impl DurabilityRoot {
@@ -87,7 +96,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (native, content, permit);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             super::super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:terrain-command:' || encode($1,'hex') || ':' || $2,0))")
@@ -110,13 +119,13 @@ impl DurabilityRoot {
                 result(disposition, false)
             });
             let Some(operand) = &request.operand else {
-                // A receipt probe has no writes to commit. Release the command lock
-                // without taking the mutation's COMMIT acknowledgement path.
-                tx.into_inner().rollback().await?;
+                // A receipt probe changed nothing. It ends as a read, so a command whose next
+                // request is refused is still known to have issued nothing.
+                tx.commit_read(deadline).await?;
                 return Ok(replay);
             };
             if replay.is_some() {
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(replay);
             }
             if operand.scope.content_generation != context.0.source_digest()
@@ -125,11 +134,62 @@ impl DurabilityRoot {
                 return Ok(Some(result(UseDisposition::Rejected, false)));
             }
             let owner = HarvestOwner { permit: context.2, recovery: &record, node: &node };
+            let plan = draw(fence, operand, context.0)?;
+            if let Some(opening) = plan.and_then(|plan| plan.opening)
+                && has_opened(&mut tx, fence, operand.mutation.after, opening.rest.0).await?
+            {
+                let refusal = Some(opening.rest.1);
+                return Ok(Some(MapHarvestResult { refusal, ..result(UseDisposition::Exhausted, false) }));
+            }
             let disposition = write(context.2, &mut tx, fence, &request, operand, context.0, context.1, &owner).await?;
-            if disposition == UseDisposition::Committed { tx.commit(deadline).await?; }
-            Ok(Some(result(disposition, disposition == UseDisposition::Committed)))
+            if disposition != UseDisposition::Committed { return Ok(Some(result(disposition, false))); }
+            tx.commit(deadline).await?;
+            Ok(Some(MapHarvestResult { plan, ..result(disposition, true) }))
         })).await
     }
+}
+
+/// The outcome that this physical revision of the object holds for whoever opens it.
+fn draw(
+    fence: CurrentCharacterItemFence,
+    operand: &MapHarvestOperand,
+    native: &NativeGameplayState,
+) -> Result<Option<fishing::MapHarvest>, DurabilityError> {
+    let (world, channel) = scope_of(&fence).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let mutation = &operand.mutation;
+    let roll = fishing::map_harvest_roll(
+        native.source_digest(),
+        *world.as_bytes(),
+        *channel.as_bytes(),
+        &mutation.placement,
+        operand.scope.reset_epoch,
+        mutation.expected_revision,
+    )
+    .ok_or(DurabilityError::InvalidStoredState)?;
+    Ok(u16::try_from(mutation.before)
+        .ok()
+        .and_then(|before| fishing::map_harvest(before, roll)))
+}
+
+/// Whether this Character opened such an object within `rest_ms`. The receipt of the opening is
+/// the only record. The caller holds the Character lock, so two commands cannot both pass.
+async fn has_opened(
+    tx: &mut super::super::item_mint_audit::Type2Transaction<'_>,
+    fence: CurrentCharacterItemFence,
+    after: u32,
+    rest_ms: i64,
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_terrain_tool_receipts
+          WHERE character_id=encode($1,'hex')::uuid AND transformed_item_id=$2
+            AND tool_item_instance_id IS NULL
+            AND committed_at>clock_timestamp()-$3*interval '1 millisecond')",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(i64::from(after))
+    .bind(rest_ms)
+    .fetch_one(&mut ***tx)
+    .await?)
 }
 
 // Keep the lane proof explicit at the key-33 boundary alongside the harvest inputs.
@@ -184,16 +244,7 @@ async fn write<C: ItemLoopContent>(
             return Ok(UseDisposition::Rejected);
         }
     }
-    let roll = fishing::map_harvest_roll(
-        native.source_digest(),
-        *world.as_bytes(),
-        *channel.as_bytes(),
-        &mutation.placement,
-        operand.scope.reset_epoch,
-        mutation.expected_revision,
-    )
-    .ok_or(DurabilityError::InvalidStoredState)?;
-    let Some(plan) = fishing::map_harvest(before, roll) else {
+    let Some(plan) = draw(fence, operand, native)? else {
         return Ok(UseDisposition::NothingToUse);
     };
     if mutation.after != u32::from(plan.after)
@@ -243,7 +294,8 @@ async fn write<C: ItemLoopContent>(
     }
     let mut parent: Option<Vec<u8>> = None;
     let mut ordinal: Option<String> = None;
-    if !plan.source_ground {
+    // The donor creates a pearl on the tile of the player, never in a bag.
+    if !plan.source_ground && plan.opening.is_none() {
         let bag = sqlx::query("SELECT uuid_send(i.item_instance_id) AS id,i.definition_family,i.definition_production_key,i.definition_revision_ref FROM game_item_container_slots b JOIN game_item_instances i USING(item_instance_id) WHERE b.character_id=encode($1,'hex')::uuid AND b.world_id=encode($2,'hex')::uuid AND i.world_id=b.world_id AND i.lifecycle=1 FOR UPDATE OF i")
             .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut ***tx).await?;
         if let Some(bag) = bag {
@@ -397,11 +449,7 @@ async fn write<C: ItemLoopContent>(
     sqlx::query("INSERT INTO game_item_audit_outbox(event_id,transaction_id,transaction_ordinal,transaction_count,event_type_id,schema_revision,retention_profile_id,item_instance_id,occurred_at,expires_at,envelope,envelope_sha256,publication_state) VALUES($1::uuid,$2::uuid,1,1,2,$3,$4,$5::uuid,$6,$6+$7,$8,sha256($8),1)")
         .bind(&event).bind(&transaction).bind(i64::from(tuple.schema_revision())).bind(tuple.retention_profile_id()).bind(&item)
         .bind(occurred).bind(super::super::item_mint_audit::AUDIT_RETENTION_P90D_MS).bind(&envelope).execute(&mut ***tx).await?;
-    let (achievement, total) = if before == 3699 {
-        ("oteryn:achievement/bluebarian", 500)
-    } else {
-        ("oteryn:achievement/ice_harvester", 10)
-    };
+    let (achievement, total) = plan.achievement;
     let held: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_account_achievements a JOIN game_character_roots c USING(account_id) WHERE c.character_id=encode($1,'hex')::uuid AND a.achievement_key=$2)")
         .bind(fence.character_id.as_bytes().as_slice()).bind(achievement).fetch_one(&mut ***tx).await?;
     if before == 3699 || !held {

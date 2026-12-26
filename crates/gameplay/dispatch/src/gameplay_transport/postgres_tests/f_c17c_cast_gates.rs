@@ -1,5 +1,6 @@
 use super::death_ml_loss_composed_fixtures::{current_fence, production_input_with_source};
 use super::fixture::{Harness, debug, id, run};
+use super::held_spell_lane_fixtures::HeldSpellLane;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::native_gameplay::test_support::cosmetics_fixture::cosmetics_test_packet;
 use crate::durability::character_build::{
@@ -221,7 +222,7 @@ fn creature_illusion_empty_parameter_and_cast_gates_preserve_appearance_postgres
 }
 
 async fn cast_gates(
-    _h: &Harness,
+    h: &Harness,
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     spell: NonZeroU32,
@@ -286,9 +287,31 @@ async fn cast_gates(
     // The pinned source header records 100 mana and a 2 s spell/support cooldown.
     owner.states.test_owner_time.store(3_000_001, Relaxed);
     intent.parameter = Some("Purple Butterfly".into());
+    let lane = HeldSpellLane::take(owner).await?;
+    let busy = lane
+        .past_deadline(owner.cast_parameters(actor, session, 3, &intent, &access))
+        .await?;
+    assert!(
+        matches!(busy.cast, NativeCastDispatch::Outcome(outcome)
+            if outcome.disposition == SpellCastDisposition::Rejected),
+        "a busy lane refuses a fresh cast: {:?}",
+        busy.cast
+    );
+    assert!(busy.result.is_none());
+    assert_eq!(appearance(owner, admitted).await?.look, initial);
+    assert_eq!(mana(owner, admitted).await?, 500);
+    lane.release().await?;
+    // The client does not send a refused cast again, so the cast waits for a holder that
+    // another owner returns within the command window.
+    h.root.await_ready().await.map_err(debug)?;
+    let held = super::house_transfer_fixtures::hold_holder(
+        &h.root,
+        std::time::Duration::from_millis(500),
+    )?;
     let accepted = owner
         .cast_parameters(actor, session, 3, &intent, &access)
         .await;
+    held.await?.map_err(debug)?;
     assert_eq!(
         accepted
             .result
@@ -298,6 +321,26 @@ async fn cast_gates(
     );
     let transformed = appearance(owner, admitted).await?.look;
     assert_ne!(transformed, initial);
+
+    // The committed original is never refused: its command stays owed until it replays.
+    let lane = HeldSpellLane::take(owner).await?;
+    let owed = lane
+        .past_deadline(owner.cast_parameters(actor, session, 3, &intent, &access))
+        .await?;
+    assert!(
+        matches!(owed.cast, NativeCastDispatch::Pending),
+        "{:?}",
+        owed.cast
+    );
+    lane.release().await?;
+    let replay = owner
+        .cast_parameters(actor, session, 3, &intent, &access)
+        .await;
+    assert_eq!(
+        replay.result.ok_or("replayed result")?.disposition,
+        SpellCastDisposition::Cast
+    );
+    assert_eq!(mana(owner, admitted).await?, 400);
 
     intent.parameter = Some("Ancient Scarab".into());
     let cooling = owner
@@ -309,6 +352,82 @@ async fn cast_gates(
     assert_eq!(appearance(owner, admitted).await?.look, transformed);
 
     assert_eq!(mana(owner, admitted).await?, 400);
+    Ok(())
+}
+
+#[test]
+fn creature_illusion_refuses_a_caster_muted_during_its_reads_postgres() -> TestResult {
+    creature_illusion_case(
+        "creature_illusion_refuses_a_caster_muted_during_its_reads_postgres",
+        false,
+        muted_during_reads,
+    )
+}
+
+/// The cast passes every gate, then reads its rows without the Channel guards. A mute that
+/// begins in that window must still stop it.
+async fn muted_during_reads(
+    _h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    spell: NonZeroU32,
+) -> TestResult {
+    use crate::gameplay_transport::rune_use_bridge::test_faults::{Read, pause_after};
+    owner
+        .states
+        .test_owner_time
+        .store(1, std::sync::atomic::Ordering::Relaxed);
+    let actor = admitted.runtime_actor.ok_or("caster actor")?;
+    let session = admitted.game_session_id;
+    let access = owner.refresh_spell_access(actor, session).await;
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
+        let health = state.vitals().health;
+        state.restore_saved_vitals(health, 500);
+    }
+    let initial = appearance(owner, admitted).await?.look;
+    let intent = ParameterSpellCastIntent {
+        intent: SpellCastIntent {
+            spell,
+            target: SpellTarget::None,
+            aim_at_target: false,
+        },
+        parameter: Some("Purple Butterfly".into()),
+    };
+    let owner = &*owner;
+    let pause = pause_after(Read::Caster);
+    let mute = async {
+        tokio::time::timeout(std::time::Duration::from_secs(30), pause.reached.notified())
+            .await
+            .map_err(|_| "the cast never finished its caster reads")?;
+        let muted = {
+            let mut runtime = owner.runtime.lock().await;
+            super::parameter_spell_fixtures::find_fiend::install_runtime_mute(
+                &mut runtime,
+                actor,
+                session,
+                owner.owner_now(),
+            )
+        };
+        pause.resume.notify_one();
+        muted
+    };
+    let (cast, muted) = tokio::join!(
+        owner.cast_parameters(actor, session, 1, &intent, &access),
+        mute
+    );
+    muted?;
+    assert!(
+        matches!(cast.cast, NativeCastDispatch::Outcome(outcome)
+            if outcome.disposition == SpellCastDisposition::Rejected),
+        "a muted caster is refused: {:?}",
+        cast.cast
+    );
+    assert!(cast.result.is_none());
+    assert_eq!(appearance(owner, admitted).await?.look, initial);
+    assert_eq!(mana(owner, admitted).await?, 500);
     Ok(())
 }
 

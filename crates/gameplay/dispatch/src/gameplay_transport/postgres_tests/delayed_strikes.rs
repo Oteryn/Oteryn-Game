@@ -486,7 +486,10 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
     // Live spawns reserve half of these small fixtures' slots for players.
     let capacity = match plan.case {
         Case::EchoCorners => 12,
-        Case::EchoHeldTarget | Case::EchoSelfOrigin | Case::ShieldBash => 6,
+        Case::EchoHeldTarget
+        | Case::EchoSelfOrigin
+        | Case::GrenadeTargetTile
+        | Case::ShieldBash => 6,
         Case::MonkBond { .. } if plan.tag == "monk_takedown" => 6,
         _ => 3,
     };
@@ -1022,8 +1025,18 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 .ok_or("presentation owner")?
                 .take_for_current_publisher(&runtime)
                 .map_err(debug)?;
-            assert_eq!(markers.len(), usize::from(expected_marker.is_some()));
+            // A committed cast shows its marker, then the caster's spell words.
+            assert_eq!(
+                markers.len(),
+                2 * usize::from(expected_marker.is_some()),
+                "{markers:?}"
+            );
             if let Some(expected) = expected_marker {
+                assert_eq!(
+                    markers[1].event.cue,
+                    crate::gameplay_transport::spell_presentations::Cue::SpellWords(spell)
+                );
+                assert_eq!(markers[1].event.actor, Some(actor));
                 assert_eq!(
                     markers[0].event.source_binding,
                     "canary.appearance:effect/divine_grenade"
@@ -1339,7 +1352,13 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                     .ok_or("presentation owner")?
                     .take_for_current_publisher(&runtime)
                     .map_err(debug)?;
-                assert_eq!(cues.len(), 1);
+                // The marker, then the caster's spell words.
+                assert_eq!(cues.len(), 2, "{cues:?}");
+                assert_eq!(
+                    cues[1].event.cue,
+                    crate::gameplay_transport::spell_presentations::Cue::SpellWords(spell)
+                );
+                assert_eq!(cues[1].event.actor, Some(actor));
                 assert_eq!(
                     cues[0].event.source_binding,
                     "canary.appearance:effect/divine_grenade"
@@ -1915,7 +1934,33 @@ async fn lethal_wire(
             owner.owner_now().get() + 1_100_001,
             std::sync::atomic::Ordering::Relaxed,
         );
-        let report = owner.drain_native_ai_timers().await.map_err(debug)?;
+        // The joining connection shares the owners with this drain. A drain that meets it
+        // refuses as StaleOwner or returns empty and leaves the strike due for the next
+        // cadence, exactly as the production callers do.
+        let report = loop {
+            match owner.drain_native_ai_timers().await {
+                Ok(report) if !report.receipts.is_empty() => break report,
+                Ok(report) => assert!(
+                    report.blocked.is_none() && report.dropped.is_empty(),
+                    "pending strike must commit: {report:?}"
+                ),
+                Err(crate::spell::delayed_execution::Error::StaleOwner) => {}
+                Err(error) => return Err(debug(error)),
+            }
+            assert_eq!(
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .spell_timers
+                    .as_ref()
+                    .map_or(0, |timers| timers.payloads.len()),
+                1,
+                "a refused drain keeps the strike pending"
+            );
+            tokio::task::yield_now().await;
+        };
         assert_eq!(report.receipts.len(), 1, "pending strike must commit");
         assert!(report.receipts[0].batch.effects.iter().any(|effect| {
             effect.target == target
@@ -1937,25 +1982,20 @@ async fn lethal_wire(
                     && entity.kind == crate::gameplay_transport::world_spatial::VisibleKind::PendingDeath
             }), "the exact Rat must stay in the frame while its corpse is unminted");
         }
-        assert_eq!(
-            owner.drain_kill_rewards(admitted.game_session_id).await,
-            crate::gameplay_transport::kill_reward::DrainOutcome::Drained
-        );
-        let selected = admitted.continuity.selected_capabilities;
-        // The production presentation outbox drains in order. A later sound
-        // marks that the reader has passed any duplicate in that outbox.
-        const END_CUE: u16 = 1;
+        // The combat cadence of the served connection drains the same queue. A drain that meets
+        // its head in flight is deferred and tried again, as that cadence does.
+        while owner.drain_kill_rewards(admitted.game_session_id).await
+            != crate::gameplay_transport::kill_reward::DrainOutcome::Drained
         {
-            let runtime = owner.runtime.lock().await;
-            owner.states.spell_states.lock().await.sounds.record(
-                &runtime,
-                admitted.runtime_actor.ok_or("caster")?,
-                position,
-                END_CUE,
-                0,
-            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        let mut damage_sequence = None;
+        let selected = admitted.continuity.selected_capabilities;
+        // The production presentation outbox drains in order. A sound recorded after the
+        // removal marks that the reader has passed any duplicate in that outbox. Recorded
+        // earlier, it could take the sequence between the damage and the removal.
+        const END_CUE: u16 = 1;
+        let mut damage_sequence: Option<u64> = None;
+        let mut shown_dead = false;
         let mut removed = false;
         let mut passed_outbox = false;
         loop {
@@ -2002,9 +2042,33 @@ async fn lethal_wire(
                     delta.payload,
                 )
                 .map_err(debug)?;
-                if let spatial::WorldSpatialDeltaView::Entities(change) = spatial
-                    && change.leave.contains(&target_ref)
-                {
+                let spatial::WorldSpatialDeltaView::Entities(change) = spatial else {
+                    continue;
+                };
+                // The creature stays at no health until its corpse is minted; that one update
+                // may take the sequence between the damage and the removal.
+                if change.update.iter().any(|entry| {
+                    entry.entity == target_ref
+                        && matches!(
+                            entry.detail,
+                            spatial::EntityDetail::Actor {
+                                health_percent: 0,
+                                ..
+                            } | spatial::EntityDetail::ActorWithIcons {
+                                health_percent: 0,
+                                ..
+                            }
+                        )
+                }) {
+                    assert!(!shown_dead, "the dead creature must be shown once");
+                    shown_dead = true;
+                    if damage_sequence.and_then(|sequence| sequence.checked_add(1))
+                        == Some(envelope.server_sequence())
+                    {
+                        damage_sequence = Some(envelope.server_sequence());
+                    }
+                }
+                if change.leave.contains(&target_ref) {
                     assert_eq!(
                         damage_sequence.and_then(|sequence| sequence.checked_add(1)),
                         Some(envelope.server_sequence()),
@@ -2020,6 +2084,16 @@ async fn lethal_wire(
                         "the corpse must enter in the removal delta"
                     );
                     removed = true;
+                    {
+                        let runtime = owner.runtime.lock().await;
+                        owner.states.spell_states.lock().await.sounds.record(
+                            &runtime,
+                            admitted.runtime_actor.ok_or("caster")?,
+                            position,
+                            END_CUE,
+                            0,
+                        );
+                    }
                 }
             }
             if removed && passed_outbox {

@@ -93,6 +93,14 @@ fn direct_use_of_key_opened_door_closes_to_unlocked_appearance() -> TestResult {
 }
 
 #[test]
+fn carried_key_from_memory_waits_for_no_connection() -> TestResult {
+    door_case(
+        DoorCase::Memory,
+        "carried_key_from_memory_waits_for_no_connection",
+    )
+}
+
+#[test]
 fn replacement_generation_owns_both_keyed_door_transitions() -> TestResult {
     door_case(
         DoorCase::StaleKey,
@@ -145,6 +153,7 @@ enum DoorCase {
     DisplaceBlocked,
     KeyOpenPose,
     StaleKey,
+    Memory,
     ResumeClose,
     LevelAppearance,
     ClientKey,
@@ -286,7 +295,7 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
         .movement_cells(pin.qualified_room().movement_cells())
         .map_err(debug)?;
     let frame = map.frame_binding_digest(deps.admitted.world_id);
-    if quest_door || level_door || matches!(case, DoorCase::ClientKey) {
+    if quest_door || level_door || matches!(case, DoorCase::ClientKey | DoorCase::Memory) {
         deps.room = pin.qualified_room().clone();
         deps.combat_room = Some(
             deps.room
@@ -365,7 +374,7 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
             .bind(id(41).as_slice()).execute(&harness.pool).await?;
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(frame.as_slice()).execute(&harness.pool).await?;
-    if quest_door || level_door || matches!(case, DoorCase::ClientKey) {
+    if quest_door || level_door || matches!(case, DoorCase::ClientKey | DoorCase::Memory) {
         use crate::foundation::{CharacterId, CharacterLease};
         owner
             .runtime
@@ -472,6 +481,12 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
             assert_eq!(appearance()?, 1629);
             assert!(!map.enterable(station_pos));
             assert_eq!(map.facts().doors().revision(placement_key), 2);
+        }
+        DoorCase::Memory => {
+            key_from_memory(&owner, deps.actor, command, &intent(station), || {
+                map.facts().doors().revision(placement_key)
+            })
+            .await?;
         }
         DoorCase::StaleKey => {
             let replaced = fence.connection_generation.get();
@@ -713,12 +728,40 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
                     crate::map::view::placement_key(station_pos, 2).ok_or("doorway coin")?;
                 assert!(!map.facts().base_hidden(coin_key));
                 // Crystal 201189f8 data/scripts/movements/closing_door.lua:84-102.
-                // With both tiles free, east wins. Stepping east occupies it and makes south next.
-                let direction = if matches!(case, DoorCase::DisplaceEast | DoorCase::ResumeClose) {
-                    StepDirection::West
-                } else {
-                    StepDirection::East
-                };
+                // With both tiles free, east wins. The probe ignores the departing player, so
+                // only another creature on the east tile makes south next.
+                let direction = StepDirection::West;
+                if matches!(case, DoorCase::DisplaceSouth | DoorCase::DisplaceBlocked) {
+                    let session =
+                        crate::foundation::GameSessionId::decode(&id(73)).map_err(debug)?;
+                    let mut runtime = owner.runtime.lock().await;
+                    let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
+                    let peer = runtime.commit_fresh_session(reserved).map_err(debug)?;
+                    runtime
+                        .initialize_pinned_test_position(
+                            peer,
+                            MovementLocalPosition {
+                                x: i32::from(door_x + 1),
+                                y: i32::from(door_y),
+                                floor: -i16::from(door_floor),
+                            },
+                        )
+                        .map_err(debug)?;
+                    owner
+                        .states
+                        .spell_states
+                        .lock()
+                        .await
+                        .initialize(
+                            &runtime,
+                            peer,
+                            session,
+                            crate::gameplay_transport::actor_spell::tests::FACTS,
+                            (0, 0),
+                            owner.owner_now(),
+                        )
+                        .ok_or("east neighbour state")?;
+                }
                 if matches!(case, DoorCase::ResumeClose) {
                     let lost = lose_step_reply(&owner, next, direction).await?;
                     assert_eq!(map.facts().doors().revision(placement_key), 1);
@@ -785,9 +828,11 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
                     "SELECT g.spatial_position FROM game_map_item_mint_receipts m JOIN game_item_ground_locations g USING (item_instance_id) WHERE m.definition_production_key='oteryn:item.tibia.i3031'",
                 ).fetch_all(&harness.pool).await?;
                 if matches!(case, DoorCase::DisplaceBlocked) {
-                    assert_eq!(map.facts().doors().revision(placement_key), 1);
-                    assert_eq!(appearance()?, 5114);
-                    assert!(map.enterable(station_pos));
+                    // With both exits blocked the door still closes and the item stays
+                    // on the doorway (`door_step_out`).
+                    assert_eq!(map.facts().doors().revision(placement_key), 2);
+                    assert_eq!(appearance()?, 5113);
+                    assert!(!map.enterable(station_pos));
                     assert!(!map.facts().base_hidden(coin_key));
                     assert!(moved.is_empty());
                 } else {
@@ -981,7 +1026,24 @@ async fn native_client_door(
 
         if quest {
             seed_quest_storage(harness).await?;
-            owner.admit_quest_session(&admitted).await;
+            // The live client shares the connection, so a load may find it busy.
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                loop {
+                    owner.admit_quest_session(&admitted).await;
+                    let loaded = {
+                        let sessions = owner.states.quest_sessions.lock().map_err(debug)?;
+                        sessions
+                            .get(&admitted.game_session_id)
+                            .and_then(|entry| entry.copy.as_ref())
+                            .is_some_and(|copy| !copy.tracks().is_empty())
+                    };
+                    if loaded {
+                        return TestResult::Ok(());
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            })
+            .await??;
         }
         // Keep the wire test independent of the owner's elapsed action clock.
         *owner.states.world_gate.lock().map_err(debug)? = Default::default();
@@ -1044,5 +1106,73 @@ async fn wait_for_pose(
             .await?;
     }
     assert_eq!(client.world_spatial().actor_position.y, 0);
+    Ok(())
+}
+
+/// The first use reads the bag. Each later one finds the write connection taken.
+async fn key_from_memory(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    open: &UseIntent,
+    revision: impl Fn() -> u64,
+) -> TestResult {
+    use crate::durability::observe_passes;
+    use crate::gameplay_transport::channel_journal::{ChannelJournal, Timing, tests::rules};
+    let fence = command.item_fence.ok_or("key fence")?;
+    let key = Some(ItemKey::Instance(id(71)));
+    let journal = std::sync::Arc::new(ChannelJournal::new(
+        true,
+        fence.runtime_scope,
+        fence.scope_ownership_generation,
+        rules(),
+        Timing::default(),
+    ));
+    owner
+        .states
+        .journal
+        .set(std::sync::Arc::clone(&journal))
+        .map_err(|_| "one list for one Channel")?;
+    let saved = crate::durability::channel_batch::SaveSession::of(&fence);
+    let (bag, passes) = observe_passes(owner.carried_copy(&journal, saved, fence)).await;
+    assert!(bag.is_some() && passes > 0, "the cold control");
+
+    owner.root.await_ready().await.map_err(debug)?;
+    let held =
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
+    let ((opened, again, foreign), passes) = observe_passes(async {
+        let opened = owner
+            .use_map_object_from_memory(actor, command, open, key, None)
+            .await;
+        // The lost answer: the same command does not close the door.
+        let again = owner
+            .use_map_object_from_memory(actor, command, open, key, None)
+            .await;
+        // A key that the Character does not carry is no key for memory.
+        let foreign = owner
+            .use_map_object_from_memory(
+                actor,
+                UseCommand {
+                    command_id: command.command_id + 1,
+                    ..command
+                },
+                open,
+                Some(ItemKey::Instance(id(72))),
+                None,
+            )
+            .await;
+        (opened, again, foreign)
+    })
+    .await;
+    drop(held);
+    assert_eq!(passes, 0);
+    let disposition = |outcome: Option<_>| {
+        outcome
+            .map(|outcome: crate::gameplay_transport::connection::UseOutcome| outcome.disposition)
+    };
+    assert_eq!(disposition(opened), Some(UseDisposition::Committed));
+    assert_eq!(disposition(again), Some(UseDisposition::Committed));
+    assert_eq!(disposition(foreign), None);
+    assert_eq!(revision(), 1);
     Ok(())
 }

@@ -269,9 +269,7 @@ pub(super) async fn prepare(
     let sight = sight_steps(origin, target)?
         .iter()
         .all(|(p, exempt)| *exempt || tiles.get(p).is_some_and(|t| !t.projectile));
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let roster = cast_roster(runtime, b.actor)?;
     let occupied = roster.iter().any(|(_, p, _)| tile(p.position()) == target);
     let operational = OperationalCastFacts {
         caster_position: origin,
@@ -611,9 +609,7 @@ async fn prepare_barrier(
     let sight = sight_steps(origin, target)?
         .iter()
         .all(|(p, exempt)| *exempt || tiles.get(p).is_some_and(|t| !t.projectile));
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let roster = cast_roster(runtime, b.actor)?;
     let occupied = roster.iter().any(|(_, p, _)| tile(p.position()) == target);
     let operational = OperationalCastFacts {
         caster_position: origin,
@@ -1137,9 +1133,7 @@ async fn prepare_carried(
     runtime
         .stage_spell_batch(&batch)
         .map_err(|_| SpellCastDisposition::Rejected)?;
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let roster = cast_roster(runtime, b.actor)?;
     let players = vec![(b.actor, b.session, before.clone())];
     Ok(PreparedNativeCombatCast {
         shield_slam_debuff: None,
@@ -1222,13 +1216,17 @@ impl CarriedTargetBinding {
         }
     }
 }
+/// Whether the carried target is still the prepared Item. A failed read is an error, not a
+/// refusal: the caller may write nothing more on that transaction.
 pub(super) async fn carried_target_is_current(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
     content: &NativeGameplayState,
     target: Option<&CarriedTargetBinding>,
-) -> bool {
-    let Some(target) = target else { return true };
+) -> Result<bool, crate::durability::DurabilityError> {
+    let Some(target) = target else {
+        return Ok(true);
+    };
     let qualify = |r: &crate::durability::item_mint::TypedDefinitionRef| {
         content
             .item_policy(&r.production_key, &r.revision_ref)
@@ -1246,8 +1244,11 @@ pub(super) async fn carried_target_is_current(
     )
     .await
     {
-        Ok(current) => CarriedTargetBinding::from_current(&current) == *target,
-        Err(_) => false,
+        Ok(current) => Ok(CarriedTargetBinding::from_current(&current) == *target),
+        Err(item_tx::SpellItemError::Durability(_) | item_tx::SpellItemError::Database(_)) => {
+            Err(crate::durability::DurabilityError::Unavailable)
+        }
+        Err(_) => Ok(false),
     }
 }
 

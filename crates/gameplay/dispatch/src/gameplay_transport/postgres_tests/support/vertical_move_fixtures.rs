@@ -201,6 +201,10 @@ async fn run(
     let probe_exhausted = crate::gameplay_transport::item_craft::rope::ROPE_INSTANCE_PROBE_BUSY
         .try_with(std::cell::Cell::get)
         .is_ok();
+    // Boot loads this catalogue; here the first carried drop would parse it inside its held pass.
+    if tool.is_some() {
+        oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()?;
+    }
     let h =
         Harness::create_with_admission_seed(admin, &format!("vertical_move_{case}"), false, false)
             .await?;

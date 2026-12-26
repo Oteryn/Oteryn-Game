@@ -64,10 +64,10 @@ impl BundleFacts {
         // 50244: the lit mainland Monk shrine (Crystal actions_mainland_shrines.lua).
         let mut movement_solidities = BTreeMap::new();
         let mut movement_definitions: BTreeMap<_, _> = [
-            167, 188, 216, 430, 435, 1025, 1772, 1841, 1949, 2118, 2119, 2120, 2184, 3145, 3146,
-            3514, 3682, 4851, 4996, 5022, 5658, 5687, 5858, 6389, 6473, 6474, 6966, 7175, 7177,
-            7181, 7252, 7845, 7872, 8524, 9043, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937,
-            9938, 9939, 10186, 10187, 10840, 12187, 12189, 12369, 12506, 12511, 12935, 13842,
+            167, 188, 189, 216, 430, 435, 1025, 1772, 1841, 1949, 2118, 2119, 2120, 2184, 3145,
+            3146, 3514, 3682, 4851, 4996, 5022, 5658, 5687, 5858, 6389, 6473, 6474, 6966, 7175,
+            7177, 7181, 7252, 7845, 7872, 8524, 9043, 9125, 9126, 9929, 9933, 9934, 9935, 9936,
+            9937, 9938, 9939, 10186, 10187, 10840, 12187, 12189, 12369, 12506, 12511, 12935, 13842,
             13843, 13976, 14018, 14020, 14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164,
             14255, 15800, 17678, 17680, 17939, 19212, 19213, 19379, 21804, 21805, 21812, 22059,
             22074, 25051, 25783, 25797, 26077, 26087, 26100, 39949, 42075, 49362, 50244,
@@ -75,6 +75,11 @@ impl BundleFacts {
         .into_iter()
         .chain(6594..=6608)
         .chain(light_period_items.iter().map(|item| item.appearance))
+        .chain(oteryn_gameplay_quests::quest::world_callbacks::TARGETS)
+        .chain(oteryn_gameplay_quests::quest::world_callbacks::FUSE_ITEMS)
+        // The body of a staged quest death, both forms of the large seashell and a special
+        // firework that burns (Crystal special_firework_rocket.lua:2).
+        .chain([4240, 197, 198, 30_329])
         .chain([234, 2066, 2374, 2904, 2979, 2998, 3485])
         .filter_map(|id| {
             let definition = item(&format!("oteryn:item.tibia.i{id}"))?;
@@ -121,6 +126,34 @@ impl BundleFacts {
             )?;
             movement_definitions.insert(appearance, projected.facts);
             movement_solidities.insert(appearance, projected.solid);
+        }
+        // Quest rows put these on the map later. An appearance that the base palette has keeps
+        // the palette's own facts.
+        for appearance in oteryn_gameplay_quests::quest::creature_steps::shown_later() {
+            if movement_definitions.contains_key(&appearance)
+                || palette
+                    .iter()
+                    .any(|entry| entry.facts.appearance_id == appearance)
+            {
+                continue;
+            }
+            let Some(definition) = item(&format!("oteryn:item.tibia.i{appearance}")) else {
+                continue;
+            };
+            movement_solidities.insert(appearance, definition.solid.unwrap_or(true));
+            movement_definitions.insert(
+                appearance,
+                EntryFacts {
+                    definition: MapDefinition::Item(definition.reference),
+                    terrain_kind: None,
+                    appearance_id: appearance,
+                    blocks_projectile: definition.blocks_projectile,
+                    pickupable: definition.pickupable,
+                    bound: false,
+                    count: 1,
+                    sub_type: 0,
+                },
+            );
         }
         let mut movement_blocks: BTreeMap<_, _> = movement_definitions
             .keys()
@@ -395,6 +428,30 @@ impl BundleFacts {
                                 requirement,
                             });
                     }
+                }
+                let quest_bound = |appearance| {
+                    item.attrs.unique.is_some_and(|unique| unique > 0)
+                        || (tile.house == 0
+                            && u8::try_from(ordinal).is_ok_and(|ordinal| {
+                                let cell = BoundCell {
+                                    x: pos.x,
+                                    y: pos.y,
+                                    floor: pos.floor,
+                                };
+                                is_fixed_native_reward_fixture(cell, ordinal, appearance)
+                            }))
+                };
+                if let Some(appearance) = palette.map(|entry| entry.facts.appearance_id)
+                    && door::walks_back(appearance, action, || quest_bound(appearance))
+                {
+                    self.door_entry
+                        .entry(pos)
+                        .or_default()
+                        .push(PlacedDoorEntry {
+                            key,
+                            tracked: false,
+                            requirement: door::DoorEntryRequirement::WalkBack,
+                        });
                 }
                 match door {
                     PaletteDoor::Pair {

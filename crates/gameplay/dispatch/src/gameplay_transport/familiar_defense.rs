@@ -15,7 +15,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return;
         };
-        if active.familiar_defenses().is_none() {
+        let Some(policies) = active.familiar_defenses() else {
+            return;
+        };
+        // A player without a defending familiar needs neither the lane nor the holder.
+        let defends = self
+            .runtime
+            .lock()
+            .await
+            .owned_companions(actor, session)
+            .is_ok_and(|companions| {
+                companions.iter().any(|companion| {
+                    let policy = &companion.state.policy;
+                    policies
+                        .defense(&policy.definition_key, &policy.definition_revision)
+                        .is_some()
+                })
+            });
+        if !defends {
             return;
         }
         // Lock order (§1.2): the lane before any Channel guard.

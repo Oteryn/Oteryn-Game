@@ -1,7 +1,9 @@
 [package]
 name = "oteryn-game-server"
 default-run = "oteryn-game-server"
-version.workspace = true
+# The server's own version (RELEASE-VERSIONING-2026-12-23.md): only the coordinator raises it, with
+# the self dev-dependency below. `crates/error-codes/build.rs` reads it for the release id.
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

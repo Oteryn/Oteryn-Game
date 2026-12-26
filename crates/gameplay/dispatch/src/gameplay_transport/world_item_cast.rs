@@ -2,11 +2,12 @@
 //! The original normalized grant survives an uncertain COMMIT. Neither a planner
 //! result nor a historical receipt can supply current player or Content authority.
 use super::native_combat_cast::{
-    NativeCastDispatch, ParkedMarker, ParkedMarkerKind, UnresolvedSpellCommit,
+    CastCaller, NativeCastDispatch, ParkedMarker, ParkedMarkerKind, UnresolvedSpellCommit,
+    is_cast_contention, still_owns_cast,
 };
 use super::{
-    ChannelSpellStates, PlayerBatchPreflight, SpellCastIntent, SpellCastOutcome, check_owner_batch,
-    install_owner_batch, stage_player_batch,
+    ChannelSpellStates, PlayerBatchPreflight, SpellCastIntent, SpellCastOutcome,
+    check_committed_owner_batch, install_owner_batch, stage_player_batch,
 };
 use crate::ability::{AbilityOccurrence, RevisionSet};
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
@@ -33,7 +34,13 @@ use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Transaction};
+use tokio::sync::MutexGuard;
+
+#[path = "world_item_cast/from_memory.rs"]
+mod from_memory;
+#[path = "world_item_cast/grant_reads.rs"]
+mod grant_reads;
+use grant_reads::GrantReads;
 
 #[derive(Debug)]
 pub struct PreparedWorldItemCast {
@@ -117,6 +124,16 @@ fn nonce(
     result[6] = (result[6] & 15) | 0x70;
     result[8] = (result[8] & 63) | 0x80;
     result
+}
+/// Whether a cast of this spell takes or makes carried items: a conjure, or conjured food.
+pub(in crate::gameplay_transport) fn grants_items(spell: &SpellDefinition) -> bool {
+    match &spell.execution {
+        Execution::Conjure { .. } => true,
+        Execution::NativeProfile(profile) => {
+            profile.spell()["execution"]["native_behavior"]["key"] == "random_item_grant"
+        }
+        _ => false,
+    }
 }
 /// The verdict refusal of a new grant; the guarded writer returns it only without a receipt.
 const WORLD_ITEM_NEW_GRANT_REFUSED: &str = "current new grant access";
@@ -269,7 +286,7 @@ fn resolve_item(
 
 #[allow(clippy::too_many_arguments)]
 async fn prepare_item_grant(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut GrantReads<'_, '_>,
     authority: &items::SpellItemAuthority,
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
@@ -311,17 +328,9 @@ async fn prepare_item_grant(
     let p = position.position();
     let ground = SpellGroundTarget::for_native_tile_read(room, runtime, p)
         .map_err(|_| SpellCastDisposition::NotAvailable)?;
-    let in_protection_zone = {
-        let tile = crate::spell::world_execution::qualified_combat_tile_in_transaction(
-            tx, authority, room, runtime, objects, p,
-        )
-        .await
-        .map_err(|_| SpellCastDisposition::NotAvailable)?;
-        if !tile.ground_present() {
-            return denied();
-        }
-        tile.protection_zone()
-    };
+    let in_protection_zone = reads
+        .in_protection_zone(authority, room, runtime, objects, p)
+        .await?;
     let caster = owned
         .caster(&before, spell, content, HarmonyMultiplier::ONE, now.get())
         .map_err(|_| SpellCastDisposition::NotAvailable)?;
@@ -477,23 +486,18 @@ async fn prepare_item_grant(
         .into_bytes(),
     );
     let mut operations = Vec::new();
+    reads.open(&backpack, &placement)?;
     if let Some(reagent) = reagent {
-        let source = items::prepare_inventory_consumption_in_transaction(
-            tx, authority, &reagent, 1, None, &placement,
-        )
-        .await
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+        let source = reads.reagent(authority, &reagent, &placement).await?;
         operations.push(SpellItemOperation::ConsumeInventory(source));
     }
     for (output, quantity) in grants {
         let definition = definitions
             .get(&(output.key.clone(), output.revision.clone()))
             .ok_or(SpellCastDisposition::NotAvailable)?;
-        let (merged, mut remaining) = items::prepare_inventory_merges_in_transaction(
-            tx, authority, definition, quantity, &backpack, &placement,
-        )
-        .await
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+        let (merged, mut remaining) = reads
+            .merges(authority, definition, quantity, &backpack, &placement)
+            .await?;
         operations.extend(merged.into_iter().map(SpellItemOperation::MergeInventory));
         while remaining > 0 {
             let amount = remaining.min(definition.stack_maximum);
@@ -504,6 +508,7 @@ async fn prepare_item_grant(
                 command.command_id().get(),
                 &(operations.len() as u64).to_be_bytes(),
             );
+            reads.mint(item_instance_id, definition, amount)?;
             operations.push(SpellItemOperation::MintInventory {
                 item_instance_id,
                 definition: definition.clone(),
@@ -512,7 +517,7 @@ async fn prepare_item_grant(
                 overflow_placement: placement.clone(),
                 // Random food explicitly permits a tile fallback. Conjuring must
                 // fit the entire grant in inventory or roll back its payment.
-                allow_ground_overflow: food_profile.is_some(),
+                allow_ground_overflow: food_profile.is_some() && reads.reaches_the_ground(),
             });
             remaining -= amount;
         }
@@ -797,9 +802,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         reconcile_only: bool,
         lane: Option<&mut SpellLanePermit>,
     ) -> NativeCastDispatch {
-        use super::super::spell_access_facts::load_owned_cast_facts_in_transaction;
-        use crate::durability::fresh_admission::FreshAdmissionStore;
-        use crate::foundation::{CommandId, GameSessionState};
+        use super::super::spell_access_facts::{
+            qualify_owned_cast_read, read_owned_cast_facts_in_transaction,
+        };
+        use crate::foundation::CommandId;
         let Some((spell, active_spell)) = self.spells.source_indexed(intent.spell) else {
             return NativeCastDispatch::NotApplicable;
         };
@@ -837,48 +843,46 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         if self.rooms().gate_world_item_cast().is_none() {
             return rejected();
         }
-        let Ok((current, _)) = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(session)
-            .await
-        else {
-            return NativeCastDispatch::Pending;
-        };
-        if current.session_state() != GameSessionState::Active {
-            return rejected();
-        }
-        let Ok(character) =
-            crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
-        else {
-            return rejected();
-        };
-        let Ok(record) = self
-            .root
-            .read_current_character(self.character, character)
-            .await
-        else {
-            return NativeCastDispatch::Pending;
-        };
-        let fence = CurrentCharacterGameplayFence {
-            character_id: character,
-            game_session_id: session,
-            connection_generation: current.current_connection_generation(),
-            character_lease_generation: current.current_character_lease().generation(),
-            runtime_scope: current.current_runtime_scope(),
-            scope_ownership_generation: current.current_scope_generation(),
-            expected_character_revision: record.revision,
+        let caller = if reconcile_only {
+            CastCaller::Reconcile
+        } else {
+            CastCaller::Foreground
         };
         let Ok(command) = CommandId::new(command_id).map(|id| CommandRef::new(session, id)) else {
             return rejected();
         };
+        // Like a native cast, a fresh cast waits for its holder turn before it takes the lane.
+        let waits = caller == CastCaller::Foreground && lane.is_none();
+        let fence = match self.read_cast_fence_in_turn(session, waits).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return rejected(),
+            Err(error) => {
+                return self
+                    .settle_unreached_cast(caller, "item_fence", &error, actor, command, content)
+                    .await;
+            }
+        };
+        let character = fence.character_id;
         // Lock order (§1.2): the lane before any Channel guard.
         let mut acquired;
         let permit = match lane {
             Some(permit) => permit,
             None => {
-                let Some(permit) = self.optional_spell_lane_permit().await else {
-                    return NativeCastDispatch::Pending;
+                acquired = match self.cast_spell_lane_permit().await {
+                    Ok(permit) => permit,
+                    Err(error) => {
+                        return self
+                            .settle_unreached_cast(
+                                caller,
+                                "item_lane",
+                                &error.into(),
+                                actor,
+                                command,
+                                content,
+                            )
+                            .await;
+                    }
                 };
-                acquired = permit;
                 &mut acquired
             }
         };
@@ -920,12 +924,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         {
             Some(marker) => {
                 if marker.intent != *intent || marker.command != command {
-                    return NativeCastDispatch::Pending;
+                    return caller.keep_pending("item_marker", "other_original");
                 }
                 match marker.attempt.take() {
                     Some(attempt) => Some(attempt),
                     // The lane is held and holds nothing, so no pass or parked record owns it.
-                    None => return NativeCastDispatch::Pending,
+                    None => return caller.keep_pending("item_marker", "original_absent"),
                 }
             }
             None => {
@@ -961,37 +965,60 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let _ =
             super::native_combat_cast::CAST_OWNER_LOCK_WAIT.try_with(|notify| notify.notify_one());
         let objects = self.door.lock().await;
-        let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
-            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+        let checkout = match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
-                None
+                Err(true)
             }
             crate::durability::CheckoutOutcome::Failed(error) => {
                 crate::gameplay_transport::report_checkout_failure(&error);
-                None
+                Err(is_cast_contention(&error.into()))
             }
-        }) else {
-            drop(objects);
-            let (leftover, parked) = writer.finish();
-            super::PendingSpellMarker::settle(
-                &mut states.pending_world_items,
-                actor,
-                session,
-                command,
-                intent,
-                leftover,
-                parked,
-            );
-            return NativeCastDispatch::Pending;
+        };
+        let pass = match checkout {
+            Ok(pass) => pass,
+            Err(contended) => {
+                drop(objects);
+                let (leftover, parked) = writer.finish();
+                let unstarted = leftover.is_none() && !parked;
+                super::PendingSpellMarker::settle(
+                    &mut states.pending_world_items,
+                    actor,
+                    session,
+                    command,
+                    intent,
+                    leftover,
+                    parked,
+                );
+                if caller == CastCaller::Foreground
+                    && contended
+                    && unstarted
+                    && still_owns_cast(&runtime, &states, actor, session, attacker, &fence)
+                {
+                    return rejected();
+                }
+                return caller.keep_pending("item_checkout", "original_unsettled");
+            }
         };
         // The descriptor is outside the bounded callback before any committing
         // await. Deadline cancellation cannot discard the original occurrence:
         // before the commit window it stays in the context, after it the window
         // parks it in the lane.
-        let mut context = (self, access, writer, Some((runtime, states, objects)), None);
+        // §1.5: the caster's rows are read without the Channel guards; the guarded span takes them
+        // again and proves the owner.
+        drop(objects);
+        drop(states);
+        drop(runtime);
+        let guards: Option<(
+            MutexGuard<'_, ChannelRuntimeV1>,
+            MutexGuard<'_, ChannelSpellStates>,
+            MutexGuard<'_, crate::world_runtime::LocalObjectRuntime>,
+        )> = None;
+        let mut context = (self, access, writer, guards, None);
         let result=pass.run_with_context(&mut context,move|holder,deadline,ctx|Box::pin(async move{
             let (owner,access,writer,guards,cooldown)=ctx;
+            let owner=*owner;
             let (permit,pending)=writer.parts();
             let active=owner.active_generation.ok_or(DurabilityError::Unavailable)?;
             let content=active.native_gameplay().ok_or(DurabilityError::Unavailable)?;
@@ -1003,6 +1030,28 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let mut tx=items::begin_spell_owner_transaction(holder,deadline).await?;
             let authority=items::assert_spell_item_authority_in_transaction(&mut tx,permit,owner.root,owner.character,
                 owner.holder,&item_fence,command,content.source_digest()).await.map_err(|_|DurabilityError::Unavailable)?;
+            let read=read_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
+                command,active).await.map_err(|_|DurabilityError::Unavailable)?;
+            let has_attacked_creature=if spell.aggressive && spell.range_tiles.is_some_and(|range| range > 0) {
+                owner.states.attack.lock().await.combat_state(actor,session,owner.owner_now()).target.is_some()
+            } else { false };
+            let skull_allows=super::super::pvp_live::skull_allows_spell(
+                &mut tx,&authority,spell,has_attacked_creature).await;
+            let mute_end=if pending.is_none() {
+                owner.root.spell_staff_mute_end_in_transaction(&mut tx,&authority).await?
+            } else { 0 };
+            let original_fence=pending.as_ref().map_or(fence,|attempt|attempt.fence);
+            let reconnect=crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(
+                &mut tx,&authority,&original_fence,&item_fence).await?;
+            let (runtime,states,objects)=owner.lock_spell_cast_owners(true).await;
+            let objects=objects.ok_or(DurabilityError::Unavailable)?;
+            if !runtime.owner_fence().is_ok_and(|scope|scope.is_current_for_scope(
+                item_fence.runtime_scope,item_fence.scope_ownership_generation))
+                || runtime.player_control_facts(actor,session).is_err()
+                || runtime.content_pin().server_artifact_digest()!=content.source_digest() {
+                return Err(DurabilityError::Unavailable);
+            }
+            *guards=Some((runtime,states,objects));
             // S (§1.1): the guarded span, through the staged installation and the verdict.
             let verdict={
                 let (runtime,states,objects)=match guards.as_mut(){
@@ -1013,13 +1062,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 // The cast and its access snapshot share one preparation time. An access
                 // read crossing expiry cannot admit a command that was still cooling.
                 let now=owner.owner_now();
-                let owned=load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
-                    command,runtime,actor,state,active,*access,now.get()).await.map_err(|_|DurabilityError::Unavailable)?;
-                let has_attacked_creature=if spell.aggressive && spell.range_tiles.is_some_and(|range| range > 0) {
-                    owner.states.attack.lock().await.combat_state(actor,session,owner.owner_now()).target.is_some()
-                } else { false };
-                let skull_allows=super::super::pvp_live::skull_allows_spell(
-                    &mut tx,&authority,spell,has_attacked_creature).await;
+                let owned=qualify_owned_cast_read(&read,command,&item_fence,runtime,actor,state,active,
+                    *access,now.get()).map_err(|_|DurabilityError::Unavailable)?;
+                // The caster may have died, been muted or been gated while its rows were read.
+                let skull_allows=skull_allows && !(pending.is_none() && (states.is_dead(actor)
+                    || super::fresh_cast_stopped(owner,runtime,states,(actor,session),&intent,mute_end,now)));
                 if pending.is_none(){
                     if !skull_allows {
                         Box::pin(super::native_combat_cast::refusal_on_live_transaction(&mut tx)).await?;
@@ -1038,7 +1085,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                             _=>{invalid_draw=true;minimum},
                         }
                     };
-                    let prepared=match prepare_item_grant(&mut tx,&authority,runtime,states,room,objects,content,owned.clone(),
+                    let prepared=match prepare_item_grant(&mut GrantReads::Stored(&mut tx),&authority,runtime,states,room,objects,content,owned.clone(),
                         spell,intent,fence,command,now,&mut draw).await{
                         Ok(p)=>p,
                         Err(refusal)=>return Ok(NativeCastDispatch::Outcome(SpellCastOutcome {
@@ -1051,8 +1098,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     *pending=Some(prepared);
                 }
                 let attempt=pending.as_mut().ok_or(DurabilityError::Unavailable)?;
-                let reconnect=crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(
-                    &mut tx,&authority,&attempt.fence,&item_fence).await?;
                 if states.get(runtime,actor,session)!=Some(&attempt.before)
                     || runtime.read_actor_position(actor).map_err(|_|DurabilityError::Unavailable)?!=attempt.position
                     || !current_facts_match(attempt,&owned,reconnect.as_ref())
@@ -1076,6 +1121,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             };
             // Release after S: the COMMIT and the post-commit transaction hold only the lane.
             *guards=None;
+            if !skull_allows {
+                // The skull read folds a failed statement into its refusal.
+                Box::pin(super::native_combat_cast::refusal_on_live_transaction(&mut tx)).await?;
+            }
             let attempt=pending.as_ref().ok_or(DurabilityError::Unavailable)?;
             let outcome=match items::apply_spell_items_in_transaction_guarded(&mut tx,&authority,&attempt.request,verdict,&crate::gameplay_transport::world_required_field_guard::player_origin(&owner.required_capabilities)).await{
                 Ok(outcome)=>outcome,
@@ -1155,7 +1204,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_|DurabilityError::InvalidStoredState)?;
                 let preview=attempt.training.qualified_preview(&attempt.paid).map_err(|_|DurabilityError::InvalidStoredState)?;
                 attempt.player.check_rebind_training(&runtime,&states,&preview).map_err(|_|DurabilityError::InvalidStoredState)?;
-                let checked=check_owner_batch(&runtime,&states,&attempt.physical,Some(&attempt.player))
+                let checked=check_committed_owner_batch(&runtime,&states,&attempt.physical,Some(&attempt.player))
                     .map_err(|_|DurabilityError::InvalidStoredState)?;
                 if states.presentations.is_none(){return Err(DurabilityError::InvalidStoredState);}
                 checked
@@ -1215,7 +1264,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         }
         match result {
             Ok(result) => result,
-            Err(_) => NativeCastDispatch::Pending,
+            Err(error) => caller.keep_pending(
+                "item_pass",
+                crate::gameplay_transport::durability_error_token(&error),
+            ),
         }
     }
 }

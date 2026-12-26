@@ -631,16 +631,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(resume_read_refusal)?;
         if !stash_reconciled {
-            use super::use_receipt_recovery::HouseCommandReceipt;
-            // An inline miss is not proof of absence. The House owner can
-            // recheck the ordinal under the original fence and command lock.
-            let can_recheck = matches!(
-                self.states.command_ingress.pending_use_receipt(session_id, lost.item_fence),
-                Some(Some((_, _, UseReceipt::HouseCommand(original, receipt))))
-                    if Some(original) == lost.item_fence
-                        && matches!(receipt.as_ref(), HouseCommandReceipt::Stash(..) | HouseCommandReceipt::StashRow(_))
-            );
-            if !can_recheck {
+            // An inline miss is not proof of absence. The owner rechecks the ordinal
+            // under the original fence and its command locks, then settles it.
+            let settled = retry
+                .retry_durability("resume_stash_absence", || {
+                    super::connection::serve::stash_recovery::settle_absent(self, session_id)
+                })
+                .await
+                .map_err(resume_read_refusal)?;
+            if !settled {
                 return Err(Unavailable);
             }
         }
@@ -1097,9 +1096,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| Rejected)?;
         if capabilities
             .selected()
-            .as_slice()
-            .iter()
-            .any(|id| !lost.continuity.selected_capabilities.contains(*id))
+            .ids()
+            .any(|id| !lost.continuity.selected_capabilities.contains(id))
         {
             // Current mandatory requirements cannot widen a retained negotiation.
             return Err(missing_capability);
@@ -1199,6 +1197,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         drop(prepare_permit);
+        // From the COMMIT until live memory holds the resumed session, no other result of this
+        // player is brought into memory. The place is left when this function returns.
+        let _place = match self
+            .root
+            .player_place(
+                controller.account_id,
+                *fence.character_id.as_bytes(),
+                retry.deadline,
+            )
+            .await
+        {
+            Ok(place) => place,
+            Err(_) => {
+                if !recovery_retained {
+                    let _ = store.abort_complete_reconnect(&identity).await;
+                }
+                return Err(fast_or(
+                    fast_attempt,
+                    Error::ReconnectReconciliationUnavailable,
+                    Unavailable,
+                ));
+            }
+        };
         let committed = async {
             if let Some((proof, (sampled_at, now_ms))) = successor_proof {
                 let deadline = fast_reconnect_exchange::peer_deadline(
@@ -1436,7 +1457,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let session_id = resumed.game_session_id;
         let successor = resumed.continuity.connection_generation;
         let reset_cooldowns = {
+            // A PvP hit or spell batch that still holds the actor would refuse the restore and
+            // leave it without control. Its owner keeps the lane until the batch is resolved.
+            // Without such a batch the lane belongs to unrelated work: wait one command window.
+            let mut lane =
+                super::with_fresh_command_window(self.optional_spell_lane_permit()).await;
             let mut runtime = self.runtime.lock().await;
+            if lane.is_none() && runtime.spell_batch_pending(actor) {
+                drop(runtime);
+                lane = self.optional_spell_lane_permit().await;
+                runtime = self.runtime.lock().await;
+                if lane.is_none() && runtime.spell_batch_pending(actor) {
+                    return Err(Unavailable);
+                }
+            }
             let previous = if house_resume {
                 runtime.house_player_control_facts(actor, session_id)
             } else {

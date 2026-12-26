@@ -1,12 +1,12 @@
 //! PUSH-ROUTE-1: one admitted player pushes one adjacent creature or player one cell.
 //! Canary `Game::playerMoveCreature` order: movability, throw range, adjacency, zones, room.
 //! A refusal returns before any position commit, so nothing moves.
-use super::*;
 use super::actor_spell::ChannelSpellStates;
 use super::paced_movement::MovementWitness;
+use super::*;
 use crate::content::ProjectV2AuthoringProfileData;
-use crate::durability::native_world_items::SpellGroundTarget;
 use crate::durability::DurabilityError;
+use crate::durability::native_world_items::SpellGroundTarget;
 use crate::durability::spell_item_transaction::run_detached_spell_map_read;
 use crate::foundation::MovementLocalPosition;
 use crate::foundation::MovementPositionSnapshot;
@@ -17,12 +17,23 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 pub(super) const PUSH_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
 
+#[cfg(test)]
+tokio::task_local! {
+    /// Tells a case with a paused clock that the push delay starts now.
+    pub(super) static PUSH_DELAY_STARTED: std::sync::Arc<tokio::sync::Notify>;
+}
+
 pub(super) enum PushTiming {
     #[cfg(test)]
     Immediate,
     Schedule,
     Due(MovementLocalPosition),
+    /// Another owner took the lane or a lock during the tile read; attempts left.
+    Retry(MovementLocalPosition, u8),
 }
+
+/// Attempts after the first before contention answers as a refusal.
+const CONTENTION_RETRIES: u8 = 3;
 
 enum Target {
     Creature(MovementLocalPosition),
@@ -101,7 +112,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => return Rejected,
         };
-        let entities = runtime.visible_entities();
+        let entities = runtime.visible_entities_naming(actor, target_ref.identity);
         let matches = |entry: ExactActorRef, generation: u64| {
             entry.placement_identity() == target_ref.identity && generation == target_ref.generation
         };
@@ -122,19 +133,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return NotMovable;
             }
             (creature.actor, Target::Creature(creature.position))
-        } else if let Some(player) = entities
-            .players
-            .iter()
-            .find(|entry| {
-                matches(entry.actor, entry.generation)
-                    && !states.player_hidden_from(&runtime, actor, entry.actor, self.owner_now())
-            })
-        {
-            let census = runtime.positioned_melee_census().unwrap_or_default();
-            let Some((_, snapshot, Some(target_session))) = census
-                .into_iter()
-                .find(|(entry, _, _)| *entry == player.actor)
-            else {
+        } else if let Some(player) = entities.players.iter().find(|entry| {
+            matches(entry.actor, entry.generation)
+                && !states.player_hidden_from(&runtime, actor, entry.actor, self.owner_now())
+        }) {
+            let (Some(target_session), Ok(snapshot)) = (
+                runtime.positioned_player_session(player.actor),
+                runtime.read_actor_position(player.actor),
+            ) else {
                 #[cfg(test)]
                 eprintln!("M25 physical PUSH refusal at {}", line!());
                 return NotPossible;
@@ -181,10 +187,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return NotPossible;
         }
         match timing {
-            PushTiming::Due(original) if original != from => return NotPossible,
+            PushTiming::Due(original) | PushTiming::Retry(original, _) if original != from => {
+                return NotPossible;
+            }
             PushTiming::Schedule => {
                 // Re-resolve the exact target and all movement checks after the delay.
                 drop((states, runtime, permit));
+                #[cfg(test)]
+                let _ = PUSH_DELAY_STARTED.try_with(|started| started.notify_one());
                 tokio::time::sleep(PUSH_DELAY).await;
                 return Box::pin(self.push_now(
                     actor,
@@ -238,7 +248,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let lane = permit.read_fence();
                 drop((runtime, states, permit));
 
-                let mut disposition = NotEnoughRoom;
+                // `None`: contention stopped the check before it could decide.
+                let mut disposition = Some(NotEnoughRoom);
                 let mut context = (self, &lane, room, &mut disposition);
                 let _ = run_detached_spell_map_read(
                     self.root,
@@ -250,7 +261,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     move |read, context| {
                         Box::pin(async move {
                             let (owner, lane, room, disposition) = context;
-                            let items = read.read_locked_tile(&tile)
+                            let items = read
+                                .read_locked_tile(&tile)
                                 .await
                                 .map_err(|_| DurabilityError::Unavailable)?;
                             if items.items.iter().any(|item| item.blocks_movement) {
@@ -259,20 +271,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
                             // Keep Ground fenced through relocation, without waiting on
                             // owners that might themselves need this SQL transaction.
-                            **disposition = NotPossible;
+                            **disposition = None;
                             let Some(permit) = owner.spell_lane.try_resume_read(lane) else {
                                 return Ok(());
                             };
                             permit.check_scope(scope)?;
-                            let (Ok(mut runtime), Ok(mut states), Ok(mut attack)) =
-                                (owner.runtime.try_lock(), owner.states.spell_states.try_lock(), owner.states.attack.try_lock())
-                            else {
+                            let (Ok(mut runtime), Ok(mut states), Ok(mut attack)) = (
+                                owner.runtime.try_lock(),
+                                owner.states.spell_states.try_lock(),
+                                owner.states.attack.try_lock(),
+                            ) else {
                                 return Ok(());
                             };
+                            **disposition = Some(NotPossible);
                             if runtime.binding().runtime_scope() != scope
                                 || runtime.binding().scope_generation().get() != generation
-                                || SpellGroundTarget::for_native_tile_read(room, &runtime, destination)
-                                    .as_ref()
+                                || SpellGroundTarget::for_native_tile_read(
+                                    room,
+                                    &runtime,
+                                    destination,
+                                )
+                                .as_ref()
                                     != Ok(&tile)
                                 || runtime.read_actor_position(actor) != Ok(pusher)
                                 || runtime.read_actor_position(target) != Ok(expected)
@@ -280,19 +299,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 || states.is_dead(target)
                                 || !owner.creature_pushable(&runtime, target)
                                 || owner.states.newhaven_travel.held(session)
-                                || runtime.player_control_revision(actor, session) != Ok(control_revision)
+                                || runtime.player_control_revision(actor, session)
+                                    != Ok(control_revision)
                             {
                                 return Ok(());
                             }
-                            **disposition = owner.commit_creature_push(
-                                &mut runtime, &mut states, &mut attack, target, from, destination,
-                            );
+                            **disposition = Some(owner.commit_creature_push(
+                                &mut runtime,
+                                &mut states,
+                                &mut attack,
+                                target,
+                                from,
+                                destination,
+                            ));
                             Ok(())
                         })
                     },
                 )
                 .await;
-                disposition
+                if let Some(disposition) = disposition {
+                    return disposition;
+                }
+                let left = match timing {
+                    PushTiming::Retry(_, 0) => return NotPossible,
+                    PushTiming::Retry(_, left) => left - 1,
+                    _ => CONTENTION_RETRIES - 1,
+                };
+                Box::pin(self.push_now(
+                    actor,
+                    session,
+                    target_ref,
+                    to_x,
+                    to_y,
+                    wire_floor,
+                    PushTiming::Retry(from, left),
+                ))
+                .await
             }
             Target::Player(target_session, snapshot) => {
                 let Ok(_physical_push) = runtime.prepare_player_push(
@@ -304,18 +346,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     eprintln!("M25 physical PUSH refusal at {}", line!());
                     return NotPossible;
                 };
-                let direction = match (destination.x - from.x, destination.y - from.y) {
-                    (0, -1) => StepDirection::North,
-                    (1, 0) => StepDirection::East,
-                    (0, 1) => StepDirection::South,
-                    (-1, 0) => StepDirection::West,
-                    // A diagonal push of a player is outside this slice.
-                    _ => return NotPossible,
+                let delta = (destination.x - from.x, destination.y - from.y);
+                let Some(direction) = [
+                    StepDirection::North,
+                    StepDirection::East,
+                    StepDirection::South,
+                    StepDirection::West,
+                    StepDirection::NorthEast,
+                    StepDirection::SouthEast,
+                    StepDirection::SouthWest,
+                    StepDirection::NorthWest,
+                ]
+                .into_iter()
+                .find(|direction| direction.delta() == delta) else {
+                    return NotPossible;
                 };
                 drop(states);
                 drop(runtime);
                 drop(permit);
-                // Canary creature.cpp:520: the pushed creature's step clock restarts.
+                // Canary creature.cpp:520: the pushed creature's step clock restarts. A player
+                // still walking is not pushable (Crystal 201189f8 creature.hpp:190-192).
                 let holder = Arc::new(());
                 if self.begin_actor_step_now(target, &holder).await.is_some() {
                     return NotMovable;
@@ -356,7 +406,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     fn commit_creature_push(
         &self,
         runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates, attack: &mut super::attack::ChannelAttackStates,
+        states: &mut ChannelSpellStates,
+        attack: &mut super::attack::ChannelAttackStates,
         target: ExactActorRef,
         from: MovementLocalPosition,
         destination: MovementLocalPosition,
@@ -382,23 +433,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Canary game.cpp:1862: the cell must admit the creature (walkable, no block).
         let Ok(snapshot) = crate::movement::relocate::relocate_creature(
-            runtime, target, self.movement_cells(), blocking, destination,
+            runtime,
+            target,
+            self.movement_cells(),
+            blocking,
+            destination,
         ) else {
             return NotEnoughRoom;
         };
         // Crystal tile.cpp:1605,1630 emits movement callbacks for forced moves
         // too; trap.lua:23-44,59-69 applies the same entry/exit rules to monsters.
         crate::movement::monster_map::apply_committed_step_in(
-            runtime, self.movement_cells(), target, snapshot.position(),
+            runtime,
+            self.movement_cells(),
+            target,
+            snapshot.position(),
         );
         if let Some(map) = self.bundle_map() {
-            map.facts.record_monster_step(crate::map::facts::MonsterStep {
-                actor: target,
-                from,
-                to: snapshot.position(),
-            });
+            map.facts
+                .record_monster_step(crate::map::facts::MonsterStep {
+                    actor: target,
+                    from,
+                    to: snapshot.position(),
+                });
             super::paced_movement::monster_trap::apply_monster_trap_steps(
-                runtime, states, attack, map, self.owner_now().get(),
+                runtime,
+                states,
+                attack,
+                map,
+                self.owner_now().get(),
             );
         }
         Moved

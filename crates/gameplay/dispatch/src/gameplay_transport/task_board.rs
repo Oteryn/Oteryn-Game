@@ -2,8 +2,11 @@
 use std::sync::Arc;
 
 use super::{
-    ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession,
+    ComposedFreshAdmission,
+    capabilities::OfferedCapability,
+    connection::AdmittedSession,
     operator_event,
+    owner_copy::{Part, Whose},
 };
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, ExperienceRewardOccurrence,
@@ -246,7 +249,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return TaskBoardReply::Rejected;
             }
             markers_selected
-                && super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_some()
+                && super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                    .is_some()
         };
         // Every contributor and shared-XP member can own task credit from another
         // principal's queue. Drain it before changing the board, then retain the
@@ -319,7 +323,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return TaskBoardReply::Rejected;
             }
             Err(CharacterProgressionError::Unavailable(
-                crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected,
+                crate::durability::DurabilityError::CommitTransactionTimeout
+                | crate::durability::DurabilityError::CommitRejected,
             )) => return TaskBoardReply::Rejected,
             Err(CharacterProgressionError::Unavailable(error)) => {
                 super::flag_checkout(error);
@@ -354,6 +359,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
         .await;
         if !quest_entry_committed {
+            // The close leaves the ordinal to the authenticated recovery; name why.
+            operator_event("event=task_board_unavailable cause=quest_entry_after_commit");
             return TaskBoardReply::Unavailable;
         }
         // Encode the immutable receipt view, not a new read that could change the replay response.
@@ -378,7 +385,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             (Some(digest) == catalogue.content_generation).then_some((
                                 digest,
                                 super::charm_progression::canonical_races()?,
-                                active.native_gameplay()?.creature_profiles(),
+                                active.native_gameplay()?,
                             ))
                         });
                     projection::markers(
@@ -389,21 +396,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 .creatures
                                 .binary_search_by(|creature| creature.race.as_str().cmp(key))
                                 .is_ok()
-                                && generation.is_some_and(|(_, _, profiles)| {
-                                    profiles.records.iter().any(|record| {
-                                        let target = &record.profile.target;
-                                        target.key == key && target.revision == revision
-                                    })
+                                && generation.is_some_and(|(_, _, native)| {
+                                    native.creature_record_at(key, revision).is_some()
                                 })
                         },
                     )
                 } else {
                     wire::full::Markers::default()
                 };
-                wire::full::encode_reply_with_extensions(&reply, markers, include_daily_bounty_claimed)
-                    .ok()
+                wire::full::encode_reply_with_extensions(
+                    &reply,
+                    markers,
+                    include_daily_bounty_claimed,
+                )
+                .ok()
             })
         };
+        if encoded.is_none() {
+            operator_event("event=task_board_unavailable cause=reply_not_encoded");
+        }
         encoded.map_or(TaskBoardReply::Unavailable, |payload| {
             if delivery && result.refusal.is_none() {
                 TaskBoardReply::Delivered(payload)
@@ -435,6 +446,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None => return Err(CharacterProgressionError::InvalidInput),
         };
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+        let writing = self
+            .states
+            .owner_copies
+            .writing(Whose::Session(fence.game_session_id), Part::Talisman);
         let result = slot
             .commit_task_board(
                 self.root,
@@ -446,6 +461,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 permit,
             )
             .await;
+        drop(writing);
         drop(slot);
         // Only a changed title source needs enrichment. Keep its database work on the
         // existing actor cadence, away from board queries, refusals and receipt replays.
@@ -475,7 +491,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         race: &str,
         occurrence: [u8; 16],
     ) -> bool {
-        self.credit_task_board_kill_durable(fence, race, occurrence).await.is_ok()
+        self.credit_task_board_kill_durable(fence, race, occurrence)
+            .await
+            .is_ok()
     }
 
     pub(super) async fn credit_task_board_kill_durable(
@@ -501,6 +519,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         if commit.replayed || commit.transition.is_some() {
+            // The step may have used or ended what a kill reads: the bounty and its dust.
+            self.states.kill_copies.forget(session);
             self.refresh_quest_session(session, false).await;
         } else {
             // XP and other owners can advance the character before a no-op credit.

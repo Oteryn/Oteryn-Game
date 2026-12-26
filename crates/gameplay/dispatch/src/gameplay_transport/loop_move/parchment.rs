@@ -31,7 +31,7 @@ pub(super) async fn publish(
     if current != (fence.runtime_scope, fence.scope_ownership_generation) {
         return false;
     }
-    reconcile(admission, current).await
+    reconcile(admission, current, |_| None, false).await
 }
 
 pub(super) async fn reconcile(
@@ -40,6 +40,10 @@ pub(super) async fn reconcile(
         crate::foundation::RuntimeScopeRefV1,
         crate::foundation::ScopeOwnershipGeneration,
     ),
+    busy: impl Fn(
+        &crate::durability::map_item_mint::MapItemMintError,
+    ) -> Option<super::super::HolderBusy>,
+    observed: bool,
 ) -> bool {
     let Some(map) = admission.bundle_map() else {
         return true;
@@ -58,17 +62,20 @@ pub(super) async fn reconcile(
         }
         runtime.content_pin().server_artifact_digest()
     };
-    let Ok(removal) = admission
-        .root
-        .read_parchment_wave(
-            admission.holder,
-            owner.0,
-            owner.1,
-            map.overlay.base().digest(),
-            digest,
-            admission.reset_epoch,
-        )
-        .await
+    let Some(removal) = projection_read(
+        || {
+            admission.root.read_parchment_wave(
+                admission.holder,
+                owner,
+                map.overlay.base().digest(),
+                digest,
+                admission.reset_epoch,
+                observed,
+            )
+        },
+        busy,
+    )
+    .await
     else {
         return false;
     };

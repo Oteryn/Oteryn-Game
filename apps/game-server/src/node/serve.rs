@@ -34,6 +34,7 @@ mod readiness_postgres_tests;
 mod recovery_locator;
 mod supervision;
 mod t94;
+pub mod world_cutover;
 mod world_reset;
 #[cfg(test)]
 pub(crate) use world_reset::recover_retiring;
@@ -161,6 +162,19 @@ pub enum BootError {
     ContentActivation(&'static str),
     /// MAP-CUTOVER-1a: the configured world bundle failed a boot check.
     WorldBundle(crate::map::boot::BootRefusal),
+    /// The loaded NPC catalogue is not the one the World bundle was compiled against.
+    NpcCatalogueMismatch {
+        bundle: String,
+        loaded: String,
+    },
+    /// The World's RETIRING reset or active epoch names other content than this node serves.
+    WorldEpochMismatch {
+        epoch: u64,
+        phase: &'static str,
+        field: &'static str,
+        expected: String,
+        configured: String,
+    },
 }
 
 oteryn_error_codes::error_kinds! {
@@ -178,6 +192,9 @@ oteryn_error_codes::error_kinds! {
         ServeConfigRejected = (2010, "BOOT_SERVE_CONFIG_REJECTED", InvalidInput, Terminal),
         ContentActivationRefused = (2011, "BOOT_CONTENT_ACTIVATION_REFUSED", Conflict, Terminal),
         WorldBundleRefused = (2012, "BOOT_WORLD_BUNDLE_REFUSED", InvalidInput, Terminal),
+        SchemaMismatch = (2016, "BOOT_SCHEMA_MISMATCH", Conflict, Terminal),
+        NpcCatalogueMismatch = (2017, "BOOT_NPC_CATALOGUE_MISMATCH", Conflict, Terminal),
+        WorldEpochMismatch = (2018, "BOOT_WORLD_EPOCH_MISMATCH", Conflict, Terminal),
     }
 }
 
@@ -194,6 +211,7 @@ impl BootError {
     pub const fn kind(&self) -> BootErrorKind {
         match self {
             Self::Startup(StartupError::Database(_)) => BootErrorKind::DatabaseUnavailable,
+            Self::Startup(StartupError::Schema(_)) => BootErrorKind::SchemaMismatch,
             Self::Startup(_) => BootErrorKind::ConfigInvalid,
             Self::Registration => BootErrorKind::RegistrationRejected,
             Self::SourceCustody(_) => BootErrorKind::SourceCustodyFailed,
@@ -205,6 +223,8 @@ impl BootError {
             Self::Serve | Self::GameplayServe(_) => BootErrorKind::ServeConfigRejected,
             Self::ContentActivation(_) => BootErrorKind::ContentActivationRefused,
             Self::WorldBundle(_) => BootErrorKind::WorldBundleRefused,
+            Self::NpcCatalogueMismatch { .. } => BootErrorKind::NpcCatalogueMismatch,
+            Self::WorldEpochMismatch { .. } => BootErrorKind::WorldEpochMismatch,
         }
     }
 
@@ -219,6 +239,7 @@ impl BootError {
     pub const fn exit_code(&self) -> u8 {
         match self {
             Self::Startup(StartupError::Database(_)) => 11,
+            Self::Startup(StartupError::Schema(_)) => 22,
             Self::Startup(_) => 10,
             Self::Registration => 12,
             Self::SourceCustody(_) => 13,
@@ -229,6 +250,9 @@ impl BootError {
             Self::Serve | Self::GameplayServe(_) => 18,
             Self::ContentActivation(_) => 19,
             Self::WorldBundle(_) => 20,
+            // 21 belonged to the retired BOOT_WORLD_BUNDLE_UNSERVED.
+            Self::NpcCatalogueMismatch { .. } => 23,
+            Self::WorldEpochMismatch { .. } => 24,
         }
     }
 }
@@ -253,6 +277,23 @@ impl std::fmt::Display for BootError {
                 )
             }
             Self::WorldBundle(refusal) => write!(formatter, "world bundle refused: {refusal}"),
+            Self::NpcCatalogueMismatch { bundle, loaded } => write!(
+                formatter,
+                "NPC catalogue mismatch: the world bundle was compiled against {bundle}, \
+                 the loaded catalogue is {loaded}"
+            ),
+            Self::WorldEpochMismatch {
+                epoch,
+                phase,
+                field,
+                expected,
+                configured,
+            } => write!(
+                formatter,
+                "World epoch mismatch: the {phase} epoch {epoch} names {field} {expected}, this \
+                 server has {configured}; start the matching server release, or move the World to \
+                 this one with `oteryn-game-ops world-reset cutover`"
+            ),
         }
     }
 }
@@ -1861,27 +1902,22 @@ pub async fn decide_character_service_for_node(
         Input::ReadConflict => return Decision::Conflict,
         _ => None,
     };
-    let held = if let Some(account) = account {
-        match evidence.refresh_account_held(root, proof, &account).await {
-            Ok(held) => Some(held),
-            Err(_) => return Decision::Transient,
-        }
-    } else {
-        None
-    };
-    let decision = root
-        .decide_character_service(
-            authority,
-            proof,
-            source_authority,
-            (command, operation_id, source_revision),
-            input,
-        )
-        .await;
-    if let Some(held) = held {
-        let _ = held.release().await;
+    if let Some(account) = account
+        && evidence
+            .refresh_account(root, proof, &account)
+            .await
+            .is_err()
+    {
+        return Decision::Transient;
     }
-    decision
+    root.decide_character_service(
+        authority,
+        proof,
+        source_authority,
+        (command, operation_id, source_revision),
+        input,
+    )
+    .await
 }
 
 impl Decider for CommandDecider<'_, '_, '_> {
@@ -1962,13 +1998,14 @@ impl Decider for CommandDecider<'_, '_, '_> {
         )
         .await
     }
-    async fn maintain_services(&mut self) {
+    async fn maintain_services(&mut self, held: &std::collections::BTreeSet<String>) {
         match self
             .root
             .finalize_character_service_deletion_page(
                 self.authority,
                 self.proof,
                 self.deletion_cursor.as_ref(),
+                held,
             )
             .await
         {
@@ -2066,7 +2103,6 @@ impl Decider for CommandDecider<'_, '_, '_> {
     }
 
     async fn decide(&mut self, command: &str, operation_id: &str, input: Input<'_>) -> Decision {
-        let mut held = None;
         let refresh_account = match input {
             Input::Intent(raw) => match classify_intent(raw, command, operation_id) {
                 Classified::Create(intent) => Some(uuid_text(&intent.account_id)),
@@ -2093,24 +2129,19 @@ impl Decider for CommandDecider<'_, '_, '_> {
             let started = std::time::Instant::now();
             match self
                 .evidence
-                .refresh_account_held(self.root, self.proof, &account)
+                .refresh_account(self.root, self.proof, &account)
                 .await
             {
-                Ok(evidence) => {
-                    event(&format!(
-                        "event=character_commands operation=refresh command={command} result=accepted elapsed_ms={}",
-                        started.elapsed().as_millis()
-                    ));
-                    held = Some(evidence);
-                }
+                Ok(()) => event(&format!(
+                    "event=character_commands operation=refresh command={command} result=accepted elapsed_ms={}",
+                    started.elapsed().as_millis()
+                )),
                 Err(unavailable) => event(&format!(
                     "event=character_commands operation=refresh command={command} result=unavailable {unavailable} elapsed_ms={}",
                     started.elapsed().as_millis()
                 )),
             }
         }
-        // The decision is the next pass after the acceptance; the accepted
-        // slot is cleared only once it has read the evidence.
         let mut deletion = self.deletion.clone();
         if deletion.lifecycle_source
             == crate::durability::character_command::account_deletion::LifecycleSource::PlatformPull
@@ -2119,8 +2150,7 @@ impl Decider for CommandDecider<'_, '_, '_> {
             deletion.lifecycle_source =
                 crate::durability::character_command::account_deletion::LifecycleSource::Pending;
         }
-        let decision = self
-            .root
+        self.root
             .decide_character_command_configured(
                 self.authority,
                 self.proof,
@@ -2129,11 +2159,7 @@ impl Decider for CommandDecider<'_, '_, '_> {
                 input,
                 &deletion,
             )
-            .await;
-        if let Some(evidence) = held {
-            let _ = evidence.release().await;
-        }
-        decision
+            .await
     }
 }
 
@@ -2329,7 +2355,6 @@ impl bazaar_transport::Authority for BazaarAuthority<'_, '_, '_> {
             return Decision::Transient;
         }
         let value = serde_json::from_slice::<serde_json::Value>(raw).ok();
-        let mut held = Vec::new();
         let mut accounts = std::collections::BTreeSet::new();
         for key in ["seller_account_id", "buyer_account_id"] {
             if let Some(account) = value
@@ -2342,15 +2367,13 @@ impl bazaar_transport::Authority for BazaarAuthority<'_, '_, '_> {
             }
         }
         for account in accounts {
-            if let Ok(evidence) = self
+            // Without fresh evidence the decision reads the account as unknown.
+            let _ = self
                 .evidence
-                .refresh_account_held(self.root, self.proof, account)
-                .await
-            {
-                held.push(evidence);
-            }
+                .refresh_account(self.root, self.proof, account)
+                .await;
         }
-        let result = dispatch_bazaar_intent(
+        dispatch_bazaar_intent(
             self.root,
             self.authority,
             self.proof,
@@ -2359,11 +2382,7 @@ impl bazaar_transport::Authority for BazaarAuthority<'_, '_, '_> {
             operation,
             raw,
         )
-        .await;
-        for evidence in held {
-            let _ = evidence.release().await;
-        }
-        result
+        .await
     }
     async fn read_failure(&mut self, command: &str, operation: &str, input: Input<'_>) -> Decision {
         if !self.enabled {
@@ -2826,11 +2845,7 @@ pub(super) async fn activate_content(
     reset_epoch: u64,
 ) -> Result<(ContentActivationController, NativeEntryContentPin), BootError> {
     activate_content_with_gameplay_input(root, world, channel, || {
-        let manifest = (reset_epoch > 0)
-            .then(|| std::env::var_os("OTERYN_WORLD_RESET_TARGET_MANIFEST"))
-            .flatten()
-            .or_else(|| std::env::var_os("OTERYN_NATIVE_GAMEPLAY_MANIFEST"));
-        manifest
+        world_cutover::native_manifest(reset_epoch > 0)
             .map(|path| NativeGameplayInput::from_manifest(Path::new(&path)))
             .transpose()
             .map_err(|_| BootError::ContentActivation("native gameplay manifest"))
@@ -3336,7 +3351,7 @@ async fn bootstrap_one(
         security_deadline,
         bootstrap_account_security(Some(root), security_deadline, async || {
             evidence
-                .refresh_account(root, proof, &account)
+                .refresh_account_until(root, proof, &account, security_deadline)
                 .await
                 .inspect_err(|error| last_error = Some(*error))
         }),
@@ -4854,6 +4869,19 @@ async fn boot_and_serve(
     });
     boot_report::ok(Step::Platform);
     let scope = RuntimeScopeRefV1::channel(material.world, material.channel);
+    boot_report::start(Step::ResetRecord);
+    let Some(epoch) = first(
+        world_cutover::check_epoch(root, config, material.world, bundle.as_ref()),
+        signalled.cancelled(),
+    )
+    .await
+    else {
+        stopped_before_ready();
+        return Ok(());
+    };
+    boot_report::complete(Step::ResetRecord, epoch)?;
+    // A check that refuses this server, its database or its World belongs above this line:
+    // registration uses up the launch authorization and fences the serving node.
     boot_report::start(Step::Registration);
     let Some(proof) = first(register(root, &material.launch), signalled.cancelled()).await else {
         stopped_before_ready();
@@ -4984,6 +5012,9 @@ async fn boot_and_serve(
     // The controller holds the active generation for the whole serve lifetime; the Channel
     // runtime pins exactly that generation.
     boot_report::start(Step::Reset);
+    if let Err(refusal) = world_reset::check_schedules() {
+        return boot_report::complete_detailed(Step::Reset, Err(refusal));
+    }
     let Some(reset_recovery) = first(
         world_reset::recover_retiring(
             root,
@@ -5024,6 +5055,7 @@ async fn boot_and_serve(
         qualified_room,
         movement_cells,
         bundle,
+        house_catalogue,
         combat_room,
         spells,
         imported_charms,
@@ -5250,6 +5282,9 @@ async fn boot_and_serve(
     }
     // D3 step 9: three loops under one shutdown token.
     let shutdown = CancellationToken::new();
+    crate::gameplay_transport::set_monster_planning(
+        config.scope.monster_planning().ok_or(BootError::Serve)?,
+    );
     let listener_config = GameplayListenerConfig {
         bulletin_source,
         server_motd: config.server_motd.clone(),
@@ -5257,9 +5292,16 @@ async fn boot_and_serve(
         private_key: material.gameplay_key.clone_key(),
         max_connections: usize::try_from(config.listener.max_connections)
             .map_err(|_| BootError::Serve)?,
+        max_players: config
+            .scope
+            .max_players
+            .map(usize::try_from)
+            .transpose()
+            .map_err(|_| BootError::Serve)?,
         max_handshake_units: usize::try_from(config.listener.max_handshake_units)
             .map_err(|_| BootError::Serve)?,
         entry_deadline: Duration::from_millis(config.listener.entry_deadline_ms),
+        handshake_deadline: Duration::from_millis(config.listener.handshake_deadline_ms),
     };
     let last_position_flush = crate::gameplay_transport::LastPositionFlush::default();
     // PREM-WIRE-1: the one Premium fence every Premium gate reads, the system trusted clock
@@ -5347,6 +5389,7 @@ async fn boot_and_serve(
         quest_catalogue: &quest_catalogue,
         quest_log_content: &quest_log_content,
         last_position_flush: Some(&last_position_flush),
+        background_save: config.database.background_save,
     };
     // The long-lived supervisor owns its child jobs on the heap. Keep its state out of
     // the boot future too; boxing only the outer node leaves stacked poll temporaries.
@@ -5411,7 +5454,7 @@ async fn boot_and_serve(
             material,
             &assignment,
             reset_epoch,
-            bundle.as_ref(),
+            house_catalogue.as_ref(),
         )
         .await;
         // Successful capture is no reason to end serving; keep the original
@@ -5419,7 +5462,7 @@ async fn boot_and_serve(
         std::future::pending::<()>().await;
     };
     let auctions = async {
-        if let Some(bundle) = bundle.as_ref() {
+        if let Some(houses) = house_catalogue.as_ref() {
             house_auctions::HouseAuctions {
                 root,
                 authority,
@@ -5429,11 +5472,11 @@ async fn boot_and_serve(
                     scope: RuntimeScopeRefV1::channel(material.world, material.channel),
                     generation,
                     reset_epoch,
-                    map_revision: bundle.map_revision(),
+                    map_revision: houses.map_revision(),
                     content_digest: qualified_room.compiled().server_digest(),
                 },
             }
-            .run(bundle, &shutdown)
+            .run(houses, &shutdown)
             .await;
         }
         std::future::pending::<()>().await;
@@ -7792,6 +7835,35 @@ assignment_epoch = 1
                 20,
                 2012,
             ),
+            (
+                BootError::Startup(StartupError::Schema(
+                    crate::durability::SchemaCompatibility::Newer {
+                        applied: 12,
+                        expected: 11,
+                    },
+                )),
+                22,
+                2016,
+            ),
+            (
+                BootError::NpcCatalogueMismatch {
+                    bundle: "a".into(),
+                    loaded: "b".into(),
+                },
+                23,
+                2017,
+            ),
+            (
+                BootError::WorldEpochMismatch {
+                    epoch: 3,
+                    phase: "active",
+                    field: "world_bundle",
+                    expected: "a".into(),
+                    configured: "b".into(),
+                },
+                24,
+                2018,
+            ),
         ];
         for (error, exit, number) in cases {
             assert_eq!(error.exit_code(), exit);
@@ -7920,6 +7992,23 @@ assignment_epoch = 1
             BootError::Serve.exit_code(),
             BootError::ContentActivation("x").exit_code(),
             BootError::WorldBundle(crate::map::boot::BootRefusal::MapRevision).exit_code(),
+            BootError::Startup(StartupError::Schema(
+                crate::durability::SchemaCompatibility::Incompatible,
+            ))
+            .exit_code(),
+            BootError::NpcCatalogueMismatch {
+                bundle: "a".into(),
+                loaded: "b".into(),
+            }
+            .exit_code(),
+            BootError::WorldEpochMismatch {
+                epoch: 0,
+                phase: "active",
+                field: "world_bundle",
+                expected: "a".into(),
+                configured: "b".into(),
+            }
+            .exit_code(),
         ];
         let unique: std::collections::BTreeSet<_> = codes.iter().collect();
         assert_eq!(unique.len(), codes.len());

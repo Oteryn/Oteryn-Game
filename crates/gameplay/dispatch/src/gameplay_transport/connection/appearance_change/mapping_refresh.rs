@@ -4,6 +4,7 @@ use crate::gameplay_transport::appearance_change::observation::Observation;
 use crate::gameplay_transport::appearance_change::observation::ObservationError::{
     self, HolderBusy, Unavailable,
 };
+use crate::gameplay_transport::tcp_tls::queue_frame as write_frame;
 use oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntitiesDelta;
 
 impl SessionAppearance {
@@ -38,7 +39,7 @@ impl SessionAppearance {
                 generation,
                 sequence,
                 revision,
-                selected.as_slice(),
+                &selected.to_vec(),
                 staged_view.lights(),
                 &update,
             )
@@ -93,6 +94,15 @@ impl SessionAppearance {
                 .unwrap_or(Err(HolderBusy))
         } else {
             observation.await
+        };
+        let observation = match observation {
+            Err(ObservationError::SlowReads) => Err(self.defer_slow_refresh()),
+            Ok(observation) => {
+                self.slow_refreshes = 0;
+                candidate.slow_refreshes = 0;
+                Ok(observation)
+            }
+            other => other,
         };
         let mut observation = match observation {
             Err(HolderBusy | ObservationError::Changed { .. }) if moved => {
@@ -235,7 +245,7 @@ impl SessionAppearance {
             generation,
             to_sequence,
             revision,
-            selected.as_slice(),
+            &selected.to_vec(),
             staged_view.lights(),
             &update,
         )

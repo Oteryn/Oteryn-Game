@@ -490,7 +490,7 @@ Tibiadrome ranking uses frozen rotation/eligibility and deterministic rank
 inputs with bounded, resumable publication keyed by world, rotation and
 recipient. Record publication progress and ensure each player's award and
 ledger post commit together. Do not split single player conversions or trade
-transactions to fit a cap. [settlement.rs:373](../../crates/gameplay/durability/src/durability/market/settlement.rs#L373) [tibiadrome.rs:395](../../crates/gameplay/durability/src/durability/tibiadrome.rs#L395) [0424_mail_parcels.sql:22](../../apps/game-server/migrations/0424_mail_parcels.sql#L22)
+transactions to fit a cap. [settlement.rs:447](../../crates/gameplay/durability/src/durability/market/settlement.rs#L447) [tibiadrome.rs:395](../../crates/gameplay/durability/src/durability/tibiadrome.rs#L395) [0424_mail_parcels.sql:22](../../apps/game-server/migrations/0424_mail_parcels.sql#L22)
 
 Before activation, submit measured p95/p99 commit and lock latency, WAL bytes
 and worst-case leg and row counts for buys, trade, nested moves, mail and jobs.

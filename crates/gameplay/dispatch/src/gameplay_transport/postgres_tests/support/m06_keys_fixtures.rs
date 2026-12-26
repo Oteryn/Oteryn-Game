@@ -476,9 +476,12 @@ fn scenario_inner(source: Option<(u16, u16, i8, u16, u16)>, contention: Option<u
             let exchange = super::item_craft_fixtures::exchange(
                 &owner, admitted, command, &payload, reference(key_item),
             );
-            let (_, result, _) = super::b1t_house_destroy_wire::with_busy_use_checkout(
+            // The key owner waits for the holder inside the command, it does not park it. The
+            // player then walks one tile and the same command reads the inventory again.
+            let (_, result, _) = super::b1t_house_destroy_wire::with_refused_use_checkout(
                 &owner,
                 &crate::gameplay_transport::composed_admission::KEY_INVENTORY_CHECKOUT,
+                crate::gameplay_transport::RopeHolderRegistration::Inner,
                 exchange,
             ).await??;
             if let Some(tx) = probe_lock.take() {

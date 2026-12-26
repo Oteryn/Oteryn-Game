@@ -131,7 +131,15 @@ fn scenario() -> TestResult {
             .bind(uuid).bind(epoch.to_string()).execute(&h.pool).await?;
         assert!(!h.root.world_changes(world, epoch).await?.ok_or("saved day")?.dog_lady);
         super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
-        owner.refresh_quest_session(session, false).await;
+        // A refresh without insertion only updates a session that is already admitted. Admit it
+        // as an entry does: the progression binding pays the reward's experience.
+        super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+            &h, &owner, session,
+        )
+        .await?;
+        let mut admitted = deps.admitted;
+        owner.admit_progression_session(&mut admitted).await;
+        owner.admit_quest_session(&admitted).await;
         let experience = || async {
             sqlx::query_scalar::<_, i64>(
                 "SELECT total_experience FROM game_character_progression_state WHERE character_id=$1",
@@ -143,7 +151,8 @@ fn scenario() -> TestResult {
             game_session_id: session, command_id: id, item_fence: Some(fence.item_fence()),
         };
         let talk = |text: &str| NpcTalkIntent { npc_actor: king, text: text.into() };
-        let greet = owner.npc_talk(deps.actor, command(1), talk("hi")).await;
+        // King Tibianus answers only to a royal hail, never to "hi".
+        let greet = owner.npc_talk(deps.actor, command(1), talk("hail king")).await;
         assert_eq!(greet.disposition, NpcIntentDisposition::Ok);
         let collar = owner.npc_talk(deps.actor, command(2), talk("leashes")).await;
         assert_eq!(collar.disposition, NpcIntentDisposition::Ok);

@@ -60,9 +60,11 @@ mod channel_actor_position_tests;
 
 mod continuity;
 
+mod corpse_store;
 mod corpse_views;
 
 mod creature_heal;
+mod creature_hit;
 mod native_callback_controls;
 mod native_creature_event_birth;
 mod native_health_change;
@@ -175,6 +177,7 @@ mod forced_player_step;
 pub use forced_player_step::ForcedPlayerStepGuard;
 
 mod positions;
+pub use positions::PositionedActorsNear;
 mod presentation;
 mod source_tile_occupancy;
 mod tile_stack;
@@ -224,6 +227,8 @@ pub mod runtime_actor_spell_types;
 #[path = "carrier/spawn.rs"]
 mod spawn;
 
+pub mod slot_store;
+
 mod spawn_realization;
 
 #[cfg(test)]
@@ -246,7 +251,7 @@ pub use runtime_actor_conditions::{
 use runtime_actor_conditions::{CreatureCommitState, PlayerRuntimeState};
 
 pub use actor_memos::ActorMemoTable;
-use corpse_views::CorpseItemBinding;
+pub use corpse_store::CorpseProjections;
 pub use corpse_views::RuntimeCorpseItem;
 pub use corpse_views::VisibleRuntimeCorpse;
 pub use creature_heal::CreatureSelfHealLedger;
@@ -1010,32 +1015,29 @@ pub struct PlayerControlFacts {
 pub struct ChannelActorCarrier {
     runtime_scope: RuntimeScopeRefV1,
     scope_generation: ScopeOwnershipGeneration,
-    pub slots: Box<[Slot]>,
+    pub slots: slot_store::SlotStore,
     free_head: Option<u32>,
     encounter_reservation: Option<encounter_access::ReservedEncounterSlots>,
     encounter_spawn_claims: Vec<encounter_access::EncounterSpawnClaim>,
     operator_spawn: Option<operator_spawn::PendingOperatorSpawn>,
     /// Canonical physical tile insertion ordinal; boxed actor state retains membership order.
     tile_entry_counter: u64,
-    /// AI-2 (GAME-AI-01 §4.1: "the carrier's current one-creature limit ...
-    /// is lifted to this envelope in AI-2"): one committed death per creature
-    /// generation, keyed by that creature's own `ExactActorRef`. Bounded by
-    /// `slots.len()` itself -- no more than one dead-but-not-yet-removed
-    /// creature can exist per slot, so this can never exceed total capacity.
-    /// `remove` prunes an actor's entry so it never outlives its slot.
-    pub corpse_projections: Vec<RuntimeCorpseProjection>,
-    /// D2b: the memoized XP reward occurrence of each committed death, minted
-    /// once per (dead actor, Character), up to 50 principals per death (D109).
-    /// Entries share the bound and pruning of `corpse_projections`. A
+    /// One committed death per creature generation, keyed by that creature's own
+    /// `ExactActorRef`, with the corpse Item bound to it
+    /// ([`ChannelRuntimeV1::bind_corpse_item`]). It outlives the slot of the creature and is
+    /// bounded by `MAX_RETAINED_CORPSE_PROJECTIONS`.
+    ///
+    /// D2b: with it go the memoized XP reward occurrences of the death, minted
+    /// once per (dead actor, Character), up to 50 principals per death (D109). A
     /// fresh carrier is bootstrapped per ownership generation, so this is
     /// never initialized from a prior generation: a scope move drops whatever
     /// was pending here rather than reusing or duplicating it (D52).
-    death_reward_occurrences: Vec<DeathRewardOccurrence>,
+    pub corpse_projections: CorpseProjections,
     /// AI-2 (§4.3, D116): realized spawn sources and their per-cell live/
     /// pending/retry state for this carrier's ownership generation. Kept in strictly
     /// ascending source order, so a source is found by binary search (`spawn_index`) and
     /// the iteration order is the canonical (source, point ordinal) order.
-    spawns: Vec<SpawnRealization>,
+    spawns: slot_store::SharedList<SpawnRealization>,
     spawn_kill_gates: Vec<spawn_realization::SpawnKillGate>,
     native_summons: NativeSummonLinks,
     native_summon_deaths: [Option<NativeSummonDeath>; 64],
@@ -1056,9 +1058,6 @@ pub struct ChannelActorCarrier {
     /// reserved at bootstrap for every slot, so taking a slot never reallocates it; `remove`, the
     /// companion rollback and the spawn rollbacks keep it equal to those slots (Codex 4178855592).
     occupied: Vec<u32>,
-    /// MAP-ITEM-REF-1 Part B: the corpse Item bound to each retained corpse projection, at most
-    /// one per projection; [`ChannelRuntimeV1::bind_corpse_item`] drops the evicted ones.
-    corpse_item_bindings: Vec<CorpseItemBinding>,
     /// Codex 4248192466 (LOOT-LIVE-1): the killed actors whose retained corpse projection an
     /// accepted, not yet final kill settlement still binds to. A pinned projection is never
     /// evicted ([`ChannelRuntimeV1::pin_corpse_projection`]); at most
@@ -1191,20 +1190,17 @@ pub const AI01_SPAWN_POPULATION_MAX: usize = 4;
 /// AI01-SPAWN-OCCUPANCY-RETRIES (AI-RL-13): retries per creature per respawn window.
 pub const AI01_SPAWN_OCCUPANCY_RETRIES_MAX: u8 = 3;
 
-/// Bounded FIFO retention for `corpse_projections`/`death_reward_occurrences`, which
-/// deliberately outlive their actor's removed slot (lost-response replay): the fixed D57
-/// envelope of 64 (16 × 4, both factors constant), not the spawn ceilings, so it does not grow
-/// with them. Eviction is a defensive bound against unbounded growth over a long-lived
-/// Channel's respawn cycles.
-const MAX_RETAINED_CORPSE_PROJECTIONS: usize =
-    AI01_SPAWN_SOURCES_PER_SCOPE_MAX * AI01_SPAWN_POPULATION_MAX;
+/// The most retained deaths of `corpse_projections` that nobody pinned. A death outlives the slot
+/// of its creature: its body is shown, and a lost response is answered again. So there is a place
+/// for every body of a Channel, the 32,768 that lie in memory alone and the 8,192 that the store
+/// may have. The oldest death without a body on the Ground goes first.
+const MAX_RETAINED_CORPSE_PROJECTIONS: usize = 32_768 + 8_192;
 
 /// Codex 4248192466 (LOOT-LIVE-1): the most corpse projections pinned against eviction at once,
-/// one per unsettled kill of KILLRW-RL-01 (64, `gameplay_transport::kill_reward`). The bound of
-/// `MAX_RETAINED_CORPSE_PROJECTIONS` applies to the unpinned projections only, so
-/// `corpse_projections` holds at most 128 ordinary projections, plus the canonical FIFO's
-/// one independently pinned uncredited source corpse.
-const MAX_PINNED_CORPSE_PROJECTIONS: usize = MAX_RETAINED_CORPSE_PROJECTIONS;
+/// one per unsettled kill of KILLRW-RL-01 (64, `gameplay_transport::kill_reward`). They come on
+/// top of `MAX_RETAINED_CORPSE_PROJECTIONS`, and so does the canonical FIFO's one independently
+/// pinned uncredited source corpse.
+const MAX_PINNED_CORPSE_PROJECTIONS: usize = 64;
 
 /// Outcome of a first-entry position initialization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1638,14 +1634,18 @@ impl ChannelRuntimeV1 {
         now_micros: u64,
         sees: impl Fn(MovementLocalPosition, MovementLocalPosition) -> bool,
     ) -> Result<SpawnDriveReport, CarrierError> {
-        self.drive_spawn_respawns_at_world_time(now_micros, None, sees)
+        self.drive_spawn_respawns_at_world_time(now_micros, None, sees, |_| false)
     }
 
+    /// `admits(cell)` says whether a creature may stand on a cell beside an occupied spawn
+    /// point: the owner decision of 2026-12-25 puts the creature on the nearest free one. With
+    /// no such cell the Occupied chain runs. The point keeps its own cell as its home.
     pub fn drive_spawn_respawns_at_world_time(
         &mut self,
         now_micros: u64,
         is_day: Option<bool>,
         sees: impl Fn(MovementLocalPosition, MovementLocalPosition) -> bool,
+        admits: impl Fn(MovementLocalPosition) -> bool,
     ) -> Result<SpawnDriveReport, CarrierError> {
         use spawn::{RespawnOutcome, RespawnStep};
         self.owner_fence()?;
@@ -1742,14 +1742,21 @@ impl ChannelRuntimeV1 {
                         y: cell.y,
                         floor: cell.floor,
                     };
-                    let occupied = !self.spawn_point_enabled(point)?
-                        || self.carrier.cell_occupied(context, local);
-                    if !occupied {
+                    let target = if !self.spawn_point_enabled(point)? {
+                        None
+                    } else if self.carrier.cell_occupied(context, local) {
+                        self.carrier.free_cell_beside(context, cell, &admits)
+                    } else {
+                        Some(local)
+                    };
+                    let occupied = target.is_none();
+                    if let Some(target) = target {
                         let actor = match self.carrier.respawn_into_free_cell(
                             &self.continuity,
                             SpawnSourceId(point.source),
                             usize::from(point.ordinal),
                             context,
+                            target,
                         ) {
                             Ok(actor) => actor,
                             Err(error) => {
@@ -1899,14 +1906,13 @@ impl ChannelActorCarrier {
         Ok(Self {
             runtime_scope: continuity.runtime_scope,
             scope_generation: continuity.current_generation,
-            slots: slots.into_boxed_slice(),
+            slots: slot_store::SlotStore::new(slots),
             free_head: Some(0),
             encounter_spawn_claims: Vec::new(),
             operator_spawn: None,
             tile_entry_counter: 0,
-            corpse_projections: Vec::new(),
-            death_reward_occurrences: Vec::new(),
-            spawns: Vec::new(),
+            corpse_projections: CorpseProjections::new(MAX_RETAINED_CORPSE_PROJECTIONS),
+            spawns: Vec::new().into(),
             spawn_kill_gates: Vec::new(),
             native_summons: NativeSummonLinks::default(),
             native_summon_deaths: [None; 64],
@@ -1917,7 +1923,6 @@ impl ChannelActorCarrier {
             fence_transitions: 0,
             attackers: Vec::new(),
             occupied,
-            corpse_item_bindings: Vec::new(),
             corpse_projection_pins: Vec::new(),
             source_corpse_projection_pin: None,
             soulpit: None,

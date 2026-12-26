@@ -5,6 +5,7 @@ use super::{
 };
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::ChannelRuntimeV1;
+use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
 use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::map::{
     overlay::TilePos,
@@ -14,6 +15,7 @@ use oteryn_gameplay_quests::quest::{
     elemental_spheres,
     world_callbacks::{Callback, Position},
 };
+use oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1;
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, WorldObjectTarget, decode_use_result, encode_use_intent,
 };
@@ -39,6 +41,10 @@ enum Case {
     BlockedTransport,
     Latch,
 }
+
+/// The nearest source column that places both spent machine halves (846, 847). The compiler
+/// admits only placed appearances, so the crop has to reach it as the full world does.
+const SPENT_HALVES_X: u16 = 33614;
 
 fn tile(p: Position) -> TilePos {
     TilePos {
@@ -109,9 +115,6 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             c.selector == machine.selector && c.effects.base_vocation.as_deref() == Some("druid")
         })
         .ok_or("paid machine route")?;
-    if matches!(case, Case::BlockedTransport) {
-        seed_transport(h, paid).await?;
-    }
     let latch = callbacks
         .iter()
         .filter(|callback| callback.quest == elemental_spheres::QUEST)
@@ -155,7 +158,21 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             },
         )
     };
-    let world = super::source_world_crop::compiled_region(lo, hi, start, native)?;
+    let palette_hi = TilePos {
+        x: if latch_case {
+            hi.x
+        } else {
+            hi.x.max(SPENT_HALVES_X)
+        },
+        ..hi
+    };
+    let world =
+        super::source_world_crop::compile_regions(lo, palette_hi, start, native, |diagnostic| {
+            // The latch route uses its room and the exit two floors away, never the floor between.
+            [lo.floor, hi.floor].contains(&diagnostic.floor)
+                && (lo.x..=hi.x).contains(&diagnostic.x)
+                && (lo.y..=hi.y).contains(&diagnostic.y)
+        })?;
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
         .map_err(debug)?;
@@ -203,9 +220,35 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
     owner.admit_progression_session(&mut admitted).await;
+    // After admission: the gem counter needs the progression state it initializes.
+    if matches!(case, Case::BlockedTransport) {
+        seed_transport(h, paid).await?;
+        // The machine routes by the vocation of the live spell state.
+        super::ADMIT_DURABLE_CAST_FACTS.set(true);
+        deps.initialize(&owner).await;
+        // Without this capability the wire reports NotPossible as Rejected.
+        let offered = [OfferedCapability {
+            id: CAPABILITY_WORLD_INTERACTION_V1,
+            requires: &[],
+        }];
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(&offered, &[CAPABILITY_WORLD_INTERACTION_V1])
+                .ok_or("world interaction capability")?;
+    }
     owner
         .refresh_quest_session(admitted.game_session_id, true)
         .await;
+    // The USE receipt read needs the fence that live admission stamps on the session.
+    admitted.item_fence = Some(
+        owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|()| "fence")?
+            .ok_or("fence")?
+            .item_fence(),
+    );
+    // The latch ejects only participants that hold an admitted Character lease.
+    deps.bind_current_lease(&owner).await?;
     println!("Q115 POSTGRES_CASE_OBSERVED");
 
     if !latch_case {
@@ -346,6 +389,12 @@ async fn seed_transport(h: &Harness, callback: &Callback) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
+    sqlx::query(include_str!(
+        "../../../../../../apps/game-server/tests/support/advanced_character_fixture.sql"
+    ))
+    .bind(id(41).as_slice())
+    .execute(&mut *tx)
+    .await?;
     sqlx::query(
         "INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision)
          SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots
@@ -380,6 +429,12 @@ async fn pull(
     callback: &Callback,
     command: u64,
 ) -> TestResult<UseDisposition> {
+    // Separate pulls, not a burst inside one 200 ms world-action interval.
+    *owner
+        .states
+        .world_gate
+        .lock()
+        .map_err(|_| "world action gate")? = Default::default();
     let map = owner.bundle_map().ok_or("map")?;
     let key = source(callback)?;
     let mut placement = map.overlay.base().digest().to_vec();

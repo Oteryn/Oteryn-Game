@@ -1,6 +1,6 @@
 //! The full-manifest node must admit its World epoch before world admission warm-up.
 use crate::bestiary_postgres_harness as fixture;
-use crate::durability::character_cyclopedia::CyclopediaWorldBinding;
+use crate::durability::character_cyclopedia::{CyclopediaEpochError, CyclopediaWorldBinding};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 
 #[test]
@@ -23,7 +23,7 @@ fn node_boot_world_epoch_prepares_admission() -> fixture::TestResult {
                     };
                     assert!(matches!(
                         h.root.prepare_cyclopedia_epoch(&authority, &h.node, &permit, binding.clone()).await,
-                        Err(crate::durability::DurabilityError::Unavailable)
+                        Err(CyclopediaEpochError::WorldEpochMismatch)
                     ));
                     let (world, channel): (String, String) = sqlx::query_as(
                         "SELECT world_id::text,channel_id::text FROM game_runtime_scope_assignments WHERE scope_kind=1",

@@ -1,7 +1,8 @@
 //! Bounded path requests retained in the creature's existing table entry, never a second queue.
 use super::*;
 use crate::ai::{AiProvenance, AiProvenanceInput, PathRequest, RouteStep, build_path_proposal};
-use crate::movement::path_search::{PathOccupancy, measured_creature_route};
+use crate::ai_think::movement_goal::route_node;
+use crate::movement::path_search::{PathOccupancy, measured_route};
 
 impl CreatureAiTable {
     pub(super) fn drain_creature_paths(
@@ -15,7 +16,7 @@ impl CreatureAiTable {
     ) {
         let mut order: Vec<_> = self
             .entries
-            .values()
+            .path_waiting()
             .filter_map(|entry| {
                 Some((
                     entry.motion.pending?,
@@ -32,7 +33,6 @@ impl CreatureAiTable {
         if order.is_empty() {
             return;
         }
-        let occupied = PathOccupancy::current(runtime);
         // No position/map mutation occurs during this drain. Reuse Movement's admission
         // answers across requests; the next drain and every step commit read fresh facts.
         let mut admissible = std::collections::HashMap::new();
@@ -49,18 +49,13 @@ impl CreatureAiTable {
                 continue;
             };
             let start = snapshot.position();
-            let (target, exact) = match motion.goal {
-                MovementGoal::Chase { at, .. } | MovementGoal::KeepDistance { at, .. } => {
-                    (at, false)
-                }
-                MovementGoal::WalkBack { spawn } => (spawn, true),
-                _ => {
-                    motion.pending = None;
-                    continue;
-                }
+            let Some((target, exact)) = motion.goal.searched() else {
+                motion.pending = None;
+                continue;
             };
+            let occupied = PathOccupancy::for_creature(runtime, start, exact);
             // One charge per actual expansion; the admitted maximum is refunded automatically.
-            let (route, work) = measured_creature_route(start, target, exact, |at| {
+            let (route, work) = measured_route(start, target, exact, |at| {
                 if (!exact && at == target)
                     || !*admissible.entry((at.x, at.y, at.floor)).or_insert_with(|| {
                         crate::movement::relocate::creature_cell_admissible(cells, blocking, at)
@@ -123,18 +118,7 @@ pub(super) fn install_route(
             }
             let steps: Option<Vec<_>> = route
                 .into_iter()
-                .map(|step| {
-                    let node = match step {
-                        crate::movement::CardinalStep::North => 0,
-                        crate::movement::CardinalStep::East => 1,
-                        crate::movement::CardinalStep::South => 2,
-                        crate::movement::CardinalStep::West => 3,
-                        // This existing AI route vocabulary is cardinal. Player
-                        // diagonal support does not widen its graph or node ids.
-                        _ => return None,
-                    };
-                    Some(RouteStep::new(node, 1))
-                })
+                .map(|step| route_node(step).map(|node| RouteStep::new(node, 1)))
                 .collect();
             let Some(steps) = steps else {
                 motion.stop();

@@ -3,7 +3,10 @@
 use super::*;
 
 pub(super) fn record_unplayable(admitted: AdmittedSession) {
-    let entry_refusal = if admitted.first_entry == FirstEntryOutcome::RefusedUnavailable {
+    let entry_refusal = if matches!(
+        admitted.first_entry,
+        FirstEntryOutcome::RefusedUnavailable | FirstEntryOutcome::RefusedByChannel
+    ) {
         join_recovery::take_entry_refusal()
     } else {
         None
@@ -395,7 +398,7 @@ pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmission
             deadline,
             super::join_leaf_wait(
                 policy.interval.saturating_mul(policy.missed_limit),
-                write_frame(stream, &frame),
+                deliver_frame(stream, &frame),
             ),
         )
         .await

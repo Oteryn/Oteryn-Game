@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 mod activity_time;
 pub mod composed;
 pub mod native_event;
+mod on_creatures;
 use crate::content::{
     EffectFamilyDocument, ProjectReferenceRecord, ProjectV2AbilityArea, ProjectV2AbilityEffect,
     ProjectV2AbilityKind, ProjectV2AuthoringProfile, ProjectV2AuthoringProfileData as Data,
@@ -180,6 +181,16 @@ impl SourcePositionAnchor {
             Ok(self.position)
         }
     }
+}
+/// The draws of one cast of a creature's spell.
+fn cast_occurrence(proposal: &ProfileAbilityProposal) -> DecisionOccurrenceId {
+    let digest = Sha256::new()
+        .chain_update(b"oteryn:creature-damage-spell:v1")
+        .chain_update(proposal.occurrence.id().as_str().as_bytes())
+        .finalize();
+    let mut id = [0; 16];
+    id.copy_from_slice(&digest[..16]);
+    DecisionOccurrenceId::from_bytes(id)
 }
 #[derive(Debug, Clone)]
 pub struct SpellSource {
@@ -2345,7 +2356,7 @@ impl DamageSpellOwner {
         };
         let tiles = source.target_tiles(fp, tp, facing)?;
         let census = runtime
-            .positioned_actor_census()
+            .positioned_actors_around(tiles.iter().copied(), false)
             .map_err(|_| AttackError::StaleTarget)?;
         let root = GameplayDecisionRoot::from_bytes(source.content_digest);
         let mut cancelled = Vec::new();
@@ -2413,13 +2424,12 @@ impl DamageSpellOwner {
                         .current_live_creature_identity(*actor)
                         .map_err(|_| AttackError::StaleTarget)?;
                     let profile = content
-                        .creature_profiles()
-                        .records
-                        .iter()
+                        .creature_records(
+                            std::str::from_utf8(key).map_err(|_| AttackError::InvalidSource)?,
+                        )
                         .find(|r| {
                             r.profile.target.family == ProjectV2Family::Creature
                                 && r.profile.target.revision == "definition-r1"
-                                && r.profile.target.key.as_bytes() == key
                         })
                         .ok_or(AttackError::InvalidSource)?;
                     let Data::Creature(c) = &profile.profile.data else {
@@ -2792,13 +2802,7 @@ impl DamageSpellOwner {
         admitted.sort_by_key(|(a, _, _)| a.placement_identity());
         admitted.dedup_by_key(|(a, _, _)| a.placement_identity());
         let root = GameplayDecisionRoot::from_bytes(source.content_digest);
-        let digest = Sha256::new()
-            .chain_update(b"oteryn:creature-damage-spell:v1")
-            .chain_update(proposal.occurrence.id().as_str().as_bytes())
-            .finalize();
-        let mut id = [0; 16];
-        id.copy_from_slice(&digest[..16]);
-        let id = DecisionOccurrenceId::from_bytes(id);
+        let id = cast_occurrence(proposal);
         let draw = deterministic_decision_u64(&root, id, "damage_draw", source.entry_index as u64)
             .map_err(|_| AttackError::InvalidPlan)?;
         let requested =
@@ -3261,15 +3265,9 @@ fn source_overpower_roll(
     proposal: &ProfileAbilityProposal,
 ) -> Result<u8, AttackError> {
     let root = GameplayDecisionRoot::from_bytes(source.content_digest);
-    let digest = Sha256::new()
-        .chain_update(b"oteryn:creature-damage-spell:v1")
-        .chain_update(proposal.occurrence.id().as_str().as_bytes())
-        .finalize();
-    let mut id = [0; 16];
-    id.copy_from_slice(&digest[..16]);
     let draw = deterministic_decision_u64(
         &root,
-        DecisionOccurrenceId::from_bytes(id),
+        cast_occurrence(proposal),
         "soulpit_overpower",
         source.entry_index as u64,
     )

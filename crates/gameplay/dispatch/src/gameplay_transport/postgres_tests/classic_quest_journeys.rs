@@ -217,6 +217,13 @@ fn hunt(
                 owner.quest_catalogue = Some(catalogue);
                 owner.premium_coordinator = Some(&premium);
                 owner.admit_premium(id(40), admitted.game_session_id);
+                // The harness row carries fixture revisions, which a progression binding refuses.
+                super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+                    h,
+                    &owner,
+                    admitted.game_session_id,
+                )
+                .await?;
                 owner.admit_progression_session(&mut admitted).await;
                 owner.admit_quest_session(&admitted).await;
                 deps.initialize(&owner).await;
@@ -264,6 +271,14 @@ fn hunt(
                     )
                     .await?;
                     assert_eq!(stage(h, &objective.counter).await?, Some(i64::from(count)));
+                    // No encounter owns this fixture actor, so the fixture retires the
+                    // dead one; its slot is otherwise held and the next kill has none.
+                    owner
+                        .runtime
+                        .lock()
+                        .await
+                        .remove_encounter_actor(target)
+                        .map_err(debug)?;
                 }
                 if knight_spawn.is_some() {
                     return Ok(());

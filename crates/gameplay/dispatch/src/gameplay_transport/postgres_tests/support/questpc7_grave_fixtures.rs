@@ -338,7 +338,16 @@ pub(super) async fn exercise(
         .await?;
     eprintln!("QUESTPC7_GRAVE POSTGRES_STARTED version={version}");
     let rows = callbacks()?;
-    assert_eq!(rows.len(), 22);
+    // The King Zelos ritual owns its lever, four corners and sixteen tunnels.
+    let ritual = rows
+        .iter()
+        .filter(|row| {
+            ["zelos-lever", "zelos-corner-", "zelos-tunnel-"]
+                .iter()
+                .any(|part| row.key.contains(part))
+        })
+        .count();
+    assert_eq!((rows.len() - ritual, ritual), (22, 21));
     let native = owner
         .active_generation
         .and_then(|g| g.native_gameplay())
@@ -558,6 +567,9 @@ pub(super) async fn exercise(
         );
         if i == 6 && report_case == Some("after-kill") {
             assert_eq!(value(owner, a, PASSAGES).await?, 5);
+            // A surviving risen soldier stands four tiles south of the king, where
+            // the report NPC would be placed.
+            step(owner, a, StepDirection::North).await?;
             report(owner, a, "report").await?;
             assert_eq!(
                 value(owner, a, QUESTLINE).await?,

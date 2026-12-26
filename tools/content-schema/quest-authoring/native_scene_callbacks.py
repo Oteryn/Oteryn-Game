@@ -163,6 +163,8 @@ def outlaw_camp():
         "track": "oteryn:quest-progress/authored/outlaw-camp/power-burn",
         "minimum": 0, "maximum": 1, "set": 1,
     }]
+    # A character without the track has not burned the generator yet.
+    burn["track_initials"] = {"oteryn:quest-progress/authored/outlaw-camp/power-burn": 0}
     return [burn, transfer]
 
 

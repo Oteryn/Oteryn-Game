@@ -4,6 +4,7 @@ use crate::durability::{item_use::ItemUseInventory, quest_world_callback::QuestW
 use crate::foundation::{
     SourceActorReservation, SourceActorReservationProof, source_reservation_seal,
 };
+use crate::gameplay_transport::channel_journal::Corpses;
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent};
 
 struct GroundUseProof {
@@ -620,10 +621,7 @@ fn bound_corpse(
 ) -> Option<crate::foundation::VisibleRuntimeCorpse> {
     use super::super::item_view::ItemKey;
     match key {
-        ItemKey::Instance(item) => runtime
-            .visible_corpses()
-            .into_iter()
-            .find(|corpse| corpse.item.item_instance_id == item),
+        ItemKey::Instance(item) => runtime.visible_corpse_item(item),
         ItemKey::Entity(identity) => runtime.bound_corpse(identity),
         _ => None,
     }
@@ -699,6 +697,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let request = QuestTransitionRequest {
             transition_key: callback.key.clone(),
             cause: QuestCause::Use(command_ref),
+        };
+        // The corpse changes under the lane, so the use is tried again while loot from it is unsaved.
+        let used = [corpse.item.item_instance_id];
+        let Some(_corpse_write) = self.states.corpse_write(Corpses::These(&used)) else {
+            crate::gameplay_transport::command_write::park_unsaved_corpse();
+            return result(UseDisposition::Rejected);
         };
         let retained = self.states.command_ingress.pending(command_ref);
         let mut revision = self.revision_sequencer.acquire(current.character_id).await;

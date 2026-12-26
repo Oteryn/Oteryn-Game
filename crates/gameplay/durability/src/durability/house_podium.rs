@@ -1,8 +1,8 @@
 //! W18: fenced house-podium display writes and reads (migration 0561).
 //!
-//! Runtime reaches the 0339 storage only through `game_house_podium_set_fenced` and
-//! `game_house_podium_load_fenced`, which recheck the current named-House session, scope
-//! and node-holder fence; this module adds the node-incarnation proof in the same
+//! Runtime writes the 0339 storage only through `game_house_podium_set_fenced` and reads it
+//! through `game_house_podium_load_observed`, which recheck the current named-House session,
+//! scope and node-holder fence; this module adds the node-incarnation proof in the same
 //! transaction and, for an outfit or mount, the Character's ownership of it.
 use crate::durability::db::commit_semantic_read;
 use super::character_appearance::cosmetic_owned_for_sex;
@@ -11,7 +11,9 @@ use super::command_replay::{ReceiptKey, encode_receipt_fence};
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::house_scope_handoff::HouseId;
 use super::item_transfer::CurrentCharacterItemFence;
-use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
+use super::runtime_scope_assignment::{
+    NodeIncarnationProof, observe_current_incarnation, prove_current_incarnation,
+};
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::appearance::{AppearanceContent, EarnedCosmetic, Sex};
 use oteryn_gameplay_housing::house_podium::{
@@ -101,12 +103,13 @@ const KIND: &str = concat!(
     ",encode($10,'hex')::uuid)"
 );
 const TARGET: &str = concat!(
-    "SELECT game_house_podium_target_fenced(",
+    "SELECT game_house_podium_target_observed(",
     fence_args!(),
     ",encode($10,'hex')::uuid)"
 );
+const SESSION: &str = concat!("SELECT game_house_session_observed(", fence_args!(), ")");
 const LOAD: &str = concat!(
-    "SELECT * FROM game_house_podium_load_fenced(",
+    "SELECT * FROM game_house_podium_load_observed(",
     fence_args!(),
     ")"
 );
@@ -128,6 +131,20 @@ fn fenced(
         .bind(fact.registration_revision().to_string())
         .bind(house.world_id().as_bytes().to_vec())
         .bind(house.house_key().to_owned())
+}
+
+/// Whether this node still holds the House and the session is its current one, for a look.
+async fn observe_house_session(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    house: &HouseId,
+) -> Result<bool, DurabilityError> {
+    Ok(observe_current_incarnation(tx, node).await?
+        && fenced(SESSION, node, fence, house)
+            .fetch_one(&mut **tx)
+            .await?
+            .try_get::<bool, _>(0)?)
 }
 
 fn decode(row: &sqlx::postgres::PgRow) -> Result<HousePodiumDisplay, DurabilityError> {
@@ -285,7 +302,8 @@ impl DurabilityRoot {
         }
         let receipt = receipt.map(|key| (key.command.command_id(), key.payload.to_vec()));
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -488,7 +506,7 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let command = key.command.command_id();
         let wire = key.payload.to_vec();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -522,30 +540,28 @@ impl DurabilityRoot {
             return Ok(None);
         }
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    if !prove_current_incarnation(&mut tx, &node).await? {
-                        return Ok(None);
-                    }
-                    let row = fenced(TARGET, &node, &fence, &house)
-                        .bind(item.to_vec())
-                        .fetch_one(&mut *tx)
-                        .await?;
-                    let bytes: Option<Vec<u8>> = row.try_get(0)?;
-                    let position = bytes
-                        .map(|value| {
-                            value
-                                .try_into()
-                                .map_err(|_| DurabilityError::InvalidStoredState)
-                        })
-                        .transpose()?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(position)
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                if !observe_house_session(tx, &node, &fence, &house).await? {
+                    return Err(DurabilityError::SessionUseAuthorization(
+                        crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1::StaleAuthority,
+                    ));
+                }
+                let row = fenced(TARGET, &node, &fence, &house)
+                    .bind(item.to_vec())
+                    .fetch_one(&mut **tx)
+                    .await?;
+                let bytes: Option<Vec<u8>> = row.try_get(0)?;
+                bytes
+                    .map(|value| {
+                        value
+                            .try_into()
+                            .map_err(|_| DurabilityError::InvalidStoredState)
+                    })
+                    .transpose()
             })
-            .await
+        })
+        .await
     }
 
     /// Every committed display of the House the fenced session is in, ordered by item.
@@ -559,33 +575,23 @@ impl DurabilityRoot {
             return Ok(Err(HousePodiumRefusal::InvalidInput));
         }
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    if !prove_current_incarnation(&mut tx, &node).await? {
-                        return Ok(Err(HousePodiumRefusal::StaleSession));
-                    }
-                    let rows = match fenced(LOAD, &node, &fence, &house)
-                        .fetch_all(&mut *tx)
-                        .await
-                    {
-                        Ok(rows) => rows,
-                        Err(error) => {
-                            return match HousePodiumRefusal::of(&error) {
-                                Some(refusal) => Ok(Err(refusal)),
-                                None => Err(error.into()),
-                            };
-                        }
-                    };
-                    if rows.len() > HOUSE_PODIUM_DISPLAYS_MAX {
-                        return Err(DurabilityError::InvalidStoredState);
-                    }
-                    let displays = rows.iter().map(decode).collect::<Result<Vec<_>, _>>()?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(displays))
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                if !observe_house_session(tx, &node, &fence, &house).await? {
+                    return Ok(Err(HousePodiumRefusal::StaleSession));
+                }
+                let rows = fenced(LOAD, &node, &fence, &house)
+                    .fetch_all(&mut **tx)
+                    .await?;
+                if rows.len() > HOUSE_PODIUM_DISPLAYS_MAX {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                Ok(Ok(rows
+                    .iter()
+                    .map(decode)
+                    .collect::<Result<Vec<_>, _>>()?))
             })
-            .await
+        })
+        .await
     }
 }

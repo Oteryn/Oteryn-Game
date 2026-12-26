@@ -44,17 +44,22 @@ pub(super) async fn run(
     } else {
         &profile
     };
-    let (mut bots, setup) = tokio::time::timeout(
+    // The bots stay owned here, so a timed-out admission is still released below.
+    let mut bots = Vec::new();
+    let setup = tokio::time::timeout(
         Duration::from_secs(180),
-        bots::connect_bots(&[
-            (core, 0, Some("knight")),
-            (packets, 0, Some("druid")),
-            (packets, 1, Some("paladin")),
-            (core, 1, None),
-        ]),
+        bots::connect_into(
+            &[
+                (core, 0, Some("knight")),
+                (packets, 0, Some("druid")),
+                (packets, 1, Some("paladin")),
+                (core, 1, None),
+            ],
+            &mut bots,
+        ),
     )
     .await
-    .unwrap_or_else(|_| (Vec::new(), Err("MP01 admission/provision deadline".into())));
+    .unwrap_or_else(|_| Err("MP01 admission/provision deadline".into()));
     // Keep the exact source error in the step rather than translating it into an incomplete row.
     let ready = check("admissions", setup, &mut failures);
     let profiled = ready
@@ -513,8 +518,12 @@ async fn set_expert_modes(
                 )
                 .await?;
             if reply.status == CommandStatus::Rejected
-                && decode_attack_intent_result(&reply.payload)
-                    == Ok(AttackIntentDisposition::Rejected)
+                && oteryn_protocol_oteryn::refusal_detail::split_command_refusal_detail(
+                    &reply.payload,
+                )
+                .is_ok_and(|(payload, _)| {
+                    decode_attack_intent_result(payload) == Ok(AttackIntentDisposition::Rejected)
+                })
             {
                 client.service_liveness(Duration::from_millis(50)).await?;
                 continue;
@@ -759,20 +768,19 @@ async fn pvp_world_rows(
         )?;
         TestResult::Ok(world.movement_cells(room.movement_cells())?)
     })();
-    let (mut bots, setup) = tokio::time::timeout(
+    let mut bots = Vec::new();
+    let setup = tokio::time::timeout(
         Duration::from_secs(180),
-        bots::connect_bots(&[
-            (&pair, 0, Some(PVP_VOCATIONS[0])),
-            (&pair, 1, Some(PVP_VOCATIONS[1])),
-        ]),
+        bots::connect_into(
+            &[
+                (&pair, 0, Some(PVP_VOCATIONS[0])),
+                (&pair, 1, Some(PVP_VOCATIONS[1])),
+            ],
+            &mut bots,
+        ),
     )
     .await
-    .unwrap_or_else(|_| {
-        (
-            Vec::new(),
-            Err("MP01 PvP admission/provision deadline".into()),
-        )
-    });
+    .unwrap_or_else(|_| Err("MP01 PvP admission/provision deadline".into()));
     if check("pvp-admissions", setup, failures) {
         check(
             "pvp-profiles",
@@ -861,7 +869,7 @@ async fn latest_death(bot: &Bot<'_, '_>) -> TestResult<Option<DeathReceipt>> {
          committed_character_revision::text, committed_at, level_before \
          FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid \
          AND death_world_id=encode($2,'hex')::uuid AND death_channel_id=encode($3,'hex')::uuid \
-         ORDER BY committed_at DESC, death_occurrence_id DESC LIMIT 1",
+         ORDER BY committed_at DESC, game_character_death_receipts.death_occurrence_id DESC LIMIT 1",
     )
     .bind(bot.character.as_slice())
     .bind(bot.pair.world.as_slice())
@@ -893,15 +901,26 @@ async fn remove_victim_equipment(bots: &mut [Bot<'_, '_>]) -> TestResult {
         .equipment
         .clone();
     for entry in equipment {
-        let moved = bots[1]
-            .client()?
-            .session_mut()
-            .move_item_counted(MoveRequest {
-                source: entry.item.handle,
-                destination: ItemMoveDestination::MainBackpack,
-                count: None,
-            })
-            .await?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let moved = loop {
+            let client = bots[1].client()?;
+            let moved = client
+                .session_mut()
+                .move_item_counted(MoveRequest {
+                    source: entry.item.handle,
+                    destination: ItemMoveDestination::MainBackpack,
+                    count: None,
+                })
+                .await?;
+            // A refusal without a reason is the server's busy answer; a steady one still fails.
+            if moved.outcome != ItemMoveOutcome::Rejected
+                || moved.detail.is_some()
+                || tokio::time::Instant::now() >= deadline
+            {
+                break moved;
+            }
+            client.service_liveness(Duration::from_millis(250)).await?;
+        };
         if moved.outcome != ItemMoveOutcome::Moved {
             return Err(format!("MP01 victim could not stow {:?}: {moved:?}", entry.slot).into());
         }

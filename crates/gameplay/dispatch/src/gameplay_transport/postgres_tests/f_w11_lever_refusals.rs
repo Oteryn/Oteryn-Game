@@ -144,6 +144,7 @@ async fn check_lever(
             Some(wire::BossActivityRefusal::Level),
         )
         .await?;
+        busy_lever(&owner, admitted, 2, &key, wire::BossActivityRefusal::Level).await?;
     }
     assert_eq!(current(&owner, admitted.game_session_id).await?, fence);
     assert_no_handoff(&h).await?;
@@ -164,7 +165,7 @@ async fn check_lever(
                     .map_err(debug)?;
             owner.quest_catalogue = Some(std::sync::Arc::new(catalogue.catalogue().clone()));
             owner.admit_quest_session(&admitted).await;
-            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
                 .execute(&h.pool)
                 .await?;
             let player = admitted.runtime_actor.ok_or("player for access dialogue")?;
@@ -266,6 +267,41 @@ async fn assert_refusal(
         assert!(payload.is_empty(), "command {id}: {payload:?}");
     }
     Ok(())
+}
+
+/// A lever whose first read finds the durability holder busy waits for it and answers with
+/// the same reason as with a free holder.
+async fn busy_lever(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    id: u64,
+    request: &[u8],
+    expected: wire::BossActivityRefusal,
+) -> TestResult {
+    use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED};
+
+    let holder = tokio::time::timeout(
+        COMMAND_HOLDER_WINDOW,
+        owner.root.issue_ready_semantic_pass(),
+    )
+    .await??;
+    let registered = std::sync::Arc::new(tokio::sync::Notify::new());
+    let lever =
+        crate::durability::DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+            std::sync::Arc::clone(&registered),
+            assert_refusal(owner, admitted, id, request, Some(expected)),
+        ));
+    tokio::pin!(lever);
+    tokio::select! {
+        biased;
+        result = &mut lever => {
+            result?;
+            return Err("the lever ended before queueing behind the busy holder".into());
+        }
+        () = registered.notified() => {}
+    }
+    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    tokio::time::timeout(COMMAND_HOLDER_WINDOW, lever).await?
 }
 
 async fn assert_no_handoff(h: &Harness) -> TestResult {

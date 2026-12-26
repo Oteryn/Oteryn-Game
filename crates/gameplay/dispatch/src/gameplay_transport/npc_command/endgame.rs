@@ -69,6 +69,8 @@ enum Action {
 
 pub(super) struct Step {
     context: Context,
+    /// The question this line answers; `prepare` already took it out of the session.
+    asked: Option<Topic>,
     action: Action,
 }
 
@@ -196,6 +198,7 @@ pub(super) fn prepare(
         Some(Pending::Commit { .. }) => {
             return Some(Step {
                 context,
+                asked: None,
                 action: Action::Held,
             });
         }
@@ -213,7 +216,11 @@ pub(super) fn prepare(
         npc: intent.npc_actor,
         topic,
     });
-    Some(Step { context, action })
+    Some(Step {
+        context,
+        asked: topic,
+        action,
+    })
 }
 
 fn clear(admission: &ComposedFreshAdmission<'_, '_, '_>, session: GameSessionId) {
@@ -263,6 +270,36 @@ fn unknown() -> NpcTalkOutcome {
         unknown: true,
         ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
     }
+}
+
+fn refusal(error: CharacterProgressionError) -> NpcReadRefusal {
+    match error {
+        CharacterProgressionError::Unavailable(error) => NpcReadRefusal::Durability(error),
+        _ => NpcReadRefusal::Stale,
+    }
+}
+
+/// A failed read before the write, or a write whose holder was refused, issued nothing. The
+/// player gets the ordinary refusal and the question stays open, so the same line can be
+/// repeated.
+fn not_issued(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: UseCommand,
+    intent: &NpcTalkIntent,
+    (context, asked): (&Context, Option<Topic>),
+    error: NpcReadRefusal,
+    stage: &'static str,
+) -> NpcTalkOutcome {
+    if let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock()
+        && let Some(state) = sessions.get_mut(&command.game_session_id)
+    {
+        state.endgame = asked.map(|topic| Pending::Topic {
+            context: context.clone(),
+            npc: intent.npc_actor,
+            topic,
+        });
+    }
+    error.reply(intent, command, stage)
 }
 
 fn soul_reply(
@@ -351,11 +388,23 @@ pub(super) async fn apply(
         Action::Held => return unknown(),
         action => action,
     };
+    let refused = |error, stage| {
+        not_issued(
+            admission,
+            command,
+            &intent,
+            (&step.context, step.asked),
+            error,
+            stage,
+        )
+    };
     let _owned_permit = if permit.is_none() {
-        let Some(permit) = admission.optional_spell_lane_permit().await else {
-            return unknown();
-        };
-        Some(permit)
+        match admission.queued_spell_lane().await {
+            Ok(permit) => Some(permit),
+            Err(error) => {
+                return refused(super::NpcReadRefusal::Durability(error), "endgame_lane");
+            }
+        }
     } else {
         None
     };
@@ -370,7 +419,7 @@ pub(super) async fn apply(
     let holder_budget = super::super::AdmissionRetryBudget::for_command(admission.root);
     let fence = match super::read_npc_quest_fence(admission, command, &holder_budget).await {
         Ok(fence) => fence,
-        Err(error) => return error.reply(&intent, command, "endgame_fence"),
+        Err(error) => return refused(error, "endgame_fence"),
     };
     if fence.item_fence() != item_fence {
         return rejected();
@@ -411,7 +460,10 @@ pub(super) async fn apply(
                 {
                     state.level
                 }
-                _ => return unknown(),
+                Ok(_) => {
+                    return refused(NpcReadRefusal::Stale, "endgame_level");
+                }
+                Err(error) => return refused(refusal(error), "endgame_level"),
             };
             if level < oteryn_gameplay_quests::quest::rotten_blood::REQUIRED_LEVEL {
                 clear(admission, command.game_session_id);
@@ -426,7 +478,7 @@ pub(super) async fn apply(
                 .await
             {
                 Ok(state) => state,
-                Err(_) => return unknown(),
+                Err(error) => return refused(refusal(error), "endgame_state"),
             };
             if state.access_stage() > 0 {
                 Mutation::RottenRestoreDoor
@@ -446,7 +498,7 @@ pub(super) async fn apply(
                 .await
             {
                 Ok(state) => state,
-                Err(_) => return unknown(),
+                Err(error) => return refused(refusal(error), "endgame_state"),
             };
             if state.completed() {
                 Mutation::Soul(SoulWarCommand::ReportCompletion)
@@ -454,7 +506,7 @@ pub(super) async fn apply(
                 if let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock() {
                     sessions.entry(command.game_session_id).or_default().endgame =
                         Some(Pending::Topic {
-                            context: step.context,
+                            context: step.context.clone(),
                             npc: intent.npc_actor,
                             topic: Topic::SoulTask,
                         });
@@ -471,7 +523,7 @@ pub(super) async fn apply(
                 .await
             {
                 Ok(state) => state,
-                Err(_) => return unknown(),
+                Err(error) => return refused(refusal(error), "endgame_state"),
             };
             // Crystal lib/quests/soul_war.lua:1250 returns nil without a taint;
             // npc/flickering_soul.lua:184-191 then replies without a mutation.
@@ -489,7 +541,7 @@ pub(super) async fn apply(
                 .await
             {
                 Ok(state) => state,
-                Err(_) => return unknown(),
+                Err(error) => return refused(refusal(error), "endgame_state"),
             };
             match state.access_stage() {
                 4 => Mutation::RottenAcknowledge,
@@ -514,7 +566,7 @@ pub(super) async fn apply(
                 .await
             {
                 Ok(state) => state,
-                Err(_) => return unknown(),
+                Err(error) => return refused(refusal(error), "endgame_state"),
             };
             if state.access_stage() > 0 {
                 Mutation::RottenRestoreDoor
@@ -666,6 +718,9 @@ pub(super) async fn apply(
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
             outcome
+        }
+        Err(CharacterProgressionError::Unavailable(error)) if error.is_holder_unavailable() => {
+            refused(NpcReadRefusal::Durability(error), "endgame_commit")
         }
         Err(CharacterProgressionError::Unavailable(_)) => unknown(),
         Err(_) => {
@@ -826,6 +881,42 @@ mod tests {
             ),
             Some((None, Action::Reply(_)))
         ));
+    }
+
+    /// W11, run 51326690237: a busy holder before the write ended the session as unknown.
+    #[test]
+    fn a_failed_read_before_the_write_is_an_ordinary_refusal() -> Result<(), String> {
+        use crate::durability::DurabilityError;
+        let command = UseCommand {
+            game_session_id: GameSessionId::decode(&[
+                1, 0, 0, 0, 0, 7, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 7,
+            ])
+            .map_err(|error| format!("{error:?}"))?,
+            command_id: 7,
+            item_fence: None,
+        };
+        let intent = NpcTalkIntent {
+            npc_actor: EntityRef {
+                identity: Default::default(),
+                generation: 1,
+            },
+            text: "yes".into(),
+        };
+        for (error, disposition) in [
+            (
+                CharacterProgressionError::Unavailable(DurabilityError::RootNotReady),
+                NpcIntentDisposition::RateLimited,
+            ),
+            (
+                CharacterProgressionError::CharacterRevisionMismatch,
+                NpcIntentDisposition::Stale,
+            ),
+        ] {
+            let outcome = refusal(error).reply(&intent, command, "endgame_state");
+            assert!(!outcome.unknown);
+            assert_eq!(outcome.disposition, disposition);
+        }
+        Ok(())
     }
 
     #[test]

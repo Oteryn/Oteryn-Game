@@ -90,6 +90,6 @@ impl NativeSummonOwner {
                 runtime, stamp, &catalog, proposal, policy, native, table, now,
             );
         }
-        table.forget_dead(runtime);
+        table.sweep_dead(runtime);
     }
 }

@@ -1,5 +1,6 @@
 //! Stable native CommandRef association, recovered through the existing APP-1 receipt.
 //! Reconciliation is historical data; it never authorizes a new write or publication.
+use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::*;
 use crate::foundation::CommandRef;
@@ -34,7 +35,8 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self).map_err(|_| {
             AppearanceWriteError::Fence(CharacterProgressionError::AuthorityRejected)
         })?;
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(character))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

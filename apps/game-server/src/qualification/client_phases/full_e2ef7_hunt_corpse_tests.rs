@@ -392,7 +392,8 @@ async fn replay(scenario: Replay) -> TestResult {
         inventory: Default::default(),
         container: Default::default(),
         released: false,
-        tree: Default::default(),
+        database_url: String::new(),
+        character: v7(1, 1),
     };
     let (bytes, pins) = crate::map::boot::tests::floor_bundle();
     let world = crate::map::boot::boot(

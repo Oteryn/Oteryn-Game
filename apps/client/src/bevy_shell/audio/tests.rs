@@ -509,3 +509,44 @@ fn running_game_stream_reports_device_loss_and_reopens_with_ambient() -> TestRes
     assert!(cues[0].ambient && cues[0].id == 7);
     Ok(())
 }
+
+#[test]
+fn a_recovered_cue_clears_the_reported_stream_error() -> TestResult {
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+    struct Flaky(mpsc::Sender<()>, usize);
+    impl Output for Flaky {
+        fn update(&mut self, _: AudioSettings, _: Vec<SoundCue>, _: Vec<UiSound>) {
+            self.1 += 1;
+            let _ = self.0.send(());
+        }
+        fn stop(&mut self) {}
+        fn status(&self) -> Option<&str> {
+            (self.1 == 1).then_some("cue failed")
+        }
+    }
+    let (renders, rendered) = mpsc::channel();
+    let mut output =
+        super::worker::WorkerOutput::start(String::new(), move |_, _| Ok(Flaky(renders, 0)))?;
+    let timeout = Duration::from_secs(5);
+    let mut settings = AudioSettings::default();
+    output.update(settings, vec![], vec![]);
+    rendered.recv_timeout(timeout)?;
+    let deadline = Instant::now() + timeout;
+    while output.status().is_none() {
+        output.update(settings, vec![], vec![]);
+        assert!(Instant::now() < deadline, "the failure was not reported");
+        std::thread::yield_now();
+    }
+    settings.master_volume = 40;
+    output.update(settings, vec![], vec![]);
+    rendered.recv_timeout(timeout)?;
+    while output.status().is_some() {
+        output.update(settings, vec![], vec![]);
+        assert!(Instant::now() < deadline, "the old failure stayed");
+        std::thread::yield_now();
+    }
+    Ok(())
+}

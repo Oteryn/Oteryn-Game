@@ -59,6 +59,14 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Widgets {
         content: None,
     }
 }
+fn operation_label(operation: Operation) -> &'static str {
+    match operation {
+        Operation::Transfer => tr!("Transfer"),
+        Operation::ConvergenceFusion => tr!("Convergence fusion"),
+        Operation::ConvergenceTransfer => tr!("Convergence transfer"),
+        _ => tr!("Fusion"),
+    }
+}
 pub(super) fn render(
     commands: &mut Commands,
     skins: &Skins,
@@ -437,7 +445,8 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             skins,
             parent,
             format!(
-                "Cost: {} gold, {} dust, {} cores\nTarget tier: {}; success: {}%; protection: {}%",
+                "{}\nCost: {} gold, {} dust, {} cores\nTarget tier: {}; success: {}%; protection: {}%",
+                operation_label(panel.operation),
                 quote.cost.gold,
                 quote.cost.dust,
                 quote.cost.cores,
@@ -480,7 +489,11 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
         key,
         Kind::Quote,
         "Request quote",
-        panel.editing() && panel.preview.selected && panel.preview.pending.is_none() && pair_valid,
+        panel.editing()
+            && panel.preview.selected
+            && panel.preview.pending.is_none()
+            && pair_valid
+            && key.tab.wanted(panel.operation).is_none(),
     );
     button(
         commands,
@@ -489,7 +502,7 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
         key,
         Kind::Submit,
         "Forge selected pair",
-        forge_action_enabled(panel),
+        forge_action_enabled(panel) && key.tab.wanted(panel.operation).is_none(),
     );
     if panel.preview.selected && panel.preview.item(panel.first_item).is_some() {
         let button = commands

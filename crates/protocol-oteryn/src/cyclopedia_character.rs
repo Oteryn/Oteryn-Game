@@ -346,12 +346,17 @@ pub fn decode_tab_request(payload: &[u8]) -> Result<TabRequest, TabWireError> {
 }
 
 /// Crystal `player_cyclopedia.cpp:72-80`: "Died at Level {level}" and " by {killer}" for each
-/// known killer, joined with " and ". Only Character killers have a durable owner.
+/// known killer, joined with " and ". Only Character killers have a durable owner. The text field
+/// holds 255 bytes, so the list ends before the first name that does not fit whole.
 pub fn death_cause(level_before: u64, killers: &[String]) -> String {
     let mut cause = format!("Died at Level {level_before}");
-    if !killers.is_empty() {
-        cause.push_str(" by ");
-        cause.push_str(&killers.join(" and "));
+    for (index, killer) in killers.iter().enumerate() {
+        let separator = if index == 0 { " by " } else { " and " };
+        if cause.len() + separator.len() + killer.len() > usize::from(u8::MAX) {
+            break;
+        }
+        cause.push_str(separator);
+        cause.push_str(killer);
     }
     cause
 }

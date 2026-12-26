@@ -27,6 +27,10 @@ impl RevisionSlot {
                 // A replayed historical receipt never moves the cursor back.
                 *self.cursor = Some(expected.max(receipt.committed_revision))
             }
+            // A refused checkout sent nothing, so the repeated attempt needs no second read.
+            Err(CharacterProgressionError::Unavailable(DurabilityError::HolderBusy(_))) => {
+                *self.cursor = Some(expected);
+            }
             Err(_) => *self.cursor = None,
             Ok(PurchaseOutcome::Refused(_)) => *self.cursor = Some(expected),
         }

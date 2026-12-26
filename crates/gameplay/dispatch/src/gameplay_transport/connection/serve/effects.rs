@@ -122,6 +122,17 @@ where
     {
         write_vitals(stream, session, to, &value).await?;
     }
+    refresh_newhaven_inventory(
+        stream,
+        authority,
+        session.actor,
+        &mut session.admitted,
+        session.item_view.as_mut(),
+        session.container_views.as_mut(),
+        &mut session.sequence,
+    )
+    .await
+    .ok_or_else(|| command::disconnected("effects.spell.inventory", "none"))?;
     if outcome.disposition == SpellCastDisposition::Rejected {
         tutorial_notices_transport::emit(
             stream,
@@ -297,6 +308,10 @@ where
                 .as_ref()
                 .is_some_and(|reply| !reply.lines.is_empty())
         {
+            // The reply is kept until it was written to the socket.
+            if delivered(stream).await.is_err() {
+                return Err(ServeEnd::Disconnected);
+            }
             authority.npc_reply_sent(
                 session.admitted.game_session_id,
                 command,

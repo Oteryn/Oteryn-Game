@@ -98,6 +98,13 @@ pub(super) async fn exercise(
         }
         seed(h, fence, &cut.quest, &state.track, state.minimum).await?;
     }
+    // The axe is a carried item used on a map object. A session without the item-use and
+    // world-interaction capabilities cannot decode that intent.
+    super::super::super::qd_world_fixtures::select_talk_capabilities(
+        owner,
+        admitted,
+        &[4, 6, 11, 15, 18],
+    )?;
     owner.admit_quest_session(admitted).await;
     input_item(
         owner,
@@ -154,7 +161,8 @@ pub(super) async fn exercise(
         use_axe(owner, admitted, binding, &tool.item).await?,
         UseDisposition::Committed
     );
-    assert_eq!(value(h, &done.track).await?, None);
+    // The final cut's preserve guard on `done` writes the absent value back.
+    assert_eq!(value(h, &done.track).await?, Some(0));
     assert!(
         owner
             .runtime
@@ -275,8 +283,14 @@ async fn seed(
     key: &str,
     value: i64,
 ) -> TestResult {
+    // Saved state has no receipt here, so it skips the receipt-equality trigger.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice())
-        .bind(key).bind(quest).bind(value).execute(&h.pool).await?;
+        .bind(key).bind(quest).bind(value).execute(&mut *tx).await?;
+    tx.commit().await?;
     Ok(())
 }

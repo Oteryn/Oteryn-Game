@@ -1,5 +1,6 @@
 //! Recovery proof for the existing death-item owner. A lost runtime does not
 //! forgive selected item losses or move their Ground to the origin Channel.
+use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::super::spell_owner_commit::SpellLanePermit;
 use super::*;
@@ -48,7 +49,8 @@ impl ActivityHandoffOwner {
         let root = self.root.clone();
         let node = node.clone();
         self.root
-            .try_issue_semantic_pass()?
+            .issue_owned_pass_in_turn(PassKeys::of_character(source.character_id))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

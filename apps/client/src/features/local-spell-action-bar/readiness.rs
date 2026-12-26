@@ -1,7 +1,32 @@
 //! Local availability and advisory cooldowns for multiactions.
-use super::{ArchiveBindings, BarAction, Mailbox, NonZeroU32, aim_supported, item_source, rune_entry};
+use super::super::item_actions::{ItemUseMode, shortcut_cursor};
+use super::{
+    ArchiveBindings, BarAction, Mailbox, NonZeroU32, SpellAim, aim_supported, item_source,
+    rune_entry,
+};
+
+/// Whether a press now would lack the cursor or use-with selection the action needs.
+fn blocked_aim(mailbox: &Mailbox, action: &BarAction) -> bool {
+    match action {
+        BarAction::Spell { aim, .. } => {
+            *aim == SpellAim::Cursor && mailbox.bar_actions.cursor.is_none()
+        }
+        BarAction::Use {
+            definition, mode, ..
+        } => {
+            (*mode != ItemUseMode::Use && !mailbox.world_context.use_with)
+                || (*mode == ItemUseMode::CursorPosition
+                    && shortcut_cursor(mailbox, *definition).is_none())
+        }
+        _ => false,
+    }
+}
 
 pub(super) fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool) -> bool {
+    // The preview is drawn away from the pointer, so only a press checks the aim.
+    if !preview && blocked_aim(mailbox, action) {
+        return false;
+    }
     let entry = match action {
         BarAction::Spell { name, words, aim } => {
             ArchiveBindings::matching_spell(name, words, mailbox.spell_catalog.catalog.entries())

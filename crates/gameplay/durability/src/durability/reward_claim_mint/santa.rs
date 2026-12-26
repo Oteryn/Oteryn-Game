@@ -1,5 +1,6 @@
 //! Santa's permanent source flag uses the existing once-claim MINT owner.
 //! Gift, bag children, once claim, receipt and audit commit in one transaction.
+use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::*;
 
@@ -14,8 +15,8 @@ pub struct SantaPresentRequest {
     pub gift: Option<RewardClaimMintRequest>,
 }
 
-/// Crystal201189f santa_claus.lua:45-56,83-97: only the first <=90 branch is
-/// reachable. 91..100 selects an empty table and resolves no reward group.
+/// Crystal 1e5c32f santa_claus.lua:83-97: rolls 1..=90 and, through the
+/// default, 91..=100 give a normal present. The rarer tables stay unreachable.
 pub fn santa_present_items(chance: u8, group: u8) -> Option<&'static [u32]> {
     const NORMAL: [&[u32]; 10] = [
         &[7439, 7440, 7443],
@@ -29,30 +30,15 @@ pub fn santa_present_items(chance: u8, group: u8) -> Option<&'static [u32]> {
         &[3039],
         &[3036],
     ];
-    if !(1..=90).contains(&chance) {
+    if !(1..=100).contains(&chance) {
         return None;
     }
     NORMAL.get(usize::from(group.checked_sub(1)?)).copied()
 }
 
-/// Receipt-scoped bookkeeping, as the existing repeatable MINT purchase owner
-/// uses: this key is never Santa's permanent840293 entitlement.
-pub fn santa_failed_script_claim(command: CommandRef) -> String {
-    let session: String = command
-        .game_session_id()
-        .as_bytes()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    format!(
-        "oteryn:reward.santa-bag.{session}.{}",
-        command.command_id().get()
-    )
-}
-
-fn valid_gift(request: &RewardClaimMintRequest, ids: &[u32], expected_claim: &str) -> bool {
+fn valid_gift(request: &RewardClaimMintRequest, ids: &[u32]) -> bool {
     if request.claim.family != "RewardClaim"
-        || request.claim.production_key != expected_claim
+        || request.claim.production_key != SANTA_PRESENT_CLAIM
         || request.item.definition.production_key != "oteryn:item.tibia.i6510"
         || request.item.definition.family != "Item"
         || request.item.container_capacity != Some(5)
@@ -107,23 +93,7 @@ impl DurabilityRoot {
         }
         let expected = santa_present_items(attempt.chance, attempt.group);
         match (&attempt.gift, expected) {
-            (Some(gift), Some(ids))
-                if gift.command == attempt.command
-                    && valid_gift(gift, ids, SANTA_PRESENT_CLAIM) =>
-            {
-                validate_request(gift)?;
-                if !contents::weight_pin_matches(gift, weights) {
-                    return Err(RewardClaimMintError::InvalidInput);
-                }
-            }
-            // LuaJIT src/lib_math.c:155 makes random(0)=1, so the empty
-            // table lookup in santa_claus.lua:97 yields nil. Santa:111 creates
-            // this bag before #reward fails at114. There is no reward group,
-            // no NPC Merry Christmas reply and no permanent840293 flag.
-            (Some(gift), None)
-                if gift.command == attempt.command
-                    && valid_gift(gift, &[], &santa_failed_script_claim(attempt.command)) =>
-            {
+            (Some(gift), Some(ids)) if gift.command == attempt.command && valid_gift(gift, ids) => {
                 validate_request(gift)?;
                 if !contents::weight_pin_matches(gift, weights) {
                     return Err(RewardClaimMintError::InvalidInput);
@@ -141,7 +111,7 @@ impl DurabilityRoot {
             .map_err(|_| RewardClaimMintError::AuthorityRejected)?;
         let node = node.clone();
         let mut context = weights;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, weights| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, weights| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -222,7 +192,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| RewardClaimMintError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -268,14 +239,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn santa_literal_lookup_preserves_unreachable_rare_groups_and_nil() {
+    fn santa_every_roll_gives_a_normal_present() {
         assert_eq!(
             santa_present_items(1, 1),
             Some([7439, 7440, 7443].as_slice())
         );
         assert_eq!(santa_present_items(90, 10), Some([3036].as_slice()));
-        assert_eq!(santa_present_items(91, 1), None);
-        assert_eq!(santa_present_items(100, 10), None);
+        // Crystal 1e5c32f: rolls above 90 give a normal present, not an empty bag.
+        assert_eq!(santa_present_items(91, 1), santa_present_items(1, 1));
+        assert_eq!(santa_present_items(100, 10), Some([3036].as_slice()));
+        assert_eq!(santa_present_items(101, 1), None);
         assert_eq!(santa_present_items(0, 1), None);
         assert_eq!(santa_present_items(1, 0), None);
     }

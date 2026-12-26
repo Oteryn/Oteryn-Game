@@ -1,7 +1,6 @@
 //! VIP0 section 8: current consent, privacy and World-session truth in one fenced read.
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::assert_session_fence;
-use super::db::{begin_semantic_transaction, commit_semantic_read, lock_admission_relations};
+use super::character_authority::ReconciledCharacterAuthority;
+use super::character_progression::observe_session_fence;
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
@@ -37,12 +36,9 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
             Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
-                let Ok(account) = assert_session_fence(&mut tx, &fence, &node).await? else {
+                let Ok(account) = observe_session_fence(tx, &fence, &node).await? else {
                     return Err(DurabilityError::Unavailable);
                 };
                 // Account + World is the existing list owner. Consent remains per inviting
@@ -73,7 +69,7 @@ impl DurabilityRoot {
                 .bind(account)
                 .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
                 .bind(fence.character_id.as_bytes().as_slice())
-                .fetch_all(&mut *tx).await?;
+                .fetch_all(&mut **tx).await?;
                 if rows.len() > MAX_ENTRIES {
                     return Err(DurabilityError::Unavailable);
                 }
@@ -114,7 +110,6 @@ impl DurabilityRoot {
                         status,
                     });
                 }
-                commit_semantic_read(tx, deadline).await?;
                 Ok(values)
             })
         }).await

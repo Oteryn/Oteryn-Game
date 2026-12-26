@@ -14,6 +14,10 @@ use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
 
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
+};
+
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 // Canary's Steel Helmet Quest coin chest, not an injected entry-room claim.
@@ -439,8 +443,7 @@ pub(super) async fn wire_use_targets_retained(
         let mut results = Vec::new();
         for &(command_id, target) in commands {
             if admitted.runtime_actor.is_some() {
-                super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, admitted)
-                    .await?;
+                wait_for_world_action(owner, admitted).await?;
             }
             let payload =
                 oteryn_protocol_oteryn::world_object::encode_use_intent(target).map_err(debug)?;
@@ -530,20 +533,21 @@ pub(super) fn scenario_with_definition_ready_claim(
                 1,
             )
         } else if quest {
+            // A source chest that no World callback shadows, so the RewardClaim route serves it.
             (
-                "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.firewalker_boots",
-                (32582, 31405, -15),
-                6284,
-                2472,
-                "oteryn:item.tibia.i9019",
+                "oteryn:reward-claim.quest.u7_8.the_shattered_isles.dragahs_spellbook",
+                (32093, 32574, -8),
+                6194,
+                4240,
+                "oteryn:item.tibia.i6120",
                 1,
             )
         } else {
             (CLAIM, CHEST, 6176, 2434, "oteryn:item.tibia.i3031", 56)
         };
     let transition =
-        "oteryn:quest-transition/quest/u8_4/the_hidden_city_of_beregar/firewalker_boots/chest";
-    let track = "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/firewalker_boots";
+        "oteryn:quest-transition/quest/u7_8/the_shattered_isles/dragahs_spellbook/chest";
+    let track = "oteryn:quest-progress/quest/u7_8/the_shattered_isles/dragahs_spellbook";
     run(async |admin| {
         let harness = Harness::create_with_admission_seed(
             admin,
@@ -552,7 +556,8 @@ pub(super) fn scenario_with_definition_ready_claim(
             } else {
                 "quest_callbacks"
             },
-            false,
+            // A quest transition commits only for a Character with progression state.
+            quest,
             false,
         )
         .await?;
@@ -765,6 +770,27 @@ pub(super) fn scenario_with_definition_ready_claim(
                 assert_eq!(counts, (0, 0, 0));
             }
         }
+        // The Shattered Isles is a Premium quest: without a current entitlement the writer
+        // refuses the claim's transition for good.
+        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+        let premium = SpellPremiumCoordinator::new(
+            consumer,
+            Some(clock),
+            Some(activation.clone()),
+            Some(harness.root.clone()),
+        );
+        if quest {
+            harness.root.await_ready().await.map_err(debug)?;
+            harness
+                .root
+                .latch_premium_activation(
+                    &activation.activation_id,
+                    activation.switch_over_us,
+                    activation.switch_over_us + 60_000_000,
+                )
+                .await
+                .map_err(debug)?;
+        }
         // The second USE is a new command on the live connection. Rebuild the owner
         // for the replay so no Foundation command-result cache can satisfy it.
         for (commands, expected) in [
@@ -779,17 +805,20 @@ pub(super) fn scenario_with_definition_ready_claim(
             owner.movement_cells = (&cells).into();
             owner.admit_progression_session(&mut admitted).await;
             deps.initialize(&owner).await;
-            // The definition-ready KV claims carry a quest transition
+            // Every claim here carries a quest transition, from its placement
             // (content/interactions/reward_claims/reward-claims-00000-00099.json,
-            // kv/adoreduh/chest and kv/bloodherb/chest), so their USE resolves it
-            // against the owner's loaded catalogue as production does.
-            if quest || definition_ready {
-                let lowered =
-                    oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-                        .map_err(debug)?;
-                owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-                owner.admit_quest_session(&admitted).await;
+            // kv/adoreduh/chest and kv/bloodherb/chest) or from its mint-only claim
+            // set (content/quests/claim-sets.json, kv/steelhelmet1), so its USE
+            // resolves it against the owner's loaded catalogue as production does.
+            let lowered =
+                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                    .map_err(debug)?;
+            owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+            if quest {
+                owner.premium_coordinator = Some(&premium);
+                owner.admit_premium(id(40), admitted.game_session_id);
             }
+            owner.admit_quest_session(&admitted).await;
             assert_eq!(
                 wire_uses(&owner, admitted, commands, &target)
                     .await
@@ -835,4 +864,30 @@ pub(super) fn scenario_with_definition_ready_claim(
         drop(seal);
         harness.cleanup().await
     })
+}
+
+/// Wait for the live admission condition, rather than a guessed wall-clock sleep.
+pub(super) async fn wait_for_world_action(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("source actor")?;
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            let delay = {
+                let gate = owner
+                    .states
+                    .world_gate
+                    .lock()
+                    .map_err(|_| "world action gate")?;
+                gate.equip_delay(actor, 0, owner.clock_origin.elapsed())
+            };
+            let Some(delay) = delay else {
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            };
+            tokio::time::sleep(delay).await;
+        }
+    })
+    .await??;
+    Ok(())
 }

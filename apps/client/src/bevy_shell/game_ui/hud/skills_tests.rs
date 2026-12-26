@@ -377,3 +377,62 @@ fn top_bar_shows_unavailable_when_current_levels_absent() -> Result<(), Box<dyn 
         },
     )
 }
+
+#[test]
+fn skills_menu_follows_swapped_mouse_buttons() -> Result<(), Box<dyn std::error::Error>> {
+    use bevy::picking::{
+        backend::HitData,
+        events::{Pointer, PointerClick},
+        pointer::{Location, PointerButton, PointerId},
+    };
+    let (mut app, _, outbox) = super::super::tests::app()?;
+    outbox.bevy_hud_skills_fixture()?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .swap_mouse_buttons = true;
+    app.update();
+    let header = app
+        .world_mut()
+        .query_filtered::<Entity, With<Header>>()
+        .single(app.world())?;
+    app.world_mut().trigger(PointerClick {
+        entity: header,
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 100,
+                    height: 100,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        duration: std::time::Duration::ZERO,
+        count: 1,
+    });
+    app.update();
+    let mut entity = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(e, name)| (name.as_str() == "Toggle Magic progress bar").then_some(e))
+        .ok_or("menu control")?;
+    loop {
+        if let Some(node) = app.world().get::<Node>(entity) {
+            assert_ne!(
+                node.display,
+                Display::None,
+                "the swapped click opens the menu"
+            );
+        }
+        let Some(parent) = app.world().get::<ChildOf>(entity) else {
+            break;
+        };
+        entity = parent.parent();
+    }
+    Ok(())
+}

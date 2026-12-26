@@ -231,14 +231,15 @@ impl PlayerBatchPreflight {
 
     /// The borrowing check that completes an already allocated caster successor with the
     /// genuine training receipt-qualified payment, without rerunning or reallocating combat
-    /// effects (ARCH-SPELL-LOCK-2 §1.6).
+    /// effects (ARCH-SPELL-LOCK-2 §1.6). It runs only after a proven COMMIT, so it asks only for
+    /// what the batch's reservation keeps.
     pub fn check_rebind_training(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
         qualified_paid: &PlayerSpellState,
     ) -> Result<(), SpellCastDisposition> {
-        self.validate_current(runtime, states)?;
+        self.validate_reserved(runtime, states)?;
         let anchor = self
             .batch
             .anchor
@@ -438,18 +439,7 @@ impl PlayerBatchPreflight {
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
     ) -> Result<(), SpellCastDisposition> {
-        let caster = runtime
-            .player_control_facts(self.batch.caster, self.batch.command.game_session_id())
-            .map_err(|_| SpellCastDisposition::Rejected)?;
-        if caster.control_loss.is_some() && !runtime.qualified_deferred_batch(&self.batch) {
-            return Err(SpellCastDisposition::Rejected);
-        }
-        if let Some((index, actor, session, before)) = &self.preprocessed_caster
-            && (states.index(*actor, *session) != Some(*index)
-                || states.get(runtime, *actor, *session) != Some(before))
-        {
-            return Err(SpellCastDisposition::Rejected);
-        }
+        self.validate_reserved(runtime, states)?;
         for (actor, shielding) in &self.wheel_shielding {
             let replacement = self
                 .replacements
@@ -471,14 +461,32 @@ impl PlayerBatchPreflight {
                 return Err(SpellCastDisposition::Rejected);
             }
         }
+        Ok(())
+    }
+
+    /// The part of [`Self::validate_current`] that the batch's reservation keeps true while its
+    /// transaction runs without the Channel guards. Monsters around a defender may move in that
+    /// time, and another player's login or logout may shift this player's index: neither may
+    /// refuse a hit that is already committed.
+    fn validate_reserved(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+    ) -> Result<(), SpellCastDisposition> {
+        let caster = runtime
+            .player_control_facts(self.batch.caster, self.batch.command.game_session_id())
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        if caster.control_loss.is_some() && !runtime.qualified_deferred_batch(&self.batch) {
+            return Err(SpellCastDisposition::Rejected);
+        }
+        if let Some((_, actor, session, before)) = &self.preprocessed_caster
+            && states.get(runtime, *actor, *session) != Some(before)
+        {
+            return Err(SpellCastDisposition::Rejected);
+        }
         for replacement in &self.replacements {
-            let Some((actor, session, actual)) = states.actors.get(replacement.index) else {
-                return Err(SpellCastDisposition::Rejected);
-            };
-            if *actor != replacement.actor
-                || *session != replacement.session
-                || actual != &replacement.before
-                || states.get(runtime, *actor, *session) != Some(actual)
+            if states.get(runtime, replacement.actor, replacement.session)
+                != Some(&replacement.before)
             {
                 return Err(SpellCastDisposition::Rejected);
             }
@@ -487,8 +495,12 @@ impl PlayerBatchPreflight {
     }
 
     // Only the compositor below calls this, after the unchanged exclusive owner borrow
-    // has validated every index. Publish the advisory receipts after all successors are
+    // has validated every player. Publish the advisory receipts after all successors are
     // installed; lock updates then use those same owned books.
+    #[allow(
+        clippy::expect_used,
+        reason = "post-validation commit invariant; phase 1 found every replaced player"
+    )]
     fn install(
         mut self,
         runtime: &ChannelRuntimeV1,
@@ -502,6 +514,9 @@ impl PlayerBatchPreflight {
                 .any(|(a, s, _)| a == actor && s == session)
         });
         for replacement in &mut self.replacements {
+            replacement.index = states
+                .index(replacement.actor, replacement.session)
+                .expect("checked current player state");
             std::mem::swap(
                 &mut states.actors[replacement.index].2,
                 &mut replacement.next,
@@ -733,7 +748,13 @@ impl PlayerBatchPreflight {
                         u32::try_from(direct).map_err(|_| SpellCastDisposition::Rejected)?,
                     ));
                 }
-                let phase_percent = runtime.encounter_reflection(effect.target);
+                // Crystal's Condensed Sins give a player's death damage back in full.
+                let phase_percent =
+                    if key == Some("death") && definition == b"oteryn:creature.condensed_sins" {
+                        100
+                    } else {
+                        runtime.encounter_reflection(effect.target)
+                    };
                 if !healing && amount > 0 && phase_percent != 0 {
                     let reflected_amount = amount
                         .checked_mul(u64::from(phase_percent))
@@ -1251,8 +1272,9 @@ fn stage_player_batch_inner(
     Ok(preflight)
 }
 
-/// Proof that [`check_owner_batch`] passed for one staged batch and preflight under the held
-/// guards. Only that check builds it, and only [`install_owner_batch`] consumes it.
+/// Proof that [`check_owner_batch`] or [`check_committed_owner_batch`] passed for one staged
+/// batch and preflight under the held guards. Only those checks build it, and only
+/// [`install_owner_batch`] consumes it.
 #[derive(Debug)]
 pub struct CheckedOwnerBatch {
     _sealed: (),
@@ -1265,7 +1287,14 @@ pub fn commit_owner_batch(
     preflight: Option<PlayerBatchPreflight>,
 ) -> Result<CombatBatchReceipt, Error> {
     let checked = if staged.needs_source_reservation() {
-        check_owner_batch_inner(runtime, states, &staged, preflight.as_ref(), false)?;
+        check_owner_batch_inner(
+            runtime,
+            states,
+            &staged,
+            preflight.as_ref(),
+            PlayerBatchPreflight::validate_current,
+            false,
+        )?;
         runtime.reserve_spell_batch(&mut staged)?;
         check_owner_batch(runtime, states, &staged, preflight.as_ref())?
     } else {
@@ -1284,13 +1313,44 @@ pub fn check_owner_batch(
     staged: &StagedSpellBatch,
     preflight: Option<&PlayerBatchPreflight>,
 ) -> Result<CheckedOwnerBatch, Error> {
-    check_owner_batch_inner(runtime, states, staged, preflight, true)
+    check_owner_batch_inner(
+        runtime,
+        states,
+        staged,
+        preflight,
+        PlayerBatchPreflight::validate_current,
+        true,
+    )
 }
+
+/// [`check_owner_batch`] after a proven COMMIT that ran without the Channel guards. The batch
+/// has happened, so only what its reservation keeps may still refuse the install.
+pub fn check_committed_owner_batch(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    staged: &StagedSpellBatch,
+    preflight: Option<&PlayerBatchPreflight>,
+) -> Result<CheckedOwnerBatch, Error> {
+    check_owner_batch_inner(
+        runtime,
+        states,
+        staged,
+        preflight,
+        PlayerBatchPreflight::validate_reserved,
+        true,
+    )
+}
+
 fn check_owner_batch_inner(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
     staged: &StagedSpellBatch,
     preflight: Option<&PlayerBatchPreflight>,
+    validate: fn(
+        &PlayerBatchPreflight,
+        &ChannelRuntimeV1,
+        &ChannelSpellStates,
+    ) -> Result<(), SpellCastDisposition>,
     source_reservations_required: bool,
 ) -> Result<CheckedOwnerBatch, Error> {
     if !staged.will_apply() {
@@ -1298,9 +1358,7 @@ fn check_owner_batch_inner(
         return Ok(CheckedOwnerBatch { _sealed: () });
     }
     let preflight = preflight.ok_or(Error::PlayerVitalsOwnerRequired)?;
-    preflight
-        .validate_current(runtime, states)
-        .map_err(|_| Error::SnapshotChanged)?;
+    validate(preflight, runtime, states).map_err(|_| Error::SnapshotChanged)?;
     if staged.batch().effects.iter().any(|effect| {
         !runtime.contains_live_creature(effect.target)
             && matches!(effect.change, OwnerCombatChange::Damage { .. })
@@ -1324,7 +1382,8 @@ fn check_owner_batch_inner(
     Ok(CheckedOwnerBatch { _sealed: () })
 }
 
-/// The infallible install, only after [`check_owner_batch`] passed under the same held guards.
+/// The infallible install, only after [`check_owner_batch`] or [`check_committed_owner_batch`]
+/// passed under the same held guards.
 #[allow(
     clippy::expect_used,
     reason = "post-validation commit invariant; phase 1 proved the preflight and its binding"

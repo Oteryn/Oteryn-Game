@@ -4,7 +4,9 @@ use crate::durability::house_interior::{
     HouseInteriorSnapshot, load_house_interior_in_transaction,
 };
 use crate::durability::house_scope_handoff::HouseId;
-use crate::durability::runtime_scope_assignment::prove_current_incarnation;
+use crate::durability::runtime_scope_assignment::{
+    observe_current_incarnation, prove_current_incarnation,
+};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_items::novelty_items::{self, GroundEffect};
 
@@ -256,6 +258,7 @@ fn house_query(
 }
 
 const CURRENT: &str = "SELECT game_item_action_house_current(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9)";
+const OBSERVED: &str = "SELECT game_house_session_observed(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9)";
 const SOURCE: &str = "SELECT * FROM game_item_action_house_source(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9,encode($10,'hex')::uuid)";
 
 async fn read_house_item_action_receipt(
@@ -299,6 +302,21 @@ async fn read_house_item_action_receipt(
     .transpose().map_err(crate::durability::command_replay::receipt_read_error)
 }
 
+async fn house_access_granted(
+    tx: &mut sqlx::PgConnection,
+    context: &HouseActionContext,
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)
+         WHERE content_fenced IS FALSE AND role IN ('OWNER','SUBOWNER','GUEST'))",
+    )
+    .bind(context.house.world_id().as_bytes().as_slice())
+    .bind(context.house.house_key())
+    .bind(context.fence.character_id.as_bytes().as_slice())
+    .fetch_one(tx)
+    .await?)
+}
+
 pub(in crate::durability) async fn house_action_current_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     node: &NodeIncarnationProof,
@@ -333,7 +351,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let house = house.clone();
         let request = request.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = crate::durability::db::begin_semantic_transaction(holder, deadline).await?;
             if let Some(receipt) = read_house_item_action_receipt(&mut tx, fence, &house, &request).await? {
                 crate::durability::command_replay::finish_receipt_read(tx, deadline).await?;
@@ -362,7 +380,8 @@ impl DurabilityRoot {
     ) -> Result<bool, DurabilityError> {
         let node = node.clone();
         let context = context.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =
@@ -419,6 +438,7 @@ impl DurabilityRoot {
             probe,
             None,
             ActionContext::DispenserHouseTarget(context),
+            None,
         )
         .await
     }
@@ -432,23 +452,16 @@ impl DurabilityRoot {
     ) -> Result<bool, DurabilityError> {
         let node = node.clone();
         let context = context.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx =
-                        crate::durability::db::begin_semantic_transaction(holder, deadline).await?;
-                    let current = house_action_current_in_transaction(
-                        &mut tx,
-                        &node,
-                        context.fence,
-                        &context.house,
-                    )
-                    .await?;
-                    crate::durability::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(current)
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                Ok(observe_current_incarnation(tx, &node).await?
+                    && house_query(OBSERVED, &node, context.fence, &context.house)
+                        .fetch_one(&mut **tx)
+                        .await?
+                        .try_get::<bool, _>(0)?)
             })
-            .await
+        })
+        .await
     }
 
     /// Reuse the bounded HouseInterior loader. This snapshot grants no later mutation.
@@ -458,7 +471,8 @@ impl DurabilityRoot {
         context: HouseActionContext,
     ) -> Result<Option<HouseInteriorSnapshot>, DurabilityError> {
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =
@@ -510,7 +524,7 @@ impl DurabilityRoot {
         }
         let node = node.clone();
         let mut native = native;
-        self.try_issue_semantic_pass()?.run_with_context(&mut native, move |holder, deadline, native| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut native, move |holder, deadline, native| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             let fence = context.fence;
             if let Some(receipt) = read_house_item_action_receipt(&mut tx, fence, &context.house, &request).await? {
@@ -521,6 +535,11 @@ impl DurabilityRoot {
             if !prove_current_incarnation(&mut tx, &node).await?
                 || !fenced(CURRENT, &node, &context).fetch_one(&mut **tx).await?.try_get::<bool, _>(0)? {
                 return Ok(ConsumeTransformResult::refused(UseDisposition::StaleState));
+            }
+            // A resident whose access was revoked keeps no turn of placed furniture, as for
+            // House base decorations (game_house_base_decoration_authorize).
+            if context.rotation.is_some() && !house_access_granted(&mut tx, &context).await? {
+                return Ok(ConsumeTransformResult::refused(UseDisposition::Rejected));
             }
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:consume-transform:' || encode($1,'hex') || ':' || $2,0))")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
@@ -564,7 +583,11 @@ impl DurabilityRoot {
                 Some(Err(disposition)) => return Ok(ConsumeTransformResult::refused(disposition)),
                 None if context.rotation.is_some() => return Ok(ConsumeTransformResult::refused(UseDisposition::NothingToUse)),
                 None => {
-                if novelty_items::house_transform_for_key(&definition.production_key).is_none()
+                // The donor puts the decoration on the tile, never into a backpack.
+                if !placed && novelty_items::is_decoration_kit(&definition.production_key) {
+                    return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
+                }
+                if !novelty_items::is_house_transform(&definition.production_key)
                     && !novelty_items::is_ghostsilver_lantern(&definition.production_key) {
                     return Ok(ConsumeTransformResult::refused(UseDisposition::NothingToUse));
                 }

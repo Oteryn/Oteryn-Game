@@ -250,7 +250,9 @@ const OTHER_REWARDS: [Position; 2] = [at(32309, 32209, -8), at(32309, 32213, -8)
 const OASIS: Position = at(33131, 32661, -7);
 const LETTER: Position = at(32902, 32143, -4);
 
-pub(super) fn world() -> TestResult<crate::map::boot::BundleWorld> {
+pub(super) fn world(
+    native: Option<&crate::content::native_gameplay::NativeGameplayState>,
+) -> TestResult<crate::map::boot::BundleWorld> {
     let chests = super::quest_catalogue_chests_fixtures::cases()?
         .into_iter()
         .filter(|case| (6271..=6277).contains(&case.unique))
@@ -300,7 +302,11 @@ pub(super) fn world() -> TestResult<crate::map::boot::BundleWorld> {
         cells.extend(callback.teleport);
     }
     cells.push(TUSK_LOOT);
-    super::quest_catalogue_chests_fixtures::catalogue_source_worlds(&chests, &props, &cells, false)
+    // The key shares the exit's door but lands on its own tile inside the room.
+    cells.extend(callbacks::callback("thieves-guild-fish-room-key")?.teleport);
+    super::quest_catalogue_chests_fixtures::catalogue_source_worlds_with_items(
+        &chests, &props, &cells, false, native,
+    )
 }
 
 async fn install(
@@ -315,8 +321,21 @@ async fn install(
     .map_err(debug)?
     .service_model_for_project()
     .map_err(debug)?;
+    // The boot admits every NPC with a quest exchange (bundle_npcs.rs). Without that
+    // list Nurik has no talk entry: his only dialogue is the greeting of this quest.
+    let rewards = oteryn_gameplay_quests::quest::reward_callbacks::load().map_err(debug)?;
+    let native_npcs = rewards
+        .iter()
+        .filter(|reward| reward.carried_item.is_none())
+        .map(|reward| reward.npc.as_str())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
     owner.states.chat.install_npc_talk(std::sync::Arc::new(
-        crate::gameplay_transport::npc_talk::NpcTalkBook::from_model(&model),
+        crate::gameplay_transport::npc_talk::NpcTalkBook::from_model_with_native_quests(
+            &model,
+            &native_npcs,
+        ),
     ));
     owner
         .states

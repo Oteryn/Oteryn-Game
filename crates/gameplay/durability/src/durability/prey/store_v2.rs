@@ -25,28 +25,18 @@ impl DurabilityRoot {
         let source = source.to_owned();
         let operation = intent.operation_id.clone();
         let raw = raw.to_vec();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let codec = PreyStoreCodec::new(&source);
             let intent = codec.decode_intent(&operation, &raw).map_err(|_| DurabilityError::InvalidStoredState)?;
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            // Lock by character before checking the current portfolio. Bazaar and
-            // world moves must take the character write lock before changing it.
-            let target = sqlx::query_as::<_, (String, String, bool)>(
-                "SELECT account_id::text,world_id::text,lifecycle=1 AND NOT game_account_closure_detached(character_id)
-                 FROM game_character_roots WHERE character_id=$1::text::uuid FOR SHARE"
-            ).bind(&intent.character_id).fetch_optional(&mut *tx).await?;
-            let account = sqlx::query_scalar::<_, String>(
-                "SELECT account_id::text FROM game_character_account_guards
-                 WHERE account_id=$1::text::uuid FOR UPDATE"
-            ).bind(&intent.account_id).fetch_optional(&mut *tx).await?;
-            let account = if let Some(account) = account {
-                // A closure may have committed while the account guard was
-                // contended. Read its state with the guard already held.
-                Some(sqlx::query_scalar("SELECT NOT game_account_closure_closed($1::text::uuid)")
-                    .bind(account).fetch_one(&mut *tx).await?)
+            // A recovery pass decides nothing: it only reads a retained receipt
+            // under the operation lock. The offline restore runs it as the
+            // control role, which cannot lock a character or an account.
+            let (target, account) = if recovery_only {
+                (None, None)
             } else {
-                None
+                lock_target(&mut tx, &intent).await?
             };
             lock_operation(&mut tx, &operation).await?;
 
@@ -108,6 +98,42 @@ impl DurabilityRoot {
             Ok(Some(receipt))
         })).await
     }
+}
+
+/// The locked character (account, world, eligible) and whether the account is
+/// open; `None` when the row does not exist.
+type Target = (Option<(String, String, bool)>, Option<bool>);
+
+async fn lock_target(
+    tx: &mut Transaction<'_, Postgres>,
+    intent: &DeliveryIntent,
+) -> Result<Target, DurabilityError> {
+    // Lock by character before checking the current portfolio. Bazaar and
+    // world moves must take the character write lock before changing it.
+    let target = sqlx::query_as::<_, (String, String, bool)>(
+        "SELECT account_id::text,world_id::text,lifecycle=1 AND NOT game_account_closure_detached(character_id)
+         FROM game_character_roots WHERE character_id=$1::text::uuid FOR SHARE"
+    ).bind(&intent.character_id).fetch_optional(&mut **tx).await?;
+    let account = sqlx::query_scalar::<_, String>(
+        "SELECT account_id::text FROM game_character_account_guards
+         WHERE account_id=$1::text::uuid FOR UPDATE",
+    )
+    .bind(&intent.account_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let account = if let Some(account) = account {
+        // A closure may have committed while the account guard was
+        // contended. Read its state with the guard already held.
+        Some(
+            sqlx::query_scalar("SELECT NOT game_account_closure_closed($1::text::uuid)")
+                .bind(account)
+                .fetch_one(&mut **tx)
+                .await?,
+        )
+    } else {
+        None
+    };
+    Ok((target, account))
 }
 
 async fn lock_operation(
@@ -241,7 +267,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let source = source.to_owned();
         let operation = operation.to_owned();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let codec = PreyStoreCodec::new(&source);
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
@@ -308,7 +334,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let stored = sqlx::query_as::<_, (Vec<u8>, Option<Vec<u8>>)>(
@@ -362,7 +388,7 @@ impl DurabilityRoot {
             PurchaseDecision::Accepted { units: [unit], .. } => Some(unit.delivery_operation_id),
             _ => None,
         };
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let (stored, existing) = sqlx::query_as::<_, (Vec<u8>, Option<Vec<u8>>)>(
@@ -404,9 +430,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let world = world.to_owned();
         let after = after.to_owned();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
+        let generation = recovery.recovery_generation.to_string();
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
             let rows = sqlx::query_as::<_, (String, Vec<u8>, Vec<u8>)>(
                 "SELECT o.operation_id::text,o.intent,r.receipt FROM game_store_prey_operations o
                  CROSS JOIN LATERAL (
@@ -415,8 +440,7 @@ impl DurabilityRoot {
                  ) r WHERE o.world_id=$1::text::uuid AND o.operation_id>$2::text::uuid
                  AND (r.published_in_generation IS NULL OR r.published_in_generation<$3::text::numeric)
                  ORDER BY o.operation_id LIMIT 16"
-            ).bind(&world).bind(&after).bind(recovery.recovery_generation.to_string()).fetch_all(&mut *tx).await?;
-            commit_semantic_read(tx, deadline).await?;
+            ).bind(&world).bind(&after).bind(generation).fetch_all(&mut **tx).await?;
             Ok(rows.into_iter().map(|(operation, intent, receipt)| PreyStorePublication { operation, intent, receipt }).collect())
         })).await
     }
@@ -431,7 +455,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let operation = operation.to_owned();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_operation(&mut tx, &operation).await?;
@@ -459,7 +483,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let account_id = account_id.to_owned();
         let world_id = world_id.to_owned();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -513,7 +538,7 @@ impl DurabilityRoot {
         let source = source.to_owned();
         let operation = operation.to_owned();
         let receipt = receipt.to_vec();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_operation(&mut tx, &operation).await?;

@@ -1,6 +1,7 @@
 //! NODEBOOT-1: admission entry steps and command gating reads wait for a busy durability
 //! holder instead of refusing at once.
 use super::fixture::{Harness, debug, run};
+use super::house_transfer_fixtures::hold_holder;
 use super::{
     Dependencies, TestResult, initialize_positioned_actor_with_lease, prepare_current_session, track,
 };
@@ -13,7 +14,7 @@ use std::time::Duration;
 
 #[test]
 fn a_committed_actor_enters_after_a_busy_holder_is_returned_postgres() -> TestResult {
-    committed_actor_enters_after_busy_holder(false)
+    committed_actor_enters_after_busy_holder(false, 0)
 }
 
 #[test]
@@ -21,15 +22,24 @@ fn g17_first_entry_uses_the_final_partial_holder_window_postgres() -> TestResult
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    committed_actor_enters_after_busy_holder(true)
+    committed_actor_enters_after_busy_holder(true, 0)
 }
 
-fn committed_actor_enters_after_busy_holder(final_window: bool) -> TestResult {
+#[test]
+fn a_committed_actor_enters_with_its_reads_on_read_connections_postgres() -> TestResult {
+    committed_actor_enters_after_busy_holder(false, 2)
+}
+
+fn committed_actor_enters_after_busy_holder(
+    final_window: bool,
+    read_connections: u32,
+) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("first-entry-busy-holder", move || {
         run(async move |admin| {
-            let h =
+            let mut h =
                 Harness::create_with_admission_seed(admin, "first_entry_busy_holder", false, false)
                     .await?;
+            h.root = h.root.clone().with_test_read_connections(read_connections);
             let request = prepare_current_session(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h
@@ -105,15 +115,13 @@ fn fresh_cast_facts_need_only_one_holder_pass_postgres() -> TestResult {
 
                 // Reserve the next checkout after the cast-facts read has taken
                 // its first holder. Another owner must not split its snapshot.
-                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
-                    .await
-                    .ok_or("next holder reservation")?;
-                let loaded = read.await;
+                let loaded = crate::gameplay_transport::with_next_checkout_taken(
+                    &h.root, std::future::ready(()), read,
+                ).await;
                 assert!(matches!(loaded, CastFactsLoad::Ready { facts, character_revision }
                     if character_revision.get() == 1
                         && facts.vocation == crate::spell::Vocation::Druid
                         && facts.level == 1), "{loaded:?}");
-                drop(queued);
             }
             drop(authority);
             drop(seal);
@@ -149,15 +157,13 @@ fn fresh_promotion_snapshot_needs_only_one_holder_pass_postgres() -> TestResult 
                 assert!(first.is_pending() && !h.root.is_ready());
 
                 // Reserve the next pass for a different owner while login reads its snapshot.
-                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
-                    .await
-                    .ok_or("next holder reservation")?;
-                reading.await.map_err(debug)?;
+                crate::gameplay_transport::with_next_checkout_taken(
+                    &h.root, std::future::ready(()), reading,
+                ).await.map_err(debug)?;
                 assert_eq!(
                     owner.states.premium_sessions.lock().map_err(debug)?.promotion_snapshot(session),
                     PromotionSnapshot::Known(false),
                 );
-                drop(queued);
             }
             drop(owner);
             drop(authority);
@@ -585,18 +591,45 @@ async fn priority_handoff(
     Ok(result)
 }
 
-fn hold_holder(
-    root: &crate::durability::DurabilityRoot,
-    hold: Duration,
-) -> TestResult<tokio::task::JoinHandle<Result<(), crate::durability::DurabilityError>>> {
-    let pass = crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass()).map_err(debug)?;
-    Ok(tokio::spawn(pass.run(move |_holder, _deadline| {
-        Box::pin(async move {
-            tokio::time::sleep(hold).await;
-            Ok(())
+/// Platform numbers its answers, so the accepted revision tells how often it was asked. The
+/// fixture gives revision 2 to the first question.
+#[test]
+fn a_busy_holder_does_not_ask_platform_for_the_account_again_postgres() -> TestResult {
+    const ACCOUNT: &str = "01934f10-7c01-7001-805b-3b1122334401";
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        eprintln!("BUSY_ACCEPT POSTGRES_CASE_SKIPPED: no admin URL");
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("busy-evidence-accept", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "busy_evidence_accept", true, false)
+                .await?;
+            let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+            let held = hold_holder(&h.root, Duration::from_millis(600))?;
+            let started = tokio::time::Instant::now();
+            source
+                .evidence
+                .refresh_account_until(&h.root, &h.node, ACCOUNT, started + Duration::from_secs(5))
+                .await
+                .map_err(debug)?;
+            assert!(
+                started.elapsed() >= Duration::from_millis(500),
+                "the acceptance must have met the busy holder"
+            );
+            held.await??;
+            let revisions: Vec<String> = sqlx::query_scalar(
+                "SELECT source_revision::text FROM game_durability_native_source_floors \
+                 WHERE operation='ReadAccountSecurityV1'",
+            )
+            .fetch_all(&h.pool)
+            .await?;
+            assert_eq!(revisions, ["2"], "one question to Platform");
+            drop(source);
+            h.cleanup().await
         })
-    })))
+    })
 }
+
 #[test]
 fn chat_speaker_join_observes_current_identity_in_one_holder_postgres() -> TestResult {
     use super::fixture::id;
@@ -626,11 +659,10 @@ fn chat_speaker_join_observes_current_identity_in_one_holder_postgres() -> TestR
                 let mut reading = std::pin::pin!(DurabilityRoot::with_holder_owner(read()));
                 let first = poll_fn(|cx| Poll::Ready(reading.as_mut().poll(cx))).await;
                 assert!(first.is_pending() && !h.root.is_ready());
-                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
-                    .await
-                    .ok_or("reserve next checkout for a different owner")?;
-                assert_eq!(reading.await, Some(expected));
-                drop(queued);
+                let read = crate::gameplay_transport::with_next_checkout_taken(
+                    &h.root, std::future::ready(()), reading,
+                ).await;
+                assert_eq!(read, Some(expected));
             }
             drop(owner);
             drop(authority);
@@ -722,6 +754,56 @@ fn quest_callback_resume_waits_for_the_grizzly_lookup_postgres() -> TestResult {
     })
 }
 
+/// An operation that shares its owner with an older one starts behind the older one's ticket.
+/// When that one ends first, the operation takes a ticket itself instead of being refused.
+#[test]
+fn a_budget_takes_its_own_ticket_after_the_owners_first_one_ends_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("budget-own-holder-ticket", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "budget_own_ticket", false, false)
+                .await?;
+            println!("POSTGRES_STARTED budget_own_ticket");
+            let session = Dependencies::new()?.admitted.game_session_id;
+            crate::durability::DurabilityRoot::with_holder_owner(async {
+                let busy = hold_holder(&h.root, Duration::from_millis(1_000))?;
+                let budget = AdmissionRetryBudget::for_root(&session, &h.root);
+                let older = h.root.holder_waiter().ok_or("the owner's first ticket")?;
+                assert!(budget.retries_holder_until_deadline().await);
+                drop(older);
+                assert!(
+                    budget.retries_holder_until_deadline().await,
+                    "the remaining operation of the owner must keep waiting"
+                );
+                assert!(h.root.has_holder_waiter());
+                drop(budget);
+                busy.await??;
+                // While the older operation keeps the ticket, the wait still ends with the
+                // budget of this one.
+                let busy = hold_holder(&h.root, Duration::from_millis(1_500))?;
+                let mut budget = AdmissionRetryBudget::for_root(&session, &h.root);
+                budget.deadline = tokio::time::Instant::now() + Duration::from_millis(600);
+                let older = h.root.holder_waiter().ok_or("the owner's ticket")?;
+                let mut waits = 0;
+                while budget.retries_holder_until_deadline().await {
+                    waits += 1;
+                }
+                assert!(waits > 0);
+                assert!(tokio::time::Instant::now() >= budget.deadline);
+                assert!(
+                    !busy.is_finished(),
+                    "the budget must end before the busy holder"
+                );
+                drop(older);
+                busy.await??;
+                Ok::<_, Box<dyn std::error::Error>>(())
+            })
+            .await?;
+            println!("POSTGRES_COMPLETED budget_own_ticket");
+            h.cleanup().await
+        })
+    })
+}
+
 #[test]
 fn ground_projection_waits_for_a_busy_holder_postgres() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("ground-projection-busy-holder", || {
@@ -734,7 +816,8 @@ fn ground_projection_waits_for_a_busy_holder_postgres() -> TestResult {
             let busy = |error: &crate::durability::DurabilityError| {
                 crate::gameplay_transport::checkout_outcome(error)
             };
-            let read = crate::gameplay_transport::loop_move::projection_read(
+            let read = crate::gameplay_transport::loop_move::foreground_projection_read(
+                &h.root,
                 || h.root.read_item_loop_ground_for_scope(fence.runtime_scope),
                 busy,
             );

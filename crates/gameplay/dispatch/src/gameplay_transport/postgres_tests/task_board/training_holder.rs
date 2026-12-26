@@ -63,6 +63,25 @@ pub(super) async fn exercise(
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
+    // A stored board always carries a committed revision (2 or later). The progression guard
+    // counts one receipt for every revision after the first, so the raise brings its own.
+    sqlx::query("INSERT INTO game_character_hazard(character_id) VALUES(encode($1,'hex')::uuid) ON CONFLICT DO NOTHING")
+        .bind(fence.character_id.as_bytes().as_slice())
+        .execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_hazard_receipts(character_id,command_session_id,connection_generation,command_id,selected_requested,result,original_character_revision,committed_character_revision,level_before,level_after,experience_before,experience_after,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision) SELECT character_id,encode($2,'hex')::uuid,1,900,1,decode('0101','hex'),character_revision,character_revision+1,level,level,total_experience,total_experience,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(session.as_bytes().as_slice())
+        .execute(&mut *tx).await?;
+    for table in ["game_character_roots", "game_character_progression_state"] {
+        let sql = format!(
+            "UPDATE {table} SET character_revision=character_revision+1 WHERE character_id=encode($1,'hex')::uuid"
+        );
+        let updated = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(fence.character_id.as_bytes().as_slice())
+            .execute(&mut *tx)
+            .await?;
+        assert_eq!(updated.rows_affected(), 1);
+    }
     sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal) SELECT character_id,encode($2,'hex')::uuid,$3,character_revision,encode($4,'hex')::uuid,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice())
         .bind(owner.world_id.as_bytes().as_slice())
@@ -105,7 +124,10 @@ pub(super) async fn exercise(
         owner.attack_target(actor, session, 1, Some(rat)).await,
         AttackIntentDisposition::Ok
     );
-    owner.refresh_attack_weapon(actor, session).await;
+    // No read runs while the holder is out: the swings below use the weapon read here.
+    owner
+        .refresh_attack_weapon_at(actor, session, now.checked_add(3_000_000).map_err(debug)?)
+        .await;
     let busy = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
     let attempt = owner.run_training_checkpoint_attempt(actor, session);
     let combat = async {
@@ -121,7 +143,10 @@ pub(super) async fn exercise(
                 break;
             }
         }
-        assert!(!owner.runtime.lock().await.contains_live_creature(rat_actor));
+        assert!(
+            !owner.runtime.lock().await.contains_live_creature(rat_actor),
+            "the rat survived the drain swings"
+        );
         assert_eq!(
             owner.drain_kill_rewards(session).await,
             DrainOutcome::Deferred

@@ -350,7 +350,7 @@ async fn kill(
     let observed = owner.owner_now();
     let now = observed.get() / 1000;
     runtime
-        .borrow_exact_actor_commit_at(now)
+        .borrow_exact_actor_commit_at_us(observed.get())
         .commit_damage_for_bound_attacker(
             target,
             actor,

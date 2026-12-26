@@ -20,7 +20,7 @@ fn c05_logout_waits_for_returning_holder_after_exiva_settings() -> TestResult {
 }
 
 #[test]
-fn c05_logout_is_busy_when_durable_write_outlasts_release_budget() -> TestResult {
+fn c05_logout_waits_out_a_durable_write_longer_than_the_command_window() -> TestResult {
     scenario(Some(COMMAND_HOLDER_WINDOW + Duration::from_millis(100)))
 }
 
@@ -68,6 +68,8 @@ fn scenario(write_hold: Option<Duration>) -> TestResult {
             let store = FreshAdmissionStore::from_root(h.root.clone());
             admitted.item_fence =
                 crate::gameplay_transport::item_fence_of(store.current_session(session).await?);
+            // The logout PvP refresh requires the lease that a normal first entry binds.
+            deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
             admitted.first_entry = FirstEntryOutcome::Positioned;
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 owner.offered_capabilities(),
@@ -135,29 +137,15 @@ fn scenario(write_hold: Option<Duration>) -> TestResult {
                 }
             };
 
-            let (expected_reply, expected_state) = if write_hold.is_some() {
-                (LogoutResult::Busy, GameSessionState::Active)
-            } else {
-                (LogoutResult::Accepted, GameSessionState::Terminal)
-            };
-            let current = store.current_session(session).await?;
-            let state_after_logout = current.session_state();
-            if write_hold.is_some() {
-                assert_eq!(
-                    crate::gameplay_transport::item_fence_of(current),
-                    admitted.item_fence
-                );
-                assert_eq!(
-                    owner.logout_command(admitted, 5).await,
-                    LogoutReply::Result(LogoutResult::Accepted)
-                );
-            }
+            let state_after_logout = store.current_session(session).await?.session_state();
             drop(owner);
             drop(authority);
             drop(seal);
             h.cleanup().await?;
-            assert_eq!(reply, LogoutReply::Result(expected_reply));
-            assert_eq!(state_after_logout, expected_state);
+            // A logout waits for the holder up to the root recovery window (`logout_session_as`),
+            // so neither a returning holder nor this write makes it Busy.
+            assert_eq!(reply, LogoutReply::Result(LogoutResult::Accepted));
+            assert_eq!(state_after_logout, GameSessionState::Terminal);
             Ok(())
         })
     })

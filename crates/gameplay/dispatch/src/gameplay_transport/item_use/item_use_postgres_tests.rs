@@ -8,6 +8,7 @@ use crate::foundation::{ChannelId, ChannelRuntimeV1, CommandStatus, NodeId, Worl
 use postgres_fixture::{Harness, TestResult, configured_admin, debug, id, item_fence};
 use tokio::sync::Mutex;
 
+mod from_memory_tests;
 mod item_use_view_refresh_tests;
 pub(in crate::gameplay_transport) mod wire_dispatch;
 
@@ -170,6 +171,52 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     async fn item_use_pending(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
         self.0.item_use_pending(actor, session).await
     }
+    async fn use_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        source: from_memory::CarriedUse,
+    ) -> Option<UseOutcome> {
+        self.0.use_from_memory(actor, command, source).await
+    }
+    async fn move_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: super::super::item_move::LoopMove,
+    ) -> Option<super::super::item_move::LoopMoveResult> {
+        self.0.move_from_memory(actor, command, request).await
+    }
+    async fn equip_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: super::super::item_move::EquipmentMove,
+    ) -> Option<super::super::item_move::LoopMoveResult> {
+        self.0.equip_from_memory(actor, command, request).await
+    }
+    async fn loot_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        corpse: super::super::item_view::ItemKey,
+        entry: super::super::item_view::ItemKey,
+    ) -> Option<super::super::item_move::LoopMoveResult> {
+        self.0.loot_from_memory(actor, command, corpse, entry).await
+    }
+    async fn moved_from_memory(&self, actor: ExactActorRef, command: UseCommand) -> bool {
+        self.0.moved_from_memory(actor, command).await
+    }
+    async fn before_stored_items(&self, admitted: AdmittedSession) -> from_memory::StoredItems {
+        self.0.before_stored_items(admitted).await
+    }
+    async fn remembered_inventory(
+        &self,
+        game_session_id: GameSessionId,
+        view: &super::super::item_view::SessionItemView,
+    ) -> from_memory::Remembered<super::super::item_view::InventoryItems> {
+        self.0.remembered_inventory(game_session_id, view).await
+    }
     async fn use_item(
         &self,
         actor: ExactActorRef,
@@ -205,10 +252,16 @@ enum DrinkCase {
     Conditions,
     LivePoison,
     DawnportPoison,
+    FromMemory,
     LateDrink,
     LateWealthDuplex,
     ReceiptKey { drink: bool },
     LostReceipt { drink: bool },
+}
+
+#[test]
+fn food_and_potions_are_answered_from_memory_and_saved_behind_the_game() -> TestResult {
+    run_scenario_items_with_drink_conditions(None, false, false, Some(DrinkCase::FromMemory))
 }
 
 #[test]
@@ -338,6 +391,7 @@ async fn scenario(
         None => match drink_case {
             Some(DrinkCase::Conditions) => "drink_conditions",
             Some(DrinkCase::LivePoison) => "fluid_poison_live",
+            Some(DrinkCase::FromMemory) => "use_from_memory",
             Some(DrinkCase::DawnportPoison) => "fluid_poison_dawnport",
             Some(DrinkCase::LateDrink) => "fluid_late_ack",
             Some(DrinkCase::LateWealthDuplex) => "wealth_late_ack",
@@ -352,14 +406,25 @@ async fn scenario(
         Some(Case::ClosedBag) => "bags_use_closed",
         Some(Case::WithoutContainerCapability) => "bags_use_no_views",
     };
-    let harness = Harness::create(admin, tag, false).await?;
+    // This case reads the current session as the live game does, so it needs a real admission.
+    let admitted_session = matches!(drink_case, Some(DrinkCase::FromMemory));
+    let harness = Harness::create_with_admission_seed(admin, tag, false, !admitted_session).await?;
+    let fence = if admitted_session {
+        crate::gameplay_transport::monk_save::postgres_tests::admitted_item_fence(
+            &harness.root,
+            &harness.pool,
+            &harness.node,
+        )
+        .await?
+    } else {
+        item_fence()?
+    };
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let fence = item_fence()?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let channel = ChannelId::decode(&id(43)).map_err(debug)?;
     let session = GameSessionId::decode(&id(50)).map_err(debug)?;
@@ -576,6 +641,7 @@ async fn scenario(
     };
     if let Some(
         test @ (DrinkCase::LivePoison
+        | DrinkCase::FromMemory
         | DrinkCase::LateDrink
         | DrinkCase::LateWealthDuplex
         | DrinkCase::ReceiptKey { .. }
@@ -589,6 +655,9 @@ async fn scenario(
                 game_session_id: session,
             };
             verify_live_poison(&owner, &harness, actor, command, index).await
+        } else if matches!(test, DrinkCase::FromMemory) {
+            from_memory_tests::verify(&owner, &harness, admitted, [food_key, potion_key], index)
+                .await
         } else {
             verify_late_consumable(&owner, &harness, admitted, index, test).await
         };
@@ -707,14 +776,16 @@ async fn scenario(
         drop(seal);
         return harness.cleanup().await;
     }
-    // Equipment-first refuses without falling through to the closed bag. A reserved
+    // Equipped food is served first, without touching the closed bag. A reserved
     // equipment match is skipped, then a reserved nested source is skipped as well.
     let mut tx = harness.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)")
+    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,2,1,encode($5,'hex')::uuid)")
         .bind(id(120).as_slice()).bind(id(42).as_slice()).bind(food_key).bind(index.revision(food_key).expect("food revision")).bind(id(121).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
+        .bind(id(41).as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,1,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
         .bind(id(41).as_slice()).bind(id(120).as_slice()).bind(id(42).as_slice()).bind(id(122).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
@@ -723,14 +794,32 @@ async fn scenario(
         command_id,
         item_fence: Some(fence),
     };
+    // The first serving must be digested, or a second long one exceeds the food cap.
+    let serving_seconds = food_override
+        .map(|(_, seconds)| u64::try_from(seconds))
+        .transpose()?
+        .unwrap_or_default();
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_secs(serving_seconds))
+        .expect("clock");
     assert_eq!(
         owner
             .use_item_by_definition(actor, command(5), food_index)
             .await
             .disposition,
-        UseDisposition::NothingToUse
+        UseDisposition::Committed
     );
-    assert_eq!(harness.count("game_item_use_records").await?, 2);
+    assert_eq!(harness.count("game_item_use_records").await?, 3);
+    for (seed, left) in [(100, 2_i64), (120, 1)] {
+        let quantity: i64 = sqlx::query_scalar(
+            "SELECT quantity FROM game_item_instances WHERE item_instance_id = encode($1,'hex')::uuid",
+        )
+        .bind(id(seed).as_slice())
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(quantity, left, "food {seed}");
+    }
     {
         let runtime = owner.runtime.lock().await;
         owner
@@ -744,13 +833,9 @@ async fn scenario(
             .unspendable
             .push(id(120));
     }
-    // Let the first serving expire before the independent reserved-item test.
-    let serving_seconds = food_override
-        .map(|(_, seconds)| u64::try_from(seconds))
-        .transpose()?
-        .unwrap_or_default();
+    // Let both servings expire before the independent reserved-item test.
     owner.clock_origin = std::time::Instant::now()
-        .checked_sub(Duration::from_secs(120 + serving_seconds))
+        .checked_sub(Duration::from_secs(120 + 2 * serving_seconds))
         .expect("clock");
     assert_eq!(
         owner
@@ -759,7 +844,7 @@ async fn scenario(
             .disposition,
         UseDisposition::Committed
     );
-    assert_eq!(harness.count("game_item_use_records").await?, 3);
+    assert_eq!(harness.count("game_item_use_records").await?, 4);
     {
         let runtime = owner.runtime.lock().await;
         owner
@@ -780,7 +865,7 @@ async fn scenario(
             .disposition,
         UseDisposition::NothingToUse
     );
-    assert_eq!(harness.count("game_item_use_records").await?, 3);
+    assert_eq!(harness.count("game_item_use_records").await?, 4);
     match drink_case {
         Some(DrinkCase::Conditions) => {
             test_drink_conditions(&mut owner, &harness, actor, command, index).await?;
@@ -793,7 +878,8 @@ async fn scenario(
             | DrinkCase::LateDrink
             | DrinkCase::LateWealthDuplex
             | DrinkCase::ReceiptKey { .. }
-            | DrinkCase::LostReceipt { .. },
+            | DrinkCase::LostReceipt { .. }
+            | DrinkCase::FromMemory,
         ) => {
             unreachable!("these cases use the fresh actor fixture")
         }

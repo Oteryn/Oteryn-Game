@@ -8,11 +8,12 @@
 //!   the Character's last position. It replaces `entry_start` as that step's input: the actor
 //!   is placed in the same owner step that initializes its position, before the lock is
 //!   released, so party presence and the familiar's login placement, which run after it, read
-//!   the placed cell. A pending respawn's cell, or a valid last position (same World, same
-//!   coordinate frame, a Walkable cell of the pinned movement cells that no closed door blocks,
-//!   and not a house tile), places the actor there or by the NPC-0 §6.1 fallback (nearest free
-//!   admissible cell within 3, else `entry_start`). Anything else (a house tile, another World
-//!   or frame, no row) leaves the actor at `entry_start`. A read that fails (a storage or fence
+//!   the placed cell. A pending respawn's cell, or a valid last position (same World, a tile
+//!   the pinned movement cells hold, and not a house tile), places the actor there or by the
+//!   NPC-0 §6.1 fallback (nearest free admissible cell within 3, else `entry_start`). The
+//!   row's frame, map and content digests are diagnostics, so a World cutover keeps every
+//!   position its new map still holds. Anything else (a house tile, a missing tile, another
+//!   World, no row) leaves the actor at `entry_start`. A read that fails (a storage or fence
 //!   error) or a placement that cannot complete leaves the admission not playable, as a pending
 //!   respawn that cannot be placed does: the actor never becomes input-eligible at a location
 //!   its durable row did not decide. Resume reads nothing.
@@ -68,6 +69,7 @@ use super::{ComposedFreshAdmission, operator_event, respawn_cell, respawn_cell_a
 use crate::domain::CharacterRevision;
 use crate::durability::DB_PASS_DEADLINE;
 use crate::durability::bed_regen::BedPremiumGate;
+use crate::durability::channel_batch::SaveSession;
 use crate::durability::character_build::BuildOccurrence;
 use crate::durability::character_death::ConsumedRespawn;
 use crate::durability::character_last_position::{
@@ -77,6 +79,7 @@ use crate::durability::character_last_position::{
 };
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::login_position::LoginPosition;
 use {
     crate::foundation::{
         ChannelRuntimeV1, ExactActorRef, FirstEntryPosition, GameSessionId, MovementLocalPosition,
@@ -100,7 +103,7 @@ const NEXT_DUE: Duration = LAST_POSITION_WRITE_INTERVAL.saturating_sub(WRITE_PAS
 /// player admission (`SPAWN_ACTIVATION_PLAYER_HEADROOM`, the D128 target of 500 concurrent
 /// players per Channel). Not the listener's connection limit: a track outlives its socket while
 /// the actor is held for reconnect, and a freed connection admits another character.
-const MAX_TRACKED_SESSIONS: usize = 500;
+pub(super) const MAX_TRACKED_SESSIONS: usize = 500;
 
 /// The batches of a pass in which every tracked session of a Channel is due.
 const MAX_WRITE_BATCHES: usize = MAX_TRACKED_SESSIONS.div_ceil(LAST_POSITION_WRITE_BATCH);
@@ -129,6 +132,10 @@ const _: () = assert!(MAX_WRITE_PASS.as_millis() <= WRITE_PASS_SLACK.as_millis()
 const _: () = assert!(MAX_WRITE_LAG.as_millis() <= WRITE_PASS_SLACK.as_millis());
 // A track outlives its socket, so the tracked sessions may exceed the open connections.
 const _: () = assert!(MAX_TRACKED_SESSIONS > super::MAX_CONNECTIONS);
+// The spawns leave a slot free for every player the Channel may be configured for.
+const _: () = assert!(
+    MAX_TRACKED_SESSIONS <= oteryn_gameplay_entities::carrier::SPAWN_ACTIVATION_PLAYER_HEADROOM
+);
 
 /// The longest the writer sleeps, so a newly tracked session is seen without a wake-up.
 const WRITER_MAX_SLEEP: Duration = super::QUEST_RETRY_CADENCE;
@@ -154,6 +161,11 @@ impl LastPositionFlush {
     /// Ask the seam for the shutdown write.
     pub fn request(&self) {
         self.requested.cancel();
+    }
+
+    /// Resolves once the node asked for the shutdown write.
+    pub(super) async fn requested(&self) {
+        self.requested.cancelled().await;
     }
 
     /// Resolves once the shutdown write is done.
@@ -289,6 +301,10 @@ struct Track {
     trial_refill: Option<BuildOccurrence>,
     /// When the cell and vitals the stored row holds (or unchanged ones) were last captured.
     checked: Instant,
+    /// The session as the list of the Channel names it, once a fence told its lease.
+    listed: Option<SaveSession>,
+    /// The list knows that this session has no condition and no cooldown.
+    bare: bool,
 }
 
 impl Track {
@@ -357,8 +373,8 @@ enum Captured {
     Dead,
     /// A retained vocation commit awaits live installation.
     Vocation(RetainedPosition),
-    /// Another gameplay owner is still settling this actor.
-    Held,
+    /// Another gameplay owner is still settling this actor: the fixed log token of that owner.
+    Held(&'static str),
     /// The actor has no current position in the pinned context.
     Gone,
 }
@@ -416,6 +432,8 @@ impl LastPositions {
                     written_at: now,
                     trial_refill: None,
                     checked: now,
+                    listed: None,
+                    bare: false,
                 },
             );
         }
@@ -439,6 +457,7 @@ impl LastPositions {
             track.written = Some(Saved::of(record));
             track.checked = Instant::now();
             track.written_at = track.checked;
+            (track.listed, track.bare) = (None, false);
             tracks.insert(destination, track);
             return true;
         }
@@ -545,6 +564,8 @@ const fn position_of(cell: LastPositionCell) -> MovementLocalPosition {
     }
 }
 
+mod listed;
+
 include!("last_position/admission.rs");
 
 include!("last_position/capture.rs");
@@ -576,6 +597,7 @@ impl LastPositions {
             track.written = None;
             track.checked = Instant::now();
             track.written_at = track.checked;
+            (track.listed, track.bare) = (None, false);
             target.insert(new, track);
             return Ok(true);
         }

@@ -34,12 +34,9 @@ const ACCOUNT_SECURITY_SCOPE: &str = "fresh_admission";
 /// declared clock uncertainty); see `fnd04_verifier::fresh_source_deadline`.
 const ACCOUNT_SECURITY_FRESH_SECONDS: i64 = 5;
 const MAX_AUDIT_BATCH: u16 = 64;
-/// Bounded identity of this server build, recorded with every audit event so a
+/// The release id of this server build, recorded with every audit event so a
 /// redelivery after an upgrade keeps the originating EventEnvelope value.
-pub const SERVER_BUILD_ID: &str = match option_env!("OTERYN_SERVER_BUILD_ID") {
-    Some(build) => build,
-    None => concat!("oteryn-game-server/", env!("CARGO_PKG_VERSION")),
-};
+pub const SERVER_BUILD_ID: &str = oteryn_error_codes::SERVER_BUILD_ID;
 
 #[derive(Debug)]
 pub enum CharacterAuthorityError {
@@ -81,7 +78,20 @@ pub(super) async fn current_gameplay_fence_in_transaction(
     session: crate::foundation::GameSessionId,
     reconnectable: bool,
 ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
-    let current = match store.current_session_in_transaction(tx, session).await {
+    let current = store.current_session_in_transaction(tx, session).await;
+    gameplay_fence_from_session_result(tx, session, reconnectable, current).await
+}
+
+async fn gameplay_fence_from_session_result(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    session: crate::foundation::GameSessionId,
+    reconnectable: bool,
+    current: std::result::Result<
+        GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
+        DurabilityError,
+    >,
+) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
+    let current = match current {
         Ok(current) => current,
         Err(DurabilityError::Unavailable) => {
             let exists: bool = sqlx::query_scalar(
@@ -209,15 +219,42 @@ impl DurabilityRoot {
         character_id: CharacterId,
     ) -> Result<CharacterAuthorityRecord> {
         use super::CheckoutOutcome;
-        match self
-            .checkout_current_character(authority, character_id)
-            .await
-            .checkout_outcome()
-        {
-            CheckoutOutcome::Acquired(record) => Ok(record),
-            CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy).into()),
-            CheckoutOutcome::Failed(error) => Err(error),
+        loop {
+            match self
+                .checkout_current_character(authority, character_id)
+                .await
+                .checkout_outcome()
+            {
+                CheckoutOutcome::Acquired(record) => return Ok(record),
+                CheckoutOutcome::Busy(busy) => {
+                    if !self.wait_step_turn(std::panic::Location::caller()).await {
+                        return Err(DurabilityError::HolderBusy(busy).into());
+                    }
+                }
+                CheckoutOutcome::Failed(error) => return Err(error),
+            }
         }
+    }
+
+    /// The current Character row without a lock, for a caller that only compares it.
+    pub async fn observe_current_character(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> Result<CharacterAuthorityRecord> {
+        let recovery = authority.record_for(self)?;
+        let character = *character_id.as_bytes();
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| {
+            Box::pin(async move {
+                let mut tx = super::db::begin_observation_transaction(connection, deadline).await?;
+                observe_recovery_fence(&mut tx, &recovery).await?;
+                let record = read_current_character_in_transaction(&mut tx, character).await?;
+                commit_semantic_read(tx, deadline).await?;
+                Ok(record)
+            })
+        })
+        .await?
+        .ok_or(CharacterAuthorityError::Rejected)
     }
 
     pub(super) async fn checkout_current_character(
@@ -317,8 +354,9 @@ impl DurabilityRoot {
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
         let recovery = authority.record_for(self)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.issue_step_pass()
+            .await?
+            .run_read_as_task(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
@@ -367,6 +405,29 @@ impl DurabilityRoot {
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
         let recovery = authority.record_for(self)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
+        if observation && self.has_read_connections() {
+            return self
+                .run_pooled_read(&mut (), move |connection, deadline, ()| {
+                    Box::pin(async move {
+                        let mut tx =
+                            super::db::begin_observation_transaction(connection, deadline).await?;
+                        observe_recovery_fence(&mut tx, &recovery).await?;
+                        let fence = current_gameplay_fence_in_transaction(
+                            &store,
+                            &mut tx,
+                            session,
+                            reconnectable,
+                        )
+                        .await;
+                        if let Err(CharacterAuthorityError::Unavailable(error)) = fence {
+                            return Err(error);
+                        }
+                        commit_semantic_read(tx, deadline).await?;
+                        Ok(fence)
+                    })
+                })
+                .await?;
+        }
         let tag = super::db::holder_metrics::Tag::CharacterFence {
             operation: if observation {
                 "observe_current_gameplay_fence"
@@ -376,8 +437,9 @@ impl DurabilityRoot {
             caller,
         };
         let read = self
-            .try_issue_tagged_semantic_pass(tag)?
-            .run(move |holder, deadline| {
+            .issue_tagged_step_pass(tag)
+            .await?
+            .run_read_as_task(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = if observation {
                         let mut tx =
@@ -390,13 +452,23 @@ impl DurabilityRoot {
                         super::db::lock_admission_relations(&mut tx).await?;
                         tx
                     };
-                    let fence = current_gameplay_fence_in_transaction(
-                        &store,
-                        &mut tx,
-                        session,
-                        reconnectable,
-                    )
-                    .await;
+                    let fence = if observation {
+                        current_gameplay_fence_in_transaction(
+                            &store,
+                            &mut tx,
+                            session,
+                            reconnectable,
+                        )
+                        .await
+                    } else {
+                        // Only the explicit admission relation fence above authorizes
+                        // reusing the reconnect row from the origin receipt statement.
+                        let current = store
+                            .current_session_with_locked_origin_state(&mut tx, session)
+                            .await;
+                        gameplay_fence_from_session_result(&mut tx, session, reconnectable, current)
+                            .await
+                    };
                     if let Err(CharacterAuthorityError::Unavailable(error)) = fence {
                         return Err(error);
                     }
@@ -419,7 +491,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let sex: Option<i16> = sqlx::query_scalar("SELECT sex FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1")
@@ -450,45 +522,13 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let row = sqlx::query(
-                        "SELECT profile_revision, ruleset_revision, content_revision, \
-                                starter_template_revision,uuid_send(world_id) AS world_bytes \
-                           FROM game_character_roots \
-                          WHERE character_id = encode($1,'hex')::uuid AND lifecycle = 1",
-                    )
-                    .bind(character.as_slice())
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    let Some(row) = row else {
+                    let Some(interpretation) =
+                        read_root_interpretation_in_transaction(&mut tx, character).await?
+                    else {
                         return Ok(Err(CharacterAuthorityError::Rejected));
                     };
-                    let text = |column: &str| -> std::result::Result<String, DurabilityError> {
-                        row.try_get(column)
-                            .map_err(|_| DurabilityError::InvalidStoredState)
-                    };
-                    let interpretation = CharacterInterpretationV1::new(
-                        &text("profile_revision")?,
-                        &text("ruleset_revision")?,
-                        &text("content_revision")?,
-                        &text("starter_template_revision")?,
-                    )
-                    .map_err(|_| DurabilityError::InvalidStoredState)?;
-                    // Keep the read and the durable mutation fence on the same narrow rule.
-                    let current = current_interpretation(&mut tx).await?;
-                    let compatible = if let Some((_, current)) = current {
-                        let stored = interpretation.revisions();
-                        let latest = current.revisions();
-                        let world: Vec<u8> = row.try_get("world_bytes")?;
-                        stored[..3] == latest[..3]
-                            && starter_revision_is_current_or_registered(
-                                &mut tx, &world, stored[3], latest[3],
-                            )
-                            .await?
-                    } else {
-                        false
-                    };
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(compatible.then_some(interpretation)))
+                    Ok(Ok(interpretation))
                 })
             })
             .await?
@@ -697,7 +737,8 @@ impl DurabilityRoot {
             // snapshot includes any predecessor transaction that just completed.
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-recovery-admission', 0))")
                 .execute(&mut *tx).await?;
-            let current: Option<String> = sqlx::query_scalar("SELECT recovery_generation::text FROM game_character_recovery_admissions a ORDER BY a.recovery_generation DESC LIMIT 1 FOR UPDATE")
+            // The control role may lock this row only through the definer.
+            let current: Option<String> = sqlx::query_scalar("SELECT recovery_generation::text FROM game_admin_lock_character_recovery_admission()")
                 .fetch_optional(&mut *tx).await?;
             let current = current.ok_or(DurabilityError::Unavailable)?.parse::<u64>().map_err(|_| DurabilityError::Unavailable)?;
             if current == record.recovery_generation {
@@ -707,7 +748,7 @@ impl DurabilityRoot {
                     return Ok(Err(CharacterAuthorityError::Conflict));
                 }
                 assert_predecessor_admission(&mut tx, &record).await?;
-                insert_recovery_admission(&mut tx, &record).await?;
+                insert_recovery_admission(&mut tx, &record, notice.as_deref()).await?;
             } else {
                 return Ok(Err(CharacterAuthorityError::Conflict));
             }
@@ -744,7 +785,7 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            let rows = sqlx::query("SELECT event_id::text, transaction_id::text, occurred_at, server_build_id, payload FROM game_character_audit_outbox WHERE publication_state = 1 ORDER BY occurred_at, event_id LIMIT $1")
+            let rows = sqlx::query("SELECT event_id::text, transaction_id::text, occurred_at, server_build_id, payload FROM game_character_audit_outbox WHERE publication_state = 1 ORDER BY occurred_at, game_character_audit_outbox.event_id LIMIT $1")
                 .bind(i64::from(limit)).fetch_all(&mut *tx).await?;
             let mut deliveries = Vec::with_capacity(rows.len());
             for row in &rows {
@@ -818,21 +859,41 @@ impl DurabilityRoot {
     }
 }
 
+/// A restore goes through the definer (migration 5222): it checks the predecessor
+/// again and writes the admission and its notice together. Without a notice this
+/// is the owner's direct write; no granted role holds that INSERT.
 async fn insert_recovery_admission(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     record: &CharacterRecoveryFenceV1,
+    notice: Option<&str>,
 ) -> std::result::Result<(), DurabilityError> {
     let predecessor_digest = predecessor_evidence(record);
-    sqlx::query("INSERT INTO game_character_recovery_admissions(authority_scope_id, recovery_generation, recovery_event_id, predecessor_generation, predecessor_digest, issued_at, issuer_identity, reconciled_at) VALUES ($1, $2::numeric, encode($3,'hex')::uuid, $4::numeric, $7, $5::numeric, $6, floor(extract(epoch FROM statement_timestamp())*1000)::bigint)")
+    let Some(notice) = notice else {
+        sqlx::query("INSERT INTO game_character_recovery_admissions(authority_scope_id, recovery_generation, recovery_event_id, predecessor_generation, predecessor_digest, issued_at, issuer_identity, reconciled_at) VALUES ($1, $2::numeric, encode($3,'hex')::uuid, $4::numeric, $7, $5::numeric, $6, floor(extract(epoch FROM statement_timestamp())*1000)::bigint)")
+            .bind(&record.authority_scope_id)
+            .bind(record.recovery_generation.to_string())
+            .bind(record.recovery_event_id.as_slice())
+            .bind(record.predecessor_generation.to_string())
+            .bind(record.issued_at.to_string())
+            .bind(&record.issuer_identity)
+            .bind(predecessor_digest)
+            .execute(&mut **tx).await?;
+        return Ok(());
+    };
+    let admitted: bool = sqlx::query_scalar("SELECT game_character_admit_successor_recovery($1, encode($2,'hex')::uuid, $3::numeric, $4, $5::numeric, $6, $7)")
         .bind(&record.authority_scope_id)
-        .bind(record.recovery_generation.to_string())
         .bind(record.recovery_event_id.as_slice())
         .bind(record.predecessor_generation.to_string())
+        .bind(predecessor_digest)
         .bind(record.issued_at.to_string())
         .bind(&record.issuer_identity)
-        .bind(predecessor_digest)
-        .execute(&mut **tx).await?;
-    Ok(())
+        .bind(notice)
+        .fetch_one(&mut **tx).await?;
+    if admitted {
+        Ok(())
+    } else {
+        Err(DurabilityError::Unavailable)
+    }
 }
 
 /// Match the local seal to the current admission and hold it through an offline write.
@@ -959,6 +1020,51 @@ pub fn uuid_text(value: &str) -> std::result::Result<[u8; 16], DurabilityError> 
             .map_err(|_| DurabilityError::Unavailable)?;
     }
     Ok(out)
+}
+
+/// `None`: no live root. `Some(None)`: its interpretation is not current here.
+pub(super) async fn read_root_interpretation_in_transaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: [u8; 16],
+) -> std::result::Result<Option<Option<CharacterInterpretationV1>>, DurabilityError> {
+    let row = sqlx::query(
+        "SELECT profile_revision, ruleset_revision, content_revision, \
+                starter_template_revision,uuid_send(world_id) AS world_bytes \
+           FROM game_character_roots \
+          WHERE character_id = encode($1,'hex')::uuid AND lifecycle = 1",
+    )
+    .bind(character.as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let text = |column: &str| -> std::result::Result<String, DurabilityError> {
+        row.try_get(column)
+            .map_err(|_| DurabilityError::InvalidStoredState)
+    };
+    let interpretation = CharacterInterpretationV1::new(
+        &text("profile_revision")?,
+        &text("ruleset_revision")?,
+        &text("content_revision")?,
+        &text("starter_template_revision")?,
+    )
+    .map_err(|_| DurabilityError::InvalidStoredState)?;
+    // Keep the read and the durable mutation fence on the same narrow rule.
+    let current = current_interpretation(tx).await?;
+    let compatible = if let Some((_, current)) = current {
+        let stored = interpretation.revisions();
+        let latest = current.revisions();
+        let world: Vec<u8> = row.try_get("world_bytes")?;
+        stored[..3] == latest[..3]
+            && starter_revision_is_current_or_registered(
+                tx, &world, stored[3], latest[3],
+            )
+            .await?
+    } else {
+        false
+    };
+    Ok(Some(compatible.then_some(interpretation)))
 }
 
 pub(super) async fn read_current_character_in_transaction(
@@ -1859,6 +1965,9 @@ async fn assert_predecessor_admission(
 #[cfg(test)]
 #[path = "character_authority/revision_chain_tests.rs"]
 mod revision_chain_tests;
+
+#[cfg(test)]
+mod build_id_tests;
 
 #[cfg(test)]
 mod inventory_tests {

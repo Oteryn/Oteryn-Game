@@ -67,43 +67,34 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseManagementError::Rejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    let current = assert_item_only_fence(&mut tx, &fence, &node)
-                        .await?
-                        .is_ok()
-                        || (auction_order
-                            && active_house_session_account(&mut tx, &node, &fence)
-                                .await?
-                                .is_some());
-                    if !current {
-                        return Ok(Err(HouseManagementError::Rejected));
-                    }
-                    let keys: Vec<_> = houses.iter().map(|house| house.key.as_str()).collect();
-                    let kinds: Vec<_> = houses.iter().map(|house| house.kind).collect();
-                    let rows = sqlx::query(PAGE_SQL)
-                        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
-                        .bind(&keys)
-                        .bind(cursor)
-                        .bind(fence.character_id.as_bytes().as_slice())
-                        .bind(content_digest.as_slice())
-                        .bind(&kinds)
-                        .bind(auction_order)
-                        .bind(cursor_end)
-                        .fetch_all(&mut *tx)
-                        .await?;
-                    let rows = rows
-                        .iter()
-                        .map(summary)
-                        .collect::<std::result::Result<Vec<_>, DurabilityError>>()?;
-                    Ok(Ok(rows))
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                let current = observe_item_only_fence(tx, &fence, &node).await?.is_ok()
+                    || (auction_order && observe_active_house_session(tx, &node, &fence).await?);
+                if !current {
+                    return Ok(Err(HouseManagementError::Rejected));
+                }
+                let keys: Vec<_> = houses.iter().map(|house| house.key.as_str()).collect();
+                let kinds: Vec<_> = houses.iter().map(|house| house.kind).collect();
+                let rows = sqlx::query(PAGE_SQL)
+                    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                    .bind(&keys)
+                    .bind(cursor)
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(content_digest.as_slice())
+                    .bind(&kinds)
+                    .bind(auction_order)
+                    .bind(cursor_end)
+                    .fetch_all(&mut **tx)
+                    .await?;
+                let rows = rows
+                    .iter()
+                    .map(summary)
+                    .collect::<std::result::Result<Vec<_>, DurabilityError>>()?;
+                Ok(Ok(rows))
             })
-            .await?
+        })
+        .await?
     }
 }
 fn summary(

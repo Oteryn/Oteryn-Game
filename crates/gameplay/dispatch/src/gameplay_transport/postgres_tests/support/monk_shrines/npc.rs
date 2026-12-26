@@ -10,6 +10,8 @@ use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand}
 
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
 
+use oteryn_gameplay_quests::quest::log::loader::LoadedQuestLog;
+
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
@@ -143,8 +145,8 @@ pub(super) async fn finish(
     h: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     world: &crate::map::boot::BundleWorld,
-    pema: EntityRef,
-    at: MovementLocalPosition,
+    (pema, at): (EntityRef, MovementLocalPosition),
+    log: &LoadedQuestLog,
 ) -> TestResult {
     {
         let mut runtime = owner.runtime.lock().await;
@@ -181,7 +183,7 @@ pub(super) async fn finish(
         .await
         .map_err(debug)?;
     assert_eq!(copy.tracks().get(monk_shrines::FINAL_TRACK), Some(&1));
-    journal(&copy, 10, true)?;
+    journal(log, &copy, 10, true)?;
     assert!(
         copy.states()
             .get(monk_shrines::QUEST)
@@ -205,14 +207,20 @@ pub(super) async fn finish(
     Ok(())
 }
 
+/// The checked-in journal, composed once per journey: one composition reads and validates the
+/// complete quest content, which costs about 15 s in an unoptimised build.
+pub(super) fn quest_log() -> TestResult<LoadedQuestLog> {
+    let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(debug)?;
+    Ok(oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?)
+}
+
 pub(super) fn journal(
+    loaded: &LoadedQuestLog,
     copy: &crate::durability::quest_state::QuestStateCopy,
     expected_count: usize,
     completed: bool,
 ) -> TestResult {
-    let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-        .map_err(debug)?;
-    let loaded = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
     let index = loaded
         .content
         .active()

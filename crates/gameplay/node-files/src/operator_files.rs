@@ -168,6 +168,23 @@ pub struct ContentActivationRequestFile {
 }
 operator_file!(ContentActivationRequestFile);
 
+/// The retained World cutover request: the epoch it ends and the whole content it activates, so
+/// a retry publishes exactly this file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorldCutoverRequestFile {
+    pub version: u8,
+    pub world_id: String,
+    pub reset_epoch: u64,
+    /// 32-byte digests, hexadecimal.
+    pub world_bundle_digest: String,
+    pub map_revision: String,
+    pub server_artifact_digest: String,
+    pub client_artifact_digest: String,
+    pub frame_binding_digest: String,
+}
+operator_file!(WorldCutoverRequestFile);
+
 /// Fresh random bytes from the operating system.
 pub fn random_bytes<const N: usize>() -> std::io::Result<[u8; N]> {
     use std::io::Read;

@@ -184,14 +184,33 @@ fn scenario() -> TestResult {
                 let (outcome, _) = owner
                     .ordinary_paced_step(actor, session, StepDirection::East, None, None)
                     .await;
-                let landed = outcome.moved_to.ok_or("citizen step")?.actor_position;
+                assert!(outcome.moved_to.is_some(), "citizen step");
+                // STEP acknowledges the portal tile before its pending publication commits
+                // the citizenship teleport.
+                let deadline =
+                    tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+                assert!(
+                    crate::gameplay_transport::within_operation(
+                        deadline,
+                        owner.settle_step_publications(actor, session)
+                    )
+                    .await?,
+                    "citizen step publication must settle"
+                );
+                let landed = owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(actor)
+                    .map_err(debug)?
+                    .position();
                 assert_eq!(
                     (landed.x, landed.y, landed.floor),
                     (8, 11, 7),
                     "unique {unique}"
                 );
                 assert_eq!(
-                    owner.home_town(session, None).await,
+                    stored_town(&owner, session).await,
                     Some(current_town),
                     "unique {unique}, progress {progress:?}"
                 );
@@ -219,6 +238,22 @@ fn scenario() -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+/// The stored home town. A background read of the step may still hold the durability root,
+/// and the read refuses instead of waiting, so an unanswered read is asked again.
+async fn stored_town(
+    owner: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+) -> Option<u32> {
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    loop {
+        let town = owner.home_town(session, None).await;
+        if town.is_some() || tokio::time::Instant::now() >= deadline {
+            return town;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
 }
 
 fn world(world: crate::foundation::WorldId) -> TestResult<crate::map::boot::BundleWorld> {

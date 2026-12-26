@@ -208,7 +208,8 @@ async fn scenario(
         if extra.is_some_and(|(key, _)| key == "c11_monk") {
             32
         } else {
-            5
+            // Three members and the three creatures of one master that the party list case holds.
+            6
         },
         pin.clone(),
     )
@@ -522,6 +523,7 @@ async fn scenario(
         || vec![(20, "protect_party", 0), (21, "enlighten_party", 1)],
         |(key, _)| vec![(20, key, 0)],
     );
+    let mut continuities = vec![SessionContinuity::FRESH; players.len()];
     for (number, key, caster) in casts {
         let spell = (1..=u32::try_from(spells.source_len())?)
             .filter_map(std::num::NonZeroU32::new)
@@ -626,8 +628,16 @@ async fn scenario(
         drop(states);
         drop(runtime);
         for (index, (actor, session)) in players.iter().copied().enumerate() {
-            super::party_effects_fixtures::check_buffs(h, &owner, actor, session, key, index != 2)
-                .await?;
+            super::party_effects_fixtures::check_buffs(
+                h,
+                &owner,
+                actor,
+                session,
+                &mut continuities[index],
+                key,
+                index != 2,
+            )
+            .await?;
         }
     }
     if let Some(admitted) = logout_admission {
@@ -635,7 +645,7 @@ async fn scenario(
     }
     super::party_member_effects_fixtures::check(&owner, &players).await?;
     if party_list {
-        super::party_list_fixtures::check(&owner, &players).await?;
+        super::party_list_fixtures::check(&owner, &players, continuities[0]).await?;
     }
     Ok(())
 }

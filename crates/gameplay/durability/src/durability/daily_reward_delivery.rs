@@ -1,7 +1,7 @@
 //! Complete DAILY transaction: Character then Account/World serialization, all
 //! ordered v2 reward lines and their value ledgers in one commit.
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::daily_reward::{load_receipt, load_state};
+use super::daily_reward::{load_receipt, load_state, observe_state};
 use super::daily_reward_claim::{
     DailyRewardClaimError, DailyRewardClaimOutcome, DailyRewardClaimRequest, write_claim,
 };
@@ -56,17 +56,16 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DailyRewardClaimError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            let epoch: Option<String> = sqlx::query_scalar("SELECT h.reset_epoch::text FROM public.game_world_reset_history h WHERE h.world_id=encode($1,'hex')::uuid ORDER BY h.reset_epoch DESC LIMIT 1")
-                .bind(world_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let Some(epoch) = epoch else { return Ok(Ok(0)); };
-            let epoch = epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
-            let state = load_state(&mut tx, character_id.as_bytes(), world_id.as_bytes()).await?;
-            let jokers = available_jokers(&mut tx, character_id.as_bytes(), epoch).await?;
-            Ok(Ok(effective_streak(state, epoch, jokers)?))
-        })).await?
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    Ok(Ok(observe_streak(&mut tx, character_id, world_id).await?))
+                })
+            })
+            .await?
     }
 
     /// A current-session read; neither a caller epoch nor a local clock opens a window.
@@ -81,7 +80,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DailyRewardClaimError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -158,7 +157,8 @@ impl DurabilityRoot {
             .map_err(|_| Error::AuthorityRejected)?;
         let node = node.clone();
         let mut gate = gate;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut gate, move |holder, deadline, gate| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -271,6 +271,25 @@ async fn apply<G: DailyRewardPremiumGate>(
 #[path = "daily_reward_delivery/returner.rs"]
 mod returner;
 pub use returner::ReturnerOutcome;
+
+/// The streak a login shows. It reads without locks and decides no claim.
+pub(super) async fn observe_streak(
+    tx: &mut Transaction<'_, Postgres>,
+    character_id: crate::domain::CharacterId,
+    world_id: crate::foundation::WorldId,
+) -> Result<u32, DurabilityError> {
+    let epoch: Option<String> = sqlx::query_scalar("SELECT h.reset_epoch::text FROM public.game_world_reset_history h WHERE h.world_id=encode($1,'hex')::uuid ORDER BY h.reset_epoch DESC LIMIT 1")
+        .bind(world_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    let Some(epoch) = epoch else {
+        return Ok(0);
+    };
+    let epoch = epoch
+        .parse()
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let state = observe_state(tx, character_id.as_bytes(), world_id.as_bytes()).await?;
+    let jokers = available_jokers(tx, character_id.as_bytes(), epoch).await?;
+    effective_streak(state, epoch, jokers)
+}
 
 // Read the same pending monthly grants that the claim owner will commit, without spending them.
 async fn available_jokers(

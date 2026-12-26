@@ -63,7 +63,14 @@ pub fn projected_level(
     }) else {
         return level;
     };
-    let mut available = progress + total * u128::from(percent) / 100;
+    // The lifetime points then buy the committed levels again at the current price, so a level
+    // paid under a dearer stored curve keeps its surplus.
+    let Some(completed) =
+        (floor + 1..=level).try_fold(0, |sum, completed| Some(sum + required(completed)?))
+    else {
+        return level;
+    };
+    let mut available = (total + total * u128::from(percent) / 100).saturating_sub(completed);
     let mut projected = level;
     for next in level + 1..=MAX_BUILD_LEVEL {
         let Some(cost) = required(next).filter(|&cost| cost <= available) else {
@@ -156,6 +163,24 @@ mod tests {
                 "committed sword tries: {tries}"
             );
         }
+    }
+
+    #[test]
+    fn legacy_mana_buys_the_current_magic_levels() {
+        let formula = formula();
+        // The stored monk curve paid 1,600 + 2,079 where the current one asks 1,600 + 2,000,
+        // and magic level 3 costs 2,500.
+        for (mana, expected) in [(387, 2), (388, 3)] {
+            assert_eq!(
+                projected_level(&formula, "monk", 0, 2, mana, 3_600, true),
+                expected,
+                "banked mana: {mana}"
+            );
+        }
+        assert_eq!(
+            projected_level(&formula, "monk", 0, 2, 388, 3_600, false),
+            2
+        );
     }
 
     #[test]

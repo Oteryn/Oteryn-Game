@@ -1600,3 +1600,33 @@ fn a_forty_eight_entry_corpse_is_shown_whole_only_with_capability_512() {
     assert_eq!(shown.entries.len(), MAX_OPEN_CONTAINER_ENTRIES);
     assert_eq!(legacy.open_corpse_of(&instance(130)), Some(corpse(7)));
 }
+
+/// Crystal data/events/scripts/player.lua:268-280: the second amulet waits 2000 ms.
+#[tokio::test(start_paused = true)]
+async fn a_second_stone_skin_amulet_waits_two_seconds() {
+    let amulet = |n| ViewItem {
+        appearance_id: 3081,
+        ..item(instance(n))
+    };
+    let mut view = SessionItemView::resume(ItemViewContinuity::default());
+    view.snapshot(
+        InventoryItems {
+            main_backpack: Some(item(instance(0))),
+            entries: vec![amulet(1), amulet(2), item(instance(3))],
+            equipment: Vec::new(),
+        },
+        None,
+    )
+    .expect("fixture");
+    let start = Instant::now();
+    let after = |ms| start + std::time::Duration::from_millis(ms);
+    assert!(view.admit_necklace(1, &instance(1), start));
+    assert!(view.admit_necklace(1, &instance(1), after(5)), "sent again");
+    assert!(!view.admit_necklace(2, &instance(2), after(1_999)));
+    assert!(
+        view.admit_necklace(3, &instance(3), after(1_999)),
+        "no amulet"
+    );
+    assert!(view.admit_necklace(4, &instance(2), after(2_000)));
+    assert!(!view.admit_necklace(5, &instance(1), after(3_999)));
+}

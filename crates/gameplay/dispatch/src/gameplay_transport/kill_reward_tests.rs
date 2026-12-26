@@ -188,6 +188,9 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
         source_drop_rates: None,
         prepared_experience: Arc::default(),
         prepared_loot: Arc::default(),
+        loot_words: Arc::default(),
+        experience_route: Arc::default(),
+        recorded_corpse: Arc::default(),
         boss_clock_settled: Arc::default(),
         boss_clock_only: false,
         source_completion: None,
@@ -256,6 +259,21 @@ fn a_death_is_queued_once() {
     assert_eq!(queue.append(pending(2, 50, 3, 0)), AppendOutcome::Duplicate);
     in_flight.finish();
     assert_eq!(queue.counts(), (0, 0, 0));
+}
+
+/// A copy of the entry settles the same death, so both have the same route.
+#[test]
+fn the_route_of_the_experience_of_a_death_is_chosen_once() {
+    let listed = || ExperienceRoute::Listed(Default::default());
+    let committed = pending(2, 50, 3, 0);
+    assert!(committed.commits_experience());
+    assert!(committed.clone().experience_route.set(listed()).is_err());
+    assert!(committed.commits_experience());
+
+    let entry = pending(3, 50, 3, 0);
+    entry.experience_route.set(listed()).expect("first choice");
+    assert!(!entry.commits_experience());
+    assert!(!entry.clone().commits_experience());
 }
 
 #[test]
@@ -1444,6 +1462,32 @@ fn prey_mutation_waits_for_captured_reward_settlement() {
     assert!(queue.blocks_prey(character.as_bytes()));
     taken.finish();
     assert!(!queue.blocks_prey(character.as_bytes()));
+}
+
+/// Crystal `ondroploot__base.lua:18-21` rolls with Gut; `ondroploot_prey.lua` and
+/// `ondroploot_hazard.lua:36` roll the same list again without it.
+#[test]
+fn gut_widens_the_base_roll_and_no_later_roll() {
+    let mut table = row(2).loot_table.clone();
+    for entry in &mut table.entries {
+        entry.details.creature_product = true;
+    }
+    let base = table.entries.len();
+    let prey = table.entries.clone();
+    table.entries.extend(prey);
+    apply_gut_to_base_roll(&mut table, base, 1_200);
+    apply_scheduled_loot_rate(&mut table, 200, "oteryn:creature.rat");
+    let gut: Vec<_> = table
+        .entries
+        .iter()
+        .map(|entry| {
+            (
+                entry.details.gut_bonus_hundredths,
+                entry.details.gut_extra_rolls,
+            )
+        })
+        .collect();
+    assert_eq!(gut, [(1_200, 1), (1_200, 1), (0, 1), (0, 1)]);
 }
 
 #[test]

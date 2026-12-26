@@ -24,6 +24,7 @@ use sqlx::types::Uuid;
 const AMULET: &str = "oteryn:item.tibia.i3057";
 const HEAD: &str = "oteryn:item.tibia.i3354";
 const ARMOR: &str = "oteryn:item.tibia.i3359";
+const REPLACEMENT_BAG: &str = "oteryn:item.tibia.i2853";
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -430,10 +431,87 @@ async fn item_records(h: &Harness) -> TestResult<Vec<[u8; 16]>> {
     Ok(ids.into_iter().map(|value| *value.as_bytes()).collect())
 }
 
+/// The dropped items. The one Ground row a death may create is the corpse that holds all of them.
 async fn ground_items(h: &Harness) -> TestResult<Vec<[u8; 16]>> {
-    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT item_instance_id FROM game_item_ground_locations ORDER BY item_instance_id LIMIT 11")
+    let ground: Vec<Uuid> = sqlx::query_scalar("SELECT item_instance_id FROM game_item_ground_locations ORDER BY item_instance_id LIMIT 11")
         .fetch_all(&h.pool).await?;
-    Ok(ids.into_iter().map(|value| *value.as_bytes()).collect())
+    let held: Vec<(Uuid, Uuid)> = sqlx::query_as("SELECT item_instance_id,parent_item_instance_id FROM game_item_corpse_container_entries ORDER BY item_instance_id LIMIT 11")
+        .fetch_all(&h.pool).await?;
+    assert_eq!(ground.len(), usize::from(!held.is_empty()));
+    assert!(held.iter().all(|(_, corpse)| ground.contains(corpse)));
+    Ok(held
+        .into_iter()
+        .map(|(value, _)| *value.as_bytes())
+        .collect())
+}
+
+/// The tile read of every step and spell answers for a cell a player died on: the body is one
+/// ordinary Ground item that blocks nothing. A body of another map revision is not on the tile.
+async fn assert_body_leaves_its_tile_open(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    room: &crate::content::QualifiedNativeEntryRoom,
+    cell: crate::foundation::MovementLocalPosition,
+    has_body: bool,
+) -> TestResult {
+    use crate::durability::native_world_items::SpellGroundTarget;
+    use crate::durability::spell_item_transaction as item_tx;
+
+    let (target, scope, generation) = {
+        let runtime = owner.runtime.lock().await;
+        (
+            SpellGroundTarget::for_native_tile_read(room, &runtime, cell)?,
+            runtime.binding().runtime_scope(),
+            runtime.binding().scope_generation().get(),
+        )
+    };
+    let body: Option<Uuid> =
+        sqlx::query_scalar("SELECT item_instance_id FROM game_item_ground_locations LIMIT 1")
+            .fetch_optional(&h.pool)
+            .await?;
+    assert_eq!(body.is_some(), has_body);
+    let permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("item lane")?;
+    let mut tx = h.pool.begin().await?;
+    let proof = item_tx::assert_spell_item_scope_in_transaction(
+        &mut tx, &permit, &h.root, authority, &h.node, scope, generation,
+    )
+    .await
+    .map_err(debug)?;
+    let read = item_tx::read_qualification_scope_tile_in_transaction(&mut tx, &proof, &target)
+        .await
+        .map_err(debug)?;
+    let found = read
+        .items
+        .iter()
+        .find(|item| Some(item.item_instance_id) == body.map(Uuid::into_bytes));
+    assert_eq!(found.is_some(), has_body);
+    if let Some(item) = found {
+        assert_eq!(item.definition.production_key, "oteryn:item.tibia.i4240");
+        assert!(!item.blocks_movement && !item.blocks_projectile && !item.immovable_block_solid);
+    }
+    if let Some(body) = body {
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE game_item_ground_locations SET map_revision='map:'||repeat('08',32) WHERE item_instance_id=$1")
+            .bind(body)
+            .execute(&mut *tx)
+            .await?;
+        let read = item_tx::read_qualification_scope_tile_in_transaction(&mut tx, &proof, &target)
+            .await
+            .map_err(debug)?;
+        assert!(
+            read.items
+                .iter()
+                .all(|item| item.item_instance_id != body.into_bytes())
+        );
+    }
+    tx.rollback().await?;
+    Ok(())
 }
 
 async fn custody(h: &Harness) -> TestResult<Vec<(Uuid, i16, String, Option<i16>)>> {
@@ -580,7 +658,7 @@ fn connected_death(skull: i16, name: &str) -> TestResult {
             .bind(Uuid::from_bytes(id(41)))
             .fetch_one(&h.pool)
             .await?;
-            step_west(&mut owner, actor, session).await?;
+            let death_cell = step_west(&mut owner, actor, session).await?;
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
             let serving = async {
                 serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
@@ -664,7 +742,23 @@ fn connected_death(skull: i16, name: &str) -> TestResult {
                         ..initial
                     }
                 } else {
-                    CharacterInventory::default()
+                    // The lost backpack is replaced by an empty bag, the fifth projected handle.
+                    let bag = native
+                        .item_index()
+                        .and_then(|index| {
+                            index.definition_ref("Item", REPLACEMENT_BAG, "definition-r1")
+                        })
+                        .ok_or("replacement bag reference")?;
+                    CharacterInventory {
+                        main_backpack: Some(item_view::ItemEntry {
+                            appearance_id: 0,
+                            handle: std::num::NonZeroU64::new(5).ok_or("handle")?,
+                            item_definition_ref: bag,
+                            count: std::num::NonZeroU32::MIN,
+                            sub_type: 0,
+                        }),
+                        ..CharacterInventory::default()
+                    }
                 };
                 assert_eq!(published, expected);
                 let command_id = admitted.continuity.next_command_id;
@@ -731,6 +825,15 @@ fn connected_death(skull: i16, name: &str) -> TestResult {
                     item_records(&h).await?,
                     if skull == 0 { vec![id(75)] } else { drops }
                 );
+                assert_body_leaves_its_tile_open(
+                    &h,
+                    &owner,
+                    &authority,
+                    &room,
+                    death_cell,
+                    skull != 0,
+                )
+                .await?;
                 Ok::<_, Box<dyn std::error::Error>>(())
             }
             .await;

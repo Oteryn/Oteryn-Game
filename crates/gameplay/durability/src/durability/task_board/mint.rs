@@ -54,6 +54,8 @@ async fn finish_preparation_read(
 pub(super) struct Preparation {
     pub replay: Option<TaskBoardCommit>,
     pub candidate: Option<RewardClaimInboxMintCandidate>,
+    /// The holder the candidate's charge kept for the value pass it pays for.
+    pub pass: Option<super::super::db::FinalSemanticPass>,
 }
 
 fn shop_outputs(offer: u16) -> Option<Vec<TaskBoardItemQuantity>> {
@@ -121,6 +123,7 @@ pub(super) async fn prepare(
         return Ok(Preparation {
             replay: None,
             candidate: None,
+            pass: None,
         });
     };
     let recovery = authority
@@ -129,7 +132,7 @@ pub(super) async fn prepare(
     let node_copy = node.clone();
     let request_copy = request.clone();
     let expected_content = catalogue.gameplay_content_revision.clone();
-    let (replay,revisions)=root.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+    let (replay,revisions)=root.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
         let mut tx=begin_semantic_transaction(holder,deadline).await?;
         assert_recovery_fence(&mut tx,&recovery).await?;
         lock_admission_relations(&mut tx).await?;
@@ -154,6 +157,7 @@ pub(super) async fn prepare(
         return Ok(Preparation {
             replay,
             candidate: None,
+            pass: None,
         });
     }
     let Some((content_revision, ruleset_revision, sim_revision)) = revisions else {
@@ -177,6 +181,7 @@ pub(super) async fn prepare(
             return Ok(Preparation {
                 replay: None,
                 candidate: None,
+                pass: None,
             });
         };
         resolved.push(RewardClaimInboxMintOutput {
@@ -218,12 +223,14 @@ pub(super) async fn prepare(
         .prepare_reward_claim_inbox_mint(authority, node, fence.item_fence(), &plan, mint)
         .await
         .map_err(unavailable)?;
-    root.charge_reward_claim_inbox_mint(authority, &mut candidate)
+    let pass = root
+        .charge_reward_claim_inbox_mint(authority, &mut candidate)
         .await
         .map_err(unavailable)?;
     Ok(Preparation {
         replay: None,
         candidate: Some(candidate),
+        pass: Some(pass),
     })
 }
 

@@ -186,6 +186,8 @@ fn herald_is_immune_on_durable_rune_field() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
+    // Boot loads this catalogue; here the first carried drop would parse it inside its held pass.
+    oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()?;
     super::kill_reward_e2e_fixtures::scenario_thread::run("herald-durable-field", || {
         scenario(false, false, CallbackCase::DurableField)
     })
@@ -1304,6 +1306,9 @@ async fn assert_red_floors(
             [Some(53096); 3]
         };
         assert_eq!(appearances(), expected, "Crystal red-floor StepIn state");
+        // The step can cancel an optional ground read; its dropped pass returns the holder
+        // in the background, and this fixture has no node pump to wait for it.
+        owner.root.await_ready().await?;
         assert_eq!(owner.root.read_item_loop_ground_for_scope(scope).await?.len(), if i == 2 { 0 } else { 25 });
         if let Some(duration) = duration {
             owner.states.test_owner_time.fetch_add(

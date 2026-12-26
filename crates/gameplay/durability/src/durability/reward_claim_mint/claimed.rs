@@ -1,4 +1,5 @@
 //! Read the existing once-claim owner; a gate never creates a shadow quest track.
+use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::*;
 
@@ -13,13 +14,15 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         command: CommandRef,
         claim: TypedDefinitionRef,
+        cooldown_hours: Option<std::num::NonZeroU16>,
     ) -> Result<TypedDefinitionRef> {
         let (world, channel) = scope_of(&fence).map_err(|_| RewardClaimMintError::AuthorityRejected)?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| RewardClaimMintError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
             .run(move |holder, deadline| Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -53,7 +56,10 @@ impl DurabilityRoot {
                         row.ok_or(DurabilityError::InvalidStoredState)?;
                     TypedDefinitionRef { family, production_key, revision_ref }
                 } else {
-                    if is_claim_spent(&mut tx, fence.character_id, &claim.family, &claim.production_key).await? {
+                    if is_claim_spent(
+                        &mut tx, fence.character_id, &claim.family, &claim.production_key,
+                        cooldown_interval_ms(cooldown_hours),
+                    ).await? {
                         return Ok(Err(RewardClaimMintError::Refused(RewardClaimRefusal::AlreadyClaimed)));
                     }
                     let Some(backpack) = load_slot(&mut tx, fence.character_id).await? else {
@@ -95,14 +101,10 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| RewardClaimMintError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if super::super::character_progression::assert_item_only_fence(
-                        &mut tx, &fence, &node,
+                    if super::super::character_progression::observe_item_only_fence(
+                        tx, &fence, &node,
                     )
                     .await?
                     .is_err()
@@ -121,9 +123,8 @@ impl DurabilityRoot {
                     .bind(claim)
                     .bind(fence.game_session_id.as_bytes().as_slice())
                     .bind(command.map(|id| id.to_string()))
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut **tx)
                     .await?;
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(claimed))
                 })
             })
@@ -131,20 +132,28 @@ impl DurabilityRoot {
     }
 }
 
-pub(super) async fn is_claim_spent(
+/// The same rolling window as the mint's own admission: a claim without a cooldown
+/// stays spent, one with a cooldown reopens at its stored or derived deadline. This
+/// only decides early; `admit` checks the window again before it mints.
+async fn is_claim_spent(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,
     family: &str,
     key: &str,
+    cooldown_ms: Option<i64>,
 ) -> std::result::Result<bool, DurabilityError> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM game_reward_claims \
          WHERE character_id = encode($1,'hex')::uuid \
-           AND claim_family = $2 AND claim_production_key = $3)",
+           AND claim_family = $2 AND claim_production_key = $3 \
+           AND ($4::bigint IS NULL OR \
+             COALESCE(next_allowed_at, claimed_at + $4) > \
+             floor(extract(epoch FROM statement_timestamp())*1000)::bigint))",
     )
     .bind(character.as_bytes().as_slice())
     .bind(family)
     .bind(key)
+    .bind(cooldown_ms)
     .fetch_one(&mut **tx)
     .await?)
 }

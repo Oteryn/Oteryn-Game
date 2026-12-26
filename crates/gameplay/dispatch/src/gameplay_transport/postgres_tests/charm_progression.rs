@@ -354,6 +354,7 @@ fn scenario_with_holder(expansion: bool, premium_current: bool, contend: bool) -
                 .map(|c| c.assigned_race)
         };
         assert_eq!(state(&assigned), Some(Some(first)));
+        absent_receipt_restores_assignments(&owner, admitted).await?;
         if expansion || premium_current {
             let others: Vec<_> = query
                 .charms
@@ -584,6 +585,39 @@ mod catalogue;
 #[path = "charm_progression/metadata.rs"]
 mod metadata;
 
+/// An unknown outcome stops the assignments; an absent receipt on resume puts them back.
+async fn absent_receipt_restores_assignments(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let held = |states: &crate::gameplay_transport::actor_spell::ChannelSpellStates| {
+        states
+            .charm_states
+            .iter()
+            .find(|(present, session, _)| *present == actor && *session == admitted.game_session_id)
+            .map(|(_, _, state)| format!("{state:?}"))
+    };
+    let before = {
+        let mut states = owner.states.spell_states.lock().await;
+        let before = held(&states).ok_or("assigned charm in combat")?;
+        states.charm_states.clear();
+        before
+    };
+    let payload =
+        wire::encode_charm_progression_request(&CharmProgressionAction::Query).map_err(debug)?;
+    let never_written = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(1 << 20).map_err(debug)?,
+    );
+    let _ = owner
+        .recover_charm_progression(&admitted, never_written, &payload)
+        .await;
+    let states = owner.states.spell_states.lock().await;
+    assert_eq!(held(&states), Some(before));
+    Ok(())
+}
+
 async fn locked_assign_under_holder_contention(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
@@ -597,6 +631,20 @@ async fn locked_assign_under_holder_contention(
         let mut frame = vec![0; usize::try_from(client.read_u32().await?)?];
         client.read_exact(&mut frame).await?;
         Ok(frame)
+    }
+
+    // The live session can still be doing durable work, so one checkout may be refused.
+    async fn held_pass(
+        root: &crate::durability::DurabilityRoot,
+    ) -> Result<crate::durability::IssuedSemanticPass, crate::durability::DurabilityError> {
+        crate::durability::DurabilityRoot::with_holder_owner(async {
+            crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(root)?
+                .retry_durability("charm_fixture_checkout", async || {
+                    crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())
+                })
+                .await
+        })
+        .await
     }
 
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -640,7 +688,7 @@ async fn locked_assign_under_holder_contention(
             // Exhaust the existing budget on the middle command. The final query
             // proves a busy result leaves the same command stream usable.
             if offset == 1 {
-                holder = Some(crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?);
+                holder = Some(held_pass(owner.root).await.map_err(debug)?);
             }
             let command_id = admitted.continuity.next_command_id + offset;
             let payload = wire::encode_charm_progression_request(&action).map_err(debug)?;

@@ -145,3 +145,41 @@ fn typing_icon_cleared() -> TestResult {
     app.update();
     Ok(())
 }
+
+/// The own name stays on the player while the world scrolls, and so do its dots.
+#[test]
+fn own_typing_dots_do_not_scroll_with_the_world() -> TestResult {
+    let (mut app, outbox) = typing_app()?;
+    typing_update(&outbox, true, 9)?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .view
+        .set_own_identity([7; 16]);
+    let mut dots = |step: bool| -> Result<Vec<Vec3>, Box<dyn std::error::Error>> {
+        if step {
+            app.world_mut()
+                .non_send_mut::<HostOwner>()
+                .play
+                .as_mut()
+                .ok_or("play")?
+                .view
+                .apply(&super::tests::stepped_to(101, 60_000))?;
+        }
+        app.update();
+        let mut dots: Vec<_> = app
+            .world_mut()
+            .query_filtered::<&Transform, With<super::typing::TypingDot>>()
+            .iter(app.world())
+            .map(|transform| transform.translation.with_z(0.))
+            .collect();
+        dots.sort_by(|a, b| a.x.total_cmp(&b.x));
+        Ok(dots)
+    };
+    let standing = dots(false)?;
+    assert_eq!(standing.len(), 3);
+    assert_eq!(dots(true)?, standing);
+    Ok(())
+}

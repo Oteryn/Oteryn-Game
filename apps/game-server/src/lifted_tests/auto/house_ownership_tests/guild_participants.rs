@@ -9,16 +9,19 @@ fn house_ownership_guild_participants_require_a_guild_owner() -> TestResult {
             .fetch_one(&h.pool)
             .await?;
         assert!(installed);
-        // Reconstruct the existing core-only snapshot for the original House-only checks.
-        // The bank's installed-schema dispatch E2E separately qualifies real payout/cleanup.
-        crate::durability::guild_chat_fixture::prepare(&h.pool).await?;
-        crate::durability::guild_chat_fixture::guard(&h.pool).await?;
-        // Neither installation nor a populated ordinary property needs Guild disposition.
-        let installed: bool = sqlx::query_scalar("SELECT game_guild_core_participants_installed()")
-            .fetch_one(&h.pool)
-            .await?;
-        assert!(!installed);
         seed(&h, false).await?;
+        // Remove every installed Guild participant, whatever migration added it. The House
+        // tables and the populated ordinary property stay and need no Guild disposition.
+        sqlx::raw_sql(
+            "DO $$ DECLARE t RECORD; BEGIN
+               FOR t IN SELECT oid::regclass::text AS relation FROM pg_class
+                 WHERE relnamespace=current_schema()::regnamespace AND relkind IN('r','p')
+                   AND (relname LIKE 'game_guild_bank_%' OR relname LIKE 'game_guildhall_%'
+                     OR relname LIKE 'game_house_guild_%')
+               LOOP EXECUTE format('DROP TABLE %s CASCADE',t.relation); END LOOP; END $$",
+        )
+        .execute(&h.pool)
+        .await?;
         let installed: bool = sqlx::query_scalar("SELECT game_guild_core_participants_installed()")
             .fetch_one(&h.pool)
             .await?;

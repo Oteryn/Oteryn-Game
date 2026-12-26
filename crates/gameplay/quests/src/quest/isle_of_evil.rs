@@ -211,10 +211,39 @@ impl Book {
     }
 }
 
+/// The exact dialogue writes. World-bound callbacks of the Isle write the same mission
+/// tracks, so each stage is registered as an owner.
+pub(super) fn transitions() -> Result<Vec<super::QuestTransition>, String> {
+    use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestTransition};
+    Ok(load()?
+        .data
+        .transitions
+        .iter()
+        .map(|transition| QuestTransition {
+            world_change: None,
+            key: transition_key(&transition.key),
+            quest: QUEST.into(),
+            effects: transition
+                .effects
+                .iter()
+                .map(|effect| QuestEffect {
+                    track: effect.track.clone(),
+                    from: effect
+                        .from
+                        .map_or(QuestComparison::Any, QuestComparison::Eq),
+                    effect: QuestEffectKind::Set(effect.set),
+                })
+                .collect(),
+            completes: false,
+            experience: None,
+        })
+        .collect())
+}
+
 pub(super) fn extend(
     catalogue: super::QuestStateCatalogue,
 ) -> Result<super::QuestStateCatalogue, String> {
-    use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestTrack, QuestTransition};
+    use super::QuestTrack;
     let book = load()?;
     let mut tracks: Vec<_> = catalogue.tracks.values().cloned().collect();
     for track in &book.data.tracks {
@@ -234,26 +263,7 @@ pub(super) fn extend(
         }
     }
     let mut transitions: Vec<_> = catalogue.transitions.values().cloned().collect();
-    for transition in &book.data.transitions {
-        transitions.push(QuestTransition {
-            world_change: None,
-            key: transition_key(&transition.key),
-            quest: QUEST.into(),
-            effects: transition
-                .effects
-                .iter()
-                .map(|effect| QuestEffect {
-                    track: effect.track.clone(),
-                    from: effect
-                        .from
-                        .map_or(QuestComparison::Any, QuestComparison::Eq),
-                    effect: QuestEffectKind::Set(effect.set),
-                })
-                .collect(),
-            completes: false,
-            experience: None,
-        });
-    }
+    transitions.extend(self::transitions()?);
     let mut updated =
         super::QuestStateCatalogue::new(catalogue.content_revision, tracks, transitions)
             .map_err(|error| format!("{error:?}"))?;

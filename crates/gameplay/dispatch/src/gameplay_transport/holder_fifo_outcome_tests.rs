@@ -14,6 +14,28 @@ fn a_busy_holder_is_not_a_retryable_move() {
     assert!(super::checkout_outcome(&DurabilityError::RootPassDeadlineExceeded).is_none());
 }
 
+/// A map read that lost a lock race is repeated like a busy holder; a read that proves
+/// bad stored state, or lost its connection, still ends the view.
+#[test]
+fn only_contention_makes_a_map_read_repeatable() {
+    use crate::durability::{DurabilityError, HolderBusy, SqlxFailureClass};
+    for repeated in [
+        DurabilityError::Database(SqlxFailureClass::RetryableStatement),
+        DurabilityError::HolderBusy(HolderBusy::for_test()),
+        DurabilityError::RootNotReady,
+    ] {
+        assert!(super::repeatable_read_refusal(&repeated).is_some());
+    }
+    for fatal in [
+        DurabilityError::InvalidStoredState,
+        DurabilityError::Unavailable,
+        DurabilityError::RootPassDeadlineExceeded,
+        DurabilityError::CommitOutcomeUnknown,
+    ] {
+        assert!(super::repeatable_read_refusal(&fatal).is_none());
+    }
+}
+
 #[test]
 fn lane_step_error_classifies_typed_and_root_busy() {
     use crate::durability::{DurabilityError, HolderBusy};
@@ -53,6 +75,44 @@ async fn post_commit_followup_busy_cannot_replace_a_known_result() {
     })
     .await;
     assert!(preflight.is_err());
+}
+
+/// A lane attempt that a retry recovered from left its flag on the command, which then parked
+/// and ran a second time after its commit.
+#[tokio::test]
+async fn a_recovered_step_refusal_does_not_park_the_command() {
+    use super::{HolderBusy, detect_parked_command, observe_parking, park_command};
+
+    let result = detect_parked_command(async {
+        let ((), refused) = observe_parking(async { park_command(HolderBusy::for_test()) }).await;
+        assert!(refused.is_some());
+        let ((), recovered) = observe_parking(async {}).await;
+        assert!(recovered.is_none());
+        "committed"
+    })
+    .await;
+    assert_eq!(result, Ok("committed"));
+}
+
+#[test]
+fn only_a_step_the_holder_ended_refuses_a_cast() {
+    use super::actor_spell::native_combat_cast::is_cast_contention;
+    use crate::durability::{
+        DurabilityError, HolderBusy, character_authority::CharacterAuthorityError,
+    };
+    for (error, contended) in [
+        (DurabilityError::RootNotReady, true),
+        (DurabilityError::HolderBusy(HolderBusy::for_test()), true),
+        (DurabilityError::RootPassDeadlineExceeded, true),
+        (DurabilityError::Unavailable, false),
+        (DurabilityError::CommitOutcomeUnknown, false),
+        (DurabilityError::RootTaskFailed, false),
+        (DurabilityError::InvalidStoredState, false),
+    ] {
+        let token = super::durability_error_token(&error);
+        assert_eq!(is_cast_contention(&error.into()), contended, "{token}");
+    }
+    assert!(!is_cast_contention(&CharacterAuthorityError::Conflict));
 }
 
 #[test]
@@ -126,4 +186,18 @@ fn gameplay_fence_uses_one_holder_pass() {
     assert!(source.contains(".read_gameplay_fence_matching("));
     assert!(!source.contains(".current_session_at("));
     assert!(!source.contains(".read_current_character("));
+}
+
+#[test]
+fn a_training_result_reads_its_revision_without_the_holder() {
+    let source = include_str!("loop_training/exercise.rs");
+    assert!(source.contains(".observe_current_character("));
+    assert!(!source.contains(".read_current_character("));
+}
+
+#[test]
+fn vintage_admission_reads_wait_for_a_busy_holder() {
+    let source = include_str!("quest_callbacks/vintage.rs");
+    assert_eq!(source.matches("\"vintage_cellar_admitted\"").count(), 2);
+    assert_eq!(source.matches(".vintage_cellar_admitted(").count(), 2);
 }

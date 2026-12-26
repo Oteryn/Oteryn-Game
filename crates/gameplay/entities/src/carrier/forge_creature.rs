@@ -204,6 +204,8 @@ impl ChannelRuntimeV1 {
         let mut candidates = Vec::new();
         let mut actors = Vec::new();
         let mut existing = Vec::new();
+        let mut ordinary = Vec::new();
+        let mut influenced_count = 0;
         // Only native spawn points participate: summons, raid callbacks and encounter children
         // have no ordinary spawn point and cannot become Forge creatures.
         for source in &self.carrier.spawns {
@@ -212,20 +214,25 @@ impl ChannelRuntimeV1 {
                 if reverted.contains(&actor) {
                     continue;
                 }
-                let Ok(snapshot) = self.companion_snapshot(actor) else {
+                let Ok(view) = self.companion_view(actor) else {
                     continue;
                 };
                 let identity = (u64::from(source.source.0) << 8) | ordinal as u64;
-                let eligible = snapshot.state.master.is_none()
-                    && snapshot.state.policy.forge_difficulty.is_some()
-                    && !matches!(snapshot.forge, Some(ForgeCreature::Influenced(_)));
+                let classifiable =
+                    view.state.master.is_none() && view.state.policy.forge_difficulty.is_some();
+                let influenced = matches!(view.forge, Some(ForgeCreature::Influenced(_)));
+                let eligible = classifiable && !influenced;
+                influenced_count += usize::from(influenced);
+                if classifiable && view.forge.is_none() {
+                    ordinary.push(actor);
+                }
                 candidates.push(ForgeSpawnCandidate {
                     spawn_identity: identity,
                     eligible,
                     alive: true,
                 });
                 actors.push((identity, actor));
-                if snapshot.forge == Some(ForgeCreature::Fiendish) {
+                if view.forge == Some(ForgeCreature::Fiendish) {
                     existing.push(identity);
                 }
             }
@@ -246,6 +253,7 @@ impl ChannelRuntimeV1 {
                 && let Some((_, actor)) = actors.iter().find(|(id, _)| id == identity)
             {
                 self.apply_forge_classification(*actor, ForgeCreature::Fiendish)?;
+                ordinary.retain(|spawn| spawn != actor);
                 if let Some(index) = self
                     .forge_fiends
                     .iter()
@@ -265,30 +273,18 @@ impl ChannelRuntimeV1 {
             return Ok(());
         }
         let influenced_per_tick = if overload { 2 } else { 1 };
-        let influenced_count = actors
-            .iter()
-            .filter(|(_, actor)| {
-                self.companion_snapshot(*actor)
-                    .is_ok_and(|s| matches!(s.forge, Some(ForgeCreature::Influenced(_))))
-            })
-            .count();
-        let mut influenced: Vec<_> = actors
-            .iter()
-            .filter(|(_, actor)| {
-                self.companion_snapshot(*actor).is_ok_and(|s| {
-                    s.state.master.is_none()
-                        && s.state.policy.forge_difficulty.is_some()
-                        && s.forge.is_none()
-                })
-            })
-            .map(|(_, actor)| (self.forge_roll(*actor), *actor))
+        let missing = usize::from(INFLUENCED_SIMULTANEOUS_MAX)
+            .saturating_sub(influenced_count)
+            .min(influenced_per_tick);
+        if missing == 0 {
+            ordinary.clear();
+        }
+        let mut influenced: Vec<_> = ordinary
+            .into_iter()
+            .map(|actor| (self.forge_roll(actor), actor))
             .collect();
         influenced.sort_unstable_by_key(|(roll, _)| *roll);
-        for (roll, actor) in influenced.into_iter().take(
-            usize::from(INFLUENCED_SIMULTANEOUS_MAX)
-                .saturating_sub(influenced_count)
-                .min(influenced_per_tick),
-        ) {
+        for (roll, actor) in influenced.into_iter().take(missing) {
             if let Some(kind) = ForgeCreature::new_influenced(1 + (roll % 5) as u8) {
                 self.apply_forge_classification(actor, kind)?;
             }

@@ -101,6 +101,10 @@ pub(super) enum Case {
     PartyLootReceiptWait,
     PartyLootRetry,
     ExaltationOverload,
+    SharedListed,
+    ModifiersListed,
+    SharedLostListed,
+    SharedLeftListed,
 }
 
 impl Case {
@@ -287,15 +291,25 @@ async fn scenario(
         _ => None,
     };
     let bewitched_success = matches!(case, Case::BewitchedSuccess);
+    let listed_end = match case {
+        Case::SharedListed | Case::ModifiersListed => Some(listed::End::LostAnswer),
+        Case::SharedLostListed => Some(listed::End::Crashed),
+        Case::SharedLeftListed => Some(listed::End::Left),
+        _ => None,
+    };
     let case = match case {
         Case::BewitchedSuccess | Case::BewitchedMissedRound => Case::Shared,
-        Case::EventModifiers => Case::Modifiers,
+        Case::EventModifiers | Case::ModifiersListed => Case::Modifiers,
         Case::ForgeDoubleLoot
         | Case::ForgeReducedLoot
         | Case::ForgeBoostedExhausted
         | Case::ForgeBoostedExhaustedDoubleLoot
         | Case::ForgeDuplexRetry => Case::ForgeReplay,
-        Case::T94 | Case::DoubleExperience => Case::Shared,
+        Case::T94
+        | Case::DoubleExperience
+        | Case::SharedListed
+        | Case::SharedLostListed
+        | Case::SharedLeftListed => Case::Shared,
         Case::CharmCarnage
         | Case::TaskBoardParty
         | Case::TaskBoardUnbound
@@ -375,9 +389,35 @@ async fn scenario(
         pin.clone(),
     )
     .map_err(debug)?;
-    native
-        .install_companion_policies(&mut runtime)
-        .map_err(debug)?;
+    if matches!(task_board_case, Case::CharmFatalHold) {
+        // Keep the rat ordinary: the hold outlasts a Forge population tick, and a Forge
+        // classification restores full health.
+        let policies = native
+            .policies()
+            .policies()
+            .iter()
+            .map(|policy| {
+                let mut policy = policy.as_ref().clone();
+                if policy.definition_key == "oteryn:creature.rat" {
+                    policy.forge_difficulty = None;
+                }
+                policy
+            })
+            .collect();
+        runtime
+            .install_companion_policies(
+                crate::content::creature_policy::CompiledCreaturePolicies::from_active_artifact(
+                    native.policies().source_digest(),
+                    policies,
+                )
+                .map_err(debug)?,
+            )
+            .map_err(debug)?;
+    } else {
+        native
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+    }
     if forge_boosted_exhausted {
         runtime.install_daily_boost(crate::content::daily_boost::DailyBoostSelection {
             reset_epoch: 1,
@@ -426,6 +466,13 @@ async fn scenario(
     }
     if matches!(case, Case::ForgeSliver) {
         super::forge_creature_fixtures::select_nominal_sliver_miss(&mut runtime, native.reward_table())?;
+    }
+    if matches!(case, Case::ForgeReplay) {
+        super::forge_creature_fixtures::select_distinct_dust_draws(
+            &mut runtime,
+            [&first, &second]
+                .map(|player| *player.current_character_lease().character_id().as_bytes()),
+        )?;
     }
     runtime.realize_activation_spawns(sources).map_err(debug)?;
     for creature in runtime.visible_entities().creatures {
@@ -894,6 +941,17 @@ async fn scenario(
             .apply_owner_premium_transition(true, Some(u64::MAX))
             .map_err(debug)?;
     }
+    // A queued death takes its time from the scheduled-event clock. The Cake window is wall
+    // time, so this clock leaves the neutral epoch once the window row exists.
+    let _cake_clock = if cake_case {
+        let now: i64 =
+            sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+                .fetch_one(&h.pool)
+                .await?;
+        Some(test_clock::set(Schedule::default(), now))
+    } else {
+        None
+    };
     if let Some((rule, starts_at, _clock)) = &bewitched {
         let completed = i32::from(rule.rounds()) - i32::from(!bewitched_success);
         sqlx::query(
@@ -953,7 +1011,7 @@ async fn scenario(
                         );
                         u64::from_be_bytes(hash[..8].try_into().expect("hash"))
                     };
-                    value(0) % 4 == u64::from(kind - 1) && value(1) % 9 == 8
+                    value(0) % 4 == u64::from(kind - 1) && value(1) % 10 == 9
                 })
                 .ok_or("prey entropy")?;
             sqlx::query("UPDATE game_prey_decision_root SET secret=$1")
@@ -1037,6 +1095,9 @@ async fn scenario(
     // Two hits at the upper bound still leave it alive. Forge needs a recent hit
     // from the outside contributor and the party member before the leader kills.
     let foreign_hit = 4..=9;
+    // The PZ leader earns XP from five damage and leaves the ally at least as much:
+    // the rat has 20 health and no defence to soften the leader's swing.
+    let pz_hit = 5..=9;
     let finishing_health = if matches!(case, Case::ForgeForeign) {
         // Keep the leader the top damager even though the other two swing first.
         foreign_hit.end() + 1
@@ -1058,7 +1119,8 @@ async fn scenario(
                     }
                 ));
             }
-            let command = if foreign_case {
+            let command = if foreign_case || matches!(case, Case::Pz) {
+                let staged_hit = if foreign_case { &foreign_hit } else { &pz_hit };
                 let states = owner.states.spell_states.lock().await;
                 let state = states
                     .get(&runtime, actor, session)
@@ -1073,7 +1135,7 @@ async fn scenario(
                 (1..1000)
                     .find(|&command| {
                         damage(command).is_some_and(|(blocked, unblocked)| {
-                            foreign_hit.contains(&blocked) && foreign_hit.contains(&unblocked)
+                            staged_hit.contains(&blocked) && staged_hit.contains(&unblocked)
                         })
                     })
                     .ok_or("bounded contributor swing")?
@@ -1890,7 +1952,10 @@ async fn scenario(
         .execute(&h.pool).await?;
         h.root.maintain_ready_once().await?;
     }
-    if matches!(case, Case::PartyLootLock) {
+    if let Some(end) = listed_end {
+        let members = [&first_id, &second_id].map(|id| *id.as_bytes());
+        listed::settle_and_save(&mut owner, h, &players, members, end).await?;
+    } else if matches!(case, Case::PartyLootLock) {
         assert_party_loot_does_not_wait_for_world_lock(&owner, h, players[0].1).await?;
     } else if matches!(case, Case::Concurrent) {
         let (a, b) = join_two(
@@ -2173,9 +2238,12 @@ async fn scenario(
 #[path = "party_xp/support.rs"]
 mod support;
 
-pub(super) use support::{fixture_fist_damage, initialize_build};
+use super::character_build_fixtures::{fixture_fist_damage, initialize_build};
 
 use support::join_two;
+
+#[path = "party_xp/listed.rs"]
+mod listed;
 
 #[path = "party_xp/task_board.rs"]
 mod task_board;

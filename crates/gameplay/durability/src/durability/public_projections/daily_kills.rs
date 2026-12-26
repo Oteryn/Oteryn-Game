@@ -47,6 +47,12 @@ impl PhysicalKill {
         self.occurred_ms
     }
 }
+/// The rows that `game_statistics_kill_maintenance` would erase.
+const KILLS_EXPIRED: &str = "SELECT EXISTS(SELECT 1 FROM game_statistics_kill_days WHERE NOT erased \
+      AND day_start+86400<=floor(extract(epoch FROM clock_timestamp()))::bigint-34560000) \
+    OR EXISTS(SELECT 1 FROM game_statistics_creature_deaths \
+      WHERE day_start+86400<=floor(extract(epoch FROM clock_timestamp()))::bigint-34560000)";
+
 impl DurabilityRoot {
     /// No runtime/channel mutex is held across this bounded batch transaction.
     #[allow(
@@ -72,7 +78,7 @@ impl DurabilityRoot {
         let key = super::super::runtime_scope_assignment::assignment_scope_key(scope);
         let payload =
             serde_json::to_value(events).map_err(|_| CharacterAuthorityError::Rejected)?;
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             super::super::db::lock_admission_relations(&mut tx).await?;
@@ -92,7 +98,11 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<()> {
         let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?
+        if !self.finds_work(recovery.clone(), KILLS_EXPIRED).await? {
+            return Ok(());
+        }
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

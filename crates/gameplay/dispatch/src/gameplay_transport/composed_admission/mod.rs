@@ -1,5 +1,6 @@
 //! Mechanic-specific composition for `ComposedFreshAdmission`.
 
+use super::node_metrics::{RuntimeGuard, RuntimeUser, wait_runtime};
 use super::*;
 
 #[cfg(test)]
@@ -54,11 +55,28 @@ tokio::task_local! {
     pub(super) static FAMILIAR_LOGIN_CHECKOUT: FamiliarLoginCheckoutProbe;
 }
 
+/// Monster casts that take the spell lane while first entry proves its loaded state.
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct FirstEntryLaneProbe {
+    pub(super) casts: usize,
+    /// Complete state loads started so far.
+    pub(super) loads: std::cell::Cell<u32>,
+    /// `loads` at each cast.
+    pub(super) interventions: std::cell::RefCell<Vec<u32>>,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static FIRST_ENTRY_LANE: FirstEntryLaneProbe;
+}
+
 mod achievements;
 mod admission;
 mod combat;
 mod control_loss;
 mod death;
+pub(super) mod death_handover;
 mod familiar;
 mod first_entry;
 mod grace_expiry;
@@ -66,7 +84,7 @@ mod items;
 mod npc;
 mod objects;
 #[cfg(test)]
-pub(super) use objects::KEY_INVENTORY_CHECKOUT;
+pub(super) use objects::{DOOR_OPERAND_BARRIER, KEY_INVENTORY_CHECKOUT};
 mod premium;
 mod progression;
 mod quest;
@@ -86,6 +104,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Try runtime -> spell order first. A queued spell waiter can take
     /// the runtime in reverse order only without waiting.
     pub(super) async fn runtime_with_spell_states(
+        &self,
+    ) -> (
+        RuntimeGuard<'_, ChannelRuntimeV1>,
+        tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>,
+    ) {
+        let wait = wait_runtime(RuntimeUser::Spells);
+        let (runtime, spells) = self.lock_runtime_and_spell_states().await;
+        (wait.held(runtime), spells)
+    }
+
+    /// [`Self::runtime_with_spell_states`] for a caller that measures its own wait.
+    async fn lock_runtime_and_spell_states(
         &self,
     ) -> (
         tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,

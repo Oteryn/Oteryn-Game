@@ -285,3 +285,20 @@ impl QuestWorldContext {
         })
     }
 }
+
+/// The exact map object of a selected-tool USE.
+pub(super) fn map_target(
+    intent: &[u8],
+) -> Option<oteryn_protocol_oteryn::world_object::WorldObjectTarget> {
+    let decoded = decode_use_intent_target(&USE_CAPABILITIES, intent).ok()?;
+    if matches!(decoded.target, UseTarget::WorldObject(_))
+        || decoded.use_with.is_some()
+        || decoded.use_with_position.is_some()
+    {
+        return None;
+    }
+    let Some(MapUseTarget::Object(target)) = decoded.use_with_map_item else {
+        return None;
+    };
+    Some(target)
+}

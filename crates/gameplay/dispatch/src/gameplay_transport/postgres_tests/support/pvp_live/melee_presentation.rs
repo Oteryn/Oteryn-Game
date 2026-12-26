@@ -13,11 +13,8 @@ pub(super) async fn drive(
 ) -> TestResult {
     let source = attacker.runtime_actor.ok_or("attacker")?;
     let target = victim.runtime_actor.ok_or("victim")?;
-    let fence = current_fence(owner, victim.game_session_id)
-        .await?
-        .item_fence();
+    let fence = victim.item_fence.ok_or("victim item fence")?;
     victim.first_entry = FirstEntryOutcome::Positioned;
-    victim.item_fence = Some(fence);
     victim.continuity.connection_generation = fence.connection_generation.get();
     victim.controller = None;
     victim.continuity.selected_capabilities = fresh_capability_selection(

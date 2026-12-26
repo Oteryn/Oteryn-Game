@@ -1,5 +1,9 @@
+use super::super::channel_journal::{CommitFirst, NotReady};
 use super::super::item_ref_admission::NativeItemWeights;
+use super::super::item_use::from_memory::SAVED_BEFORE_COMMAND;
+use super::super::owner_copy::{Part, Whose, Writing};
 use super::*;
+use crate::durability::channel_batch::SaveSession;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -67,13 +71,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if matches!(intent, Intent::Cancel) {
             return self.trade_command_attempt(admitted, command, intent, item, deadline).await;
         }
-        let Ok(budget) = super::super::AdmissionRetryBudget::for_foreground_command(self.root) else {
+        // An attempt ends on a busy holder only before it changes the book or issues SQL, and it
+        // gives the lane and the runtime back first. So the wait blocks this trader alone, and it
+        // may last as long as a STEP waits: a batch of other owners holds the one holder longer
+        // than the one second command window.
+        let Ok(budget) = super::super::AdmissionRetryBudget::for_foreground_root(
+            &admitted.game_session_id,
+            self.root,
+        ) else {
             return Some(CommandOutcome::budget_exhausted());
         };
         loop {
-            let outcome = self
-                .trade_command_attempt(admitted, command, intent, item, deadline)
-                .await?;
+            let outcome = {
+                // Kept until the outcome is known: neither trader plays from a copy of before it.
+                let settled = match intent {
+                    Intent::Accept { .. } => self.settle_traders(admitted.game_session_id).await,
+                    _ => Ok(None),
+                };
+                match settled {
+                    Ok(_settled) => {
+                        self.trade_command_attempt(admitted, command, intent, item, deadline)
+                            .await?
+                    }
+                    Err(_) => CommandOutcome::budget_exhausted(),
+                }
+            };
             if !outcome.holder_unavailable
                 || !budget
                     .retries_unavailable(super::super::connection::AdmissionRefusal::Unavailable)
@@ -82,6 +104,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(outcome);
             }
         }
+    }
+
+    /// The exchange reads and changes the stored items of both traders. What either was shown is
+    /// saved first, and nothing new is recorded for them until the answer is dropped. The caller
+    /// holds no lane, because a save may need it.
+    async fn settle_traders(
+        &self,
+        session: GameSessionId,
+    ) -> Result<Option<CommitFirst<'_>>, NotReady> {
+        let Some(journal) = self.states.journal.get().filter(|journal| journal.is_on()) else {
+            return Ok(None);
+        };
+        let traders: Vec<_> = {
+            let Ok(book) = self.states.player_trades.0.lock() else {
+                return Ok(None);
+            };
+            let sessions = book.record(session).map(|record| record.sessions);
+            let fence_of = |trader| book.live.get(&trader)?.admitted.item_fence.as_ref();
+            sessions
+                .into_iter()
+                .flatten()
+                .map(|trader| (trader, fence_of(trader).map(SaveSession::of)))
+                .collect()
+        };
+        // The list knows a trader only from the first read of its items on. That read may begin
+        // while the exchange runs, so the admitted session counts.
+        let parties: Vec<_> = traders
+            .into_iter()
+            .filter_map(|(trader, admitted)| journal.session_of(trader).or(admitted))
+            .collect();
+        if parties.is_empty() {
+            return Ok(None);
+        }
+        let deadline = tokio::time::Instant::now() + SAVED_BEFORE_COMMAND;
+        let ready = journal.commit_first(&parties, deadline).await?;
+        // The frozen copy is the one of before the exchange, and a view would still show it.
+        for party in &parties {
+            journal.forget_carried(party.character);
+        }
+        Ok(Some(ready))
     }
 
     async fn trade_command_attempt(
@@ -311,7 +373,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .find(|l| entity(l.actor) == partner)
                     .ok_or_else(|| {
                         if runtime
-                            .visible_entities()
+                            .visible_players_and_npcs()
                             .players
                             .iter()
                             .any(|p| entity(p.actor) == partner)
@@ -690,6 +752,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // Freeze in the owner before the first storage await. Cancellation leaves
                 // both actor indexes and the identical request available to the lane resolver.
                 let native = self.active_generation?.native_gameplay()?;
+                let _writing = self.trade_writing(&request);
                 let verdict = self
                     .root
                     .exchange_player_trade(
@@ -711,6 +774,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
     }
+    /// Drops the worn equipment copies of both traders when the exchange ends.
+    fn trade_writing(&self, request: &PlayerTradeRequest) -> [Writing<'_>; 2] {
+        request.participants.each_ref().map(|participant| {
+            self.states.owner_copies.writing(
+                Whose::Character(*participant.accepted.character_id.as_bytes()),
+                Part::Worn,
+            )
+        })
+    }
+
     fn publish_trade_accept(
         &self,
         prior: &Record,
@@ -770,6 +843,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
+        let _writing = self.trade_writing(&request);
+        let request_parties = request
+            .participants
+            .each_ref()
+            .map(|participant| participant.accepted.character_id);
         let verdict = match self
             .root
             .reconcile_player_trade(self.character, request.clone())
@@ -803,6 +881,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             outcome => outcome,
         };
+        if let Some(journal) = self.states.journal.get() {
+            for participant in &request_parties {
+                journal.forget_carried(*participant);
+            }
+        }
         let code = self.trade_verdict(&record, verdict?).ok_or(DurabilityError::Unavailable)?;
         let command = record.request.as_ref().map(|r| r.participants[1].command);
         command

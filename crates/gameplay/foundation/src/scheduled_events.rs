@@ -15,6 +15,9 @@
 //!   tries `data/events/scripts/player.lua:658`. Personal boss loot has its own rate
 //!   (`events_scheduler.cpp:381-384`, `data/libs/functions/monstertype.lua:12-15`).
 //!
+//! - Forge chance is a whole percentage too, but adds to the fusion success chance:
+//!   `base + chance - 100` (`game.cpp:11213-11218`). It is one stored value, so of two
+//!   overlapping events the later one decides (`events_scheduler.cpp:177-181,277-279`).
 //! - Fast Exercise is a boolean flag from Crystal 201189f8
 //!   `data/json/eventscheduler/events.json:40-46`. Any active Fast Exercise window enables it.
 //!
@@ -45,6 +48,7 @@ pub struct EventRates {
     pub spawn: u32,
     pub rapid_respawn: bool,
     pub skill: u32,
+    pub forge_chance: u32,
     pub fast_exercise: bool,
     pub double_daily_rewards: bool,
     pub exaltation_overload: bool,
@@ -71,6 +75,7 @@ impl Default for EventRates {
             spawn: NEUTRAL_RATE,
             rapid_respawn: false,
             skill: NEUTRAL_RATE,
+            forge_chance: NEUTRAL_RATE,
             fast_exercise: false,
             double_daily_rewards: false,
             exaltation_overload: false,
@@ -149,6 +154,7 @@ struct SourceRates {
     #[serde(default)]
     rapid_respawn: bool,
     skillrate: Option<u32>,
+    forgechance: Option<u32>,
     #[serde(default)]
     fastexercise: bool,
     #[serde(default)]
@@ -225,6 +231,7 @@ impl Schedule {
                     },
                     rapid_respawn: legacy_rapid_respawn || event.ingame.rapid_respawn,
                     skill: rate(event.ingame.skillrate),
+                    forge_chance: rate(event.ingame.forgechance),
                     fast_exercise: event.ingame.fastexercise,
                     double_daily_rewards: event.ingame.double_daily_rewards,
                     exaltation_overload: event.name == EXALTATION_OVERLOAD
@@ -308,6 +315,11 @@ impl Schedule {
                 spawn: compound(active.spawn, rates.spawn),
                 rapid_respawn: active.rapid_respawn || rates.rapid_respawn,
                 skill: compound(active.skill, rates.skill),
+                forge_chance: if rates.forge_chance == NEUTRAL_RATE {
+                    active.forge_chance
+                } else {
+                    rates.forge_chance
+                },
                 fast_exercise: active.fast_exercise || rates.fast_exercise,
                 double_daily_rewards: active.double_daily_rewards || rates.double_daily_rewards,
                 overload_profile: rates.overload_profile.or(active.overload_profile),
@@ -337,11 +349,25 @@ impl Schedule {
     }
 }
 
-/// The committed schedule under `content/encounters/event-schedule/`. Its parse is pinned by a
-/// test; an unreadable schedule would leave every rate neutral.
+fn embedded_schedule() -> &'static Result<Schedule, ScheduleError> {
+    static SCHEDULE_CELL: OnceLock<Result<Schedule, ScheduleError>> = OnceLock::new();
+    SCHEDULE_CELL.get_or_init(|| Schedule::parse(SCHEDULE))
+}
+
+/// The boot check: it refuses an unreadable schedule, which would leave every rate neutral.
+pub fn check() -> Result<(), ScheduleError> {
+    embedded_schedule()
+        .as_ref()
+        .map(|_| ())
+        .map_err(Clone::clone)
+}
+
+/// The committed schedule under `content/encounters/event-schedule/`.
 pub fn content_schedule() -> &'static Schedule {
-    static SCHEDULE_CELL: OnceLock<Schedule> = OnceLock::new();
-    SCHEDULE_CELL.get_or_init(|| Schedule::parse(SCHEDULE).unwrap_or_default())
+    static NEUTRAL: OnceLock<Schedule> = OnceLock::new();
+    embedded_schedule()
+        .as_ref()
+        .unwrap_or_else(|_| NEUTRAL.get_or_init(Schedule::default))
 }
 
 /// The rates at a captured UTC second, for settlement against the original event window.
@@ -562,6 +588,20 @@ mod tests {
     }
 
     #[test]
+    fn forge_chance_window_and_later_overlap() -> Result<(), ScheduleError> {
+        // The first event is Crystal 201189f8 data/json/eventscheduler/events.json:4-9.
+        let schedule = Schedule::parse(
+            r#"{"events":[{"name":"Forge Time","startdate":"11/12/2024","enddate":"11/17/2024","ingame":{"forgechance":120}},{"name":"Later","startdate":"11/17/2024","enddate":"11/18/2024","ingame":{"forgechance":110}},{"name":"Loot","startdate":"11/12/2024","enddate":"11/18/2024","ingame":{"lootrate":200}}]}"#,
+        )?;
+        let start = utc_instant("11/12/2024", "00:00").expect("start");
+        let overlap = utc_instant("11/17/2024", "00:00").expect("overlap");
+        assert_eq!(schedule.rates_at(start - 1).forge_chance, NEUTRAL_RATE);
+        assert_eq!(schedule.rates_at(start).forge_chance, 120);
+        assert_eq!(schedule.rates_at(overlap).forge_chance, 110);
+        Ok(())
+    }
+
+    #[test]
     fn exaltation_overload_only_during_the_scheduled_window() -> Result<(), &'static str> {
         let schedule = content_schedule();
         let start = utc_instant("04/03/2026", "08:00").ok_or("invalid start")?;
@@ -694,6 +734,8 @@ mod tests {
     fn w05d_content_schedule_parses_and_is_neutral_outside_events() {
         let schedule = Schedule::parse(SCHEDULE).expect("content schedule");
         assert_eq!(&schedule, content_schedule());
+        assert_eq!(check(), Ok(()));
+        assert!(matches!(Schedule::parse("{"), Err(ScheduleError::Json(_))));
         assert_eq!(schedule.events.len(), 14);
         let outside_events = 1_704_067_200;
         assert_eq!(schedule.rates_at(outside_events), EventRates::default());

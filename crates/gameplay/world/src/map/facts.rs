@@ -61,7 +61,7 @@ pub use quest_callbacks::{
     ArenaPillarProjection, CapturedMovementItem, ElementalArrivalReservation, PreparedSceneClose,
     PreparedTimedPlacement, PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove,
     QuestPortalStep, QuestSceneMutation, QuestTimedPassage, RafzaneElevator,
-    SourceBossLeverProjection, TemporaryQuestPortal,
+    SourceBossLeverProjection, TemporaryQuestPortal, TimedSwapOwner, TimedSwapTile,
 };
 
 type RotationStates = BTreeMap<u64, (u64, EntryFacts)>;
@@ -460,6 +460,19 @@ impl BundleFacts {
         self.houses.iter().filter_map(move |(pos, id)| {
             (*id == house && self.house_id(*pos) == Some(house)).then_some(*pos)
         })
+    }
+
+    /// [`Self::house_tiles`] of every House in one pass over the House records.
+    pub fn tiles_by_house(&self) -> std::collections::BTreeMap<u32, Vec<TilePos>> {
+        let mut tiles = std::collections::BTreeMap::<u32, Vec<TilePos>>::new();
+        for records in self.houses.chunk_by(|(a, _), (b, _)| a == b) {
+            if let [(pos, house)] = records
+                && *house != 0
+            {
+                tiles.entry(*house).or_default().push(*pos);
+            }
+        }
+        tiles
     }
 
     /// The one source door at this tile of this exact House. Ambiguous tiles grant nothing.

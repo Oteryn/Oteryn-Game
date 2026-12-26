@@ -89,6 +89,37 @@ pub(in super::super) async fn assert_charge(
     receipt(h, action, reply, Some((100, 0, FEE))).await
 }
 
+/// A roll that loses at the plain 50% wins inside a 120 forge chance event.
+pub(in super::super) async fn event_fusion(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+    let schedule = Schedule::parse(
+        r#"{"events":[{"name":"Forge Time","startdate":"01/01/2020",
+            "enddate":"12/31/9998","ingame":{"forgechance":120}}]}"#,
+    )
+    .map_err(debug)?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    let _event = test_clock::set(schedule, i64::try_from(now.as_secs())?);
+    let (mut action, bank_before) = prepare(h).await?;
+    action.occurrence =
+        occurrence_for(h, 146, |rolls| (50..70).contains(&rolls[0]) && rolls[2] < 7400).await?;
+    let (action, (status, reply)) = exchange_pair(
+        owner,
+        admitted,
+        action,
+        PairSelection {
+            indices: Some((4, 3)), // three newer coin stacks, donor, receiver
+            ..PairSelection::default()
+        },
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_charge(h, action, bank_before, &reply).await
+}
+
 pub(in super::super) async fn failure_then_success(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -174,9 +205,10 @@ async fn evidence(h: &Harness, action: Request, bank_before: i64) -> TestResult 
             true
         )
     );
-    let minted: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_instances i JOIN game_forge_operations p ON p.transaction_id=i.minted_transaction_id WHERE p.character_id=encode($1,'hex')::uuid AND p.occurrence_id=encode($2,'hex')::uuid")
-        .bind(id(41).as_slice()).bind(action.occurrence.as_slice()).fetch_one(&h.pool).await?;
-    assert_eq!(minted, 0, "mixed payment cannot mint a change stack");
+    let minted: Vec<String> = sqlx::query_scalar("SELECT i.definition_production_key FROM game_item_instances i JOIN game_forge_operations p ON p.transaction_id=i.minted_transaction_id WHERE p.character_id=encode($1,'hex')::uuid AND p.occurrence_id=encode($2,'hex')::uuid")
+        .bind(id(41).as_slice()).bind(action.occurrence.as_slice()).fetch_all(&h.pool).await?;
+    // A successful native pair always delivers its survivor in one new Exaltation Chest.
+    assert_eq!(minted, [CHEST], "mixed payment cannot mint a change stack");
     Ok(())
 }
 
@@ -187,7 +219,8 @@ pub(in super::super) async fn transfer(
     carried: i64,
     bank_before: i64,
 ) -> TestResult {
-    const TRANSFER_FEE: i64 = 8_000_000;
+    // Standard class-four transfer gold is the donor tier price (tier 2, migration 3890).
+    const TRANSFER_FEE: i64 = 20_000_000;
     fixture::seed_bank_with_balance(h, bank_before).await?;
     seed_items(
         h,

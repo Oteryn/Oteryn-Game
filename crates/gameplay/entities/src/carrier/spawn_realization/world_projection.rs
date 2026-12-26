@@ -28,10 +28,9 @@ impl ChannelRuntimeV1 {
         self.owner_fence()?;
         let Some(dead) = self
             .carrier
-            .corpse_item_bindings
-            .iter()
-            .find(|binding| binding.item.item_instance_id == item)
-            .map(|binding| binding.actor)
+            .corpse_projections
+            .of_item(item)
+            .map(|death| death.projection.occurrence.actor)
         else {
             return Ok(false);
         };
@@ -58,9 +57,13 @@ impl ChannelRuntimeV1 {
             source: source.0,
             ordinal: u8::try_from(ordinal).map_err(|_| CarrierError::UnknownSpawnCell)?,
         };
-        let successor =
-            self.carrier
-                .respawn_into_free_cell(&self.continuity, source, ordinal, context)?;
+        let successor = self.carrier.respawn_into_free_cell(
+            &self.continuity,
+            source,
+            ordinal,
+            context,
+            home,
+        )?;
         self.bind_spawned_creature_policy(successor);
         if let Some(pending) = self.spawn_schedule.cancel(spawn) {
             self.spawn_deadlines.remove(&(pending.due_micros, spawn));

@@ -21,6 +21,14 @@ pub enum MovementGoal {
         actor: ExactActorRef,
         at: MovementLocalPosition,
     },
+    /// Walk to within `within` tiles of `actor`, which stood at `at`. Unlike a chase, a step
+    /// of the actor changes the way and not the goal. One that `attacks` the actor dances there.
+    Follow {
+        actor: ExactActorRef,
+        at: MovementLocalPosition,
+        within: u16,
+        attacks: bool,
+    },
     Wander {
         anchor: MovementLocalPosition,
         radius: u16,
@@ -37,6 +45,29 @@ pub(crate) const CARDINALS: [CardinalStep; 4] = [
     CardinalStep::South,
     CardinalStep::West,
 ];
+
+/// A retained route node is the index of its step here: cardinals, then diagonals.
+pub(crate) const STEPS: [CardinalStep; 8] = [
+    CardinalStep::North,
+    CardinalStep::East,
+    CardinalStep::South,
+    CardinalStep::West,
+    CardinalStep::NorthEast,
+    CardinalStep::SouthEast,
+    CardinalStep::SouthWest,
+    CardinalStep::NorthWest,
+];
+
+pub(crate) fn route_node(step: CardinalStep) -> Option<u64> {
+    (0..)
+        .zip(STEPS)
+        .find(|(_, s)| *s == step)
+        .map(|(node, _)| node)
+}
+
+pub(crate) fn route_step(node: u64) -> Option<CardinalStep> {
+    STEPS.get(usize::try_from(node).ok()?).copied()
+}
 
 pub(crate) fn destination(
     at: MovementLocalPosition,
@@ -58,6 +89,68 @@ impl MovementGoal {
             | Self::Flee { actor, at } => Some((actor, at)),
             _ => None,
         }
+    }
+
+    /// The dance of a creature that keeps `distance` tiles from what it attacks, if this is one.
+    pub(crate) fn dance(self) -> Option<Self> {
+        match self {
+            Self::Follow {
+                actor,
+                at,
+                within,
+                attacks: true,
+            } => Some(Self::KeepDistance {
+                actor,
+                at,
+                distance: within,
+            }),
+            Self::KeepDistance { .. } => Some(self),
+            _ => None,
+        }
+    }
+
+    /// Crystal201189f `monster.cpp:1646-1649,1686-1774` `getDanceStep`: a ranged creature at
+    /// its distance steps sideways unless it holds still on its static-attack draw. A step
+    /// keeps the distance, never crosses to the other side of the target, and keeps sight for
+    /// an attack that has it now.
+    pub(crate) fn dance_step(
+        self,
+        position: MovementLocalPosition,
+        static_chance: u32,
+        draw: u64,
+        attacks_from: impl Fn(MovementLocalPosition) -> bool,
+        admits: impl Fn(MovementLocalPosition) -> bool,
+    ) -> Option<CardinalStep> {
+        let Self::KeepDistance { at, distance, .. } = self else {
+            return None;
+        };
+        let wanted = i64::from(distance);
+        if chebyshev(position, at) != wanted || draw % 1_000_000 < u64::from(static_chance) {
+            return None;
+        }
+        let attacks_now = attacks_from(position);
+        let dx = i64::from(position.x) - i64::from(at.x);
+        let dy = i64::from(position.y) - i64::from(at.y);
+        let steps: Vec<_> = CARDINALS
+            .into_iter()
+            .filter(|step| {
+                let same_side = match step {
+                    CardinalStep::North => dy >= 0,
+                    CardinalStep::South => dy <= 0,
+                    CardinalStep::East => dx <= 0,
+                    CardinalStep::West => dx >= 0,
+                    _ => false,
+                };
+                same_side
+                    && destination(position, *step).is_some_and(|next| {
+                        chebyshev(next, at) == wanted
+                            && admits(next)
+                            && (!attacks_now || attacks_from(next))
+                    })
+            })
+            .collect();
+        let index = (draw / 1_000_000).checked_rem(u64::try_from(steps.len()).ok()?)?;
+        steps.get(usize::try_from(index).ok()?).copied()
     }
 
     pub(crate) fn local_step(

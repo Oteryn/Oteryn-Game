@@ -148,11 +148,12 @@ pub(super) async fn exercise(
             .await
             .map_err(debug)?
             .ok_or("fence")?;
+        let command = admitted.continuity.next_command_id;
         let request = QuestTransitionRequest {
             transition_key: callback.key.clone(),
             cause: QuestCause::Use(CommandRef::new(
                 session,
-                CommandId::new(7001).map_err(debug)?,
+                CommandId::new(command).map_err(debug)?,
             )),
         };
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
@@ -175,6 +176,10 @@ pub(super) async fn exercise(
         ));
         drop(slot);
         drop(permit);
+        // The seed bypasses the owner, so the session still holds the tracks it was admitted with.
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
 
         let map = owner.bundle_map().ok_or("map")?;
         let source = callback
@@ -196,9 +201,14 @@ pub(super) async fn exercise(
             .states
             .chat
             .admit(session, "Lookout", owner.owner_now());
-        let result =
-            super::quest_world_callbacks_fixtures::wire(owner, admitted, 7001, 2, payload.clone())
-                .await?;
+        let result = super::quest_world_callbacks_fixtures::wire(
+            owner,
+            admitted,
+            command,
+            2,
+            payload.clone(),
+        )
+        .await?;
         assert_eq!(
             world_object::decode_use_result(&result).map_err(debug)?,
             UseDisposition::Committed
@@ -247,7 +257,8 @@ pub(super) async fn exercise(
                 .any(|change| change.track == sea_serpent::TRACKS[5])
         );
         assert_eq!(
-            super::quest_world_callbacks_fixtures::wire(owner, admitted, 7001, 2, payload).await?,
+            super::quest_world_callbacks_fixtures::wire(owner, admitted, command, 2, payload)
+                .await?,
             result
         );
         assert!(owner.states.chat.drain(session).is_empty());

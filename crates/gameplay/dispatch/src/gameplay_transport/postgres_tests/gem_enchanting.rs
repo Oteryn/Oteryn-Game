@@ -326,22 +326,15 @@ fn scenario(weapon: bool, rollback: bool, legacy_shield: bool) -> TestResult {
                 assert_eq!(inventory().await?, before_inventory);
             }
             // I19: retired melee enchanting answers while an unrelated writer holds the lane.
-            let busy_lane = owner
-                .spell_lane
-                .acquire()
-                .await
-                .map_err(|_| "busy fixture lane")?;
-            let (next, result, _) = exchange(
+            let (next, result, _) = exchange_in_busy_lane(
                 &owner,
                 admitted,
                 command,
                 &payload,
                 Some(ruby),
                 reference("oteryn:item.tibia.i3271"),
-                None,
             )
             .await?;
-            drop(busy_lane);
             admitted = next;
             command += 1;
             assert_eq!(
@@ -453,10 +446,9 @@ fn scenario(weapon: bool, rollback: bool, legacy_shield: bool) -> TestResult {
             })
             .map_err(debug)?;
             // These definite refusals must succeed even while an unrelated writer holds the lane.
-            let busy_lane = owner.spell_lane.acquire().await.map_err(|_| "busy fixture lane")?;
             for (name, payload) in [("legacy shrine", &payload), ("untargeted ruby", &bare)] {
-                let (next, result, _) = exchange(
-                    &owner, admitted, command, payload, reference(dough), None, None,
+                let (next, result, _) = exchange_in_busy_lane(
+                    &owner, admitted, command, payload, reference(dough), None,
                 )
                 .await?;
                 admitted = next;
@@ -465,7 +457,6 @@ fn scenario(weapon: bool, rollback: bool, legacy_shield: bool) -> TestResult {
                 assert_eq!(live().await?, before, "{name} changed vitals");
                 assert_eq!(inventory().await?, before_inventory, "{name} changed inventory");
             }
-            drop(busy_lane);
             assert_eq!(
                 sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records")
                     .fetch_one(&harness.pool)
@@ -555,7 +546,8 @@ async fn equip_and_expire_rainbow_shield(
     .bind(&shield)
     .fetch_one(&harness.pool)
     .await?;
-    assert_eq!(expired, ("oteryn:item.tibia.i8077".into(), 5, 3));
+    // Durable slot 6 is SHIELD, the left hand this test equips to; 5 is WEAPON.
+    assert_eq!(expired, ("oteryn:item.tibia.i8077".into(), 6, 3));
     assert_no_active_shield_deadline(harness, &shield).await?;
     Ok(())
 }
@@ -774,6 +766,50 @@ async fn exchange(
     current_target: Option<std::num::NonZeroU32>,
     expected_output: Option<std::num::NonZeroU32>,
 ) -> TestResult<(AdmittedSession, UseDisposition, Vec<u8>)> {
+    let items = (current_source, current_target);
+    exchange_with_lane(
+        owner,
+        admitted,
+        command_id,
+        payload,
+        items,
+        expected_output,
+        false,
+    )
+    .await
+}
+
+/// The same USE, answered while an unrelated writer holds the Channel lane.
+async fn exchange_in_busy_lane(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+    current_source: Option<std::num::NonZeroU32>,
+    current_target: Option<std::num::NonZeroU32>,
+) -> TestResult<(AdmittedSession, UseDisposition, Vec<u8>)> {
+    let items = (current_source, current_target);
+    exchange_with_lane(
+        owner,
+        admitted,
+        command_id,
+        payload,
+        items,
+        None,
+        true,
+    )
+    .await
+}
+
+async fn exchange_with_lane(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+    (current_source, current_target): (Option<std::num::NonZeroU32>, Option<std::num::NonZeroU32>),
+    expected_output: Option<std::num::NonZeroU32>,
+    busy_lane: bool,
+) -> TestResult<(AdmittedSession, UseDisposition, Vec<u8>)> {
     use oteryn_protocol_oteryn::item_view::{
         STATE_DOMAIN_CHARACTER_INVENTORY, decode_character_inventory,
     };
@@ -815,6 +851,19 @@ async fn exchange(
                 break;
             }
         }
+        // The join itself waits for the lane (admission recovery and the initial map read), so
+        // the other writer takes it only once the snapshot is complete.
+        let _busy_lane = if busy_lane {
+            Some(
+                owner
+                    .spell_lane
+                    .acquire()
+                    .await
+                    .map_err(|_| "busy fixture lane")?,
+            )
+        } else {
+            None
+        };
         let actual = if current_source.is_some() {
             let mut intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
                 admitted.continuity.selected_capabilities.as_slice(),

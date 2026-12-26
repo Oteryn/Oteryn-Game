@@ -41,7 +41,8 @@ async fn scenario(admin: String) -> TestResult {
     let deps = Dependencies::new()?;
     let mut owner = deps.owner(&h, &authority);
     owner.evidence = &recovery.evidence;
-    deps.initialize(&owner).await;
+    // Logout saves the actor's monk values, which the relog checks against the stored vocation.
+    super::saved_cast_state_fixtures::initialize_saved_cast_state(&deps, &owner).await?;
     owner
         .runtime
         .lock()
@@ -53,6 +54,8 @@ async fn scenario(admin: String) -> TestResult {
     admitted.first_entry = FirstEntryOutcome::Positioned;
     let fence = current_fence(&owner, admitted.game_session_id).await?;
     admitted.item_fence = Some(fence.item_fence());
+    // The logout PvP refresh requires the lease that a normal first entry binds.
+    deps.bind_lease(fence.item_fence()).await?;
     let key = "oteryn:achievement/here_fishy_fishy";
     let grants = h
         .root
@@ -114,7 +117,8 @@ async fn scenario(admin: String) -> TestResult {
     assert_eq!(controller.account_id, id(40));
 
     let payload = {
-        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+        // The admission's last pass may still be returning the single holder, so wait for it.
+        let held = h.root.issue_ready_semantic_pass().await?;
         let query = owner.account_achievements(AccountAchievementsRequest {
             account_id: controller.account_id,
             page: 0,

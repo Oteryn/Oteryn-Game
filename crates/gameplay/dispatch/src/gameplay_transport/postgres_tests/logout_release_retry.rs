@@ -5,11 +5,14 @@ use crate::durability::{DurabilityRoot, fresh_admission::FreshAdmissionStore};
 use crate::foundation::{ChannelRuntimeV1, GameSessionState};
 use crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, LogoutReply};
+use crate::gameplay_transport::logout::{
+    DURABILITY_RETRY_ATTEMPTS, DURABILITY_RETRY_BARRIER, DurabilityRetryAttempts, RetryBarrier,
+};
 use oteryn_protocol_oteryn::logout::LogoutResult;
 use std::future::{Future, poll_fn};
 use std::task::Poll;
 use std::time::Duration;
-use tokio::time::{Instant, timeout_at};
+use tokio::time::{Instant, sleep_until, timeout_at};
 
 #[test]
 fn logout_release_retries_busy_holder_within_bound() -> TestResult {
@@ -42,6 +45,7 @@ fn release_with_busy_holder(exhaust: bool) -> TestResult {
             .await
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
+        deps.bind_current_lease(&owner).await?;
         track(&owner, &deps)?;
 
         // The actor has no Monk state. Waiting on its revision slot stops the real
@@ -49,12 +53,24 @@ fn release_with_busy_holder(exhaust: bool) -> TestResult {
         let character = fence(1)?.character_id;
         let started = Instant::now();
         let watchdog = started + Duration::from_secs(10);
+        let retry = std::sync::Arc::new(DurabilityRetryAttempts {
+            second_attempt_started: tokio::sync::Notify::new(),
+            attempts: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let settle = RetryBarrier::default();
         // Keep the injected checkout in the same holder queue owner as the
         // command, so its existing retry ticket cannot exclude the fixture.
         let (reply, refused) = DurabilityRoot::with_holder_owner(async {
-            let mut logout = Box::pin(owner.logout_command(deps.admitted, 4));
+            let logout = owner.logout_command(deps.admitted, 4);
+            // A 1.5 MiB logout future overflowed the 64 MiB node stack in the serve path.
+            let bytes = std::mem::size_of_val(&logout);
+            assert!(bytes < 64 * 1024, "logout future is {bytes} bytes");
+            let mut logout = Box::pin(DURABILITY_RETRY_BARRIER.scope(
+                ("logout_settle", std::cell::Cell::new(Some(settle.clone()))),
+                DURABILITY_RETRY_ATTEMPTS.scope(("condition_session", retry.clone()), logout),
+            ));
             let mut refused = 0;
-            let reply = loop {
+            let reply = 'hold: {
                 let slot = owner.revision_sequencer.acquire(character).await;
                 let next = timeout_at(
                     watchdog,
@@ -63,16 +79,22 @@ fn release_with_busy_holder(exhaust: bool) -> TestResult {
                             return Poll::Ready(Ok(Ok(reply)));
                         }
                         if SAVES.get() > refused && harness.root.is_ready() {
-                            return Poll::Ready(crate::gameplay_transport::fixture_checkout(harness.root.checkout_semantic_pass()).map(Err));
+                            return Poll::Ready(
+                                crate::gameplay_transport::fixture_checkout(
+                                    harness.root.checkout_semantic_pass(),
+                                )
+                                .map(Err),
+                            );
                         }
                         Poll::Pending
                     }),
                 )
                 .await??;
                 let held = match next {
-                    Ok(reply) => break reply,
+                    Ok(reply) => break 'hold reply,
                     Err(held) => held,
                 };
+                let held_at = Instant::now();
                 assert!(!owner.states.fence_holders.counts().is_empty());
                 drop(slot);
                 // With the only holder checked out, conditions cannot read. Settlement
@@ -83,11 +105,24 @@ fn release_with_busy_holder(exhaust: bool) -> TestResult {
                         .is_pending()
                 );
                 assert!(deps.runtime.try_lock().is_ok());
+                if exhaust {
+                    // The settlement meets the busy holder only after the conditions read
+                    // spent the time that the release leaves to the settlement.
+                    timeout_at(watchdog, async {
+                        tokio::select! {
+                            reply = logout.as_mut() => {
+                                Err(format!("logout ended with the holder busy: {reply:?}"))
+                            }
+                            () = settle.0.notified() => Ok(()),
+                        }
+                    })
+                    .await??;
+                    sleep_until(held_at + COMMAND_HOLDER_WINDOW).await;
+                }
                 held.run(|_, _| Box::pin(async { Ok(()) })).await?;
                 refused += 1;
-                if !exhaust {
-                    break timeout_at(watchdog, logout.as_mut()).await?;
-                }
+                settle.1.notify_one();
+                timeout_at(watchdog, logout.as_mut()).await?
             };
             Ok::<_, Box<dyn std::error::Error>>((reply, refused))
         })
@@ -106,7 +141,7 @@ fn release_with_busy_holder(exhaust: bool) -> TestResult {
                 "release returned Busy before the bound: {elapsed:?}"
             );
             assert!(
-                refused >= 2,
+                retry.attempts.load(std::sync::atomic::Ordering::SeqCst) >= 2,
                 "release must retry after the first refused checkout"
             );
             assert_eq!(
@@ -135,8 +170,8 @@ fn release_with_busy_holder(exhaust: bool) -> TestResult {
             assert_eq!(refused, 1);
             assert_eq!(reply, LogoutReply::Result(LogoutResult::Accepted));
             assert!(
-                SAVES.get() >= 2,
-                "the same logout command must retry the release"
+                retry.attempts.load(std::sync::atomic::Ordering::SeqCst) >= 2,
+                "the same logout command must retry the refused conditions read"
             );
         }
         assert_eq!(

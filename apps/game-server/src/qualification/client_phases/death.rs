@@ -21,6 +21,7 @@ pub(super) async fn death(
     let encounter = client.world_spatial().actor_position;
     let mut damaged = false;
     loop {
+        super::client_world::verdict::Harness::global().bounded_wait(deadline, "lethal-encounter");
         client.service_liveness(Duration::from_millis(100)).await?;
         for event in client.take_events() {
             if let oteryn_dev_client::SessionEvent::ActorVitals(delta) = event {
@@ -68,7 +69,7 @@ pub(super) async fn death(
 
 async fn latest_receipt(clients: &SeamClients<'_>) -> TestResult<Option<(String, String, String)>> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let receipt = sqlx::query_as("SELECT death_occurrence_id::text, original_character_revision::text, committed_character_revision::text FROM game_character_death_receipts WHERE character_id = encode($1, 'hex')::uuid AND death_world_id = encode($2, 'hex')::uuid AND death_channel_id = encode($3, 'hex')::uuid ORDER BY committed_at DESC, death_occurrence_id DESC LIMIT 1")
+    let receipt = sqlx::query_as("SELECT death_occurrence_id::text, original_character_revision::text, committed_character_revision::text FROM game_character_death_receipts WHERE character_id = encode($1, 'hex')::uuid AND death_world_id = encode($2, 'hex')::uuid AND death_channel_id = encode($3, 'hex')::uuid ORDER BY committed_at DESC, game_character_death_receipts.death_occurrence_id DESC LIMIT 1")
         .bind(clients.characters[1].as_slice()).bind(clients.world.as_slice()).bind(clients.channel.as_slice()).fetch_optional(&mut database).await?;
     database.close().await?;
     Ok(receipt)

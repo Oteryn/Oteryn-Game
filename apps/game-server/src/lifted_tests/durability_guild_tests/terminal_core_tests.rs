@@ -73,10 +73,9 @@ fn guild_core_terminal_uncomposed_financial_owner_fails_closed_on_restart() -> T
         initial_guild(h, 1, 0).await?;
         guard(h).await?;
         assert_eq!(guild_job_start(h, 1).await?, GuildDeadlineOutcome::Started);
-        // Negative schema-presence input only: this empty relation cannot attest payout or
-        // release anything. Installing any financial owner requires its real composition.
+        // Negative schema-presence input only: an unknown Hall owner without its release proof.
         h.pool
-            .execute("CREATE TABLE game_guild_bank_balances(guild_id UUID PRIMARY KEY)")
+            .execute("CREATE TABLE game_guildhall_unreleased(guild_id UUID PRIMARY KEY)")
             .await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let request = GuildDisbandJobRequest {
@@ -110,9 +109,11 @@ fn guild_core_terminal_uncomposed_financial_owner_fails_closed_on_restart() -> T
         .execute(&mut *tx)
         .await
         .expect_err("uncomposed owner accepted");
+        let error = error.as_database_error().ok_or("not a database error")?;
+        assert_eq!(error.code().as_deref(), Some("23514"));
         assert_eq!(
-            error.as_database_error().and_then(|e| e.code()).as_deref(),
-            Some("0A000")
+            error.message(),
+            "Guild cleanup requires released property and conserved retained payout"
         );
         tx.rollback().await?;
         Ok(())
@@ -150,6 +151,11 @@ fn guild_core_terminal_two_roots_commit_one_cleanup_and_keep_start_evidence() ->
         assert_eq!(h.count("game_guild_disband_steps").await?, 1);
         assert_eq!(h.count("game_guild_disband_step_events").await?, 1);
         assert_eq!(h.count("game_guild_members").await?, 0);
+        let payouts: Vec<String> =
+            sqlx::query_scalar("SELECT kind FROM game_guild_bank_operations")
+                .fetch_all(&h.pool)
+                .await?;
+        assert_eq!(payouts, ["GUILD_DISBAND_PAYOUT"]);
         let state: i16 = sqlx::query_scalar("SELECT state FROM game_guilds")
             .fetch_one(&h.pool)
             .await?;

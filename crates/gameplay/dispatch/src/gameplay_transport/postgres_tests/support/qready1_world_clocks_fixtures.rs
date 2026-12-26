@@ -41,6 +41,7 @@ async fn world_period(owner: &ComposedFreshAdmission<'_, '_, '_>, minute: u64) -
             &stop,
             |_, _| Ok(()),
             owner.bundle_map(),
+            None,
         )
         .await,
         crate::monster_owner_cycle::respawn_job::RespawnExit::Shutdown
@@ -164,7 +165,9 @@ pub(super) async fn exercise(
     let epoch = epoch + i64::from(captain);
     let clock_before_use: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
         .fetch_one(&h.pool).await?;
-    let first_use = if captain { 3 } else if callback.offerings.is_empty() { 1 } else { 2 };
+    // The night source is first used after sunrise as command 1. Repeating that command
+    // replays its retained result (session_ingress::reserve), so the harvest is command 2.
+    let first_use = if captain { 3 } else if callback.offerings.is_empty() && !light_period { 1 } else { 2 };
     if !callback.offerings.is_empty() {
         assert_eq!(
             use_command(owner, admitted, &target, 1).await?,
@@ -188,7 +191,8 @@ pub(super) async fn exercise(
         target.expected_revision = map.facts.object_revision(key);
         tick(SUNRISE_START)?;
         assert!(map.facts.movement_item(key).is_none());
-        assert_eq!(use_command(owner, admitted, &target, 1).await?, UseDisposition::Rejected);
+        // A current revision that names no entry has nothing to use (world_map::resolve_map_target).
+        assert_eq!(use_command(owner, admitted, &target, 1).await?, UseDisposition::NothingToUse);
         assert_eq!(snapshot(h, callback).await?, (-1, 0, 0, 0));
         tick(oteryn_protocol_oteryn::world_clock::TIBIAN_MINUTES_PER_DAY)?;
         assert!(map.facts.movement_item(key).is_some());
@@ -246,11 +250,12 @@ pub(super) async fn exercise(
     let after = snapshot(h, callback).await?;
     if raven {
         let map = owner.bundle_map().ok_or("map")?;
+        target.expected_revision = map.facts.object_revision(key);
         world_period(owner, 1_800).await?;
         assert!(map.facts.movement_items(tile).is_empty(), "sunrise removes the bush");
         assert_eq!(
             use_command(owner, admitted, &target, first_use + 4).await?,
-            UseDisposition::Rejected
+            UseDisposition::NothingToUse
         );
         world_period(owner, 2_610).await?;
         assert_eq!(map.facts.movement_items(tile).len(), 1);
@@ -341,7 +346,16 @@ pub(super) async fn bewitched(
     h: &Harness,
     callback: &Callback,
 ) -> TestResult {
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use oteryn_gameplay_quests::quest::{bewitched::{FAVOUR, FIREWOOD}, reward_callbacks::StateMutation};
+    // The ingredient USE names a carried item and a map object; its session negotiates both.
+    let mut capabilities = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    capabilities.extend([3, 4, 6, 11, 15, 18]);
+    capabilities.sort_unstable();
+    capabilities.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
+            .ok_or("Bewitched item use capabilities")?;
     let rule = oteryn_gameplay_world_change::rounds::bewitched()?;
     let starts_at: i64 = sqlx::query_scalar(
         "SELECT extract(epoch FROM (make_date(2026,$1,$2)+time '10:00') AT TIME ZONE 'Europe/Berlin')::bigint",
@@ -370,7 +384,7 @@ pub(super) async fn bewitched(
     sqlx::query("INSERT INTO game_world_event_rounds VALUES(encode($1,'hex')::uuid,$2,$3,0,$4)")
         .bind(owner.world_id.as_bytes().as_slice()).bind(&rule.key).bind(starts_at).bind(rule.goal - 1)
         .execute(&h.pool).await?;
-    h.root.set_test_quest_clock(starts_at)?;
+    h.root.advance_test_quest_clock(1)?;
     assert_eq!(use_tool(owner, admitted, position, 1, u32::from(item)).await?, UseDisposition::Committed);
     assert_eq!(quantity().await?, rule.goal);
     assert_eq!(balance().await?, favour);
@@ -381,7 +395,7 @@ pub(super) async fn bewitched(
     assert_eq!(use_tool(owner, admitted, position, 1, u32::from(wood)).await?, UseDisposition::Committed);
     assert_eq!(quantity().await?, rule.goal);
     assert_eq!(balance().await?, favour + 1);
-    h.root.set_test_quest_clock(starts_at + rule.round_seconds)?;
+    h.root.advance_test_quest_clock(rule.round_seconds)?;
     assert_eq!(use_tool(owner, admitted, position, 1, u32::from(item)).await?, UseDisposition::Rejected);
     assert_eq!(super::qengine_voucher_stories_fixtures::quantity(h, item).await?, 2);
 
@@ -399,8 +413,17 @@ pub(super) async fn bewitched(
     );
     assert_eq!(balance().await?, 1);
     assert_eq!(super::qengine_voucher_stories_fixtures::quantity(h, potion).await?, before + 1);
+    // A refused NPC exchange still speaks its failure lines under the Rejected disposition.
     assert_eq!(
-        super::classic_quests_fixtures::talk(owner, admitted, npc, 39702, "mana potion").await?,
+        super::classic_quests_fixtures::talk_expecting(
+            owner,
+            admitted,
+            npc,
+            39702,
+            "mana potion",
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+        )
+        .await?,
         reward.failure_reply,
     );
     Ok(())
@@ -478,9 +501,13 @@ pub(super) async fn bewitched_exercise(
     h: &Harness,
     contribution: &Callback,
 ) -> TestResult {
+    // Every `?` below names itself, so a bare durability error says where it rose.
+    fn at<E: std::fmt::Display>(step: &'static str) -> impl FnOnce(E) -> String {
+        move |error| format!("{step}: {error}")
+    }
     use super::fixture::debug;
     use super::m39_bone_journey_fixtures::stage;
-    use super::quest_world_callbacks_fixtures::{input_item, native_journal_description};
+    use super::quest_world_callbacks_fixtures::native_journal_description;
     use super::questpc8_authored_programmes_fixtures::{object_target, use_target};
     use super::questpc8_mystery_geometry_fixtures::arrive;
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
@@ -501,7 +528,7 @@ pub(super) async fn bewitched_exercise(
     let fence = owner
         .current_quest_fence(session)
         .await
-        .map_err(|()| "quest fence")?
+        .map_err(|()| "quest fence").map_err(at("bewitched step 1"))?
         .ok_or("quest fence")?;
     let native = owner
         .active_generation
@@ -511,25 +538,25 @@ pub(super) async fn bewitched_exercise(
         let mut runtime = owner.runtime.lock().await;
         native
             .install_companion_policies(&mut runtime)
-            .map_err(debug)?;
+            .map_err(debug).map_err(at("bewitched step 2"))?;
         runtime
             .bind_attacker_lease(
                 actor,
                 session,
                 crate::foundation::CharacterLease::new(
                     crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
-                        .map_err(debug)?,
+                        .map_err(debug).map_err(at("bewitched step 3"))?,
                     fence.character_lease_generation,
                 )
-                .map_err(debug)?,
+                .map_err(debug).map_err(at("bewitched step 4"))?,
             )
-            .map_err(debug)?;
+            .map_err(debug).map_err(at("bewitched step 5"))?;
     }
-    h.root.set_test_quest_clock(1_700_000_000)?;
-    super::l6_paradox_native_fixtures::step(owner, admitted, -1, 0).await?;
-    assert_eq!(stage(h, SURVEY).await?, Some(1));
-    arrive(owner, admitted, tile(DEFENSE_APPROACH)).await?;
-    super::l6_paradox_native_fixtures::step(owner, admitted, 0, 1).await?;
+    h.root.set_test_quest_clock(1_700_000_000).map_err(at("bewitched step 6"))?;
+    super::l6_paradox_native_fixtures::step(owner, admitted, -1, 0).await.map_err(at("bewitched step 7"))?;
+    assert_eq!(stage(h, SURVEY).await.map_err(at("bewitched step 8"))?, Some(1));
+    arrive(owner, admitted, tile(DEFENSE_APPROACH)).await.map_err(at("bewitched step 9"))?;
+    super::l6_paradox_native_fixtures::step(owner, admitted, 0, 1).await.map_err(at("bewitched step 10"))?;
     assert!(
         owner
             .runtime
@@ -540,44 +567,59 @@ pub(super) async fn bewitched_exercise(
             .is_empty()
     );
     let site = contribution.selector.position.ok_or("cauldron position")?;
-    arrive(owner, admitted, tile(BREW_STAIRS)).await?;
-    let brew = object_target(owner, tile(site), 1)?;
-    let before = admitted.continuity.next_command_id;
+    arrive(owner, admitted, tile(BREW_STAIRS)).await.map_err(at("bewitched step 11"))?;
+    // The World event takes ingredients during its days only; firewood fits every round.
+    let rule = oteryn_gameplay_world_change::rounds::bewitched().map_err(at("bewitched step 12"))?;
+    let starts_at: i64 = sqlx::query_scalar(
+        "SELECT extract(epoch FROM (make_date(2026,$1,$2)+time '10:00') AT TIME ZONE 'Europe/Berlin')::bigint",
+    )
+    .bind(rule.start_month)
+    .bind(rule.start_day)
+    .fetch_one(&h.pool)
+    .await.map_err(at("bewitched step 13"))?;
+    let mut capabilities = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    capabilities.extend([3, 4, 6, 11, 15, 18]);
+    capabilities.sort_unstable();
+    capabilities.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &capabilities,
+        )
+        .ok_or("Bewitched item use capabilities")?;
+    let wood: u16 = oteryn_gameplay_quests::quest::bewitched::FIREWOOD
+        .rsplit_once(".i")
+        .ok_or("firewood identity")?
+        .1
+        .parse::<u16>().map_err(at("bewitched step 14"))?;
+    super::qengine_voucher_stories_fixtures::mint(owner, admitted, wood, 1, &mut 811).await.map_err(at("bewitched step 15"))?;
+    let use_tool = super::tibia_tales_fixtures::use_tool_at;
+    // The survey already fixed the clock; from there it only moves forward.
+    h.root.advance_test_quest_clock(starts_at - 1 - 1_700_000_000).map_err(at("bewitched step 16"))?;
     assert_eq!(
-        use_target(owner, admitted, before, &brew).await?,
+        use_tool(owner, admitted, site, 1, u32::from(wood)).await.map_err(at("bewitched step 17"))?,
         UseDisposition::Rejected
     );
-    let fence = owner
-        .current_quest_fence(session)
-        .await
-        .map_err(|()| "quest fence")?
-        .ok_or("quest fence")?;
-    for (ordinal, offering) in contribution.offerings.iter().enumerate() {
-        input_item(
-            owner,
-            fence.item_fence(),
-            offering,
-            100 + u64::try_from(ordinal)?,
-            false,
-        )
-        .await?;
-    }
-    let command = admitted.continuity.next_command_id;
+    h.root.advance_test_quest_clock(1).map_err(at("bewitched step 18"))?;
     assert_eq!(
-        use_target(owner, admitted, command, &brew).await?,
+        use_tool(owner, admitted, site, 1, u32::from(wood)).await.map_err(at("bewitched step 19"))?,
         UseDisposition::Committed
     );
-    assert_eq!(snapshot(h, contribution).await?, (1_700_000_000, 1, 0, 6));
+    assert_eq!(
+        stage(h, &contribution.state_ops[0].track).await.map_err(at("bewitched step 20"))?,
+        Some(starts_at),
+        "the offering opens the ward for a day"
+    );
 
-    arrive(owner, admitted, tile(DEFENSE_APPROACH)).await?;
-    super::l6_paradox_native_fixtures::step(owner, admitted, 0, 1).await?;
+    arrive(owner, admitted, tile(DEFENSE_APPROACH)).await.map_err(at("bewitched step 21"))?;
+    super::l6_paradox_native_fixtures::step(owner, admitted, 0, 1).await.map_err(at("bewitched step 22"))?;
     let roster = owner.runtime.lock().await.visible_entities().creatures;
     assert_eq!(
         roster.len(),
         1,
         "the stamped contribution admits its own Bane Bringer"
     );
-    assert_eq!(stage(h, DEFENSE).await?, Some(1));
+    assert_eq!(stage(h, DEFENSE).await.map_err(at("bewitched step 23"))?, Some(1));
     let defender = roster.first().ok_or("the ward's own attacker")?;
     let command = admitted.continuity.next_command_id;
     super::grizzly_npc_fixtures::questpc8_campaign::lethal(
@@ -588,16 +630,16 @@ pub(super) async fn bewitched_exercise(
         command,
         1,
     )
-    .await?;
-    assert_eq!(stage(h, COUNT).await?, Some(1));
-    assert_eq!(stage(h, DEFENSE).await?, Some(2));
+    .await.map_err(at("bewitched step 24"))?;
+    assert_eq!(stage(h, COUNT).await.map_err(at("bewitched step 25"))?, Some(1));
+    assert_eq!(stage(h, DEFENSE).await.map_err(at("bewitched step 26"))?, Some(2));
     let xp = || {
         sqlx::query_scalar::<_, i64>(
             "SELECT total_experience::bigint FROM game_character_progression_state",
         )
         .fetch_one(&h.pool)
     };
-    let earned = xp().await?;
+    let earned = xp().await.map_err(at("bewitched step 27"))?;
     arrive(
         owner,
         admitted,
@@ -606,31 +648,31 @@ pub(super) async fn bewitched_exercise(
             ..tile(REPORT_CAULDRON)
         },
     )
-    .await?;
-    let report = object_target(owner, tile(REPORT_CAULDRON), 1)?;
+    .await.map_err(at("bewitched step 28"))?;
+    let report = object_target(owner, tile(REPORT_CAULDRON), 1).map_err(at("bewitched step 29"))?;
     let command = admitted.continuity.next_command_id;
     assert_eq!(
-        use_target(owner, admitted, command, &report).await?,
+        use_target(owner, admitted, command, &report).await.map_err(at("bewitched step 30"))?,
         UseDisposition::Committed
     );
-    assert_eq!(stage(h, DEFENSE).await?, Some(3));
+    assert_eq!(stage(h, DEFENSE).await.map_err(at("bewitched step 31"))?, Some(3));
     // The quest writer owes the reward and the normal refresh hands it to progression.
     owner.refresh_quest_session(session, false).await;
-    assert_eq!(xp().await?, earned + 1_000);
+    assert_eq!(xp().await.map_err(at("bewitched step 32"))?, earned + 1_000);
     let command = admitted.continuity.next_command_id;
-    let replay = object_target(owner, tile(REPORT_CAULDRON), 1)?;
+    let replay = object_target(owner, tile(REPORT_CAULDRON), 1).map_err(at("bewitched step 33"))?;
     assert_eq!(
-        use_target(owner, admitted, command, &replay).await?,
+        use_target(owner, admitted, command, &replay).await.map_err(at("bewitched step 34"))?,
         UseDisposition::Rejected
     );
     owner.refresh_quest_session(session, false).await;
-    assert_eq!(xp().await?, earned + 1_000);
+    assert_eq!(xp().await.map_err(at("bewitched step 35"))?, earned + 1_000);
     let pending: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_xp_obligations
          WHERE transition_key='oteryn:quest-callback/authored-bewitched/finish'",
     )
     .fetch_one(&h.pool)
-    .await?;
+    .await.map_err(at("bewitched step 36"))?;
     assert_eq!(pending, 0);
 
     let mut capabilities = admitted
@@ -654,7 +696,7 @@ pub(super) async fn bewitched_exercise(
         "Finish the contribution",
         true,
     )
-    .await?;
+    .await.map_err(at("bewitched step 37"))?;
     assert!(
         description.contains("defended the cauldron"),
         "{description}"

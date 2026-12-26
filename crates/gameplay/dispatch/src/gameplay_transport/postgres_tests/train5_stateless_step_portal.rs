@@ -26,6 +26,7 @@ enum Case {
     Control,
     BusyResume,
     BusyResumeOccupied,
+    TimedSwap,
 }
 
 #[test]
@@ -41,6 +42,12 @@ fn train5_stateless_step_portal_busy_drain_resume_leaves_no_actor_on_the_source(
 #[test]
 fn train5_stateless_step_portal_busy_resume_returns_onto_an_occupied_splash() -> TestResult {
     scenario(Case::BusyResumeOccupied)
+}
+
+/// The real STEP path publishes a callback's timed swap, and its timer reverts it.
+#[test]
+fn train5_stateless_step_portal_opens_and_reverts_a_timed_swap() -> TestResult {
+    scenario(Case::TimedSwap)
 }
 
 #[test]
@@ -81,12 +88,8 @@ fn scenario(case: Case) -> TestResult {
             let generation = controller.active().ok_or("generation")?;
             let native = generation.native_gameplay().ok_or("native gameplay")?;
             let world = super::qc_pinned_world::world_near(native, &[(32968, 32626)])?;
-            let origin = if matches!(case, Case::Route) {
-                let cliff = source("waterfall-cliff")?;
-                point(cliff.x + 1, cliff.y, cliff.floor)
-            } else {
-                source("waterfall-splash")?
-            };
+            let cliff = source("waterfall-cliff")?;
+            let origin = point(cliff.x + 1, cliff.y, cliff.floor);
             let cells = world
                 .movement_cells(activated.qualified_room().movement_cells())
                 .map_err(debug)?;
@@ -197,6 +200,8 @@ fn scenario(case: Case) -> TestResult {
             } else if matches!(case, Case::BusyResume | Case::BusyResumeOccupied) {
                 let occupied = matches!(case, Case::BusyResumeOccupied);
                 busy_resume(&mut owner, &mut admitted, deps.actor, occupied).await?;
+            } else if matches!(case, Case::TimedSwap) {
+                timed_swap(&mut owner, &mut admitted, origin).await?;
             } else {
                 reject_changed(&mut owner, &mut admitted, origin, case).await?;
             }
@@ -282,7 +287,8 @@ async fn journey(
     let cliff = source("waterfall-cliff")?;
     let cave = source("waterfall-cave-entry")?;
     assert_eq!(collision(owner, cliff)?, CollisionClass::Blocked);
-    assert_eq!(collision(owner, cave)?, CollisionClass::Blocked);
+    // Crystal's item collision leaves the cave entry passable (its ground and portal do not block).
+    assert_eq!(collision(owner, cave)?, CollisionClass::Walkable);
     step(
         owner,
         admitted,
@@ -381,10 +387,10 @@ async fn journey(
     .await
 }
 
-/// A busy holder taken after the STEP translated defers the cave-entry callback; the
+/// A busy holder taken after the STEP translated defers the cliff callback; the
 /// session then loses control and resumes on a new transport before any drain. With
-/// `occupied`, a second player stands on the vacated splash tile when the session resumes.
-/// The actor ends back on the splash tile or at the cave landing, never on the blocked source.
+/// `occupied`, a second player stands on the vacated origin when the session resumes.
+/// The actor ends back on the origin or at the landing below, never on the blocked source.
 async fn busy_resume(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -398,15 +404,16 @@ async fn busy_resume(
     use tokio::time::timeout;
 
     const BOUND: Duration = Duration::from_secs(30);
-    let splash = source("waterfall-splash")?;
-    let cave = source("waterfall-cave-entry")?;
+    let cliff = source("waterfall-cliff")?;
+    let origin = point(cliff.x + 1, cliff.y, cliff.floor);
+    assert_eq!(collision(owner, cliff)?, CollisionClass::Blocked);
     let session = admitted.game_session_id;
-    assert_eq!(at(owner, admitted).await?, splash);
+    assert_eq!(at(owner, admitted).await?, origin);
     owner.clock_origin -= Duration::from_secs(2);
     let barrier = Arc::new((Notify::new(), Notify::new()));
     let step = STEP_CALLBACK_BARRIER.scope(
         (StepCallback::Quest, Arc::clone(&barrier)),
-        owner.paced_step(actor, session, StepDirection::North),
+        owner.paced_step(actor, session, StepDirection::West),
     );
     tokio::pin!(step);
     tokio::select! {
@@ -418,7 +425,7 @@ async fn busy_resume(
     }
     assert_eq!(
         at(owner, admitted).await?,
-        cave,
+        cliff,
         "the STEP translated onto the blocked source before its callback"
     );
     // The contention starts only now, after the translation, so STEP's own preflight ran free.
@@ -428,7 +435,7 @@ async fn busy_resume(
     assert_eq!(outcome.disposition, StepDisposition::Moved);
     assert_eq!(
         at(owner, admitted).await?,
-        cave,
+        cliff,
         "the busy holder deferred the callback with the actor on the blocked source"
     );
     assert!(owner.states.step_publications.contains(actor, session));
@@ -463,13 +470,13 @@ async fn busy_resume(
         let reservation = runtime.reserve_fresh_session(bystander).map_err(debug)?;
         let other = runtime.commit_fresh_session(reservation).map_err(debug)?;
         runtime
-            .initialize_pinned_test_position(other, local(splash))
+            .initialize_pinned_test_position(other, local(origin))
             .map_err(debug)?;
         assert!(
             runtime
-                .position_occupied_by_other(actor, local(splash))
+                .position_occupied_by_other(actor, local(origin))
                 .map_err(debug)?,
-            "a second player stands on the splash tile"
+            "a second player stands on the vacated origin"
         );
     }
     let predecessor = owner
@@ -491,13 +498,13 @@ async fn busy_resume(
         .map_err(debug)?;
     assert_ne!(
         at(owner, admitted).await?,
-        cave,
+        cliff,
         "the resumed actor stayed on the blocked source"
     );
     assert!(timeout(BOUND, owner.settle_step_publications(actor, session)).await?);
     let settled = at(owner, admitted).await?;
     assert!(
-        settled == splash || settled == landing("waterfall-cave-entry")?,
+        settled == origin || settled == landing("waterfall-cliff")?,
         "the settled actor is at {settled:?}"
     );
     assert!(!owner.states.step_publications.contains(actor, session));
@@ -510,22 +517,22 @@ async fn reject_changed(
     origin: Position,
     case: Case,
 ) -> TestResult {
-    let mut entry = callback("waterfall-cave-entry")?;
-    let source = entry.selector.position.ok_or("cave entry source")?;
+    let mut entry = callback("waterfall-cliff")?;
+    let source = entry.selector.position.ok_or("cliff source")?;
     assert_eq!(collision(owner, source)?, CollisionClass::Blocked);
-    let nearby = point(origin.x - 1, origin.y, origin.floor);
+    let nearby = point(origin.x, origin.y - 1, origin.floor);
     assert_eq!(collision(owner, nearby)?, CollisionClass::Blocked);
     step(
         owner,
         admitted,
-        StepDirection::West,
+        StepDirection::North,
         StepDisposition::Blocked,
         origin,
     )
     .await?;
     let overrides = match case {
         Case::WrongAction => {
-            entry.selector.action = Some(entry.selector.action.ok_or("cave entry action")? + 1);
+            entry.selector.action = Some(entry.selector.action.ok_or("cliff action")? + 1);
             vec![entry]
         }
         Case::Ambiguous => {
@@ -544,7 +551,7 @@ async fn reject_changed(
                 .overlay
                 .base()
                 .tile(tile.x, tile.y, tile.floor)
-                .ok_or("cave entry base")?;
+                .ok_or("cliff base")?;
             let (key, facts) = base
                 .ids()
                 .iter()
@@ -562,7 +569,7 @@ async fn reject_changed(
                                 .map(|facts| (key, facts))
                         })?
                 })
-                .ok_or("action-bound cave entry")?;
+                .ok_or("action-bound cliff")?;
             assert!(map.facts.apply_quest_callback(
                 key,
                 map.facts.object_revision(key),
@@ -583,21 +590,91 @@ async fn reject_changed(
             return step(
                 owner,
                 admitted,
-                StepDirection::North,
+                StepDirection::West,
                 StepDisposition::Moved,
-                entry.teleport.ok_or("cave entry landing")?,
+                entry.teleport.ok_or("cliff landing")?,
             )
             .await;
         }
-        Case::Route | Case::BusyResume | Case::BusyResumeOccupied => return Err("expected a changed-source case".into()),
+        Case::Route | Case::BusyResume | Case::BusyResumeOccupied | Case::TimedSwap => {
+            return Err("expected a changed-source case".into());
+        }
     };
     assert!(owner.states.quest_callbacks.fixture.set(overrides).is_ok());
+    // Crystal binds the action to the cliff item. Without it only walkable grass is left, so the
+    // player walks onto the source tile and the portal does not fire.
+    let (disposition, destination) = match case {
+        Case::Hidden => (StepDisposition::Moved, source),
+        _ => (StepDisposition::Blocked, origin),
+    };
     step(
         owner,
         admitted,
-        StepDirection::North,
-        StepDisposition::Blocked,
-        origin,
+        StepDirection::West,
+        disposition,
+        destination,
     )
     .await
+}
+
+async fn timed_swap(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    origin: Position,
+) -> TestResult {
+    let mut entry = callback("waterfall-cliff")?;
+    let cliff = entry.selector.position.ok_or("cliff source")?;
+    let landing = entry.teleport.ok_or("cliff landing")?;
+    let map = owner.bundle_map().ok_or("Waterfall map")?;
+    let at = |pos: Position| TilePos {
+        x: pos.x,
+        y: pos.y,
+        floor: pos.floor,
+    };
+    let source = at(cliff);
+    let (ordinal, id) = map
+        .overlay
+        .base()
+        .tile(source.x, source.y, source.floor)
+        .and_then(|tile| tile.ground())
+        .ok_or("cliff ground")?;
+    let ground = map
+        .facts
+        .base_entry(source, ordinal, id)
+        .ok_or("cliff ground facts")?
+        .appearance_id;
+    // A blocked neighbour of the source, held closed by the swap.
+    let beside = point(origin.x, origin.y - 1, origin.floor);
+    entry.effects.timed_swap = Some(oteryn_gameplay_quests::quest::world_callbacks::TimedSwap {
+        swap: "t15/step".into(),
+        duration_ms: 60_000,
+        refuse_while_open: false,
+        tiles: vec![oteryn_gameplay_quests::quest::world_callbacks::SwapTile {
+            position: beside,
+            items: vec![ground],
+            blocked: true,
+        }],
+    });
+    assert!(
+        owner
+            .states
+            .quest_callbacks
+            .fixture
+            .set(vec![entry])
+            .is_ok()
+    );
+    assert!(!map.facts.timed_swap_open("t15/step"));
+    step(
+        owner,
+        admitted,
+        StepDirection::West,
+        StepDisposition::Moved,
+        landing,
+    )
+    .await?;
+    let map = owner.bundle_map().ok_or("Waterfall map")?;
+    assert!(map.facts.timed_swap_open("t15/step"));
+    assert!(map.facts.expire_movement_items(u64::MAX) >= 1);
+    assert!(!map.facts.timed_swap_open("t15/step"));
+    Ok(())
 }

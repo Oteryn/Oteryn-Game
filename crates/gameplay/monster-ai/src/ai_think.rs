@@ -9,12 +9,17 @@
 mod attack_facing;
 pub mod behaviour_profile;
 mod channel_owner;
+pub mod companion;
 mod creature_steps;
 pub mod creature_think_hook;
+mod entries;
+mod factions;
 mod movement_attack;
 #[path = "ai/movement_goal.rs"]
 pub mod movement_goal;
 pub(crate) mod native_profile;
+mod near_players;
+pub mod plans;
 pub mod profile_schedule;
 mod source_target;
 mod source_voice;
@@ -23,7 +28,8 @@ pub mod summon_plan;
 mod summon_plan_test_support;
 pub mod targeting;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use crate::ability::RevisionSet;
 use crate::ai::AiProvenance;
@@ -127,7 +133,7 @@ pub struct NativeMeleeSelection {
 /// One creature's think state. Ephemeral: confers no Channel owner authority.
 pub struct CreatureAiState {
     actor: ExactActorRef,
-    profile: CreatureBehaviourProfile,
+    profile: Arc<CreatureBehaviourProfile>,
     anchor: MovementLocalPosition,
     spawn: Option<MovementLocalPosition>,
     unreachable: bool,
@@ -146,6 +152,8 @@ pub struct CreatureAiState {
     /// The admitted creature definition key, `oteryn:creature.<name>`; selects the think hook.
     creature_key: Option<String>,
     creature_revision: Option<String>,
+    /// Set for a creature a player owns: it walks and fights by its owner's orders.
+    companion: Option<companion::CompanionWalk>,
 }
 
 impl std::fmt::Debug for CreatureAiState {
@@ -170,7 +178,7 @@ impl CreatureAiState {
     ) -> Self {
         Self {
             actor,
-            profile,
+            profile: Arc::new(profile),
             anchor,
             spawn: None,
             unreachable: false,
@@ -188,6 +196,7 @@ impl CreatureAiState {
             last: None,
             creature_key: None,
             creature_revision: None,
+            companion: None,
         }
     }
 
@@ -198,7 +207,7 @@ impl CreatureAiState {
         profile: CreatureBehaviourProfile,
         creature: &crate::content::ProjectV2DefinitionRef,
     ) {
-        self.profile = profile;
+        self.profile = Arc::new(profile);
         self.creature_key = Some(creature.key.clone());
         self.creature_revision = Some(creature.revision.clone());
     }
@@ -216,7 +225,7 @@ impl CreatureAiState {
     }
 
     #[must_use]
-    pub const fn profile(&self) -> &CreatureBehaviourProfile {
+    pub fn profile(&self) -> &CreatureBehaviourProfile {
         &self.profile
     }
 
@@ -267,6 +276,14 @@ struct CreatureAiEntry {
     due_us: Option<u64>,
     sequence: u64,
     motion: creature_steps::CreatureMotion,
+    place: Option<entries::Place>,
+}
+
+impl CreatureAiEntry {
+    /// Waits for a player to wake it. A companion has no think of its own to wake.
+    fn is_idle(&self) -> bool {
+        self.due_us.is_none() && self.state.companion.is_none()
+    }
 }
 
 /// The Channel's creature thinks (§2.1 item 1, `CREATUREAI0-RL-05`). Each creature holds at most
@@ -276,11 +293,18 @@ struct CreatureAiEntry {
 /// the next window. Ephemeral: confers no Channel owner authority.
 #[derive(Debug, Default)]
 pub struct CreatureAiTable {
-    entries: BTreeMap<[u8; 16], CreatureAiEntry>,
+    entries: entries::CreatureEntries,
+    /// The admitted actor of each carrier slot with its key in `entries`. The key is a SHA-256
+    /// digest, and a swing pass asks for every creature of the World whether it is admitted.
+    keys: HashMap<u32, (ExactActorRef, [u8; 16])>,
     window: Option<u64>,
     window_started: usize,
-    step_timers: Option<creature_steps::StepTimers>,
+    step_timers: Option<creature_steps::StepLane>,
     think_hooks: creature_think_hook::CreatureThinkHooks,
+    plans: plans::ReadyPlans,
+    companions: companion::Companions,
+    /// The spells the last think of a wild creature chose for a creature, by carrier slot.
+    creature_casts: BTreeMap<u32, Vec<ProfileAbilityProposal>>,
 }
 
 impl CreatureAiTable {
@@ -297,20 +321,28 @@ impl CreatureAiTable {
     /// Admits `state` with its first think due at `now_us`. A creature already present is
     /// replaced.
     pub fn admit(&mut self, state: CreatureAiState, now_us: u64) {
+        let actor = state.actor();
+        let key = actor.placement_identity();
+        self.keys.insert(actor.actor_local_id(), (actor, key));
         self.entries.insert(
-            state.actor().placement_identity(),
+            key,
             CreatureAiEntry {
                 state,
                 due_us: Some(now_us),
                 sequence: 0,
                 motion: Default::default(),
+                place: None,
             },
         );
     }
 
     /// Forgets a creature (death, despawn). Returns whether it was present.
     pub fn remove(&mut self, actor: ExactActorRef) -> bool {
-        self.entries.remove(&actor.placement_identity()).is_some()
+        let Some(key) = self.key(actor) else {
+            return false;
+        };
+        // The slot's row stays: an earlier incarnation may still have its entry.
+        self.entries.remove(&key).is_some()
     }
 
     #[must_use]
@@ -370,10 +402,7 @@ impl CreatureAiTable {
     /// The number of pending thinks; at most one per creature.
     #[must_use]
     pub fn pending(&self) -> usize {
-        self.entries
-            .values()
-            .filter(|entry| entry.due_us.is_some())
-            .count()
+        self.entries.pending_thinks()
     }
 
     /// §1.6. Returns whether the creature is present.
@@ -395,7 +424,7 @@ impl CreatureAiTable {
         let mut seen = self
             .entries
             .iter()
-            .filter(|(_, entry)| entry.due_us.is_none())
+            .filter(|(_, entry)| entry.is_idle())
             .filter_map(|(identity, entry)| {
                 let position = position_of(entry.state.actor())?;
                 targeting::perceives(entry.state.profile.is_native(), position, player)
@@ -421,20 +450,19 @@ impl CreatureAiTable {
             self.window = Some(window);
             self.window_started = 0;
         }
-        let mut due = self
+        let due = self
             .entries
+            .thinks()
             .iter()
-            .filter_map(|(identity, entry)| {
-                entry
-                    .due_us
-                    .filter(|due| *due <= now_us)
-                    .map(|due| (due, *identity, entry.state.actor()))
-            })
+            .take_while(|(due, _)| *due <= now_us)
+            .take(CREATUREAI0_THINKS_PER_WINDOW.saturating_sub(self.window_started))
+            .map(|(_, key)| *key)
             .collect::<Vec<_>>();
-        due.sort_by_key(|(due, identity, _)| (*due, *identity));
-        due.truncate(CREATUREAI0_THINKS_PER_WINDOW.saturating_sub(self.window_started));
         self.window_started += due.len();
-        due.into_iter().map(|(_, _, actor)| actor).collect()
+        due.iter()
+            .filter_map(|key| self.entries.get(key))
+            .map(|entry| entry.state.actor())
+            .collect()
     }
 
     /// Runs one taken think of `actor`: the next sequence, then the next think one interval
@@ -469,15 +497,27 @@ impl CreatureAiTable {
         Some(report)
     }
 
+    /// The key of `actor` in `entries`; `None` when its slot never had an admitted creature.
+    fn key(&self, actor: ExactActorRef) -> Option<[u8; 16]> {
+        let (held, key) = self.keys.get(&actor.actor_local_id())?;
+        // An earlier incarnation of the slot may still have its entry.
+        Some(if *held == actor {
+            *key
+        } else {
+            actor.placement_identity()
+        })
+    }
+
     fn entry(&self, actor: ExactActorRef) -> Option<&CreatureAiEntry> {
         self.entries
-            .get(&actor.placement_identity())
+            .get(&self.key(actor)?)
             .filter(|entry| entry.state.actor() == actor)
     }
 
     fn entry_mut(&mut self, actor: ExactActorRef) -> Option<&mut CreatureAiEntry> {
+        let key = self.key(actor)?;
         self.entries
-            .get_mut(&actor.placement_identity())
+            .get_mut(&key)
             .filter(|entry| entry.state.actor() == actor)
     }
 }

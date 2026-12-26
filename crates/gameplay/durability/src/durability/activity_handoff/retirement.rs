@@ -1,6 +1,7 @@
 //! A sealed read proof for the existing Ground retirement owner.
 //! Returning every participant ends use of a private scope; item retirement then
 //! completes before the native runtime can be removed from its directory.
+use crate::durability::runtime_scope_assignment::observe_current_incarnation;
 use crate::durability::db::commit_semantic_read;
 use super::*;
 
@@ -47,7 +48,28 @@ impl ActivityHandoffOwner {
             .map_err(|_| DurabilityError::Unavailable)?;
         let root = self.root.clone();
         let node = node.clone();
-        self.root.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        // Most pages are empty, and an empty page grants nothing. The holder of an active
+        // assignment is judged in the pass below only.
+        let asking = node.clone();
+        let found = self.root.run_look_in_turn(recovery.clone(), move |tx| Box::pin(async move {
+            if !observe_current_incarnation(tx, &asking).await? { return Err(DurabilityError::Unavailable); }
+            let fact = asking.fact();
+            Ok(sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM game_activity_handoff_groups g JOIN game_runtime_scope_assignments a \
+                    ON a.scope_key='\\x03'::bytea||uuid_send(g.world_id)||uuid_send(g.instance_id) \
+                    WHERE g.world_id=encode($1,'hex')::uuid AND g.state=2 AND ($3::bytea IS NULL OR g.handoff_id>encode($3,'hex')::uuid) \
+                      AND EXISTS(SELECT 1 FROM game_activity_handoff_participants p WHERE p.handoff_id=g.handoff_id AND p.origin_channel_id=encode($2,'hex')::uuid) \
+                      AND (a.state<>1 OR (a.ownership_generation=g.ownership_generation \
+                        AND (a.holder_node_id,a.holder_registration_revision) IS DISTINCT FROM (encode($4,'hex')::uuid,$5::text::numeric))) \
+                      AND EXISTS(SELECT 1 FROM game_item_ground_locations l JOIN game_item_instances i USING(item_instance_id) \
+                        WHERE l.scope_kind=2 AND l.world_id=g.world_id AND l.instance_id=g.instance_id AND i.lifecycle=1))")
+                .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice()).bind(after.map(|id| id.to_vec()))
+                .bind(fact.node_id().as_bytes().as_slice()).bind(fact.registration_revision().to_string())
+                .fetch_one(&mut **tx).await?)
+        })).await?;
+        if !found {
+            return Ok((Vec::new(), None));
+        }
+        self.root.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -104,7 +126,19 @@ impl ActivityHandoffOwner {
             .record_for(&self.root)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.root.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        // A fight that still has a participant is not over. This is asked often and needs no lock.
+        let over = self.root.run_look_in_turn(recovery.clone(), move |tx| Box::pin(async move {
+            Ok(sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM game_activity_handoff_groups g \
+                    WHERE g.world_id=encode($1,'hex')::uuid AND g.instance_id=encode($2,'hex')::uuid AND g.ownership_generation=$3::text::numeric AND g.state=2 \
+                      AND NOT EXISTS(SELECT 1 FROM game_activity_handoff_participants p WHERE p.handoff_id=g.handoff_id \
+                        AND NOT EXISTS(SELECT 1 FROM game_activity_runtime_returns r WHERE (r.handoff_id,r.character_id)=(p.handoff_id,p.character_id))))")
+                .bind(world_id.as_bytes().as_slice()).bind(instance_id.as_slice()).bind(generation.get().to_string())
+                .fetch_one(&mut **tx).await?)
+        })).await?;
+        if !over {
+            return Ok(None);
+        }
+        self.root.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;

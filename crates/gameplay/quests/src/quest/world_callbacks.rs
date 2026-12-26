@@ -26,6 +26,8 @@ pub(super) const INQUISITION_WARDS: &str =
 pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-callbacks.json");
 // Each source document retains its closed admission bound.
 pub const MAX_CALLBACKS: usize = 512;
+/// Completes the authored Braindeath quest at the coffin whose bag the Beregar chest owns.
+pub const BRAINDEATH_COFFIN: &str = "oteryn:quest-callback/authored-braindeath-coffin";
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
 // Five 512-callback documents: the merged q115 train outgrew the four-document bound.
@@ -34,6 +36,8 @@ const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
 pub const MAX_EFFECTS: usize = 8;
+/// So many rows may share one selector, each for a part of what a player can bring to it.
+const MAX_SELECTOR_PEERS: usize = 16;
 pub const MAX_SELECTOR_POSITIONS: usize = 8;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -82,6 +86,10 @@ pub use creature_removal::CreatureRemoval;
 mod dense_ground;
 mod dense_step_teleport;
 mod effects;
+mod endurance;
+pub use endurance::{BEAT_SECONDS, Endurance, EnduranceArea, EnduranceMessage};
+#[cfg(test)]
+mod endurance_tests;
 pub mod escort;
 pub mod event_minigames;
 mod feaster_routes;
@@ -89,6 +97,10 @@ pub mod ground;
 pub mod ground_add;
 mod ground_stack;
 mod guarded_routes;
+mod harm;
+pub use harm::{ChanceBand, Harm, HarmElement, PlayerVitals};
+#[cfg(test)]
+mod harm_tests;
 #[cfg(test)]
 mod ice_islands_tests;
 mod imported_explore;
@@ -106,6 +118,13 @@ mod paid_step_tests;
 mod per_use_reward;
 pub mod personal_trial;
 pub mod phase;
+mod puzzle;
+pub use puzzle::{
+    BlastRoom, EjectPlayers, FUSE_ITEMS, FuseItem, Gathering, GatheringStation, MAX_SWAP_ITEMS,
+    MAX_SWAP_TILES, StagedDeath, SwapTile, TimedSwap,
+};
+#[cfg(test)]
+mod puzzle_tests;
 #[cfg(test)]
 mod quarry_survey_tests;
 mod questpc7_compat;
@@ -129,22 +148,26 @@ mod solid_repairs;
 pub mod stag_surface;
 mod state_operations;
 pub mod survey;
+mod target_range;
 pub mod timira_chest;
 pub mod timira_group;
 pub mod timira_water;
+pub use target_range::{TARGETS, TargetHit, TargetRange};
+#[cfg(test)]
+mod target_range_tests;
 mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
 pub use effects::{
     ActorRelativeSpawn, AnnualWindow, CallbackEffectSet, CallbackEffects, CarriedTargetTransform,
-    ClearedEncounterWave, Encounter, EncounterCreatureMorph, EncounterDeployment,
+    ClearedEncounterWave, CracklerVortex, Encounter, EncounterCreatureMorph, EncounterDeployment,
     EncounterGroupLease, EncounterMonster, EncounterPhase, EncounterPlayer, EncounterRecovery,
     EncounterSequence, EncounterSex, EncounterTiming, EncounterWave, EncounterWaveSequence, Facing,
-    ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PairedTransform,
-    PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion, RebirthPhase, RewardDoor,
-    SharedLatch, Skirmish, StartupTransform, StepInTransition, TBI_TECHNOMANCER_LEVER, TargetDecay,
-    TargetTransform, TimedEncounterWave, TimedInteraction, TimedItemPlacement, TimedMechanic,
-    TimedObstruction, TransientSpawn, WardWaves,
+    GraveDanger, GraveFight, ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect,
+    MountReward, PairedTransform, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
+    RebirthPhase, RewardDoor, SharedLatch, Skirmish, StartupTransform, StepInTransition,
+    TBI_TECHNOMANCER_LEVER, TargetDecay, TargetTransform, TimedEncounterWave, TimedInteraction,
+    TimedItemPlacement, TimedMechanic, TimedObstruction, TransientSpawn, WardWaves,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -261,6 +284,7 @@ fn is_false(value: &bool) -> bool {
 }
 
 mod bindings;
+pub mod boss_room;
 #[cfg(test)]
 mod mammoth_tests;
 mod native;
@@ -317,12 +341,12 @@ impl Disguise {
 pub fn active_disguise(
     tracks: &std::collections::BTreeMap<String, i64>,
 ) -> Result<Option<&'static Disguise>, String> {
-    static RULES: std::sync::OnceLock<Result<Vec<Disguise>, String>> = std::sync::OnceLock::new();
+    static RULES: std::sync::OnceLock<Result<Vec<&Disguise>, String>> = std::sync::OnceLock::new();
     let rules = RULES
         .get_or_init(|| {
-            let rules = load()?
-                .into_iter()
-                .filter_map(|callback| callback.disguise)
+            let rules = embedded_callbacks()?
+                .iter()
+                .filter_map(|callback| callback.disguise.as_ref())
                 .collect::<Vec<_>>();
             if rules.len() > 32 {
                 return Err("quest disguise bounds".into());
@@ -331,7 +355,7 @@ pub fn active_disguise(
         })
         .as_ref()
         .map_err(Clone::clone)?;
-    let mut active = rules.iter().filter(|rule| rule.active(tracks));
+    let mut active = rules.iter().copied().filter(|rule| rule.active(tracks));
     let first = active.next();
     if active.next().is_some() {
         return Err("ambiguous quest disguise".into());
@@ -590,25 +614,33 @@ impl CombatGate {
     }
 }
 
-/// The lethal turn and StepIn consult the same embedded callback definitions.
+/// The lethal turn and StepIn consult the same embedded callback definitions. The boot
+/// refuses invalid ones through `check`, so no gate is missing during play.
 pub fn combat_gates() -> &'static [(&'static str, &'static CombatGate)] {
     static GATES: OnceLock<Vec<(&str, &CombatGate)>> = OnceLock::new();
     GATES.get_or_init(|| {
-        embedded_callbacks().map_or_else(
-            |_| Vec::new(),
-            |callbacks| {
-                callbacks
-                    .iter()
-                    .filter_map(|callback| {
-                        Some((
-                            callback.key.as_str(),
-                            callback.effects.combat_gate.as_ref()?,
-                        ))
-                    })
-                    .collect()
-            },
-        )
+        embedded_callbacks()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|callback| {
+                Some((
+                    callback.key.as_str(),
+                    callback.effects.combat_gate.as_ref()?,
+                ))
+            })
+            .collect()
     })
+}
+
+/// The boot check of the embedded callbacks and the catalogues derived from them.
+pub(super) fn check() -> Result<(), String> {
+    embedded_callbacks()?;
+    combat_gates();
+    active_disguise(&BTreeMap::new())?;
+    escort::rules()?;
+    ground_add::rules().map_err(|error| format!("ancient-tomb-basins.json: {error}"))?;
+    light_period::shared_items()?;
+    Ok(())
 }
 
 /// Predicates on the committed movement and the current character's equipment.
@@ -796,6 +828,33 @@ pub struct Callback {
 }
 
 impl Callback {
+    /// Exact map placement sampled with a retained obsidian knife.
+    #[must_use]
+    pub fn skinning_target(&self) -> Option<NativeSelector> {
+        let tool = self.item_on_target.as_ref()?;
+        if self.trigger != Trigger::Use
+            || self.actor_kind != ActorKind::Player
+            || !self.requires_world_admission
+            || !self.has_personal_state()
+            || !tool.selected_instance
+            || !tool.reusable
+            || tool.count != 1
+            || tool.item != "oteryn:item.tibia.i5908"
+            || !tool.alternatives.is_empty()
+            || tool.target_remove
+        {
+            return None;
+        }
+        if let Some(native) = &self.selector.native {
+            return Some(native.clone());
+        }
+        Some(NativeSelector {
+            position: self.selector.position?,
+            ordinal: u8::try_from(self.selector.ordinal?).ok()?,
+            appearance: self.selector.appearance?,
+        })
+    }
+
     /// Crystal's return use changes only the switch; its opening timers keep running.
     pub fn chayenne_timed_lever(&self) -> bool {
         self.key == "oteryn:quest-callback/m07/realm-trial"
@@ -1623,12 +1682,43 @@ pub(super) fn shared_definition_target(callbacks: &[Callback]) -> Option<(&str, 
     None
 }
 
+/// Whether two rows of one selector never answer the same use.
+fn answer_apart(peer: &Callback, callback: &Callback) -> bool {
+    let coffin_pair = peer.vampire_coffin_fallback() == Some(callback.key.as_str())
+        || callback.vampire_coffin_fallback() == Some(peer.key.as_str());
+    let separate_mounds = spike_mound::chances(peer)
+        .zip(spike_mound::chances(callback))
+        .is_some_and(|(a, b)| a.end() < b.start() || b.end() < a.start());
+    let distinct_live_appearances = peer
+        .effects
+        .source_appearance
+        .zip(callback.effects.source_appearance)
+        .is_some_and(|(first, second)| first != second);
+    coffin_pair
+        || effects::disjoint_operands(peer, callback)
+        || separate_mounds
+        || distinct_live_appearances
+        || random_outcome::paired(peer, callback)
+        || harm::separate_bands(peer, callback)
+        || target_range::separate_targets(peer, callback)
+        || phase::exclusive(peer, callback)
+        || puzzle::distinct_forms(peer, callback)
+        || civic_alternatives(peer, callback)
+        || phase::disjoint(peer, callback)
+        || phase::hoard_reentry_pair(peer, callback)
+        || guarded_routes::disjoint(callback, peer)
+        || (selector_gates::disjoint(peer, callback)
+            && selector_partitions::disjoint(peer, callback))
+}
+
 fn validate_entry_ownership<'a>(
     callback: &Callback,
     peers: impl Iterator<Item = &'a Callback>,
 ) -> Result<(), String> {
     for peer in peers {
-        if shares_ownership(callback, peer) || shares_event(callback, peer) {
+        // The runtime tells rows of one selector apart by the same rules as within one file.
+        let apart = callback.selector == peer.selector && answer_apart(peer, callback);
+        if shares_ownership(callback, peer) || (shares_event(callback, peer) && !apart) {
             return Err(format!(
                 "callback {} conflicts with {}",
                 callback.key, peer.key
@@ -1718,6 +1808,8 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
     }
     let mut keys = BTreeSet::new();
     validate_definition_targets(callbacks)?;
+    endurance::check_registry(callbacks)?;
+    target_range::check_registry(callbacks)?;
     let mut selectors = BTreeMap::<Vec<u8>, Vec<&Callback>>::new();
     let mut startup_targets = BTreeSet::new();
     for callback in callbacks {
@@ -1819,33 +1911,10 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
         ))
         .map_err(|error| error.to_string())?;
         let peers = selectors.entry(selector).or_default();
-        let rival = if peers.len() >= MAX_EFFECTS {
+        let rival = if peers.len() >= MAX_SELECTOR_PEERS {
             peers.first()
         } else {
-            peers.iter().find(|&peer| {
-                let coffin_pair = peer.vampire_coffin_fallback() == Some(callback.key.as_str())
-                    || callback.vampire_coffin_fallback() == Some(peer.key.as_str());
-                let separate_mounds = spike_mound::chances(peer)
-                    .zip(spike_mound::chances(callback))
-                    .is_some_and(|(a, b)| a.end() < b.start() || b.end() < a.start());
-                let distinct_live_appearances = peer
-                    .effects
-                    .source_appearance
-                    .zip(callback.effects.source_appearance)
-                    .is_some_and(|(first, second)| first != second);
-                !coffin_pair
-                    && !effects::disjoint_operands(peer, callback)
-                    && !separate_mounds
-                    && !distinct_live_appearances
-                    && !random_outcome::paired(peer, callback)
-                    && !phase::exclusive(peer, callback)
-                    && !civic_alternatives(peer, callback)
-                    && !phase::disjoint(peer, callback)
-                    && !phase::hoard_reentry_pair(peer, callback)
-                    && !guarded_routes::disjoint(callback, peer)
-                    && !(selector_gates::disjoint(peer, callback)
-                        && selector_partitions::disjoint(peer, callback))
-            })
+            peers.iter().find(|&&peer| !answer_apart(peer, callback))
         };
         if let Some(rival) = rival {
             return Err(format!(
@@ -2203,6 +2272,10 @@ fn validate_document(
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
+            || !endurance::valid(callback)
+            || !harm::valid(callback)
+            || !target_range::valid(callback)
+            || !puzzle::valid(callback)
             || callback.effects.survey.as_ref().is_some_and(|tool| !survey::valid(callback, tool))
             || !state_operations::valid(callback)
             || callback.step_requirements.as_ref().is_some_and(|guard| !guard.valid(callback))
@@ -2316,6 +2389,7 @@ fn validate_document(
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
+            || !puzzle::valid(callback)
             || callback
                 .facing
                 .is_some_and(|facing| facing > 3 || callback.teleport.is_none())
@@ -3143,6 +3217,8 @@ mod ground_requirement_tests;
 
 #[cfg(test)]
 mod timed_tests;
+#[cfg(test)]
+mod travel_rows_tests;
 
 mod reward_draw;
 mod rewards;
@@ -3179,6 +3255,12 @@ mod shared_event_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_malformed_world_document_is_refused() {
+        assert_eq!(check(), Ok(()));
+        assert!(load_callback_documents(&[("broken.json", "{")], &[]).is_err());
+    }
+
     #[test]
     fn r4a2_world_documents_extend_the_shared_registry() -> Result<(), String> {
         let shared = load_callback_documents(&[], &[])?;
@@ -4741,6 +4823,41 @@ mod tests {
         let mut bounded = source;
         bounded["callbacks"][0]["failure_message"] = "x".repeat(256).into();
         assert!(parse(&bounded.to_string()).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn dream_courts_nexus_gateways_need_all_three_cleansed() -> Result<(), String> {
+        let callbacks = load()?;
+        let lowered = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|e| format!("{e:?}"))?;
+        for (name, from, to) in [
+            ("entry", (33618, 32546, -13), (32723, 32270, -8)),
+            ("return", (32720, 32270, -8), (33618, 32544, -13)),
+        ] {
+            let key = format!("oteryn:quest-callback/dream-courts/nexus-gateway-{name}");
+            let gate = callbacks
+                .iter()
+                .find(|callback| callback.key == key)
+                .ok_or("nexus gateway")?;
+            let source = gate.selector.native.as_ref().ok_or("native source")?;
+            let position = |(x, y, floor)| Position { x, y, floor };
+            assert_eq!(source.position, position(from));
+            assert_eq!(gate.teleport, Some(position(to)));
+            assert!(gate.is_read_only() && gate.return_on_failure);
+            let [storage] = gate.storage.as_slice() else {
+                return Err("one questline guard".into());
+            };
+            assert_eq!(storage.minimum, 2);
+            assert_eq!(
+                lowered
+                    .catalogue()
+                    .track(&storage.track)
+                    .ok_or("questline track")?
+                    .quest,
+                gate.quest
+            );
+        }
         Ok(())
     }
 

@@ -1,6 +1,6 @@
 //! NPC_TALK through the paid-travel receipt, fare and arrival path.
 use super::fixture::{Harness, debug, id, run};
-use super::npc_paid_travel_fixtures::{talk, travel_world};
+use super::npc_paid_travel_fixtures::{seed_wedding, talk, travel_world};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::content::native_gameplay::test_support::activated_with_loot_tables;
 use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
@@ -327,8 +327,9 @@ async fn seed_cheese(h: &Harness) -> TestResult {
     )
     .await?;
     let mut tx = h.pool.begin().await?;
-    sqlx::raw_sql("SET LOCAL session_replication_role=replica; INSERT INTO game_type2_audit_activation VALUES(1,now())")
-        .execute(&mut *tx).await?;
+    sqlx::raw_sql("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("WITH cheese AS (DELETE FROM game_item_container_entries WHERE item_instance_id=$1 RETURNING *)
         INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id)
         SELECT item_instance_id,world_id,$2,1,placed_transaction_id FROM cheese")
@@ -346,42 +347,6 @@ async fn move_cheese_bag_to_inbox(h: &Harness) -> TestResult {
         INSERT INTO game_item_character_inbox_locations(character_id,item_instance_id,world_id,ordinal)
         SELECT character_id,item_instance_id,world_id,1 FROM bag")
         .bind(Uuid::from_bytes(id(72))).execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(())
-}
-
-async fn seed_wedding(h: &Harness) -> TestResult {
-    let actor = Uuid::from_bytes(id(41));
-    let partner = Uuid::from_bytes(id(60));
-    let receipt = Uuid::from_bytes(id(140));
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("INSERT INTO game_character_marriage_receipts(
-        purchase_occurrence_id, character_id, account_id, command_session_id, command_id, request_binding,
-        npc_key, npc_identity, npc_generation, original_character_revision, committed_character_revision,
-        level_before, level_after, experience_before, experience_after, profile_revision, ruleset_revision,
-        content_revision, simulation_revision, evidence_revision, declaration_revision, policy_revision,
-        reward_revision, committed_at, partner_id, operation, wire_binding, actor_before,
-        actor_after, partner_before, partner_after, reply, world_id)
-        SELECT $3, s.character_id, r.account_id, $4, 1, sha256(uuid_send($3)),
-        'oteryn:npc.lynda', uuid_send($3), 1, s.character_revision, s.character_revision + 1,
-        s.level, s.level, s.total_experience, s.total_experience, s.profile_revision, s.ruleset_revision,
-        s.content_revision, s.simulation_revision, s.evidence_revision, s.declaration_revision, s.policy_revision,
-        s.reward_revision, floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint - 60000, $2,
-        4, sha256(uuid_send($3)), game_marriage_after('null', $1, $2, 3, $3),
-        game_marriage_after(game_marriage_after('null', $1, $2, 3, $3), $1, $2, 2, $3),
-        game_marriage_after('null', $2, $1, 3, $3),
-        game_marriage_after(game_marriage_after('null', $2, $1, 3, $3), $2, $1, 2, $3),
-        'You are now married. Take your engraved wedding ring.', r.world_id
-        FROM game_character_progression_state s JOIN game_character_roots r USING(character_id)
-        WHERE s.character_id=$1")
-        .bind(actor).bind(partner).bind(receipt).bind(Uuid::from_bytes(id(50)))
-        .execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_character_marriages
-        SELECT character_id, partner_id, 2, 2, $3 FROM (VALUES ($1::uuid,$2::uuid),($2,$1)) AS pair(character_id,partner_id)")
-        .bind(actor).bind(partner).bind(receipt).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }

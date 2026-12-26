@@ -1,8 +1,10 @@
 //! Private native HOUSE-1b bridge. Receipts are data, never current authority.
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_progression::observe_item_only_fence;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
+use super::house_hireling::fence::observe_active_house_session;
 use super::house_scope_handoff::HouseId;
 use super::item_transfer::{CurrentCharacterItemFence, character_item_fence_is_current};
 use super::runtime_scope_assignment::NodeIncarnationProof;
@@ -57,8 +59,30 @@ impl DurabilityRoot {
         house: HouseId,
         action: HouseMoveOutCommand,
     ) -> Result<HouseMoveOutReply> {
-        self.house_move_out_request(authority, node, fence, house, (command, Some(action)))
-            .await
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| HouseDispositionError::AuthorityChanged)?;
+        let node = node.clone();
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    let result = execute(&mut tx, &node, fence, &house, (command, action)).await;
+                    match result {
+                        Ok(reply) => {
+                            super::db::house_command_commit_issued(command);
+                            commit_semantic_transaction(tx, deadline).await?;
+                            Ok(Ok(reply))
+                        }
+                        Err(HouseDispositionError::Unavailable(e)) => Err(e),
+                        Err(e) => Ok(Err(e)),
+                    }
+                })
+            })
+            .await?
     }
 
     /// Inspect the exact original command without entering the move-out writer.
@@ -71,7 +95,7 @@ impl DurabilityRoot {
         house: HouseId,
         action: HouseMoveOutCommand,
     ) -> Result<Option<HouseMoveOutReply>> {
-        let p = command_binding(fence, &house, command, Some(action))?;
+        let p = command_binding(fence, &house, command, action)?;
         let recovery = authority.record_for(self).map_err(|_| HouseDispositionError::AuthorityChanged)?;
         let node = node.clone();
         self.issue_ready_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
@@ -100,44 +124,44 @@ impl DurabilityRoot {
         house: HouseId,
         command: CommandRef,
     ) -> Result<HouseMoveOutReply> {
-        // Query CommandRef is only used for the current fence predicate; no command is consumed.
-        self.house_move_out_request(authority, node, fence, house, (command, None))
-            .await
-    }
-
-    async fn house_move_out_request(
-        &self,
-        authority: &ReconciledCharacterAuthority<'_, '_>,
-        node: &NodeIncarnationProof,
-        fence: CurrentCharacterItemFence,
-        house: HouseId,
-        request: (CommandRef, Option<HouseMoveOutCommand>),
-    ) -> Result<HouseMoveOutReply> {
+        // The CommandRef only names the session; no command is consumed.
+        if house.world_id() != fence.runtime_scope.world_id()
+            || command.game_session_id() != fence.game_session_id
+        {
+            return Err(HouseDispositionError::AuthorityChanged);
+        }
         let recovery = authority
             .record_for(self)
             .map_err(|_| HouseDispositionError::AuthorityChanged)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    let result = execute(&mut tx, &node, fence, &house, request).await;
-                    match result {
-                        Ok(reply) => {
-                            if request.1.is_some() {
-                                super::db::house_command_commit_issued(request.0);
-                            }
-                            commit_semantic_transaction(tx, deadline).await?;
-                            Ok(Ok(reply))
-                        }
-                        Err(HouseDispositionError::Unavailable(e)) => Err(e),
-                        Err(e) => Ok(Err(e)),
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                let current = match fence.runtime_scope {
+                    RuntimeScopeRefV1::Channel { .. } => {
+                        observe_item_only_fence(tx, &fence, &node).await?.is_ok()
                     }
+                    RuntimeScopeRefV1::Instance { .. } => {
+                        observe_active_house_session(tx, &node, &fence).await?
+                    }
+                };
+                if !current {
+                    return Ok(Err(HouseDispositionError::AuthorityChanged));
+                }
+                let value: Value = sqlx::query_scalar(
+                    "SELECT game_house_move_out_observed(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)",
+                )
+                .bind(house.world_id().as_bytes().as_slice())
+                .bind(house.house_key())
+                .bind(fence.character_id.as_bytes().as_slice())
+                .fetch_one(&mut **tx)
+                .await?;
+                Ok(match value.get("refusal") {
+                    Some(refusal) => Err(house_move_out_refusal(refusal.as_str())),
+                    None => reply(&value),
                 })
             })
-            .await?
+        })
+        .await?
     }
 }
 
@@ -146,16 +170,10 @@ async fn execute(
     node: &NodeIncarnationProof,
     fence: CurrentCharacterItemFence,
     house: &HouseId,
-    request: (CommandRef, Option<HouseMoveOutCommand>),
+    (command, action): (CommandRef, HouseMoveOutCommand),
 ) -> Result<HouseMoveOutReply> {
-    let (command, action) = request;
     let p = command_binding(fence, house, command, action)?;
-    let mode = if action.is_some() {
-        "command_detailed"
-    } else {
-        "query_detailed"
-    };
-    let value = port(tx, node, mode, &p).await?;
+    let value = port(tx, node, "command_detailed", &p).await?;
     if let Some(refusal) = value.get("refusal") {
         return Err(house_move_out_refusal(refusal.as_str()));
     }
@@ -165,7 +183,7 @@ async fn execute(
         world_id,
         channel_id,
     } = fence.runtime_scope
-        && (action.is_none() || value.get("new").and_then(Value::as_bool) == Some(true))
+        && value.get("new").and_then(Value::as_bool) == Some(true)
         && !character_item_fence_is_current(
             tx,
             node,
@@ -179,16 +197,7 @@ async fn execute(
     {
         return Err(HouseDispositionError::AuthorityChanged);
     }
-    if value.get("state").and_then(Value::as_u64) == Some(0) {
-        return Ok(HouseMoveOutReply {
-            operation: None,
-            state: 0,
-            due_at_unix_ms: 0,
-            census_count: 0,
-            delivered: 0,
-        });
-    }
-    if let Some(HouseMoveOutCommand::Notice { due_at_unix_ms }) = action {
+    if let HouseMoveOutCommand::Notice { due_at_unix_ms } = action {
         let now =
             value
                 .get("now")
@@ -216,7 +225,7 @@ fn command_binding(
     fence: CurrentCharacterItemFence,
     house: &HouseId,
     command: CommandRef,
-    action: Option<HouseMoveOutCommand>,
+    action: HouseMoveOutCommand,
 ) -> Result<Value> {
     if house.world_id() != fence.runtime_scope.world_id()
         || command.game_session_id() != fence.game_session_id
@@ -224,9 +233,8 @@ fn command_binding(
         return Err(HouseDispositionError::AuthorityChanged);
     }
     let (kind, due) = match action {
-        Some(HouseMoveOutCommand::Notice { due_at_unix_ms }) => (1, due_at_unix_ms),
-        Some(HouseMoveOutCommand::Cancel) => (2, 0),
-        None => (0, 0),
+        HouseMoveOutCommand::Notice { due_at_unix_ms } => (1, due_at_unix_ms),
+        HouseMoveOutCommand::Cancel => (2, 0),
     };
     let generation = fence.scope_ownership_generation.get();
     let mut p = match fence.runtime_scope {
@@ -324,6 +332,15 @@ async fn port(
 
 fn reply(v: &Value) -> Result<HouseMoveOutReply> {
     let bad = || HouseDispositionError::Unavailable(DurabilityError::InvalidStoredState);
+    if v.get("state").and_then(Value::as_u64) == Some(0) {
+        return Ok(HouseMoveOutReply {
+            operation: None,
+            state: 0,
+            due_at_unix_ms: 0,
+            census_count: 0,
+            delivered: 0,
+        });
+    }
     let operation = v
         .get("operation")
         .and_then(Value::as_str)

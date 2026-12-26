@@ -29,8 +29,7 @@ pub(super) fn party_target(
     runtime: &ChannelRuntimeV1,
     character: [u8; 16],
 ) -> Option<(ExactActorRef, GameSessionId)> {
-    for (actor, _, session) in runtime.positioned_actor_census().ok()? {
-        let Some(session) = session else { continue };
+    for (actor, _, session) in runtime.positioned_player_census().ok()? {
         if runtime
             .bound_attacker_lease(actor, session)
             .is_ok_and(|lease| lease.character_id().as_bytes() == &character)

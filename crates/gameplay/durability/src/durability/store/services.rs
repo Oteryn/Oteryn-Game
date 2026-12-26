@@ -1,19 +1,26 @@
 //! Reserve before debit, then settle the Game effect and outbox in one transaction.
+use crate::durability::db::pass_locks::PassKeys;
 use super::super::{
     DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
-    character_progression::CurrentCharacterGameplayFence,
-    db::{begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations},
+    character_progression::{CurrentCharacterGameplayFence, observe_item_only_fence},
+    db::{
+        begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+        lock_admission_relations,
+    },
     runtime_scope_assignment::NodeIncarnationProof,
 };
 use super::codec::{uuid_string, uuid_v7};
-use super::storage::{account_matches, assert_store_fence, lookup_delivery, write_receipt,ReceiptPayload};
+use super::storage::{
+    account_matches, assert_store_fence, lookup_delivery, raise_owner_revision, write_receipt,
+    ReceiptPayload,
+};
 use super::{
     DeliveryIdentity, DeliveryReceipt, PurchaseRequest, PurchaseRequestState, StoreDurabilityError,
 };
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::{Postgres, Row, Transaction, types::Uuid};
 
-const STORE_CAP: i16 = 50;
+pub(super) const STORE_CAP: i16 = 50;
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 #[serde(try_from = "i16")]
@@ -90,7 +97,7 @@ impl StoreService {
         }
     }
 
-    fn amount(self) -> i16 {
+    pub(super) fn amount(self) -> i16 {
         match self {
             Self::PreyWildcards { count } => count.quantity(),
             Self::XpBoost { tier } => tier,
@@ -145,7 +152,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -180,7 +188,8 @@ impl DurabilityRoot {
                             Some(service)
                         }
                     };
-                    commit_semantic_transaction(tx, deadline).await?;
+                    // A read: a refused forged replay must not look like an issued write.
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(service))
                 })
             })
@@ -197,27 +206,26 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if !assert_store_fence(&mut tx, &fence, &node, None).await? {
-                        return Ok(Err(StoreDurabilityError::AuthorityRejected));
-                    }
-                    let tier = super::super::store_hunting_xp::available_tier(
-                        &mut tx,
-                        fence.character_id.as_bytes(),
-                        fence.runtime_scope.world_id().as_bytes(),
-                    )
-                    .await?
-                    .map(|(_, tier)| tier);
-                    commit_semantic_transaction(tx, deadline).await?;
-                    Ok(Ok(tier))
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if !matches!(
+                    fence.runtime_scope,
+                    crate::foundation::RuntimeScopeRefV1::Channel { .. }
+                ) || observe_item_only_fence(tx, &fence.item_fence(), &node).await?.is_err()
+                {
+                    return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                }
+                let tier = super::super::store_hunting_xp::available_tier(
+                    tx,
+                    fence.character_id.as_bytes(),
+                    fence.runtime_scope.world_id().as_bytes(),
+                )
+                .await?
+                .map(|(_, tier)| tier);
+                Ok(Ok(tier))
             })
-            .await?
+        })
+        .await?
     }
 
     pub async fn reserve_store_service(
@@ -233,7 +241,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -242,7 +251,14 @@ impl DurabilityRoot {
                     if let Err(error) = lock_scope(&mut tx, &fence, &node, &request).await {
                         return Ok(Err(error));
                     }
-                    let state = match super::purchase::record_request(&mut tx, &request).await {
+                    let world = Uuid::from_bytes(*fence.runtime_scope.world_id().as_bytes());
+                    let state = match super::purchase::record_request_at(
+                        &mut tx,
+                        &request,
+                        Some(world),
+                    )
+                    .await
+                    {
                         Ok(state) => state,
                         Err(error) => return Ok(Err(error)),
                     };
@@ -273,7 +289,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -322,7 +339,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -411,7 +429,8 @@ pub(in crate::durability) async fn settle_service(
             credit(tx, identity, *operation_id, count.quantity()).await?;
         }
         StoreService::XpBoost { .. } => {
-            super::super::store_hunting_xp::grant(tx, identity, *operation_id).await?
+            super::super::store_hunting_xp::grant(tx, identity, *operation_id).await?;
+            raise_owner_revision(tx, &identity.character_id).await?;
         }
         StoreService::Blessings { count, .. } => {
             super::service_blessings::grant(
@@ -421,7 +440,8 @@ pub(in crate::durability) async fn settle_service(
                 service.blessing_keys()?,
                 *count,
             )
-            .await?
+            .await?;
+            raise_owner_revision(tx, &identity.character_id).await?;
         }
         // The Platform purchase transaction has already granted the days. Its
         // authenticated intent registers delivery. Game's premium snapshot remains authoritative here.
@@ -584,7 +604,7 @@ async fn reserve(
 }
 
 /// Only an accepted operation of this exact reserved request can settle or replay the grant.
-async fn settlement_state(
+pub(super) async fn settlement_state(
     tx: &mut Transaction<'_, Postgres>,
     request: &PurchaseRequest,
     identity: &DeliveryIdentity,

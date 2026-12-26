@@ -10,7 +10,8 @@
 //!   [`LoopGroundCache`], which every committed drop or pickup invalidates; the map view
 //!   (domain 17) shows them over the bundle map, each with its definition's facts. An item whose
 //!   `map_revision` is not the bundle's, or whose definition the pinned index does not name, is
-//!   not shown. A failed durable read fails the map view closed.
+//!   not shown. A failed durable read fails the first map view of a session closed. While
+//!   [`live_ground`] keeps the Ground read in the background, a live poll shows what memory has.
 //! - **Containers (capability 14).** [`observe_container`] reads carried containers and proven
 //!   Ground container trees within one tile on the actor's floor, under the Channel lane.
 
@@ -18,9 +19,12 @@ mod capture_pickup;
 mod dreamer_ring;
 pub(super) mod elemental_arrival;
 mod floor_assembly;
+mod from_memory;
+mod fuse_push;
 mod ground_add;
 mod ground_teleport;
 mod house_container;
+pub(super) mod live_ground;
 #[cfg(test)]
 pub(super) use house_container::{HOUSE_MOVE_COMMIT_FAULT, HouseMoveCommitFault};
 #[path = "loop_map_pickup.rs"]
@@ -30,6 +34,7 @@ mod parchment;
 mod seed_drop;
 
 use super::ComposedFreshAdmission;
+use super::channel_journal::Corpses;
 use super::connection::UseCommand;
 use super::container_view::ContainerObservation;
 use super::equipment_move::native_for_move;
@@ -37,10 +42,11 @@ use super::item_move::{LoopMove, LoopMoveRefusal, LoopMoveReplay, LoopMoveResult
 use super::item_ref_admission::{
     NativeItemWeights, definition_ref, generation_item_facts, pinned_index,
 };
+use super::item_use::from_memory::Remembered;
 use super::item_view::{ItemKey, ViewItem};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::item_loop_move::{
-    ItemLoopContent, LoopDestination, LoopGround, LoopMoveRequest,
+    ItemLoopContent, LoopDestination, LoopGround, LoopGroundItem, LoopMoveRequest,
 };
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{CurrentCharacterItemFence, ItemDefinitionFacts};
@@ -293,20 +299,27 @@ impl ItemLoopContent for NativeItemWeights<'_> {
     }
 }
 
+/// The server artifact, the frame and the scope generation that one projection belongs to.
+type GroundPin = ([u8; 32], [u8; 32], u64);
+
 /// The loop Ground items of one Channel as a map overlay over the bundle base, with the facts
 /// the map view shows each with.
 #[derive(Debug)]
 pub struct LoopGroundOverlay {
+    /// What it was built from: the stored rows and what memory had of drops and pickups.
+    rows: Arc<Vec<LoopGroundItem>>,
     overlay: ChannelOverlay,
     facts: HashMap<[u8; 16], EntryFacts>,
     ordinals: HashMap<[u8; 16], u64>,
     native_pickup_cells: HashMap<[u8; 16], Vec<u8>>,
     ground_corpses: HashSet<[u8; 16]>,
     player_corpses: HashSet<[u8; 16]>,
-    field_pin: ([u8; 32], [u8; 32], u64),
+    field_pin: GroundPin,
     taken_sources: std::collections::BTreeSet<u64>,
     ground_push_definition: Option<NonZeroU32>,
     seal_reset_at: Option<std::time::Instant>,
+    /// How many unsaved drops had gone back before this was read.
+    drops_lost: u64,
 }
 
 impl LoopGroundOverlay {
@@ -320,8 +333,8 @@ impl LoopGroundOverlay {
         base: Arc<WorldBase>,
         scope: crate::foundation::RuntimeScopeRefV1,
         index: &ItemDefinitionIndex,
-        field_pin: ([u8; 32], [u8; 32], u64),
-        mut items: Vec<crate::durability::item_loop_move::LoopGroundItem>,
+        field_pin: GroundPin,
+        mut items: Vec<LoopGroundItem>,
         native: Option<&crate::content::native_gameplay::NativeGameplayState>,
     ) -> Self {
         let ground_push_definition = native
@@ -357,6 +370,7 @@ impl LoopGroundOverlay {
                 .then_some(reference)
             });
         items.sort_by_key(|item| item.stack_ordinal);
+        let rows = Arc::new(items.clone());
         let revision = map_revision(&base);
         let field_revision = sha256_revision(Sha256::digest(revision.as_bytes()).into());
         let field_content = sha256_revision(field_pin.0);
@@ -527,6 +541,7 @@ impl LoopGroundOverlay {
             }
         }
         Self {
+            rows,
             overlay,
             facts,
             ordinals,
@@ -537,6 +552,7 @@ impl LoopGroundOverlay {
             taken_sources: Default::default(),
             ground_push_definition,
             seal_reset_at: None,
+            drops_lost: 0,
         }
     }
 
@@ -667,6 +683,14 @@ struct CacheState {
     synchronize_sculpture: bool,
     epoch: u64,
     current: Option<Arc<LoopGroundOverlay>>,
+    /// The last one that was read, also after a change. Only good for a rough look.
+    last: Option<Arc<LoopGroundOverlay>>,
+    /// The epoch at which the read of `last` began.
+    last_epoch: u64,
+    /// What live polls show while there is no `current`.
+    memory: Option<live_ground::MemoryGround>,
+    /// What live polls have shown of memory since the running background read began.
+    since_refresh: Option<live_ground::Unsaved>,
     cask_collision: Option<CaskCollisionPin>,
     pending_origins: std::collections::BTreeMap<u64, CommandRef>,
     uncertain_origins: std::collections::BTreeMap<u64, Arc<map_pickup::UncertainOrigin>>,
@@ -686,6 +710,10 @@ struct CaskCollisionPin {
 #[derive(Debug, Default)]
 pub struct LoopGroundCache {
     state: Mutex<CacheState>,
+    /// One live poll at a time builds the picture that all of them share.
+    merging: tokio::sync::Mutex<()>,
+    /// Whether the background keeps the Ground read, so that a live poll need not.
+    kept: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub(super) interrupt_parchment_publication: std::sync::atomic::AtomicBool,
     #[cfg(test)]
@@ -728,6 +756,14 @@ impl LoopGroundCache {
         }
     }
 
+    /// Whether the current projection shows that `item` is no corpse on this Ground.
+    /// False without a current projection: the caller then reads Ground custody.
+    pub(super) fn excludes_corpse(&self, item: &[u8; 16]) -> bool {
+        self.cached()
+            .1
+            .is_some_and(|ground| !ground.ground_corpses.contains(item))
+    }
+
     pub(super) fn epoch(&self) -> Option<u64> {
         self.state.lock().ok().map(|state| state.epoch)
     }
@@ -765,7 +801,7 @@ impl LoopGroundCache {
     pub(super) fn reconcile_ground_corpses(
         &self,
         scope: crate::foundation::RuntimeScopeRefV1,
-        live: &[[u8; 16]],
+        live: &std::collections::BTreeSet<[u8; 16]>,
     ) {
         if let Ok(mut state) = self.state.lock()
             && state.current.as_ref().is_some_and(|current| {
@@ -775,6 +811,20 @@ impl LoopGroundCache {
                         .iter()
                         .chain(&current.player_corpses)
                         .any(|item| !live.contains(item))
+            })
+        {
+            state.epoch = state.epoch.wrapping_add(1);
+            state.current = None;
+        }
+    }
+
+    /// The Ground is read again if the last read has one of `gone`.
+    pub(super) fn forget_corpses(&self, gone: &std::collections::BTreeSet<[u8; 16]>) {
+        if let Ok(mut state) = self.state.lock()
+            && state.current.as_ref().is_some_and(|current| {
+                gone.iter().any(|item| {
+                    current.ground_corpses.contains(item) || current.player_corpses.contains(item)
+                })
             })
         {
             state.epoch = state.epoch.wrapping_add(1);
@@ -798,15 +848,38 @@ impl LoopGroundCache {
             .unwrap_or((0, None, false))
     }
 
+    /// The Ground as it was read last. Something may have changed since.
+    fn last_read(&self) -> Option<Arc<LoopGroundOverlay>> {
+        self.state.lock().ok()?.last.clone()
+    }
+
     fn store(&self, epoch: u64, built: &Arc<LoopGroundOverlay>) {
         if let Ok(mut state) = self.state.lock()
             && state.epoch == epoch
         {
             state.current = Some(built.clone());
+            state.last = Some(built.clone());
+            state.last_epoch = epoch;
+            state.memory = None;
             state.synchronize_sculpture = false;
         }
     }
 }
+/// [`projection_read`] for a player's view: background passes yield the holder to it while it
+/// waits, as they do for every other foreground owner.
+pub(super) async fn foreground_projection_read<T, E, F, Fut>(
+    root: &crate::durability::DurabilityRoot,
+    read: F,
+    busy: impl Fn(&E) -> Option<super::HolderBusy>,
+) -> Option<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, E>>,
+{
+    let _foreground = root.foreground_demand().ok();
+    projection_read(read, busy).await
+}
+
 /// A view may overlap the same connection's inventory refresh on the bounded
 /// durability holder. Retry only that temporary resource refusal, within one
 /// deadline; stored-state and authority errors still close the view.

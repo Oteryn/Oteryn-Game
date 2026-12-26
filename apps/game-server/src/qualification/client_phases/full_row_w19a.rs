@@ -478,21 +478,34 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let (mut client, purchase_sequence) = acquire_bundles(client, clients).await?;
     let before_refusal = quantities(&client)?;
     let position = client.world_spatial().actor_position;
-    let source = bag_handle(&client)?;
-    let refused = use_intent(
-        &mut client,
-        use_wire::UseIntent {
-            target: use_wire::UseTarget::Item(source),
-            use_with: None,
-            use_with_map_item: None,
-            use_with_position: Some(oteryn_protocol_oteryn::actor_spell::SpellTargetPosition {
-                x: position.x,
-                y: position.y,
-                floor: position.floor,
-            }),
-        },
-    )
-    .await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let refused = loop {
+        let source = bag_handle(&client)?;
+        let reply = use_intent(
+            &mut client,
+            use_wire::UseIntent {
+                target: use_wire::UseTarget::Item(source),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: Some(oteryn_protocol_oteryn::actor_spell::SpellTargetPosition {
+                    x: position.x,
+                    y: position.y,
+                    floor: position.floor,
+                }),
+            },
+        )
+        .await?;
+        // A busy server rejects the USE before it decides anything; press it again. The proof
+        // stays the exact NothingToUse answer.
+        if reply.1 != use_wire::UseDisposition::Rejected
+            || quantities(&client)? != before_refusal
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        evidence("W19a_RETRY step=3 use-with refused before a decision");
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if refused.0 != CommandStatus::Accepted
         || refused.1 != use_wire::UseDisposition::NothingToUse
         || quantities(&client)? != before_refusal
@@ -519,7 +532,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         })
         .collect::<TestResult<_>>()?;
     client.take_events();
-    let committed = client.use_item(bag_handle(&client)?).await?;
+    // A Rejected reply that left the inventory as it was is a busy owner, not an outcome.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let committed = loop {
+        let reply = client.use_item(bag_handle(&client)?).await?;
+        if reply.status != CommandStatus::Rejected
+            || reply.disposition != use_wire::UseDisposition::Rejected
+            || quantities(&client)? != before_refusal
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if committed.status != CommandStatus::Accepted
         || committed.disposition != use_wire::UseDisposition::Committed
     {

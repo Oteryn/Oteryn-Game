@@ -19,6 +19,7 @@ pub fn msg_contains(message: &str, keyword: &str) -> bool {
 }
 mod marlin_trophy;
 mod player_name;
+pub(in crate::quest) mod programmes;
 mod questpc2_albinius_source;
 mod questpc2_gerimor_source;
 mod questpc2_gnomus_source;
@@ -581,6 +582,7 @@ impl NpcRuleCatalog {
                 ])?;
                 catalogue.programs.extend(supplemental.programs);
                 validate::catalogue(&catalogue)?;
+                programmes::check().map_err(NpcRuleError::Invalid)?;
                 catalogue.programs.retain(|p| {
                     p.document.program_key.as_deref() == Some(hidden_threats::PROGRAM)
                         || p.document.program_key.as_deref() == Some(questpc2_oldrak_source::PROGRAM)
@@ -588,55 +590,14 @@ impl NpcRuleCatalog {
                         || p.document.program_key.as_deref() == Some(questpc2_gerimor_source::PROGRAM)
                         || p.document.program_key.as_deref() == Some(questpc2_gnomus_source::PROGRAM)
                         || p.document.program_key.as_deref() == Some(questpc2_henricus_source::PROGRAM)
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.first-dragon-calendar")
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.draconia")
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.royal-bounacean-advisor")
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.citizen-source-sagas")
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.kilmaresh-investigation")
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.m41_kilmaresh_finale")
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.citizen-source-sagas")
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.hunting-tasks")
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.wrath-city")
                         || matches!(
                             p.document.quest.as_str(),
-                            "oteryn:quest.a_father_s_burden_quest"
-                                | "oteryn:quest.a_pirates_tail"
-                                | "oteryn:quest.adventurers_guild"
-                                | teleport::ANNUAL_AUTUMN_VINTAGE
-                                | "oteryn:quest.blood_brothers_quest"
-                                | "oteryn:quest.dangerous_depths_quest"
-                                | "oteryn:quest.elemental_spheres_quest"
-                                | "oteryn:quest.bigfoot_s_burden_quest"
-                                | "oteryn:quest.hero_of_rathleton_quest"
-                                | "oteryn:quest.hot_cuisine_quest"
-                                | "oteryn:quest.in_service_of_yalahar_quest"
-                                | "oteryn:quest.the_ape_city_quest"
-                                | "oteryn:quest.the_beginning_quest"
-                                | "oteryn:quest.the_paradox_tower_quest"
-                                | "oteryn:quest.marlin_trophy_quest"
-                                | "oteryn:quest.sea_of_light_quest"
-                                | "oteryn:quest.oramond_quest"
-                                | "oteryn:quest.the_djinn_war_efreet_faction"
-                                | "oteryn:quest.the_djinn_war_marid_faction"
-                                | "oteryn:quest.the_white_raven_monastery_quest"
-                                | "oteryn:quest.the_dream_courts_quest"
-                                | "oteryn:quest.the_hidden_city_of_beregar_quest"
-                                | super::isle_of_evil::QUEST
-                                | "oteryn:quest.the_order_of_the_stag_quest"
-                                | "oteryn:quest.spike_task"
-                                | "oteryn:quest.the_hunt_for_the_sea_serpent"
-                                | "oteryn:quest.the_postman_missions_quest"
-                                | "oteryn:quest.tower_defence_quest"
-                                | "oteryn:quest.troll_sabotage_quest"
+                            teleport::ANNUAL_AUTUMN_VINTAGE | super::isle_of_evil::QUEST
+                        )
+                        || programmes::listed(
+                            programmes::Kind::Runtime,
+                            &p.document.quest,
+                            p.document.program_key.as_deref(),
                         )
                 });
                 let authored = Self::from_json_documents(AUTHORED_NPC_RULE_PROGRAMS)?;
@@ -682,14 +643,57 @@ impl NpcRuleCatalog {
         self.plan_with_native(input, &BTreeMap::new())
     }
 
-    /// Whether this NPC's admitted programme uses persisted map discovery.
-    pub fn needs_cyclopedia(&self, npc: &str) -> bool {
-        self.programs
-            .iter()
-            .flat_map(|p| &p.document.rules)
-            .filter(|rule| rule.npc == npc)
-            .flat_map(|rule| &rule.guards)
-            .any(|guard| matches!(guard, NpcRuleGuard::CyclopediaAreas { .. }))
+    /// Whether this talk can reach a rule that uses persisted map discovery.
+    pub fn needs_cyclopedia(&self, npc: &str, message: &str) -> bool {
+        evaluate::reaches(self, npc, message, |rule| {
+            rule.guards
+                .iter()
+                .any(|guard| matches!(guard, NpcRuleGuard::CyclopediaAreas { .. }))
+        })
+    }
+
+    /// Whether this talk can reach a rule that uses the Character's outfits or sex.
+    pub fn needs_appearance(&self, npc: &str, message: &str) -> bool {
+        evaluate::reaches(self, npc, message, |rule| {
+            rule.guards.iter().any(|guard| {
+                matches!(
+                    guard,
+                    NpcRuleGuard::Outfit { .. } | NpcRuleGuard::Sex { .. }
+                )
+            }) || rule.effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    NpcRuleEffect::Outfit { .. } | NpcRuleEffect::OutfitAddon { .. }
+                )
+            })
+        })
+    }
+
+    /// Whether this talk can reach a rule that is more than a reply on held facts: one that
+    /// compares custody, moves value or changes a stored track.
+    pub fn needs_custody(&self, npc: &str, message: &str) -> bool {
+        evaluate::reaches(self, npc, message, |rule| {
+            rule.completes
+                || !rule.guards.iter().all(|guard| {
+                    matches!(
+                        guard,
+                        NpcRuleGuard::Storage { .. }
+                            | NpcRuleGuard::StorageTime { .. }
+                            | NpcRuleGuard::CalendarMonth { .. }
+                            | NpcRuleGuard::CalendarWindow { .. }
+                            | NpcRuleGuard::Level { .. }
+                            | NpcRuleGuard::Vocation { .. }
+                            | NpcRuleGuard::Premium { .. }
+                            | NpcRuleGuard::CyclopediaAreas { .. }
+                    )
+                })
+                || !rule.effects.iter().all(|effect| {
+                    matches!(
+                        effect,
+                        NpcRuleEffect::SetTopic { .. } | NpcRuleEffect::EndConversation { .. }
+                    )
+                })
+        })
     }
 
     /// Storage-only owner: every reached guard must be storage-owned, including
@@ -864,23 +868,12 @@ impl NpcRuleCatalog {
 // These source programmes extend a definition already served by another owner.
 // Retain its exact predecessor even when its track is absent from the donor import.
 fn additive_legacy_owner(program: &NpcRuleProgram) -> bool {
+    let quest = program.document.quest.as_str();
+    let key = program.document.program_key.as_deref();
     program.document.schema == 1
-        && matches!(
-            (
-                program.document.quest.as_str(),
-                program.document.program_key.as_deref(),
-            ),
-            ("oteryn:quest.elemental_spheres_quest", None)
-                | ("oteryn:quest.troll_sabotage_quest", None)
-                | (
-                    super::isle_of_evil::QUEST,
-                    Some("oteryn:quest-npc-program.isle-of-evil-travel")
-                )
-                | (
-                    "oteryn:quest.outfit_and_addon_quests",
-                    Some("oteryn:quest-npc-program.citizen-source-sagas")
-                )
-        )
+        && (quest == super::isle_of_evil::QUEST
+            && key == Some("oteryn:quest-npc-program.isle-of-evil-travel")
+            || programmes::listed(programmes::Kind::AdditiveLegacy, quest, key))
 }
 
 /// Extend native bounds only for source writes; preserve existing absent values.
@@ -894,12 +887,8 @@ pub(super) fn extend(
     for program in source.programs() {
         let quest = &program.document.quest;
         if program.document.schema == 1
-            && !matches!(
-                quest.as_str(),
-                "oteryn:quest.draconia_quest"
-                    | "oteryn:quest.the_order_of_the_stag_quest"
-                    | super::sea_serpent::QUEST
-            )
+            && quest != super::sea_serpent::QUEST
+            && !programmes::listed(programmes::Kind::NoLegacyDefinition, quest, None)
             && (program
                 .document
                 .tracks

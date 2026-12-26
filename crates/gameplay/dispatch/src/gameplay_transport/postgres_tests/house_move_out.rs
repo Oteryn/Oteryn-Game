@@ -167,6 +167,27 @@ fn named_house_scenario_with_fault(lose_ack: bool) -> TestResult {
             command(&owner, &mut destination, first, 0, 0).await?.state,
             0
         );
+        // The owner sees the notice state while a write holds the holder.
+        {
+            let reads = h.root.clone().with_test_read_connections(1);
+            let held = h.root.issue_ready_semantic_pass().await?;
+            let looked = reads
+                .read_house_move_out_owner(
+                    &authority,
+                    owner.holder,
+                    destination.item_fence.ok_or("named House fence")?,
+                    crate::durability::house_scope_handoff::HouseId::new(owner.world_id, HOUSE)
+                        .ok_or("House id")?,
+                    crate::foundation::CommandRef::new(
+                        destination.game_session_id,
+                        crate::foundation::CommandId::new(first).map_err(debug)?,
+                    ),
+                )
+                .await;
+            drop(held);
+            drop(reads);
+            assert_eq!(looked.map_err(debug)?.state, 0);
+        }
         let now: i64 =
             sqlx::query_scalar("SELECT game_house_calendar_milliseconds(clock_timestamp())")
                 .fetch_one(&h.pool)

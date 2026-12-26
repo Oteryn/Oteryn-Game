@@ -11,16 +11,25 @@ impl ChatRuntime {
         actor: ExactActorRef,
         voice: &ProjectV2Voice,
     ) {
-        let (Ok(creature), Some(generation)) = (
-            runtime.companion_snapshot(actor),
+        if let Ok(creature) = runtime.companion_snapshot(actor) {
+            let name = &creature.state.policy.display_name;
+            self.publish_monster_line(runtime, (actor, name, creature.position), voice);
+        }
+    }
+
+    /// As [`Self::publish_monster_speech`], for a speaker that may be gone already.
+    pub(in crate::gameplay_transport) fn publish_monster_line(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        (actor, name, at): (ExactActorRef, &str, MovementLocalPosition),
+        voice: &ProjectV2Voice,
+    ) {
+        let (Some(at), Some(generation)) = (
+            chat_position(at),
             NonZeroU64::new(actor.actor_local_generation()),
         ) else {
             return;
         };
-        let Some(at) = chat_position(creature.position) else {
-            return;
-        };
-        let name = &creature.state.policy.display_name;
         if name.is_empty()
             || name.len() > MAX_CHAT_NAME_BYTES
             || voice.text.is_empty()
@@ -32,7 +41,7 @@ impl ChatRuntime {
             ProjectV2SpeechMode::Say => SpeechMode::Say,
             ProjectV2SpeechMode::Yell => SpeechMode::Yell,
         };
-        let Ok(listeners) = runtime.positioned_actor_census() else {
+        let Ok(listeners) = runtime.positioned_player_census() else {
             return;
         };
         let Ok(mut sessions) = self.sessions.lock() else {
@@ -43,7 +52,7 @@ impl ChatRuntime {
             generation,
         };
         for (_, listener, session) in listeners {
-            let Some(state) = session.and_then(|session| sessions.get_mut(&session)) else {
+            let Some(state) = sessions.get_mut(&session) else {
                 continue;
             };
             let Some(listener) = chat_position(listener.position()) else {
@@ -54,7 +63,7 @@ impl ChatRuntime {
             }
             state.egress.push(ChatLine::Local {
                 speaker,
-                speaker_name: name.clone(),
+                speaker_name: name.to_owned(),
                 // Both modes use the client’s existing monster speech presentation.
                 mode: ChatSpeechMode::MonsterSay,
                 text: voice.text.clone(),

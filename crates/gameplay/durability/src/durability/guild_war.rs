@@ -1,13 +1,18 @@
+use super::db::pass_locks::PassKeys;
 use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use crate::durability::character_progression::{assert_session_fence, uuid_text};
+use crate::durability::character_progression::{
+    assert_session_fence, observe_session_fence, uuid_text,
+};
 use crate::durability::db::{
-    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+    lock_admission_relations,
 };
 use crate::durability::guild::GuildError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::CommandRef;
+use oteryn_error_codes::{FieldValue, Level, Line, emit};
 use oteryn_gameplay_social_rules::guild::{GuildWarEnd, guild_war_end, validate_guild_war_terms};
 use oteryn_protocol_oteryn::guild_war::{GuildWarIntent, GuildWarResult, GuildWarStakes};
 use sqlx::{Postgres, Row, Transaction};
@@ -26,6 +31,23 @@ macro_rules! active_war_predicate {
     };
 }
 pub(super) use active_war_predicate;
+
+// The scan and the war's own transaction use the same rules; `reset` is the locked World reset.
+macro_rules! pending_war_predicate {
+    () => {
+        "w.state=1 AND w.stake_gold IS NOT NULL \
+         AND (d.state>=3 OR o.state>=3 OR w.accepted_reset_epoch<(SELECT reset_epoch FROM reset)) \
+         AND NOT ((d.state>=3 OR o.state>=3) AND w.accepted_reset_epoch IS NOT NULL \
+                  AND greatest(w.declaring_frags,w.opposing_frags)>=w.frag_limit)"
+    };
+}
+macro_rules! due_war_predicate {
+    () => {
+        "(w.state=2 OR (w.state=1 AND w.accepted_reset_epoch IS NOT NULL)) \
+         AND (w.ends_at<=floor(extract(epoch FROM transaction_timestamp())*1000)::bigint \
+              OR w.declaring_frags>=w.frag_limit OR w.opposing_frags>=w.frag_limit)"
+    };
+}
 
 /// A connection-local delivery candidate. Only the fenced recipient may mark it written.
 pub struct GuildWarNotice {
@@ -66,31 +88,36 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
-                return Ok(Err(GuildError::NotCurrent));
-            }
-            let character = fence.character_id.as_bytes();
-            let world = fence.runtime_scope.world_id();
-            let world = world.as_bytes();
-            if let Some(notice) = written {
+        if let Some(notice) = written {
+            // The cursor belongs to this Character alone.
+            let keys = PassKeys::of_character(fence.character_id);
+            return self.issue_owned_pass_in_turn(keys).await?.run(move |holder, deadline| Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                if assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+                    return Ok(Err(GuildError::NotCurrent));
+                }
                 sqlx::query(concat!(notice_recipients!(), "
                     INSERT INTO game_guild_war_notice_cursors(character_id,guild_id,notice_id)
                     SELECT encode($1,'hex')::uuid,guild_id,notice_id FROM eligible WHERE notice_id=$3
                     ON CONFLICT (character_id,guild_id) DO UPDATE SET notice_id=excluded.notice_id
                     WHERE game_guild_war_notice_cursors.notice_id<excluded.notice_id"))
-                    .bind(character.as_slice()).bind(world.as_slice()).bind(notice)
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(notice)
                     .execute(&mut *tx).await?;
                 commit_semantic_transaction(tx, deadline).await?;
-                return Ok(Ok(None));
+                Ok(Ok(None))
+            })).await?;
+        }
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if observe_session_fence(tx, &fence, &node).await?.is_err() {
+                return Ok(Err(GuildError::NotCurrent));
             }
             let row: Option<(i64, String, String, bool)> = sqlx::query_as(concat!(notice_recipients!(), " SELECT notice_id,guild_id::text,message,guild_room_visible FROM eligible"))
-                .bind(character.as_slice()).bind(world.as_slice())
-                .fetch_optional(&mut *tx).await?;
-            commit_semantic_read(tx, deadline).await?;
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                .fetch_optional(&mut **tx).await?;
             Ok(Ok(row.map(|(id, guild, message, guild_room_visible)| {
                 Ok::<_, DurabilityError>(GuildWarNotice { id, guild: uuid_text(&guild)?, message, guild_room_visible })
             }).transpose()?))
@@ -124,7 +151,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let result: Result<GuildWarResult, GuildError> = async {
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -227,53 +254,123 @@ impl DurabilityRoot {
         })).await?
     }
 
-    /// Process bounded pages of pending and due wars under current recovery and World assignment.
-    /// Return the number of wars settled at their frag or duration limit.
+    /// Process bounded pages of pending and due wars, each war in its own transaction under
+    /// current recovery and World assignment. A failing war is logged and does not hold back the
+    /// wars behind it; the first failure is returned at the end. Lost authority or a lost database
+    /// ends the pass at once. Return the number of wars settled at their frag or duration limit.
     pub async fn finish_due_guild_wars(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         world: crate::foundation::WorldId,
     ) -> Result<usize, GuildError> {
+        let mut ended = 0usize;
+        let mut failure = None;
+        for war in self.unfinished_guild_wars(authority, node, world).await? {
+            match self.finish_due_guild_war(authority, node, world, war.clone()).await {
+                Ok(settled) => ended += usize::from(settled),
+                Err(error) => {
+                    emit(
+                        "oteryn-game-server",
+                        &Line::new(Level::Warn, "durability", "guild_war_failed")
+                            .field("war", FieldValue::Owned(war))
+                            .field("error", FieldValue::Owned(error.to_string())),
+                    );
+                    if error.ends_pass() {
+                        return Err(error);
+                    }
+                    failure.get_or_insert(error);
+                }
+            }
+        }
+        failure.map_or(Ok(ended), Err)
+    }
+
+    /// One page of wars to start or cancel and one page of wars to settle, in war order.
+    async fn unfinished_guild_wars(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        world: crate::foundation::WorldId,
+    ) -> Result<Vec<String>, GuildError> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            super::guild::observe_guild_job_world(tx, &node, world)
+                .await
+                .map_err(job_world_error)?;
+            let wars = sqlx::query_scalar(concat!(
+                "WITH reset AS MATERIALIZED (
+                   SELECT reset_epoch FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid
+                 ), pending AS (
+                   SELECT w.war_id FROM game_guild_wars w
+                   JOIN game_guilds d ON d.guild_id=w.declaring_guild
+                   JOIN game_guilds o ON o.guild_id=w.opposing_guild
+                   WHERE w.world_id=encode($1,'hex')::uuid AND ", pending_war_predicate!(), "
+                   ORDER BY w.war_id LIMIT $2
+                 ), due AS (
+                   SELECT w.war_id FROM game_guild_wars w
+                   WHERE w.world_id=encode($1,'hex')::uuid AND ", due_war_predicate!(), "
+                   ORDER BY w.war_id LIMIT $2
+                 )
+                 SELECT wars.war_id::text FROM (SELECT war_id FROM pending UNION SELECT war_id FROM due) AS wars
+                 ORDER BY wars.war_id"))
+                .bind(world.as_bytes().as_slice()).bind(GUILD_WAR_PASS_MAX).fetch_all(&mut **tx).await?;
+            // Nothing was written; the wars' own transactions carry the commits of this pass.
+            Ok(wars)
+        })).await.map_err(GuildError::from)
+    }
+
+    /// Start, cancel or settle one war if it is still due. Return whether it was settled.
+    async fn finish_due_guild_war(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        world: crate::foundation::WorldId,
+        war: String,
+    ) -> Result<bool, GuildError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| GuildError::NotCurrent)?;
+        let node = node.clone();
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
-            if !crate::durability::runtime_scope_assignment::prove_current_incarnation(&mut tx, &node).await? {
-                return Err(crate::durability::DurabilityError::Unavailable);
-            }
             super::guild::assert_guild_job_world(&mut tx, &node, world)
                 .await
-                .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-            advance_pending_wars(&mut tx, world.as_bytes()).await?;
-            let rows = sqlx::query(
-                "SELECT war_id::text,frag_limit,declaring_frags,opposing_frags,COALESCE(ends_at,9223372036854775807) AS ends_at,decision.now \
-                 FROM game_guild_wars \
-                 CROSS JOIN (SELECT floor(extract(epoch FROM transaction_timestamp())*1000)::bigint AS now) AS decision \
-                 WHERE world_id=encode($1,'hex')::uuid \
-                   AND (state=2 OR (state=1 AND accepted_reset_epoch IS NOT NULL)) \
-                   AND (ends_at<=decision.now OR declaring_frags>=frag_limit OR opposing_frags>=frag_limit) \
-                 ORDER BY war_id LIMIT $2 FOR UPDATE OF game_guild_wars",
-            )
-                .bind(world.as_bytes().as_slice()).bind(GUILD_WAR_PASS_MAX).fetch_all(&mut *tx).await?;
-            let mut ended = 0usize;
-            for row in rows {
-                let limit = u16::try_from(row.try_get::<i32, _>("frag_limit")?).map_err(|_| crate::durability::DurabilityError::InvalidStoredState)?;
-                let declaring = u16::try_from(row.try_get::<i32, _>("declaring_frags")?).map_err(|_| crate::durability::DurabilityError::InvalidStoredState)?;
-                let opposing = u16::try_from(row.try_get::<i32, _>("opposing_frags")?).map_err(|_| crate::durability::DurabilityError::InvalidStoredState)?;
-                let Some(reason) = guild_war_end(limit, [declaring, opposing], row.try_get("ends_at")?, row.try_get("now")?) else { continue };
-                let war: String = row.try_get("war_id")?;
-                sqlx::query("UPDATE game_guild_wars SET state=3,ended_reason=$2 WHERE war_id=$1::uuid")
-                    .bind(war).bind(match reason { GuildWarEnd::FragLimit => 1i16, GuildWarEnd::Duration => 2i16 }).execute(&mut *tx).await?;
-                ended += 1;
+                .map_err(job_world_error)?;
+            advance_pending_war(&mut tx, world.as_bytes(), &war).await?;
+            let row = sqlx::query(concat!(
+                "SELECT w.frag_limit,w.declaring_frags,w.opposing_frags,COALESCE(w.ends_at,9223372036854775807) AS ends_at, \
+                        floor(extract(epoch FROM transaction_timestamp())*1000)::bigint AS now \
+                 FROM game_guild_wars w \
+                 WHERE w.war_id=$2::uuid AND w.world_id=encode($1,'hex')::uuid AND ", due_war_predicate!(), " FOR UPDATE OF w"))
+                .bind(world.as_bytes().as_slice()).bind(&war).fetch_optional(&mut *tx).await?;
+            let mut settled = false;
+            if let Some(row) = row {
+                let limit = u16::try_from(row.try_get::<i32, _>("frag_limit")?).map_err(|_| DurabilityError::InvalidStoredState)?;
+                let declaring = u16::try_from(row.try_get::<i32, _>("declaring_frags")?).map_err(|_| DurabilityError::InvalidStoredState)?;
+                let opposing = u16::try_from(row.try_get::<i32, _>("opposing_frags")?).map_err(|_| DurabilityError::InvalidStoredState)?;
+                if let Some(reason) = guild_war_end(limit, [declaring, opposing], row.try_get("ends_at")?, row.try_get("now")?) {
+                    sqlx::query("UPDATE game_guild_wars SET state=3,ended_reason=$2 WHERE war_id=$1::uuid")
+                        .bind(&war).bind(match reason { GuildWarEnd::FragLimit => 1i16, GuildWarEnd::Duration => 2i16 }).execute(&mut *tx).await?;
+                    settled = true;
+                }
             }
             commit_semantic_transaction(tx, deadline).await?;
-            Ok(ended)
+            Ok(settled)
         })).await.map_err(GuildError::from)
+    }
+}
+
+/// A lost World assignment ends the pass; a database failure keeps its own class.
+fn job_world_error(error: GuildError) -> DurabilityError {
+    match error {
+        GuildError::Unavailable(error) => error,
+        _ => DurabilityError::Unavailable,
     }
 }
 
@@ -377,11 +474,12 @@ async fn leader_guild(
     uuid_text(&text).map_err(|_| GuildError::InvalidInput)
 }
 
-async fn advance_pending_wars(
+async fn advance_pending_war(
     tx: &mut Transaction<'_, Postgres>,
     world: &[u8; 16],
+    war: &str,
 ) -> Result<(), DurabilityError> {
-    sqlx::query(
+    sqlx::query(concat!(
         "WITH reset AS MATERIALIZED (
            SELECT reset_epoch FROM game_world_reset_read_locked(encode($1,'hex')::uuid)
          ), pending AS (
@@ -390,11 +488,8 @@ async fn advance_pending_wars(
            FROM game_guild_wars w
            JOIN game_guilds d ON d.guild_id=w.declaring_guild
            JOIN game_guilds o ON o.guild_id=w.opposing_guild
-           WHERE w.world_id=encode($1,'hex')::uuid AND w.state=1 AND w.stake_gold IS NOT NULL
-             AND (d.state>=3 OR o.state>=3 OR w.accepted_reset_epoch<(SELECT reset_epoch FROM reset))
-             AND NOT ((d.state>=3 OR o.state>=3) AND w.accepted_reset_epoch IS NOT NULL
-                      AND greatest(w.declaring_frags,w.opposing_frags)>=w.frag_limit)
-           ORDER BY w.war_id LIMIT $2 FOR UPDATE OF w
+           WHERE w.war_id=$2::uuid AND w.world_id=encode($1,'hex')::uuid AND ", pending_war_predicate!(), "
+           FOR UPDATE OF w
          )
          UPDATE game_guild_wars w
          SET state=CASE WHEN p.disbanding THEN 3 ELSE 2 END,
@@ -402,7 +497,7 @@ async fn advance_pending_wars(
              ends_at=CASE WHEN NOT p.disbanding THEN p.started+w.duration_days::bigint*86400000 END,
              ended_reason=CASE WHEN p.disbanding THEN 4 END
          FROM pending p WHERE w.war_id=p.war_id",
-    ).bind(world.as_slice()).bind(GUILD_WAR_PASS_MAX)
+    )).bind(world.as_slice()).bind(war)
      .execute(&mut **tx).await?;
     Ok(())
 }

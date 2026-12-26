@@ -100,7 +100,8 @@ pub(super) async fn read(
         .map_err(|_| rejected("activity equipment recovery root"))?;
     let node = node.clone();
     let fence = *fence;
-    root.try_issue_semantic_pass()?
+    root.issue_owned_pass_in_turn(own_keys(&fence))
+        .await?
         .run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -143,7 +144,8 @@ pub(super) async fn read_lifecycle(
     let node = node.clone();
     let gameplay = *gameplay;
     let fence = gameplay.item_fence();
-    root.try_issue_semantic_pass()?
+    root.issue_owned_pass_in_turn(own_keys(&fence))
+        .await?
         .run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -191,7 +193,8 @@ pub(super) async fn read_cast(
         .map_err(|_| rejected("activity cast recovery root"))?;
     let node = node.clone();
     let fence = *fence;
-    root.try_issue_semantic_pass()?
+    root.issue_owned_pass_in_turn(own_keys(&fence))
+        .await?
         .run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;

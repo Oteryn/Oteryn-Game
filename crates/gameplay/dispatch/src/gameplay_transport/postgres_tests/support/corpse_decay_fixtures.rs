@@ -1,5 +1,5 @@
-use sha2::Digest;
 use super::TestResult;
+use sha2::Digest;
 
 use super::fixture::{Harness, debug, id};
 
@@ -12,7 +12,8 @@ use crate::durability::item_mint::{
 use crate::foundation::RuntimeScopeRefV1;
 
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, connection::AdmittedSession, source_item_cycle::SOURCE_OWNER_SWEEP_COMPLETE,
+    ComposedFreshAdmission, connection::AdmittedSession,
+    source_item_cycle::SOURCE_OWNER_SWEEP_COMPLETE,
 };
 
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
@@ -36,7 +37,7 @@ pub(super) async fn qualify_batch(
         .install_companion_policies(&mut *owner.runtime.lock().await)
         .map_err(debug)?;
     for command in 60000..60003 {
-        super::qengine_kill_stories_fixtures::death(owner, admitted, "oteryn:creature.orc", command)
+        super::creature_death_fixtures::death(owner, admitted, "oteryn:creature.orc", command)
             .await?;
     }
     let (scope, corpses) = {
@@ -50,17 +51,29 @@ pub(super) async fn qualify_batch(
         age_past_corpse_retirement(&mut tx, corpse.item.item_instance_id).await?;
     }
     tx.commit().await?;
-    owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .next_item_deadline_pass_us = 0;
     owner.drain_source_item_deadlines().await;
 
-    let schedule = owner.root.read_scoped_corpse_decay_schedule(owner.character, scope)
-        .await.map_err(debug)?;
+    let schedule = owner
+        .root
+        .read_scoped_corpse_decay_schedule(owner.character, scope)
+        .await
+        .map_err(debug)?;
     assert!(schedule.complete);
     let [first, unrelated, last] = schedule.corpses.as_slice() else {
         return Err("expected a three-corpse schedule".into());
     };
     for corpse in [first, unrelated, last] {
-        assert!(corpse.decay_at_unix_ms.is_some_and(|deadline| deadline <= schedule.database_now_unix_ms));
+        assert!(
+            corpse
+                .decay_at_unix_ms
+                .is_some_and(|deadline| deadline <= schedule.database_now_unix_ms)
+        );
     }
     assert_eq!(owner.background_start("corpse", schedule.corpses.len()), 0);
     if poison {
@@ -72,11 +85,14 @@ pub(super) async fn qualify_batch(
              FOR EACH ROW WHEN (NEW.item_instance_id = '{item}'::uuid)
              EXECUTE FUNCTION fixture_reject_corpse_retirement();"
         );
-        sqlx::raw_sql(sqlx::AssertSqlSafe(poison)).execute(&h.pool).await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(poison))
+            .execute(&h.pool)
+            .await?;
         owner.drain_corpse_deadlines().await;
         assert_retired_corpses(h, scope, &before, &[]).await?;
         owner.drain_corpse_deadlines().await;
-        return assert_retired_corpses(h, scope, &before, &[unrelated.corpse_item_instance_id]).await;
+        return assert_retired_corpses(h, scope, &before, &[unrelated.corpse_item_instance_id])
+            .await;
     }
     let hunted = [first.corpse_item_instance_id, last.corpse_item_instance_id];
     owner.drain_corpse_deadline_batch(hunted.len()).await;
@@ -156,7 +172,10 @@ pub(super) async fn qualify(
             )
             .await
             .map_err(|error| format!("ordinary Ground MINT freeze: {error:?}"))?;
-        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner
+            .optional_spell_lane_permit()
+            .await
+            .ok_or("item lane")?;
         match h
             .root
             .commit_item_mint(&permit, owner.character, &h.node, &mut candidate)
@@ -213,7 +232,10 @@ pub(super) async fn qualify(
 
     if reconcile {
         owner.drain_source_item_deadlines().await;
-        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner
+            .optional_spell_lane_permit()
+            .await
+            .ok_or("item lane")?;
         h.root
             .retire_decayed_corpse(
                 &permit,
@@ -301,13 +323,20 @@ pub(super) async fn retire_hunted_corpses(
         age_past_corpse_retirement(&mut tx, corpse).await?;
     }
     tx.commit().await?;
-    owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
-    owner.drain_source_item_deadlines().await;
     // A refused pass can leave hunted corpses for the next attempt.
     let items: Vec<_> = corpses.iter().map(|id| id.to_vec()).collect();
     let mut remaining = corpses.len();
     let mut passes = 0;
-    while remaining > 0 && passes + remaining <= crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE {
+    // Four attempts for the largest batch of a hunt.
+    while remaining > 0 && passes + remaining <= 64 {
+        // A corpse goes only after its last stage, and one item pass is bounded in time.
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .next_item_deadline_pass_us = 0;
+        owner.drain_source_item_deadlines().await;
         owner.drain_corpse_deadline_batch(remaining).await;
         passes += remaining;
         let retired: i64 = sqlx::query_scalar(
@@ -316,7 +345,10 @@ pub(super) async fn retire_hunted_corpses(
         ).bind(&items).fetch_one(&h.pool).await?;
         remaining = corpses.len() - usize::try_from(retired)?;
     }
-    assert_eq!(remaining, 0, "the real decay owner must retire every hunted corpse");
+    assert_eq!(
+        remaining, 0,
+        "the real decay owner must retire every hunted corpse"
+    );
     assert_retired_corpses(h, scope, &before, corpses).await
 }
 
@@ -349,7 +381,10 @@ async fn assert_retired_corpses(
     let after = retired_corpses(h, scope).await?;
     let retired: BTreeSet<_> = after.difference(before).copied().collect();
     let expected = hunted.iter().copied().map(Uuid::from_bytes).collect();
-    assert_eq!(retired, expected, "retirement batch must retire exactly the hunted corpses");
+    assert_eq!(
+        retired, expected,
+        "retirement batch must retire exactly the hunted corpses"
+    );
     Ok(())
 }
 
@@ -396,6 +431,19 @@ async fn retire_count(h: &Harness) -> TestResult<i64> {
     )
 }
 
+/// Advance the owner clock and Tokio's clock together. The Item deadline cadence
+/// follows Tokio's clock, not `test_owner_time`. Time runs again for the SQL work.
+async fn advance_owner(clock: &std::sync::atomic::AtomicU64, by: Duration) -> TestResult {
+    clock.fetch_add(
+        u64::try_from(by.as_micros())?,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    tokio::time::pause();
+    tokio::time::advance(by).await;
+    tokio::time::resume();
+    Ok(())
+}
+
 /// A held holder at the due tick retries the Item deadline pass on the next
 /// short owner wake instead of the next one-second sweep.
 pub(super) async fn qualify_transform_timing(
@@ -425,13 +473,15 @@ pub(super) async fn qualify_transform_timing(
     assert_eq!(transform_count(h, item).await?, 0);
 
     let clock = &owner.states.test_owner_time;
-    let initial = 100_000_001;
-    clock.store(initial, Relaxed);
+    let sweep = Duration::from_secs(1);
+    clock.store(100_000_001, Relaxed);
+    // Any sweep of the kill itself is over, so the next pass is due.
+    advance_owner(clock, sweep).await?;
     if held_at_due {
         // First complete an ordinary sweep while the corpse is still fresh.
         DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
         assert_eq!(transform_count(h, item).await?, 0);
-        clock.store(initial + 1_000_000, Relaxed);
+        advance_owner(clock, sweep).await?;
         set_corpse_age(h, item, 10_000).await?;
     }
 
@@ -446,7 +496,7 @@ pub(super) async fn qualify_transform_timing(
     // The fixture controls the monotonic owner clock independently of PostgreSQL's
     // clock. Advance one owner tick and rebase only the SQL fixture if this tick
     // marks the authored deadline.
-    clock.fetch_add(u64::try_from(tick.as_micros())?, Relaxed);
+    advance_owner(clock, tick).await?;
     held.run(|_, _| Box::pin(async { Ok(()) }))
         .await
         .map_err(debug)?;
@@ -466,7 +516,7 @@ pub(super) async fn qualify_transform_timing(
     );
     assert_eq!(transform_count(h, item).await?, 1);
 
-    clock.fetch_add(1_000_000, Relaxed);
+    advance_owner(clock, sweep).await?;
     DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
     assert_eq!(current_definition(h, item).await?, target);
     assert_eq!(
@@ -491,7 +541,10 @@ pub(super) async fn qualify_live_condition_tick(
     use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
     use std::sync::atomic::Ordering::Relaxed;
 
-    assert!(owner.ensure_source_map_initialized().await, "live owner map is ready");
+    assert!(
+        owner.ensure_source_map_initialized().await,
+        "live owner map is ready"
+    );
     let armed_at = 100_000_001;
     let interval_ms = 1_000;
     let until_due = Duration::from_millis(u64::from(interval_ms));
@@ -502,31 +555,45 @@ pub(super) async fn qualify_live_condition_tick(
         DotElement::Poison,
         DamageSchedule::Fixed {
             delayed: true,
-            segments: vec![DamageSegment { count: 2, interval_ms, amount: 2 }],
+            segments: vec![DamageSegment {
+                count: 2,
+                interval_ms,
+                amount: 2,
+            }],
         },
-    ).ok_or("authored test poison")?;
+    )
+    .ok_or("authored test poison")?;
     let before = {
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
-        let state = states.get(&runtime, actor, session).ok_or("live player spell state")?;
+        let state = states
+            .get(&runtime, actor, session)
+            .ok_or("live player spell state")?;
         let health = state.vitals().health;
-        let effect = state.stage_owned_test_conditions(&[poison], &ApplicationFacts {
-            now: armed_at,
-            base_speed: 220,
-            mana_shield_capacity: 0,
-            target_reentry_protected: false,
-            source_reentry_protected: false,
-            target_is_player: true,
-            decision_root: &GameplayDecisionRoot::from_bytes([36; 32]),
-            occurrence: DecisionOccurrenceId::from_bytes([77; 16]),
-        }).ok_or("install delayed poison")?;
+        let effect = state
+            .stage_owned_test_conditions(
+                &[poison],
+                &ApplicationFacts {
+                    now: armed_at,
+                    base_speed: 220,
+                    mana_shield_capacity: 0,
+                    target_reentry_protected: false,
+                    source_reentry_protected: false,
+                    target_is_player: true,
+                    decision_root: &GameplayDecisionRoot::from_bytes([36; 32]),
+                    occurrence: DecisionOccurrenceId::from_bytes([77; 16]),
+                },
+            )
+            .ok_or("install delayed poison")?;
         assert!(states.commit(&runtime, actor, session, effect));
         health
     };
     let health = async || {
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
-        states.get(&runtime, actor, session).map(|state| state.vitals().health)
+        states
+            .get(&runtime, actor, session)
+            .map(|state| state.vitals().health)
     };
     super::journal_inventory::runtime_role(owner.root).await?;
     let clock = &owner.states.test_owner_time;
@@ -551,17 +618,29 @@ pub(super) async fn qualify_live_condition_tick(
     tokio::time::pause();
     let observe = async {
         swept.notified().await;
-        assert_eq!(health().await, Some(before), "a future poison tick is pending");
+        assert_eq!(
+            health().await,
+            Some(before),
+            "a future poison tick is pending"
+        );
         clock.fetch_add(interval_us, Relaxed);
         tokio::time::advance(until_due).await;
         assert_eq!(owner.owner_now().get(), armed_at + interval_us);
-        assert_eq!(health().await, Some(before), "standing-tile facts require the holder");
+        assert_eq!(
+            health().await,
+            Some(before),
+            "standing-tile facts require the holder"
+        );
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        // The reads of the tick take real time. Advancing Tokio's clock by one millisecond
+        // per poll would outrun them: it expires their deadlines and makes every background
+        // sweep due again at once. The owner clock stays exactly on the due tick.
+        tokio::time::resume();
         let limit = std::time::Instant::now() + Duration::from_millis(500);
         while health().await == Some(before) && std::time::Instant::now() < limit {
-            tokio::time::advance(Duration::from_millis(1)).await;
-            tokio::task::yield_now().await;
+            tokio::time::sleep(Duration::from_millis(1)).await;
         }
+        tokio::time::pause();
         assert_eq!(
             health().await,
             Some(before - 2),
@@ -569,7 +648,11 @@ pub(super) async fn qualify_live_condition_tick(
         );
         clock.fetch_add(50_000, Relaxed);
         tokio::time::advance(Duration::from_millis(50)).await;
-        assert_eq!(health().await, Some(before - 2), "the next poison tick is still pending");
+        assert_eq!(
+            health().await,
+            Some(before - 2),
+            "the next poison tick is still pending"
+        );
         Ok(())
     };
     let result: TestResult = tokio::select! {
@@ -583,7 +666,10 @@ pub(super) async fn qualify_live_condition_tick(
     cycle.await;
     drop(demand);
     result?;
-    eprintln!("POSTGRES_CASE_EXECUTED live player poison due_us={} damage=2", armed_at + interval_us);
+    eprintln!(
+        "POSTGRES_CASE_EXECUTED live player poison due_us={} damage=2",
+        armed_at + interval_us
+    );
     Ok(())
 }
 
@@ -729,15 +815,16 @@ pub(super) async fn qualify_first_transform(
 
     // The fixture pool has one holder. Verify it retained the restricted
     // role, so replacing the connection cannot turn this into an admin test.
-    let role: String = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?
-        .run(|holder, _| {
-            Box::pin(async move {
-                Ok(sqlx::query_scalar("SELECT current_user::text")
-                    .fetch_one(&mut **holder)
-                    .await?)
+    let role: String =
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?
+            .run(|holder, _| {
+                Box::pin(async move {
+                    Ok(sqlx::query_scalar("SELECT current_user::text")
+                        .fetch_one(&mut **holder)
+                        .await?)
+                })
             })
-        })
-        .await?;
+            .await?;
     assert_eq!(role, "oteryn_game_runtime");
     let proven: bool = sqlx::query_scalar(
         "SELECT EXISTS (
@@ -760,7 +847,10 @@ pub(super) async fn qualify_first_transform(
         proven,
         "the stage receipt and audit committed with the same Ground item"
     );
-    eprintln!("RAT_CORPSE_OWNER_TICK_REACHED first_stage_ms={}", schedule.0);
+    eprintln!(
+        "RAT_CORPSE_OWNER_TICK_REACHED first_stage_ms={}",
+        schedule.0
+    );
     let Some(floor_destination) = floor_destination else {
         return Ok(());
     };
@@ -768,27 +858,47 @@ pub(super) async fn qualify_first_transform(
         Ok(sqlx::query_as(
             "SELECT corpse_top_damage_character_id::text, materialized_at
              FROM game_item_mint_receipts WHERE item_instance_id=encode($1,'hex')::uuid",
-        ).bind(item.as_slice()).fetch_one(&h.pool).await?)
+        )
+        .bind(item.as_slice())
+        .fetch_one(&h.pool)
+        .await?)
     };
     let before_protection = protection().await?;
-    let contents = owner.root.read_corpse_contents(owner.character, item).await?.ok_or("Rat contents")?;
+    let contents = owner
+        .root
+        .read_corpse_contents(owner.character, item)
+        .await?
+        .ok_or("Rat contents")?;
     qualify_rat_ground_move(owner, h, actor, command, item, floor_destination).await?;
     assert_eq!(
-        owner.root.read_corpse_contents(owner.character, item).await?,
+        owner
+            .root
+            .read_corpse_contents(owner.character, item)
+            .await?,
         Some(contents.clone()),
     );
     assert_eq!(protection().await?, before_protection);
-    let projected = owner.runtime.lock().await.bound_corpse(corpse.identity).ok_or("bound Rat corpse")?;
+    let projected = owner
+        .runtime
+        .lock()
+        .await
+        .bound_corpse(corpse.identity)
+        .ok_or("bound Rat corpse")?;
     assert_eq!(projected.position, floor_destination);
     assert_ne!(projected.position, corpse.position);
     assert!(projected.revision > corpse.revision);
     let map = owner.bundle_map().ok_or("Rat map")?;
     let index = {
         let runtime = owner.runtime.lock().await;
-        crate::gameplay_transport::item_ref_admission::pinned_index(&runtime, owner.active_generation)
+        crate::gameplay_transport::item_ref_admission::pinned_index(
+            &runtime,
+            owner.active_generation,
+        )
     };
-    let overlay = crate::gameplay_transport::loop_move::loop_ground(owner, map.overlay.base(), index)
-        .await.ok_or("Rat Ground overlay")?;
+    let overlay =
+        crate::gameplay_transport::loop_move::loop_ground(owner, map.overlay.base(), index)
+            .await
+            .ok_or("Rat Ground overlay")?;
     let tile = |position: crate::foundation::MovementLocalPosition| -> TestResult<crate::map::overlay::TilePos> {
         Ok(crate::map::overlay::TilePos {
             x: position.x.try_into()?,
@@ -804,7 +914,6 @@ pub(super) async fn qualify_first_transform(
         })
     }));
 
-
     let session = command.game_session_id;
     let (decay_actor, decay_fence, terminal_destination) = if successor_drag {
         let (successor, fence) = restart_rat_session(owner, h, session).await?;
@@ -812,116 +921,223 @@ pub(super) async fn qualify_first_transform(
         use crate::durability::item_loop_move::{QuickLootCommand, QuickLootInput};
         use crate::foundation::{CommandId, CommandRef};
         use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
-        use oteryn_protocol_oteryn::quick_loot::{QuickLootAction, QuickLootRequest, decode_quick_loot_result};
+        use oteryn_protocol_oteryn::quick_loot::{
+            QuickLootAction, QuickLootRequest, decode_quick_loot_result,
+        };
         {
-            let permit = owner.optional_spell_lane_permit().await.ok_or("successor item lane")?;
-            let native = owner.active_generation.and_then(|generation| generation.native_gameplay())
+            let permit = owner
+                .optional_spell_lane_permit()
+                .await
+                .ok_or("successor item lane")?;
+            let native = owner
+                .active_generation
+                .and_then(|generation| generation.native_gameplay())
                 .ok_or("Rat fixture native content")?;
             let cell: Vec<u8> = sqlx::query_scalar(
                 "SELECT spatial_position FROM game_item_ground_locations WHERE item_instance_id=encode($1,'hex')::uuid",
             ).bind(item.as_slice()).fetch_one(&h.pool).await?;
-            let result = owner.root.commit_quick_loot(
-                &permit, owner.character, owner.holder, fence, &NativeItemWeights(native),
-                QuickLootCommand {
-                    command: CommandRef::new(session, CommandId::new(command.command_id + 2).map_err(debug)?),
-                    cell: cell.try_into().map_err(|_| "Rat loot cell")?,
-                    loop_map_revision: owner.bundle_map().map(|map| crate::map::overlay::map_revision(map.overlay.base())),
-                    premium: true,
-                    input: QuickLootInput::Legacy(QuickLootRequest {
-                        action: QuickLootAction::Click, corpse: Some(item), category: None,
-                        recipient: None, recipient_id: None, fallback_to_main: false,
-                        filter_mode: None, filter_definition_ref: None,
-                    }),
-                    selected_corpse: Some(item),
-                    include_committed_corpse_count: false,
-                },
-            ).await?.map_err(debug)?;
+            let result = owner
+                .root
+                .commit_quick_loot(
+                    &permit,
+                    owner.character,
+                    owner.holder,
+                    fence,
+                    &NativeItemWeights(native),
+                    QuickLootCommand {
+                        command: CommandRef::new(
+                            session,
+                            CommandId::new(command.command_id + 2).map_err(debug)?,
+                        ),
+                        cell: cell.try_into().map_err(|_| "Rat loot cell")?,
+                        loop_map_revision: owner
+                            .bundle_map()
+                            .map(|map| crate::map::overlay::map_revision(map.overlay.base())),
+                        premium: true,
+                        input: QuickLootInput::Legacy(QuickLootRequest {
+                            action: QuickLootAction::Click,
+                            corpse: Some(item),
+                            category: None,
+                            recipient: None,
+                            recipient_id: None,
+                            fallback_to_main: false,
+                            filter_mode: None,
+                            filter_definition_ref: None,
+                        }),
+                        selected_corpse: Some(item),
+                        include_committed_corpse_count: false,
+                    },
+                )
+                .await?
+                .map_err(debug)?;
             let result = decode_quick_loot_result(&result).map_err(debug)?;
-            assert!(result.items.iter().any(|entry| entry.accepted), "successor must loot the moved Rat: {result:?}");
+            assert!(
+                result.items.iter().any(|entry| entry.accepted),
+                "successor must loot the moved Rat: {result:?}"
+            );
         }
-        qualify_rat_ground_move(owner, h, successor, crate::gameplay_transport::connection::UseCommand {
-            command_id: command.command_id + 3, item_fence: Some(fence), ..command
-        }, item, corpse.position).await?;
+        qualify_rat_ground_move(
+            owner,
+            h,
+            successor,
+            crate::gameplay_transport::connection::UseCommand {
+                command_id: command.command_id + 3,
+                item_fence: Some(fence),
+                ..command
+            },
+            item,
+            corpse.position,
+        )
+        .await?;
         let move_generation: String = sqlx::query_scalar(
             "SELECT runtime_scope_ownership_generation::text FROM game_item_ground_locations
              WHERE item_instance_id=encode($1,'hex')::uuid",
-        ).bind(item.as_slice()).fetch_one(&h.pool).await?;
-        assert_eq!(move_generation, fence.scope_ownership_generation.get().to_string());
+        )
+        .bind(item.as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(
+            move_generation,
+            fence.scope_ownership_generation.get().to_string()
+        );
         let (successor, fence) = restart_rat_session(owner, h, session).await?;
         super::journal_inventory::runtime_role(owner.root).await?;
         (successor, Some(fence), floor_destination)
     } else {
         (actor, command.item_fence, corpse.position)
     };
-    let remaining = owner.root.read_corpse_contents(owner.character, item).await?
-        .ok_or("remaining Rat contents")?.len();
+    let remaining = owner
+        .root
+        .read_corpse_contents(owner.character, item)
+        .await?
+        .ok_or("remaining Rat contents")?
+        .len();
     let before_retirement: i64 = sqlx::query_scalar(
         "SELECT game_corpse_retirement_deadline(encode($1,'hex')::uuid) - materialized_at
            FROM game_item_mint_receipts WHERE item_instance_id=encode($1,'hex')::uuid",
-    ).bind(item.as_slice()).fetch_one(&h.pool).await?;
+    )
+    .bind(item.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
     let terminal_age: i64 = sqlx::query_scalar(
         "SELECT max(p.expires_at_unix_ms - m.materialized_at)
          FROM game_spell_field_temporal_schedules p JOIN game_item_mint_receipts m USING(item_instance_id)
          WHERE p.item_instance_id=encode($1,'hex')::uuid",
     ).bind(item.as_slice()).fetch_one(&h.pool).await?;
     set_corpse_age(h, item, terminal_age).await?;
-    sweep_until(owner, async || Ok(current_definition(h, item).await? == "oteryn:item.tibia.i3996")).await?;
+    sweep_until(owner, async || {
+        Ok(current_definition(h, item).await? == "oteryn:item.tibia.i3996")
+    })
+    .await?;
     if successor_drag {
         let generations: Vec<String> = sqlx::query_scalar(
             "SELECT ownership_generation::text FROM game_spell_field_temporal_receipts
              WHERE item_instance_id=encode($1,'hex')::uuid AND source_stage IN(2,3)
              ORDER BY source_stage",
-        ).bind(item.as_slice()).fetch_all(&h.pool).await?;
-        assert_eq!(generations, vec![decay_actor.scope_generation().get().to_string(); 2]);
+        )
+        .bind(item.as_slice())
+        .fetch_all(&h.pool)
+        .await?;
+        assert_eq!(
+            generations,
+            vec![decay_actor.scope_generation().get().to_string(); 2]
+        );
     }
     let later_command = crate::gameplay_transport::connection::UseCommand {
-        command_id: command.command_id + 5, item_fence: decay_fence, ..command
+        command_id: command.command_id + 5,
+        item_fence: decay_fence,
+        ..command
     };
-    qualify_rat_ground_move(owner, h, decay_actor, later_command, item, terminal_destination).await?;
+    qualify_rat_ground_move(
+        owner,
+        h,
+        decay_actor,
+        later_command,
+        item,
+        terminal_destination,
+    )
+    .await?;
     let (later_actor, later_command) = if successor_drag {
         (decay_actor, later_command)
     } else {
         let (actor, fence) = restart_rat_session(owner, h, session).await?;
         super::journal_inventory::runtime_role(owner.root).await?;
-        (actor, crate::gameplay_transport::connection::UseCommand { item_fence: Some(fence), ..later_command })
+        (
+            actor,
+            crate::gameplay_transport::connection::UseCommand {
+                item_fence: Some(fence),
+                ..later_command
+            },
+        )
     };
     let map = owner.bundle_map().ok_or("Rat map")?;
     let index = {
         let runtime = owner.runtime.lock().await;
-        crate::gameplay_transport::item_ref_admission::pinned_index(&runtime, owner.active_generation)
+        crate::gameplay_transport::item_ref_admission::pinned_index(
+            &runtime,
+            owner.active_generation,
+        )
     };
     let base = map.overlay.base();
     let overlay = crate::gameplay_transport::loop_move::loop_ground(owner, base, index)
-        .await.ok_or("Rat Ground overlay before retirement")?;
+        .await
+        .ok_or("Rat Ground overlay before retirement")?;
     assert!(overlay.ground_entry(&item).is_some());
     set_corpse_age(h, item, before_retirement).await?;
     let expected_retirements = i64::try_from(remaining)? + 1;
-    sweep_until(owner, async || Ok(retire_count(h).await? == expected_retirements)).await?;
+    sweep_until(owner, async || {
+        Ok(retire_count(h).await? == expected_retirements)
+    })
+    .await?;
     owner_sweep(owner).await?;
-    use crate::gameplay_transport::item_move::{LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget};
+    use crate::gameplay_transport::item_move::{
+        LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget,
+    };
     use crate::gameplay_transport::item_view::ItemKey;
     use oteryn_protocol_oteryn::item_view::WorldTilePosition;
     let map = owner.bundle_map().ok_or("Rat map")?;
     let base = map.overlay.base();
     let index = {
         let runtime = owner.runtime.lock().await;
-        assert!(owner.states.loop_ground.current_for(&runtime, base)
-            .is_none_or(|cached| cached.ground_entry(&item).is_none()), "retired Rat remains cached");
-        crate::gameplay_transport::item_ref_admission::pinned_index(&runtime, owner.active_generation)
+        assert!(
+            owner
+                .states
+                .loop_ground
+                .current_for(&runtime, base)
+                .is_none_or(|cached| cached.ground_entry(&item).is_none()),
+            "retired Rat remains cached"
+        );
+        crate::gameplay_transport::item_ref_admission::pinned_index(
+            &runtime,
+            owner.active_generation,
+        )
     };
     let overlay = crate::gameplay_transport::loop_move::loop_ground(owner, base, index)
-        .await.ok_or("Rat Ground overlay after retirement")?;
-    assert!(overlay.ground_entry(&item).is_none(), "retired Rat remains visible");
+        .await
+        .ok_or("Rat Ground overlay after retirement")?;
+    assert!(
+        overlay.ground_entry(&item).is_none(),
+        "retired Rat remains visible"
+    );
     let outcome = crate::gameplay_transport::loop_move::move_loop_item(
-        owner, later_actor, crate::gameplay_transport::connection::UseCommand {
-            command_id: later_command.command_id + 2, ..later_command
+        owner,
+        later_actor,
+        crate::gameplay_transport::connection::UseCommand {
+            command_id: later_command.command_id + 2,
+            ..later_command
         },
-        LoopMove { item: ItemKey::Instance(item), count: None, slot: None,
+        LoopMove {
+            item: ItemKey::Instance(item),
+            count: None,
+            slot: None,
             target: LoopTarget::Ground(WorldTilePosition {
-                x: corpse.position.x, y: corpse.position.y, floor: -corpse.position.floor,
+                x: corpse.position.x,
+                y: corpse.position.y,
+                floor: -corpse.position.floor,
             }),
         },
-    ).await;
+    )
+    .await;
     assert_eq!(outcome, LoopMoveResult::Refused(LoopMoveRefusal::Stale));
     assert_eq!(transform_count(h, item).await?, 3);
     assert_eq!(retire_count(h).await?, expected_retirements);
@@ -931,8 +1147,14 @@ pub(super) async fn qualify_first_transform(
     .bind(item.as_slice())
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(handoffs, if successor_drag { 3 } else { 2 }, "each floor move preserves its stage lineage once");
-    eprintln!("RAT_CORPSE_ITEM_MOVE_REACHED inventory=NotPickupable floor=Moved handoffs={handoffs}");
+    assert_eq!(
+        handoffs,
+        if successor_drag { 3 } else { 2 },
+        "each floor move preserves its stage lineage once"
+    );
+    eprintln!(
+        "RAT_CORPSE_ITEM_MOVE_REACHED inventory=NotPickupable floor=Moved handoffs={handoffs}"
+    );
     Ok(())
 }
 
@@ -954,7 +1176,9 @@ async fn qualify_rat_ground_move(
     let key = ItemKey::Instance(item);
     let mut view = SessionItemView::resume(Default::default()).with_map_view();
     let source = view
-        .map_view(&[key], |table| table.handle(&key).ok_or(ItemViewError::Encode))
+        .map_view(&[key], |table| {
+            table.handle(&key).ok_or(ItemViewError::Encode)
+        })
         .map_err(debug)?;
     let selection = ItemMoveSelection {
         world_interaction: true,
@@ -970,10 +1194,13 @@ async fn qualify_rat_ground_move(
     .map_err(debug)?;
     let refusal = item_move(owner, actor, command, &pickup, selection, false, &mut view).await;
     assert!(
-        matches!(refusal, ItemMoveStep::Refused(
-            ItemMoveOutcome::NotPickupable,
-            oteryn_protocol_oteryn::refusal_detail::RefusalDetail::CannotPickup,
-        )),
+        matches!(
+            refusal,
+            ItemMoveStep::Refused(
+                ItemMoveOutcome::NotPickupable,
+                oteryn_protocol_oteryn::refusal_detail::RefusalDetail::CannotPickup,
+            )
+        ),
         "Rat floor-only corpse inventory pickup: {refusal:?}"
     );
     let drag = encode_item_move_intent_for(
@@ -992,7 +1219,16 @@ async fn qualify_rat_ground_move(
         command_id: command.command_id + 1,
         ..command
     };
-    let moved = item_move(owner, actor, drag_command, &drag, selection, false, &mut view).await;
+    let moved = item_move(
+        owner,
+        actor,
+        drag_command,
+        &drag,
+        selection,
+        false,
+        &mut view,
+    )
+    .await;
     assert!(
         matches!(moved, ItemMoveStep::Result(ItemMoveOutcome::Moved, _)),
         "Rat floor-only corpse drag: {moved:?}"
@@ -1084,30 +1320,50 @@ pub(super) async fn restart_channel_owner(
     owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
 ) -> TestResult<crate::foundation::ExactActorRef> {
-    replace_channel_owner(owner, harness, crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?).await
+    replace_channel_owner(
+        owner,
+        harness,
+        crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?,
+    )
+    .await
 }
 
 pub(super) async fn restart_rat_session(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     session: crate::foundation::GameSessionId,
-) -> TestResult<(crate::foundation::ExactActorRef, crate::durability::item_transfer::CurrentCharacterItemFence)> {
-    crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?.run(|holder, _| Box::pin(async move {
-        sqlx::query("RESET ROLE").execute(&mut **holder).await?;
-        Ok(())
-    })).await?;
+) -> TestResult<(
+    crate::foundation::ExactActorRef,
+    crate::durability::item_transfer::CurrentCharacterItemFence,
+)> {
+    crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?
+        .run(|holder, _| {
+            Box::pin(async move {
+                sqlx::query("RESET ROLE").execute(&mut **holder).await?;
+                Ok(())
+            })
+        })
+        .await?;
     let actor = replace_channel_owner(owner, harness, session).await?;
     let updated = sqlx::query("UPDATE game_durability_reconnect_sessions SET scope_ownership_generation=$2::text::numeric
         WHERE game_session_id=encode($1,'hex')::uuid AND scope_ownership_generation=$2::text::numeric-1")
         .bind(session.as_bytes().as_slice()).bind(actor.scope_generation().get().to_string())
         .execute(&harness.pool).await?;
     assert_eq!(updated.rows_affected(), 1);
-    let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(harness.root.clone())
-        .current_session_at(session).await?;
-    owner.runtime.lock().await
+    let (current, _) =
+        crate::durability::fresh_admission::FreshAdmissionStore::from_root(harness.root.clone())
+            .current_session_at(session)
+            .await?;
+    owner
+        .runtime
+        .lock()
+        .await
         .bind_attacker_lease(actor, session, current.current_character_lease())
         .map_err(debug)?;
-    Ok((actor, crate::gameplay_transport::item_fence_of(current).ok_or("successor item fence")?))
+    Ok((
+        actor,
+        crate::gameplay_transport::item_fence_of(current).ok_or("successor item fence")?,
+    ))
 }
 
 async fn replace_channel_owner(
@@ -1133,7 +1389,9 @@ async fn replace_channel_owner(
         .map_err(debug)?;
     let AssignmentOutcome::Committed(replacement) = writer
         .submit(&AssignmentRequest {
-            operation_key: OperationKey::from_bytes(sha2::Sha256::digest(predecessor.ownership_generation.to_be_bytes()).into()),
+            operation_key: OperationKey::from_bytes(
+                sha2::Sha256::digest(predecessor.ownership_generation.to_be_bytes()).into(),
+            ),
             actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
             command: AssignmentCommand::Replace {
                 scope,
@@ -1235,6 +1493,7 @@ pub(super) async fn open_fresh_rat_while_holder_returns(
         capabilities::SelectedCapabilities,
         connection::{FreshAdmissionAuthority, regression_routed_corpse_open},
         item_view::SessionItemView,
+        session_ingress::{CommandAction, SessionCommandStream},
         world_spatial::{SessionVisibility, encode_visibility_snapshot},
     };
     use oteryn_protocol_oteryn::{
@@ -1273,11 +1532,27 @@ pub(super) async fn open_fresh_rat_while_holder_returns(
         })
         .ok_or("visible Rat corpse handle")?;
     let mut items = Some(view);
+    // The connection reserves the command before it routes a USE, and the route binds the
+    // original wire to that reservation.
+    let ingress = &owner.states.command_ingress;
+    ingress.admit(admitted.game_session_id);
+    let mut commands =
+        SessionCommandStream::open(Some(ingress), &admitted).ok_or("command stream")?;
+    assert!(matches!(
+        commands.begin(
+            admitted.continuity.next_command_id,
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            false,
+        ),
+        Ok(CommandAction::Execute)
+    ));
 
     // The real owner cadence and USE share a holder. Keep it occupied for the first
     // dispatch poll, then return it through the same observed pass-completion path.
     owner.root.maintain_ready_once().await.map_err(debug)?;
-    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
+    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())
+        .map_err(debug)?;
     let open = regression_routed_corpse_open(owner, &mut admitted, handle, &mut items, visibility);
     tokio::pin!(open);
     let first_poll = tokio::select! {
@@ -1296,6 +1571,132 @@ pub(super) async fn open_fresh_rat_while_holder_returns(
     let opened = decode_open_container(&delta.payload).map_err(debug)?;
     assert_eq!(opened.container_handle, Some(handle));
     assert_eq!(i64::try_from(opened.entries.len())?, children);
+    Ok(())
+}
+
+pub(super) const ROUND_SCENARIO: &str = "qengine-rewards-corpse-round";
+
+/// Nearly as many corpses as a Channel may hold are due together and one of them refuses. One
+/// round of the clock takes all the others away in time, and the refused one stays whole.
+pub(super) async fn qualify_round(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const CORPSES: u64 = 60;
+    owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("active native policies")?
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
+    for command in 62_000..62_000 + CORPSES {
+        super::creature_death_fixtures::death(owner, admitted, "oteryn:creature.orc", command)
+            .await?;
+    }
+    let scope = owner.runtime.lock().await.binding().runtime_scope();
+    let schedule = owner
+        .root
+        .read_scoped_corpse_decay_schedule(owner.character, scope)
+        .await
+        .map_err(debug)?;
+    let mut hunted: Vec<_> = schedule
+        .corpses
+        .iter()
+        .map(|corpse| corpse.corpse_item_instance_id)
+        .collect();
+    assert_eq!(hunted.len(), usize::try_from(CORPSES)?);
+    let before = retired_corpses(h, scope).await?;
+    let mut tx = h.pool.begin().await?;
+    for &corpse in &hunted {
+        age_past_corpse_retirement(&mut tx, corpse).await?;
+    }
+    tx.commit().await?;
+    // The corpses first change to their last stage, as in `retire_hunted_corpses`.
+    let items: Vec<_> = hunted.iter().copied().map(Uuid::from_bytes).collect();
+    // On this slow database all the stages together never fit into the time of one pass.
+    sqlx::raw_sql(
+        "CREATE FUNCTION fixture_slow_stage() RETURNS trigger
+         LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.04); RETURN NEW; END; $$;
+         CREATE TRIGGER fixture_slow_stage BEFORE INSERT ON game_spell_field_temporal_receipts
+         FOR EACH ROW EXECUTE FUNCTION fixture_slow_stage();",
+    )
+    .execute(&h.pool)
+    .await?;
+    for _ in 0..CORPSES {
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .next_item_deadline_pass_us = 0;
+        owner.drain_source_item_deadlines().await;
+        let ready: bool = sqlx::query_scalar(
+            "SELECT bool_and(game_corpse_terminal_stage_ready(item)) FROM unnest($1::uuid[]) AS item",
+        )
+        .bind(&items)
+        .fetch_one(&h.pool)
+        .await?;
+        if ready {
+            break;
+        }
+    }
+    sqlx::raw_sql(
+        "DROP TRIGGER fixture_slow_stage ON game_spell_field_temporal_receipts;
+         DROP FUNCTION fixture_slow_stage();",
+    )
+    .execute(&h.pool)
+    .await?;
+    let refused = hunted.remove(1);
+    let contents: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_corpse_container_entries WHERE parent_item_instance_id=$1",
+    )
+    .bind(Uuid::from_bytes(refused))
+    .fetch_one(&h.pool)
+    .await?;
+    let refuse = format!(
+        "CREATE FUNCTION fixture_refuse_one_corpse() RETURNS trigger
+         LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture corpse refuses retirement'; END; $$;
+         CREATE TRIGGER fixture_refuse_one_corpse BEFORE INSERT ON game_item_decay_retire_receipts
+         FOR EACH ROW WHEN (NEW.item_instance_id = '{}'::uuid)
+         EXECUTE FUNCTION fixture_refuse_one_corpse();",
+        Uuid::from_bytes(refused)
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(refuse))
+        .execute(&h.pool)
+        .await?;
+    let started = std::time::Instant::now();
+    // A slow computer may need the rounds of the next seconds. The time below is the limit.
+    for _ in 0..3 {
+        owner.drain_due_corpses().await;
+    }
+    let took = started.elapsed();
+    eprintln!("CORPSE_ROUND corpses={CORPSES} took={took:?}");
+    assert_retired_corpses(h, scope, &before, &hunted).await?;
+    assert!(
+        took < Duration::from_secs(4),
+        "the rounds and what is on its way at their ends: {took:?}"
+    );
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_corpse_container_entries WHERE parent_item_instance_id=$1",
+    )
+    .bind(Uuid::from_bytes(refused))
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(kept, contents, "a refused corpse keeps all that lies in it");
+    let visible: Vec<_> = owner
+        .runtime
+        .lock()
+        .await
+        .visible_corpses()
+        .iter()
+        .map(|corpse| corpse.item.item_instance_id)
+        .collect();
+    assert_eq!(visible, [refused]);
+    let findings: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_custody_findings()")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(findings, 0);
     Ok(())
 }
 
@@ -1341,18 +1742,27 @@ pub(super) async fn qualify_liveness(
     let violations = worker_liveness::exercise(
         4,
         async |item| {
-            let command = match item { Item::Poison => 61000, Item::Valid => 61001 };
-            super::qengine_kill_stories_fixtures::death(owner, admitted, "oteryn:creature.orc", command).await?;
+            let command = match item {
+                Item::Poison => 61000,
+                Item::Valid => 61001,
+            };
+            super::creature_death_fixtures::death(owner, admitted, "oteryn:creature.orc", command)
+                .await?;
             let corpses = owner.runtime.lock().await.visible_corpses();
-            let id = corpses.iter().map(|corpse| corpse.item.item_instance_id)
-                .find(|id| Some(*id) != poison.get()).ok_or("missing new corpse")?;
+            let id = corpses
+                .iter()
+                .map(|corpse| corpse.item.item_instance_id)
+                .find(|id| Some(*id) != poison.get())
+                .ok_or("missing new corpse")?;
             let mut transaction = h.pool.begin().await?;
             age_past_corpse_retirement(&mut transaction, id).await?;
             match item {
                 Item::Poison => {
                     poison.set(Some(id));
                     sqlx::query("INSERT INTO fixture_decay_refusal VALUES ($1)")
-                        .bind(Uuid::from_bytes(id)).execute(&mut *transaction).await?;
+                        .bind(Uuid::from_bytes(id))
+                        .execute(&mut *transaction)
+                        .await?;
                 }
                 Item::Valid => valid.set(Some(id)),
             }
@@ -1363,12 +1773,23 @@ pub(super) async fn qualify_liveness(
             super::maintain_ready(owner.root).await?;
             // The aged corpses reach their terminal stage before retirement, as in
             // `retire_hunted_corpses`.
-            owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .next_item_deadline_pass_us = 0;
             owner.drain_source_item_deadlines().await;
             if tick == 0 {
-                let schedule = owner.root.read_scoped_corpse_decay_schedule(owner.character, scope).await?;
+                let schedule = owner
+                    .root
+                    .read_scoped_corpse_decay_schedule(owner.character, scope)
+                    .await?;
                 assert_eq!(
-                    schedule.corpses.first().map(|corpse| corpse.corpse_item_instance_id),
+                    schedule
+                        .corpses
+                        .first()
+                        .map(|corpse| corpse.corpse_item_instance_id),
                     poison.get(),
                     "the refused entry must be first in retirement order"
                 );
@@ -1383,28 +1804,47 @@ pub(super) async fn qualify_liveness(
             let valid = Uuid::from_bytes(valid.get().ok_or("missing valid corpse")?);
             let retired = retired_corpses(h, scope).await?;
             super::maintain_ready(owner.root).await?;
-            let schedule = owner.root.read_scoped_corpse_decay_schedule(owner.character, scope).await?;
+            let schedule = owner
+                .root
+                .read_scoped_corpse_decay_schedule(owner.character, scope)
+                .await?;
             let attempts: i64 = sqlx::query_scalar(
                 "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM fixture_decay_attempts",
-            ).fetch_one(&h.pool).await?;
+            )
+            .fetch_one(&h.pool)
+            .await?;
             Ok(Observation {
                 poison: if retired.contains(&poison) {
                     Disposition::Completed
-                } else if schedule.complete && !schedule.corpses.iter().any(|corpse|
-                    corpse.corpse_item_instance_id == *poison.as_bytes()
-                    && corpse.decay_at_unix_ms.is_some_and(|due| due <= schedule.database_now_unix_ms)
-                ) {
+                } else if schedule.complete
+                    && !schedule.corpses.iter().any(|corpse| {
+                        corpse.corpse_item_instance_id == *poison.as_bytes()
+                            && corpse
+                                .decay_at_unix_ms
+                                .is_some_and(|due| due <= schedule.database_now_unix_ms)
+                    })
+                {
                     Disposition::Parked
                 } else {
                     Disposition::Pending
                 },
-                valid: if retired.contains(&valid) { Disposition::Completed } else { Disposition::Pending },
+                valid: if retired.contains(&valid) {
+                    Disposition::Completed
+                } else {
+                    Disposition::Pending
+                },
                 poison_attempts: u64::try_from(attempts)?,
             })
         },
-    ).await?;
-    let attempts: bool = sqlx::query_scalar("SELECT is_called FROM fixture_decay_attempts").fetch_one(&h.pool).await?;
-    assert!(attempts, "the real retirement writer must encounter the refusal");
+    )
+    .await?;
+    let attempts: bool = sqlx::query_scalar("SELECT is_called FROM fixture_decay_attempts")
+        .fetch_one(&h.pool)
+        .await?;
+    assert!(
+        attempts,
+        "the real retirement writer must encounter the refusal"
+    );
     worker_liveness::assert_allowlisted("decay-01", violations, Violations::POISON_PENDING);
     Ok(())
 }
@@ -1420,13 +1860,16 @@ pub(super) async fn assert_first_corpse_open(
     use crate::gameplay_transport::{
         capabilities::SelectedCapabilities,
         connection::{
-            ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
+            ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
+            serve_admitted,
         },
     };
     use oteryn_protocol_oteryn::{
         CommandStatus, MessageType, decode_command_result, decode_snapshot_chunk,
         decode_state_delta, decode_wire_envelope,
-        item_view::{CAPABILITY_ITEM_VIEW_MOVE_V1, STATE_DOMAIN_OPEN_CONTAINER, decode_open_container},
+        item_view::{
+            CAPABILITY_ITEM_VIEW_MOVE_V1, STATE_DOMAIN_OPEN_CONTAINER, decode_open_container,
+        },
         world_object::{
             COMMAND_TYPE_USE_INTENT, UseDisposition, decode_use_result, encode_use_item_intent,
         },
@@ -1441,7 +1884,10 @@ pub(super) async fn assert_first_corpse_open(
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         owner.offered_capabilities(),
-        &[CAPABILITY_ITEM_VIEW_MOVE_V1, CAPABILITY_WORLD_SPATIAL_ENTITIES],
+        &[
+            CAPABILITY_ITEM_VIEW_MOVE_V1,
+            CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        ],
     )
     .ok_or("corpse view capabilities")?;
     let command_id = admitted.continuity.next_command_id;
@@ -1455,18 +1901,23 @@ pub(super) async fn assert_first_corpse_open(
                 MessageType::SnapshotChunk => {
                     for domain in decode_snapshot_chunk(envelope.payload())?.1 {
                         if domain.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
-                            let snapshot = decode_world_spatial_entities_snapshot_with_item_handles(
-                                domain.payload,
-                            )
-                            .map_err(debug)?;
-                            handle = snapshot.entities.iter().find_map(|entry| match entry.detail {
-                                EntityDetail::Object { item_handle, .. }
-                                    if entry.entity.identity == identity =>
-                                {
-                                    item_handle
-                                }
-                                _ => None,
-                            });
+                            let snapshot =
+                                decode_world_spatial_entities_snapshot_with_item_handles(
+                                    domain.payload,
+                                )
+                                .map_err(debug)?;
+                            handle =
+                                snapshot
+                                    .entities
+                                    .iter()
+                                    .find_map(|entry| match entry.detail {
+                                        EntityDetail::Object { item_handle, .. }
+                                            if entry.entity.identity == identity =>
+                                        {
+                                            item_handle
+                                        }
+                                        _ => None,
+                                    });
                         }
                     }
                 }
@@ -1514,13 +1965,21 @@ pub(super) async fn assert_first_corpse_open(
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let serving = with_refused_first_corpse_read(Box::pin(serve_admitted(
-        &mut server, admitted, owner, IDLE_LIVENESS,
+        &mut server,
+        admitted,
+        owner,
+        IDLE_LIVENESS,
     )));
-    let ((end, injected), result) =
-        tokio::time::timeout(Duration::from_secs(30), super::fixture::join_two(serving, drive))
-            .await?;
+    let ((end, injected), result) = tokio::time::timeout(
+        Duration::from_secs(30),
+        super::fixture::join_two(serving, drive),
+    )
+    .await?;
     result?;
     assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
-    assert!(injected, "the first issued corpse read returned the transient failure");
+    assert!(
+        injected,
+        "the first issued corpse read returned the transient failure"
+    );
     Ok(())
 }

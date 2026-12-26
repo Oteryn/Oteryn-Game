@@ -1,5 +1,6 @@
 //! W18: static House placement state, separate from movable Item instance custody.
 use super::consume_transform::HouseActionContext;
+use super::db::pass_locks::PassKeys;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -151,7 +152,9 @@ impl DurabilityRoot {
     ) -> Result<Option<HouseBaseDecorationSnapshot>, DurabilityError> {
         let node = node.clone();
         let context = context.clone();
-        self.try_issue_semantic_pass()?
+        // The loader locks the session rows and first ends the timed decorations that are due.
+        self.issue_owned_pass_in_turn(PassKeys::of_character(context.fence().character_id))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -213,7 +216,8 @@ impl DurabilityRoot {
             serde_json::to_value(sources).map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         let context = context.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -253,7 +257,8 @@ impl DurabilityRoot {
             .bind(bundle.to_vec())
             .bind(command.command_id().get().to_string())
             .bind(intent);
-        self.try_issue_semantic_pass()?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -275,7 +280,8 @@ impl DurabilityRoot {
     ) -> Result<UseDisposition, DurabilityError> {
         let node = node.clone();
         let context = context.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

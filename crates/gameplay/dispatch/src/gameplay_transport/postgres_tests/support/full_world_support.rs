@@ -2,7 +2,9 @@
 
 pub(super) use super::fixture::{Harness, debug, id, run};
 
-pub(super) use super::{Dependencies, TestResult, prepare_current_session, reset, track};
+pub(super) use super::{
+    Dependencies, TestResult, prepare_current_session, reset, track_with_lease,
+};
 
 pub(super) use crate::content::channel_content_pin::ChannelContentPin;
 
@@ -693,6 +695,12 @@ macro_rules! world_scenario {
                     .map_err(debug)?,
                 )
                 .map_err(debug)?;
+            // Only a Monk owns Harmony and forced Serene time.
+            let monk = if cast_facts.vocation == $crate::spell::Vocation::Monk {
+                (3, 7_000_000)
+            } else {
+                (0, 0)
+            };
             let mut states = $owner.states.spell_states.lock().await;
             assert!(
                 states
@@ -701,13 +709,13 @@ macro_rules! world_scenario {
                         $actor,
                         $session,
                         cast_facts,
-                        (3, 7_000_000),
+                        monk,
                         $owner.owner_now(),
                     )
                     .is_some()
             );
         }
-        track(&$owner, &$deps)?;
+        track_with_lease(&$owner, &$deps, $fence.character_lease_generation)?;
         let mut $admitted = $deps.$admitted;
         $admitted.first_entry = FirstEntryOutcome::Positioned;
         $admitted.item_fence = Some($fence);

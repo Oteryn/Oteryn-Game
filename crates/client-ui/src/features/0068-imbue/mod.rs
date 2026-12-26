@@ -68,7 +68,11 @@ pub fn apply_result(panel: &mut ImbuePanel, response: &ImbueResponse) {
 
 impl ImbuePanel {
     pub fn invalidate_item_scope(&mut self) {
+        // The equipment timers belong to the character, not to the item being imbued.
+        let mut equipment = std::mem::take(&mut self.equipment);
+        equipment.pending = None;
         *self = Self {
+            equipment,
             selected: self.selected,
             details_selected: self.details_selected,
             affordability_selected: self.affordability_selected,

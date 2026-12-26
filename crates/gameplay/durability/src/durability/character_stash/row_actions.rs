@@ -37,7 +37,7 @@ impl DurabilityRoot {
         }
         let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let binding = binding.to_vec();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_loop_command(&mut tx, command).await?;
@@ -71,7 +71,7 @@ impl DurabilityRoot {
         let command_type = oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_ROW_ACTION;
         let binding = row_binding(request.intent, request.wire.as_deref())?;
         let mut context = (permit, node, native);
-        self.try_issue_semantic_pass()?.run_before_pool_return(&mut context,move |holder,deadline,context| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_before_pool_return(&mut context,move |holder,deadline,context| Box::pin(async move {
             let (permit, node, native) = *context;
             let mut tx=super::super::db::begin_semantic_transaction(holder,deadline).await?;
             let changes_list=request.intent.action.changes_loot_list();

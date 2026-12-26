@@ -16,27 +16,40 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::{boot::BundleCollisionIndexExt, view::MapFacts};
 use std::sync::Mutex;
 
+mod boss_room;
+use boss_room::RoomFight;
+pub(super) use boss_room::{Aim, DoorCall, ItemAnswer, ItemOffer, KillCharge};
+mod crackler_vortex;
+use crackler_vortex::CracklerRoom;
 mod cradle;
+mod grave_danger;
+use grave_danger::Grave;
 mod rebirth;
 mod shared_deaths;
+mod stage;
+pub(super) use stage::base_vocation;
 
 mod waves;
 use waves::WaveFight;
 
 mod timed;
 use timed::TimedFight;
+mod open_rooms;
+pub(super) use open_rooms::{OpenStart, open_room};
 mod opposed_forces;
 use opposed_forces::OpposedForces;
 
 mod ward_waves;
 pub(super) use ward_waves::is_curse;
 pub(super) mod sequence;
+pub(super) use grave_danger::use_relic;
 
 #[path = "encounter_phases_room_deaths.rs"]
 mod room_deaths;
 use room_deaths::RoomDeaths;
 
 const MAX_ENCOUNTERS: usize = 64;
+const DOOR_CALL_US: u64 = 60_000_000;
 // Crystal 201189f8 boss_lever.lua uses the configured fallback for Arbaziloth.
 // config.lua.dist sets bossDefaultTimeToDefeat to 20 minutes.
 const ARBAZILOTH_ATTEMPT_US: u64 = 20 * 60 * 1_000_000;
@@ -58,7 +71,10 @@ pub(super) struct ActivePhase {
 #[derive(Debug)]
 enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
+    BossRoom(Box<RoomFight>),
     CourtWarlock(Box<CourtWarlock>),
+    CracklerVortex(Box<CracklerRoom>),
+    GraveDanger(Box<Grave>),
     Cradle(Box<cradle::MonsterFight>),
     Cults(Box<CultsEncounter>),
     Rebirth(Box<rebirth::Rebirth>),
@@ -81,10 +97,13 @@ impl Fight {
     fn is_current(&self, runtime: &ChannelRuntimeV1) -> bool {
         match self {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
+            Self::BossRoom(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cradle(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
             Self::Rebirth(fight) => fight.is_current(runtime),
+            Self::CracklerVortex(fight) => fight.is_current(runtime),
+            Self::GraveDanger(fight) => fight.is_current(runtime),
             Self::KingZelos(fight) => fight.is_current(runtime),
             Self::SecretLibrary(fight) => fight.is_current(runtime),
             Self::Waves(fight) => fight.is_current(runtime),
@@ -100,11 +119,24 @@ impl Fight {
         }
     }
 
+    /// Whether a reflected hit killed the current boss form and a later pass still has to
+    /// record that kill, which spawns the next form.
+    fn awaits_kill_record(&self, states: &ChannelSpellStates) -> bool {
+        matches!(self, Self::BossForms { actor: Some(form), .. }
+            if states
+                .equipment_reflection_kills
+                .iter()
+                .any(|(target, _, _)| target == form))
+    }
+
     fn contains(&self, actor: ExactActorRef) -> bool {
         match self {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
+            Self::BossRoom(fight) => fight.contains(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cradle(fight) => fight.contains(actor),
+            Self::CracklerVortex(fight) => fight.contains(actor),
+            Self::GraveDanger(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
             Self::Rebirth(fight) => fight.contains(actor),
             Self::KingZelos(fight) => fight.contains(actor),
@@ -123,10 +155,13 @@ impl Fight {
     fn contains_terminal(&self, actor: ExactActorRef) -> bool {
         match self {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
+            Self::BossRoom(fight) => fight.is_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cradle(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
             Self::Rebirth(fight) => fight.is_boss(actor),
+            Self::CracklerVortex(fight) => fight.contains(actor),
+            Self::GraveDanger(fight) => fight.is_boss(actor),
             Self::KingZelos(fight) => fight.contains_terminal(actor),
             Self::SecretLibrary(fight) => fight.contains_terminal(actor),
             Self::Waves(fight) => fight.contains_terminal(actor),
@@ -148,10 +183,17 @@ impl Fight {
     ) -> Result<bool, CarrierError> {
         match self {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
+            Self::BossRoom(fight) => {
+                let at = runtime.borrow_combat_death().projected_death(actor)?.1;
+                Ok(fight.projected_death(actor, at, now_us))
+            }
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cradle(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
             Self::Rebirth(fight) => Ok(fight.projected_death(actor)),
+            // Cracklers are counted by the credit capture of the same lethal turn.
+            Self::CracklerVortex(_) => Ok(false),
+            Self::GraveDanger(fight) => Ok(fight.projected_death(actor, now_us)),
             Self::KingZelos(fight) => fight.projected_death(runtime, actor, now_us / 1_000),
             Self::SecretLibrary(fight) => fight.projected_death(runtime, actor),
             Self::Waves(fight) => Ok(fight.projected_death(actor)),
@@ -178,10 +220,13 @@ impl Fight {
     ) -> Result<Option<&'a [(ExactActorRef, GameSessionId)]>, CarrierError> {
         match self {
             Self::Arbaziloth(fight) => fight.victors(runtime),
+            Self::BossRoom(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cradle(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
             Self::Rebirth(fight) => fight.victors(runtime),
+            Self::CracklerVortex(_) => Ok(None),
+            Self::GraveDanger(fight) => fight.victors(runtime),
             Self::KingZelos(fight) => fight.victors(runtime),
             Self::SecretLibrary(fight) => fight.victors(runtime),
             Self::Waves(fight) => Ok(fight.victors()),
@@ -205,6 +250,12 @@ impl Fight {
 pub(super) struct Registry {
     pub(super) active: Mutex<Vec<ActivePhase>>,
     pub(super) shared_deaths: shared_deaths::SharedDeaths,
+    /// Boss cooldowns owed for a kill, until each player's own turn writes them.
+    kill_charges: Mutex<Vec<KillCharge>>,
+    /// Players on the doors of open rooms, until each one's own turn answers.
+    door_calls: Mutex<Vec<DoorCall>>,
+    /// The deaths that may start the fight of an open room.
+    omens: open_rooms::Omens,
 }
 
 impl Registry {
@@ -306,10 +357,13 @@ impl Registry {
             }
             if matches!(
                 phase.fight,
-                Fight::CourtWarlock(_)
+                Fight::BossRoom(_)
+                    | Fight::CourtWarlock(_)
                     | Fight::Cradle(_)
                     | Fight::KingZelos(_)
                     | Fight::Rebirth(_)
+                    | Fight::CracklerVortex(_)
+                    | Fight::GraveDanger(_)
                     | Fight::RoomDeaths(_)
                     | Fight::SecretLibrary(_)
                     | Fight::WardWaves(_)
@@ -361,6 +415,22 @@ impl Registry {
             active.iter().any(
                 |phase| matches!(&phase.fight, Fight::OpposedForces(fight) if fight.passive(actor)),
             )
+        })
+    }
+
+    /// Whether the boss forms of the lever `key` still have a live or a due form.
+    pub(super) fn boss_forms_run(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        key: u64,
+    ) -> bool {
+        self.active.lock().is_ok_and(|active| {
+            active.iter().any(|phase| {
+                phase.key == key
+                    && matches!(phase.fight, Fight::BossForms { .. })
+                    && (phase.fight.is_current(runtime) || phase.fight.awaits_kill_record(states))
+            })
         })
     }
 
@@ -483,7 +553,7 @@ impl Registry {
             if !fight.is_current(runtime) {
                 return !phase.clear_terrain();
             }
-            if runtime.positioned_melee_census().is_ok_and(|actors| {
+            if runtime.positioned_melee_player_rows().is_ok_and(|actors| {
                 !actors.iter().any(|(actor, at, session)| {
                     session.is_some()
                         && !states.is_dead(*actor)
@@ -675,12 +745,44 @@ impl Registry {
                 }
                 return;
             }
+            if let Fight::CracklerVortex(fight) = &mut phase.fight {
+                // The source death rule credits the room; only one death keeps it.
+                if let Some(transition) = fight.withheld_transition(target, &entry.creature)
+                    && let Some(frozen) = &mut entry.grizzly
+                {
+                    std::sync::Arc::make_mut(frozen)
+                        .native
+                        .retain(|recipient| recipient.death.transition != transition);
+                }
+                return;
+            }
+            if let Fight::BossRoom(fight) = &mut phase.fight {
+                // Quest credit stays with the native kill objectives of this creature.
+                let [min, max] = [phase.room.room_min, phase.room.room_max];
+                let present: Vec<_> = runtime
+                    .positioned_melee_player_rows()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|(actor, at, _)| {
+                        !states.is_dead(*actor) && boss_room::between(at.position(), min, max)
+                    })
+                    .filter_map(|(actor, _, session)| Some((actor, session?)))
+                    .collect();
+                let owed = fight.kill_charges(target, &entry.damage_shares, &present);
+                if !owed.is_empty()
+                    && let Ok(mut charges) = self.kill_charges.lock()
+                {
+                    charges.extend(owed);
+                }
+                return;
+            }
             // Court Warlock uses the source room-player recipient rule already
             // captured by quest_batch3_c, including non-damaging participants.
             if matches!(
                 phase.fight,
                 Fight::CourtWarlock(_)
                     | Fight::KingZelos(_)
+                    | Fight::GraveDanger(_)
                     | Fight::RoomDeaths(_)
                     | Fight::SecretLibrary(_)
             ) {
@@ -761,6 +863,58 @@ pub(super) fn bind(
             key,
             fight: Fight::Cradle(Box::new(cradle::MonsterFight::bind(
                 runtime, players, actors, &cells, now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+            library_deadline: None,
+        });
+    }
+    if let Some(EncounterPhase::BossRoom(plan)) = &encounter.phase {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::BossRoom(Box::new(RoomFight::bind(
+                runtime,
+                encounter,
+                plan,
+                (actors, players),
+                now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+            library_deadline: None,
+        });
+    }
+    if let Some(EncounterPhase::GraveDanger(plan)) = &encounter.phase {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::GraveDanger(Box::new(Grave::bind(
+                runtime, actors, players, plan, now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+            library_deadline: None,
+        });
+    }
+    if let Some(EncounterPhase::CracklerVortex(plan)) = &encounter.phase {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::CracklerVortex(Box::new(CracklerRoom::bind(
+                runtime, actors, players, plan, now_us,
             )?)),
             room: encounter.clone(),
             participants: players.to_vec(),
@@ -1275,7 +1429,7 @@ impl ActivePhase {
         }
 
         let players: Vec<_> = runtime
-            .positioned_melee_census()?
+            .positioned_melee_player_rows()?
             .into_iter()
             .filter(|(_, at, session)| {
                 session.is_some()
@@ -1469,6 +1623,7 @@ pub(super) fn dispatch_shard_explosions(
         })
         .collect();
     drop(registry);
+    grave_danger::dispatch_hits(runtime, states, now);
     for (explosions, participants) in explosions {
         for (shard, center) in explosions {
             let occurrence = format!(
@@ -1520,6 +1675,21 @@ fn tick_phases(
     let Ok(mut active) = states.encounter_phases.active.lock() else {
         return feedback;
     };
+    if active
+        .iter()
+        .any(|phase| matches!(phase.fight, Fight::BossRoom(_)))
+    {
+        let births = states.native_callbacks.take_script_births();
+        for phase in active.iter_mut() {
+            let Fight::BossRoom(fight) = &mut phase.fight else {
+                continue;
+            };
+            for birth in &births {
+                let inside = |at| super::quest_callbacks::room_contains(&phase.room, at);
+                fight.adopt(runtime, inside, birth.replaced, &birth.born);
+            }
+        }
+    }
     active.retain_mut(|phase| {
         if !periodic
             && phase
@@ -1538,6 +1708,9 @@ fn tick_phases(
                 return true;
             }
             Ok(false) => {}
+        }
+        if phase.fight.awaits_kill_record(states) {
+            return true;
         }
         if !phase.fight.is_current(runtime) {
             return !phase.clear_terrain();
@@ -1565,7 +1738,7 @@ fn tick_phases(
             };
         }
         if let Fight::OpposedForces(fight) = &mut phase.fight {
-            let players = runtime.positioned_melee_census().map(|census| {
+            let players = runtime.positioned_melee_player_rows().map(|census| {
                 census
                     .into_iter()
                     .filter(|(_, at, session)| {
@@ -1605,6 +1778,47 @@ fn tick_phases(
                 Ok(keep) => return keep,
                 Err(error) => Err(error),
             },
+            Fight::BossRoom(fight) => {
+                let result = stage::drive(states, &phase.room, &phase.cells, |stage| {
+                    fight.advance(runtime, stage, now_us, &mut feedback)
+                });
+                let calls = fight.take_calls(phase.key);
+                if !calls.is_empty()
+                    && let Ok(mut waiting) = states.encounter_phases.door_calls.lock()
+                {
+                    // A call whose player left the server has nobody who takes it.
+                    waiting.retain(|call| now_us < call.at_us.saturating_add(DOOR_CALL_US));
+                    waiting.extend(calls);
+                }
+                let cues = std::mem::take(&mut fight.cues);
+                stage::publish(&phase.cells, runtime, phase.key, cues);
+                match result {
+                    Ok(keep) => return keep,
+                    Err(error) => Err(error),
+                }
+            }
+            Fight::GraveDanger(fight) => {
+                let result = stage::drive(states, &phase.room, &phase.cells, |stage| {
+                    fight.advance(runtime, stage, now_us, &mut feedback)
+                });
+                let cues = std::mem::take(&mut fight.cues);
+                stage::publish(&phase.cells, runtime, phase.key, cues);
+                match result {
+                    Ok(keep) => return keep,
+                    Err(error) => Err(error),
+                }
+            }
+            Fight::CracklerVortex(fight) => {
+                let result = stage::drive(states, &phase.room, &phase.cells, |stage| {
+                    fight.advance(runtime, stage, now_us, &mut feedback)
+                });
+                let cues = std::mem::take(&mut fight.cues);
+                stage::publish(&phase.cells, runtime, phase.key, cues);
+                match result {
+                    Ok(keep) => return keep,
+                    Err(error) => Err(error),
+                }
+            }
             Fight::Rebirth(fight) => {
                 match fight.advance(runtime, &phase.room, &phase.cells, now_us) {
                     Ok(keep) => return keep,
@@ -1630,7 +1844,7 @@ fn tick_phases(
                     }
                     return true;
                 }
-                let players = runtime.positioned_melee_census().map(|census| {
+                let players = runtime.positioned_melee_player_rows().map(|census| {
                     census
                         .into_iter()
                         .filter(|(_, at, session)| {
@@ -1700,7 +1914,7 @@ fn tick_phases(
             Fight::RoomDeaths(fight) => {
                 let mut tick = || {
                     let players: Vec<_> = runtime
-                        .positioned_melee_census()?
+                        .positioned_melee_player_rows()?
                         .into_iter()
                         .filter(|(_, at, session)| {
                             session.is_some()
@@ -1746,7 +1960,7 @@ fn tick_court_warlock(
     now_us: u64,
 ) -> Result<bool, CarrierError> {
     let players: Vec<_> = runtime
-        .positioned_melee_census()?
+        .positioned_melee_player_rows()?
         .into_iter()
         .filter(|(_, at, session)| session.is_some() && fight.in_room(at.position()))
         .collect();
@@ -1861,7 +2075,7 @@ fn tick_library(
         return Err(CarrierError::PlanConflict);
     };
     let map = index.map();
-    let census = runtime.positioned_melee_census()?;
+    let census = runtime.positioned_melee_player_rows()?;
     let mut room_players = census
         .iter()
         .filter(|(_, at, session)| {

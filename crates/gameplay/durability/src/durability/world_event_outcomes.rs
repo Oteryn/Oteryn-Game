@@ -18,6 +18,7 @@ use oteryn_gameplay_native_admission_source::world_event_outcomes::{
     self as wire, EventRecord, EventSnapshot, SeasonRecord, Snapshot,
 };
 pub use season::Contribution;
+pub(super) use season::counted_creatures;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
@@ -298,7 +299,7 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<Disposition> {
         let recovery = authority.record_for(self).map_err(invalid)?;
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             let Some(c)=control(&mut tx,recovery.recovery_generation).await? else{return Ok(Disposition::Pending)};
@@ -312,7 +313,7 @@ impl DurabilityRoot {
                 return Ok(Disposition::Applied);
             }
             let now:i64=sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp()))::bigint").fetch_one(&mut *tx).await?;
-            let row=sqlx::query("SELECT family,world_id::text,subject_id::text,binding,floor(extract(epoch FROM approved_at))::bigint AS approved_at FROM game_t94_bindings WHERE approved AND NOT EXISTS(SELECT 1 FROM game_t94_subjects s WHERE s.family=game_t94_bindings.family AND s.world_id=game_t94_bindings.world_id AND s.subject_id=game_t94_bindings.subject_id AND s.final_state AND s.display_withdrawn=coalesce((convert_from(game_t94_bindings.binding,'UTF8')::jsonb->>'withdraw_display')::boolean,false) AND NOT EXISTS(SELECT 1 FROM game_t94_privacy_watch w LEFT JOIN game_guilds g ON g.guild_id=w.guild_id AND g.world_id=w.world_id WHERE w.world_id=s.world_id AND w.season_id=s.subject_id AND (g.guild_id IS NULL OR g.state=4) AND coalesce(convert_from(game_t94_bindings.binding,'UTF8')::jsonb->>'tombstone_name','')<>w.public_name)) ORDER BY checked_at,family,world_id,subject_id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await?;
+            let row=sqlx::query("SELECT family,world_id::text,subject_id::text,binding,floor(extract(epoch FROM approved_at))::bigint AS approved_at FROM game_t94_bindings WHERE approved AND NOT EXISTS(SELECT 1 FROM game_t94_subjects s WHERE s.family=game_t94_bindings.family AND s.world_id=game_t94_bindings.world_id AND s.subject_id=game_t94_bindings.subject_id AND s.final_state AND s.display_withdrawn=coalesce((convert_from(game_t94_bindings.binding,'UTF8')::jsonb->>'withdraw_display')::boolean,false) AND NOT EXISTS(SELECT 1 FROM game_t94_privacy_watch w LEFT JOIN game_guilds g ON g.guild_id=w.guild_id AND g.world_id=w.world_id WHERE w.world_id=s.world_id AND w.season_id=s.subject_id AND (g.guild_id IS NULL OR g.state=4) AND coalesce(convert_from(game_t94_bindings.binding,'UTF8')::jsonb->>'tombstone_name','')<>w.public_name)) ORDER BY checked_at,family,game_t94_bindings.world_id,game_t94_bindings.subject_id LIMIT 1 FOR UPDATE SKIP LOCKED").fetch_optional(&mut *tx).await?;
             let Some(row)=row else{commit_semantic_transaction(tx,deadline).await?;return Ok(Disposition::Pending)};
             let family:String=row.try_get("family")?;let world:String=row.try_get("world_id")?;let subject:String=row.try_get("subject_id")?;
             let binding:Vec<u8>=row.try_get("binding")?;

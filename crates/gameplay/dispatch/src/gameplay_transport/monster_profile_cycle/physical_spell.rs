@@ -204,20 +204,15 @@ pub(crate) async fn read_reference_parties(
     states: &ChannelSpellStates,
     enabled: bool,
 ) -> ReferenceParties {
-    let mut parties = BTreeMap::new();
     if !enabled {
-        return parties;
+        return BTreeMap::new();
     }
-    let Ok(census) = runtime.positioned_actor_census() else {
-        return parties;
+    let Ok(census) = runtime.positioned_player_census() else {
+        return BTreeMap::new();
     };
     // Resolve each actor's Character from the journal once. Membership never comes from a cache.
     let mut views = Vec::new();
-    let mut physical = BTreeMap::new();
-    for (actor, position, session) in census {
-        let Some(session) = session else {
-            continue;
-        };
+    for (actor, _, session) in census {
         let Ok(view) =
             crate::durability::world_party::read_world_party_for_scope_actor_in_transaction(
                 tx, root, authority, runtime, actor, session,
@@ -226,18 +221,67 @@ pub(crate) async fn read_reference_parties(
         else {
             return BTreeMap::new();
         };
+        views.push((actor, session, view));
+    }
+    join_reference_parties(runtime, states, &views)
+}
+
+/// The same basis from the party snapshots in memory. A player the copy lacks
+/// leaves every reference level unknown, as an unavailable row does above.
+pub(super) fn reference_parties_from_facts(
+    facts: &crate::durability::monster_turn_facts::MonsterTurnFacts,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    enabled: bool,
+) -> ReferenceParties {
+    if !enabled {
+        return BTreeMap::new();
+    }
+    let Ok(census) = runtime.positioned_player_census() else {
+        return BTreeMap::new();
+    };
+    let players = census
+        .into_iter()
+        .map(|(actor, _, session)| (actor, session))
+        .collect::<Vec<_>>();
+    let Some(views) = facts.party_views(runtime, &players) else {
+        return BTreeMap::new();
+    };
+    let views = views
+        .into_iter()
+        .zip(players)
+        .map(|((actor, view), (_, session))| (actor, session, view))
+        .collect::<Vec<_>>();
+    join_reference_parties(runtime, states, &views)
+}
+
+/// Join each party's members with the positions and levels this Channel holds now.
+fn join_reference_parties(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    views: &[(
+        ExactActorRef,
+        GameSessionId,
+        crate::foundation::PartySnapshot,
+    )],
+) -> ReferenceParties {
+    let mut parties = BTreeMap::new();
+    let mut physical = BTreeMap::new();
+    for (actor, session, view) in views {
+        let Ok(position) = runtime.read_actor_position(*actor) else {
+            return BTreeMap::new();
+        };
         physical.insert(
             view.character,
             (
                 position.position(),
                 states
-                    .get(runtime, actor, session)
+                    .get(runtime, *actor, *session)
                     .map(|state| state.character_facts().level),
             ),
         );
-        views.push((actor, view));
     }
-    for (actor, view) in views {
+    for (actor, _, view) in views {
         if view.party_id.is_none() {
             continue;
         }
@@ -714,6 +758,29 @@ fn native_source_profiles<'a>(
     Some(std::borrow::Cow::Owned(projected))
 }
 
+/// Whether this spell can meet a player. One that a wild creature casts at another creature does
+/// so only with its area; the rest of it belongs to the owner of the casts on creatures.
+pub(super) fn reaches_players(
+    runtime: &ChannelRuntimeV1,
+    native: &NativeGameplayState,
+    proposal: &ProfileAbilityProposal,
+) -> bool {
+    if proposal.list != crate::ai_think::profile_schedule::ScheduleList::Attack
+        || runtime.positioned_player_session(proposal.target).is_some()
+        || runtime.companion_snapshot(proposal.target).is_err()
+    {
+        return true;
+    }
+    source_for(runtime, native, proposal).is_some_and(|parent| {
+        let source = match parent.selected_variant(proposal) {
+            Ok(Some((_, child))) => child,
+            Ok(None) => &parent,
+            Err(_) => return false,
+        };
+        source.area.is_some() && source.chain.is_none()
+    })
+}
+
 fn source_for(
     runtime: &ChannelRuntimeV1,
     native: &NativeGameplayState,
@@ -729,10 +796,10 @@ fn source_for(
     ) {
         return None;
     }
-    let record = native.creature_profiles().records.iter().find(|record| {
-        record.profile.target.key == creature.state.policy.definition_key
-            && record.profile.target.revision == creature.state.policy.definition_revision
-    })?;
+    let record = native.creature_record_at(
+        &creature.state.policy.definition_key,
+        &creature.state.policy.definition_revision,
+    )?;
     let definitions = record.attack_definitions.as_ref()?;
     let profiles = native_source_profiles(
         native,
@@ -1021,7 +1088,7 @@ async fn prepare_source_reader_checked<'native>(
     {
         return Err(PreparationError::Refused);
     }
-    let Ok(census) = runtime.positioned_melee_census() else {
+    let Ok(census) = runtime.positioned_melee_player_rows() else {
         return Err(PreparationError::Refused);
     };
     let (Ok(from), Ok(to)) = (
@@ -1080,11 +1147,18 @@ async fn prepare_source_reader_checked<'native>(
         // occupied creature cells. The composed owner still checks each exact
         // named/side filter, top creature and combat admission before any hit.
         let composed = matches!(&source, SourceShape::Composed(_));
-        cast_tiles.retain(|&(x, y, floor)| {
-            let occupied = census.iter().any(|(_, position, session)| {
+        let standing: std::collections::BTreeSet<_> = runtime
+            .positioned_actors_around(cast_tiles.iter().copied(), true)
+            .map_err(|_| PreparationError::Refused)?
+            .into_iter()
+            .filter(|(_, _, session)| session.is_some() || composed)
+            .map(|(_, position, _)| {
                 let at = position.position();
-                (session.is_some() || composed) && (at.x, at.y, at.floor) == (x, y, floor)
-            });
+                (at.x, at.y, at.floor)
+            })
+            .collect();
+        cast_tiles.retain(|&(x, y, floor)| {
+            let occupied = standing.contains(&(x, y, floor));
             // The spell owner checks every authored cell. An empty cell has no
             // recipient; record that refusal instead of omitting its facts.
             if !occupied {
@@ -1221,10 +1295,8 @@ fn finish_source_reader<'native>(
 ) -> Result<CurrentTarget<'native>, PreparationError> {
     let area = source.has_area();
     let record = native
-        .creature_profiles()
-        .records
-        .iter()
-        .find(|record| record.profile.target.key == source.creature_key())
+        .creature_records(source.creature_key())
+        .next()
         .ok_or(PreparationError::Refused)?;
     let mut players = Vec::new();
     let mut facts = Vec::new();
@@ -1498,7 +1570,7 @@ pub(in crate::gameplay_transport) async fn prepare_mushroom_reader<'native>(
     let mut facts = Vec::new();
     let mut source_damage = Vec::new();
     let mut tiles = BTreeMap::new();
-    for (target, _, session) in runtime.positioned_melee_census().ok()? {
+    for (target, _, session) in runtime.positioned_melee_player_rows().ok()? {
         let Some(session) = session else {
             continue;
         };

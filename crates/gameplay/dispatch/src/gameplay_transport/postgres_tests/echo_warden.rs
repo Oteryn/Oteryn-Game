@@ -617,7 +617,20 @@ async fn scenario(h: &Harness, kind: PostgresScenario) -> TestResult {
         };
         drain(&owner, players[1].1).await?;
         for (index, &(_, session)) in players.iter().enumerate() {
-            let notice = owner.states.server_messages.take(session, 1);
+            let messages = &owner.states.server_messages;
+            let mut notice = messages.take(session, 1);
+            // The killer also sees its own corpse report, after any banner.
+            if index == 1 {
+                let loot = if round == 0 {
+                    messages.take(session, 1)
+                } else {
+                    notice.take()
+                };
+                assert!(
+                    matches!(&loot, Some(ServerMessage::StatusText(line)) if line.starts_with("Loot of a rat: ")),
+                    "corpse report of the killer in round {round}: {loot:?}"
+                );
+            }
             assert_eq!(
                 notice.is_some(),
                 round == 0 && index < 2,

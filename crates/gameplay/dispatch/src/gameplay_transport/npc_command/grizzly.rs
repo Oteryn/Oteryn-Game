@@ -12,11 +12,14 @@ use oteryn_gameplay_quests::quest::grizzly_adams::{
 
 type Context = (u64, u64, String);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Conversation {
     context: Option<Context>,
     topic: Topic,
     pending: Option<Pending>,
+    /// No entitlement was left at the last delivery. Only this conversation earns one, so a
+    /// talk without a new action has nothing to read.
+    reward_settled: bool,
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
@@ -86,7 +89,7 @@ fn retained_context(
     session: GameSessionId,
     intent: &NpcTalkIntent,
 ) -> Option<Context> {
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_players_and_npcs();
     let speaker = visible
         .players
         .iter()
@@ -528,7 +531,7 @@ pub(super) async fn talk(
         };
         copy.tracks().clone()
     };
-    let reply = {
+    let (reply, asked) = {
         let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock() else {
             return rejected();
         };
@@ -540,7 +543,8 @@ pub(super) async fn talk(
             conversation.context = Some(expected.clone());
             conversation.topic = Topic::None;
         }
-        dialogue(
+        let asked = conversation.topic.clone();
+        let reply = dialogue(
             &tracks,
             GrizzlyActor {
                 level,
@@ -549,7 +553,8 @@ pub(super) async fn talk(
             },
             &mut conversation.topic,
             &intent.text,
-        )
+        );
+        (reply, asked)
     };
     if reply.actions.is_empty() {
         return reward_reply(admission, actor, command, &intent, reply.line).await;
@@ -560,6 +565,26 @@ pub(super) async fn talk(
     ) else {
         return rejected();
     };
+    // Read before the lane, which forbids a wait for the holder. The slot below supplies the
+    // revision at commit.
+    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let fence = match super::read_npc_quest_fence(admission, command, &budget).await {
+        Ok(fence) => fence,
+        Err(super::NpcReadRefusal::Durability(error)) => {
+            return super::busy(
+                admission,
+                command,
+                &intent,
+                error,
+                "grizzly_fence",
+                |state| {
+                    state.grizzly.topic = asked;
+                },
+            );
+        }
+        Err(_) => return rejected(),
+    };
+    drop(budget);
     let Some(_permit) = admission.optional_spell_lane_permit().await else {
         return rejected();
     };
@@ -574,9 +599,6 @@ pub(super) async fn talk(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
-        return rejected();
-    };
     if fence.item_fence() != item_fence {
         return rejected();
     }
@@ -604,11 +626,10 @@ pub(super) async fn talk(
         let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock() else {
             return rejected();
         };
-        sessions
-            .entry(command.game_session_id)
-            .or_default()
-            .grizzly
-            .pending = Some(Pending {
+        let conversation = &mut sessions.entry(command.game_session_id).or_default().grizzly;
+        // The action below may earn an entitlement.
+        conversation.reward_settled = false;
+        conversation.pending = Some(Pending {
             character: fence.character_id,
             cause,
             actions: reply.actions.clone(),
@@ -618,7 +639,7 @@ pub(super) async fn talk(
         });
     }
     let progression = admission.progression_binding(command.game_session_id);
-    for action in &reply.actions {
+    for (index, action) in reply.actions.iter().enumerate() {
         let outcome = match admission.premium_coordinator {
             Some(gate) => {
                 slot.commit_grizzly_transition_with_progression(
@@ -653,6 +674,33 @@ pub(super) async fn talk(
             Ok(
                 QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_),
             ) => {}
+            Err(
+                crate::durability::character_progression::CharacterProgressionError::Unavailable(
+                    error,
+                ),
+            ) if error.is_holder_unavailable() => {
+                drop(slot);
+                drop(_permit);
+                if index > 0 {
+                    // The earlier actions are committed; the next word plans from their tracks.
+                    admission
+                        .refresh_quest_session(command.game_session_id, false)
+                        .await;
+                }
+                return super::busy(
+                    admission,
+                    command,
+                    &intent,
+                    error,
+                    "grizzly_commit",
+                    |state| {
+                        state.grizzly.pending = None;
+                        if index == 0 {
+                            state.grizzly.topic = asked;
+                        }
+                    },
+                );
+            }
             Err(
                 crate::durability::character_progression::CharacterProgressionError::Unavailable(_),
             ) => return unknown(),
@@ -727,7 +775,27 @@ async fn reward_reply(
     mut line: String,
 ) -> NpcTalkOutcome {
     use oteryn_protocol_oteryn::world_object::UseDisposition;
-    let delivered = admission.deliver_grizzly_reward(actor, command).await;
+    let settled = admission
+        .states
+        .npc_conversations
+        .sessions
+        .lock()
+        .is_ok_and(|sessions| {
+            sessions
+                .get(&command.game_session_id)
+                .is_some_and(|state| state.grizzly.reward_settled)
+        });
+    let delivered = if settled {
+        None
+    } else {
+        admission.deliver_grizzly_reward(actor, command).await
+    };
+    if delivered.is_none()
+        && let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock()
+        && let Some(state) = sessions.get_mut(&command.game_session_id)
+    {
+        state.grizzly.reward_settled = true;
+    }
     if delivered == Some(UseDisposition::NoRoom) {
         line.push_str(" Your item reward is waiting; make room and speak to me again.");
     }

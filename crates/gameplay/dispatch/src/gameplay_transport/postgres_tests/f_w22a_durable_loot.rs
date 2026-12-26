@@ -10,7 +10,7 @@ use crate::durability::item_mint::{
 use crate::durability::runtime_scope_assignment::{
     AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
 };
-use crate::durability::{DurabilityError, SqlxFailureClass};
+use crate::durability::{DurabilityError, DurabilityRoot, SqlxFailureClass};
 use crate::foundation::{ChannelId, ScopeOwnershipGeneration, WorldId};
 
 #[test]
@@ -340,6 +340,171 @@ fn f_w22a_atomic_loot_receipts_replay_at_the_work_limit() -> TestResult {
         eprintln!("POSTGRES_CASE_COMPLETED f_w22a_atomic_loot_receipts_replay_at_the_work_limit");
         Ok(())
     })
+}
+
+#[test]
+fn f_w22a_queued_waiter_cannot_part_the_loot_from_its_charge() -> TestResult {
+    postgres("w22a_waiter", async |h, authority| {
+        let (mut corpse, mut children) = freeze_tree(h, authority, false).await?;
+        let permit = corpse.fresh_death_lane_permit().await;
+        let gate = hold_at(
+            h,
+            "UPDATE OF work_units_used ON game_item_mint_reservations",
+        )
+        .await?;
+        let waiter = {
+            let mint = DurabilityRoot::with_holder_owner(h.root.commit_kill_loot_mints(
+                &permit,
+                authority,
+                &h.node,
+                &mut corpse,
+                &mut children,
+                id(pg::CHARACTER),
+                None,
+                None,
+                None,
+                None,
+            ));
+            tokio::pin!(mint);
+            tokio::select! {
+                result = &mut mint => return Err(format!("mint passed its held charge: {result:?}").into()),
+                backend = gated_backend(h) => { backend?; }
+            }
+            // Another owner queues while the charge transaction still has the holder.
+            let waiter = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
+                .await
+                .ok_or("competing holder waiter")?;
+            gate.commit().await?;
+            let committed = mint.await?;
+            assert_eq!(committed.len(), 4);
+            assert!(
+                committed
+                    .iter()
+                    .all(|item| matches!(item, ItemMintOutcome::Committed(_)))
+            );
+            waiter
+        };
+        drop(waiter);
+        assert_eq!(corpse.work_units_used(), 1);
+        assert!(children.iter().all(|item| item.work_units_used() == 1));
+        assert_eq!(h.count("game_item_mint_receipts").await?, 4);
+        // The second pass gave the holder back.
+        assert!(h.root.is_ready());
+        eprintln!(
+            "POSTGRES_CASE_COMPLETED f_w22a_queued_waiter_cannot_part_the_loot_from_its_charge"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn f_w22a_connection_lost_after_the_charge_spends_one_unit_and_retries() -> TestResult {
+    postgres("w22a_lost_connection", async |h, authority| {
+        let (mut corpse, mut children) = freeze_tree(h, authority, false).await?;
+        let permit = corpse.fresh_death_lane_permit().await;
+        let gate = hold_at(h, "INSERT ON game_item_fluid_states").await?;
+        let result = {
+            let mint = h.root.commit_kill_loot_mints(
+                &permit,
+                authority,
+                &h.node,
+                &mut corpse,
+                &mut children,
+                id(pg::CHARACTER),
+                None,
+                None,
+                None,
+                None,
+            );
+            tokio::pin!(mint);
+            tokio::select! {
+                result = &mut mint => return Err(format!("mint passed its held write: {result:?}").into()),
+                backend = gated_backend(h) => {
+                    let ended: bool = sqlx::query_scalar("SELECT pg_terminate_backend($1)")
+                        .bind(backend?)
+                        .fetch_one(&h.pool)
+                        .await?;
+                    assert!(ended);
+                }
+            }
+            mint.await
+        };
+        // Unavailable is the outcome the kill settlement retries.
+        assert!(
+            matches!(result, Err(ItemMintError::Unavailable(_))),
+            "{result:?}"
+        );
+        assert_eq!(corpse.work_units_used(), 1);
+        assert_empty(h).await?;
+        gate.rollback().await?;
+        h.root.request_ready();
+        h.root.maintain_ready_once().await.map_err(debug)?;
+        let retry = h
+            .root
+            .commit_kill_loot_mints(
+                &permit,
+                authority,
+                &h.node,
+                &mut corpse,
+                &mut children,
+                id(pg::CHARACTER),
+                None,
+                None,
+                None,
+                None,
+            )
+            .await?;
+        assert_eq!(retry.len(), 4);
+        assert_eq!(corpse.work_units_used(), 2);
+        assert_eq!(h.count("game_item_mint_receipts").await?, 4);
+        eprintln!(
+            "POSTGRES_CASE_COMPLETED f_w22a_connection_lost_after_the_charge_spends_one_unit_and_retries"
+        );
+        Ok(())
+    })
+}
+
+const GATE: i64 = 22_221;
+
+/// Holds every write of `event` until the returned transaction ends.
+async fn hold_at(
+    h: &Harness,
+    event: &str,
+) -> TestResult<sqlx::Transaction<'static, sqlx::Postgres>> {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE FUNCTION w22a_gate() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN PERFORM pg_advisory_xact_lock({GATE}); RETURN NEW; END $$;
+         CREATE TRIGGER w22a_gate BEFORE {event} FOR EACH ROW EXECUTE FUNCTION w22a_gate();"
+    )))
+    .execute(&h.pool)
+    .await?;
+    let mut gate = h.pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(GATE)
+        .execute(&mut *gate)
+        .await?;
+    Ok(gate)
+}
+
+/// The backend waiting at the gate of [`hold_at`].
+async fn gated_backend(h: &Harness) -> TestResult<i32> {
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            let waiting: Option<i32> = sqlx::query_scalar(
+                "SELECT pid FROM pg_locks
+                  WHERE locktype = 'advisory' AND objid = $1::bigint AND NOT granted
+                    AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+            )
+            .bind(GATE)
+            .fetch_optional(&h.pool)
+            .await?;
+            if let Some(pid) = waiting {
+                return Ok(pid);
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?
 }
 
 fn postgres<F>(name: &'static str, exercise: F) -> TestResult

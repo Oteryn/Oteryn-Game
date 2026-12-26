@@ -3,7 +3,9 @@ use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_f
 use super::character_build::{
     self, BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState,
 };
-use super::character_progression::{CurrentCharacterGameplayFence, assert_gameplay_fence};
+use super::character_progression::{
+    CurrentCharacterGameplayFence, assert_gameplay_fence, observe_gameplay_fence,
+};
 use super::db::{
     begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
     lock_admission_relations,
@@ -19,7 +21,6 @@ use crate::domain::{
     CharacterRevision,
     timed_item::{ExpireReason, TimedValues},
 };
-use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_progression::loop_training::add_gain;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -70,7 +71,7 @@ impl DurabilityRoot {
     ) -> Result<bool, DurabilityError> {
         let recovery = authority.record_for(self).map_err(unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -109,7 +110,7 @@ impl DurabilityRoot {
     ) -> Result<(), DurabilityError> {
         let recovery = authority.record_for(self).map_err(unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -142,24 +143,22 @@ impl DurabilityRoot {
     ) -> Result<TrainingWeapon, DurabilityError> {
         let recovery = authority.record_for(self).map_err(unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline| { Box::pin(async move {
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;
-            assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
-            assert_gameplay_fence(&mut tx,&fence,&node).await?.map_err(unavailable)?;
+        self.run_look_in_turn(recovery, move |tx| { Box::pin(async move {
+            observe_gameplay_fence(tx,&fence,&node).await?.map_err(unavailable)?;
             let held:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_instances i WHERE i.item_instance_id=encode($1,'hex')::uuid \
                      AND i.lifecycle=1 AND i.definition_family=$3 AND i.definition_production_key=$4 AND \
                      i.definition_revision_ref=$5 AND (EXISTS(SELECT 1 FROM game_item_container_entries e WHERE \
                      e.item_instance_id=i.item_instance_id AND e.character_id=encode($2,'hex')::uuid)))")
                 .bind(weapon.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(&definition.definition.family)
-                .bind(&definition.definition.production_key).bind(&definition.definition.revision_ref).fetch_one(&mut *tx).await?;
+                .bind(&definition.definition.production_key).bind(&definition.definition.revision_ref).fetch_one(&mut **tx).await?;
             if !held || definition.full.remaining_ms().is_some() {return Err(DurabilityError::Unavailable);}
-            let state=item_timed_state::load_timed_state(&mut tx,&weapon).await.map_err(unavailable)?;
+            let state=item_timed_state::load_timed_state(tx,&weapon).await.map_err(unavailable)?;
             let result=match state {
                 Some(state) if state.deadline_at.is_none()=>TrainingWeapon {revision:state.revision,charges:state.values.and_then(|v|v.charges()).ok_or(DurabilityError::Unavailable)?},
                 None=>TrainingWeapon {revision:0,charges:definition.full.charges().ok_or(DurabilityError::Unavailable)?},
                 _=>return Err(DurabilityError::Unavailable),
             };
-            commit_semantic_read(tx,deadline).await?;Ok(result)
+            Ok(result)
         }) }).await
     }
 
@@ -175,7 +174,7 @@ impl DurabilityRoot {
     ) -> Result<ExerciseCommitted, DurabilityError> {
         let recovery = authority.record_for(self).map_err(unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline| { Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| { Box::pin(async move {
             let mut tx=begin_type2_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
             let binding=Sha256::new().chain_update(request.weapon).chain_update(request.before.revision.to_be_bytes())

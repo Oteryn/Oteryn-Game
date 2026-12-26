@@ -10,12 +10,13 @@
     "content/assets/files/sprites-b9a7e3637bd3b1836c986413689ab360445f19ac20c7346f3d3527bcc322c3ea.bmp.lzma": "9c3e7fa2fc4bf3731fd186596376da88fce6130cf7b75a12e29fe20c11176138",
     "content/assets/files/sprites-d2f65cdfb60118cb8b213dc50a2469e345c0f4eb5a48b967b9ea58a0e464d7be.bmp.lzma": "44e151d109908e3d0f43ea7950086e46ac7bb6eefea1c07c38712ce2e892237e",
     "imports/official/client-assets/15.30/manifest.json": "febaff9f4bd7e0f8a029736e446a81f1626805e895e7c2268018e0a9a8493fe4",
-    "content/items/index.json": "6e0308e1967168867420cfecaa6b3adf62240a11b3488e752a15e6ba8ec6c25b",
+    "content/items/index.json": "d14f5a3aff4f85bea7fce821b2140fc2c0650957d5848986775dde7f86b0191a",
     "content/items/definitions/items-25500-25999.json": "4e6fd8441d5bcb5fbf8cebc1597bd557d2fdd21d49a68615b238a619d0de74e9",
     "content/items/definitions/items-26000-26499.json": "037f439689a63d9c553494213f5fd48f25537cd41bd4dd83c2e0f142f8a1047f",
     "content/items/definitions/items-27000-27499.json": "3199bd7a563366047283d187c1982f9ce16ba6c55141cdad5221a9c5110306f0",
-    "content/services/trade/index.json": "d4479da4b9dc57e1c0e5dec608551bc140a7f8384821a05ea17284a9da3ac510",
-    "content/services/trade/trade-00000-00323.json": "322d3060d4c844c6467239bca8800ed7c7629bee36e452cf652ffea55dcefa92"
+    "content/services/trade/index.json": "7d91026dc4bb4abb420dc69b437412a95e6df78f423b47bb2b458d1896dd3ec4",
+    "content/services/trade/trade-00000-00323.json": "b858d47bdc794cea19ba4ee95f3d8378167a0fcfcf52e483f98c0d1bcb65d092",
+    "content/services/trade/trade-00324-00341.json": "d8fc024ca3c837244b4ff87c96aa86ae06527f3abe4e3832848cf926dd348b16"
   },
   "items": {
     "oteryn:item.tibia.i44602": {
@@ -112,7 +113,7 @@
         {
           "service": "oteryn:service.trade.briasol",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.chantalle",
@@ -127,7 +128,7 @@
         {
           "service": "oteryn:service.trade.gail",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.giri",
@@ -137,12 +138,12 @@
         {
           "service": "oteryn:service.trade.hanna",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.ishina",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.iwan",
@@ -155,9 +156,14 @@
           "unit_price": 2500
         },
         {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.oiriz",
@@ -176,6 +182,11 @@
         },
         {
           "service": "oteryn:service.trade.tezila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.the_lootmonger",
           "direction": "BuyFromPlayer",
           "unit_price": 1000
         },
@@ -347,6 +358,11 @@
           "unit_price": 5000
         },
         {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 5000
+        },
+        {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
           "unit_price": 5000
@@ -368,6 +384,11 @@
         },
         {
           "service": "oteryn:service.trade.tezila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 5000
+        },
+        {
+          "service": "oteryn:service.trade.the_lootmonger",
           "direction": "BuyFromPlayer",
           "unit_price": 5000
         },
@@ -539,6 +560,11 @@
           "unit_price": 10000
         },
         {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 10000
+        },
+        {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
           "unit_price": 10000
@@ -560,6 +586,11 @@
         },
         {
           "service": "oteryn:service.trade.tezila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 10000
+        },
+        {
+          "service": "oteryn:service.trade.the_lootmonger",
           "direction": "BuyFromPlayer",
           "unit_price": 10000
         },
@@ -688,7 +719,7 @@
         {
           "service": "oteryn:service.trade.briasol",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.chantalle",
@@ -703,7 +734,7 @@
         {
           "service": "oteryn:service.trade.gail",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.giri",
@@ -713,12 +744,12 @@
         {
           "service": "oteryn:service.trade.hanna",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.ishina",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.iwan",
@@ -731,9 +762,14 @@
           "unit_price": 2500
         },
         {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.oiriz",
@@ -752,6 +788,11 @@
         },
         {
           "service": "oteryn:service.trade.tezila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.the_lootmonger",
           "direction": "BuyFromPlayer",
           "unit_price": 1000
         },
@@ -923,6 +964,11 @@
           "unit_price": 5000
         },
         {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 5000
+        },
+        {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
           "unit_price": 5000
@@ -944,6 +990,11 @@
         },
         {
           "service": "oteryn:service.trade.tezila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 5000
+        },
+        {
+          "service": "oteryn:service.trade.the_lootmonger",
           "direction": "BuyFromPlayer",
           "unit_price": 5000
         },
@@ -1115,6 +1166,11 @@
           "unit_price": 10000
         },
         {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 10000
+        },
+        {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
           "unit_price": 10000
@@ -1136,6 +1192,11 @@
         },
         {
           "service": "oteryn:service.trade.tezila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 10000
+        },
+        {
+          "service": "oteryn:service.trade.the_lootmonger",
           "direction": "BuyFromPlayer",
           "unit_price": 10000
         },
@@ -1264,7 +1325,7 @@
         {
           "service": "oteryn:service.trade.briasol",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.chantalle",
@@ -1279,7 +1340,7 @@
         {
           "service": "oteryn:service.trade.gail",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.giri",
@@ -1289,12 +1350,12 @@
         {
           "service": "oteryn:service.trade.hanna",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.ishina",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.iwan",
@@ -1307,9 +1368,14 @@
           "unit_price": 2500
         },
         {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.oiriz",
@@ -1328,6 +1394,11 @@
         },
         {
           "service": "oteryn:service.trade.tezila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.the_lootmonger",
           "direction": "BuyFromPlayer",
           "unit_price": 1000
         },
@@ -1499,6 +1570,11 @@
           "unit_price": 5000
         },
         {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 5000
+        },
+        {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
           "unit_price": 5000
@@ -1520,6 +1596,11 @@
         },
         {
           "service": "oteryn:service.trade.tezila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 5000
+        },
+        {
+          "service": "oteryn:service.trade.the_lootmonger",
           "direction": "BuyFromPlayer",
           "unit_price": 5000
         },
@@ -1691,6 +1772,11 @@
           "unit_price": 10000
         },
         {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 10000
+        },
+        {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
           "unit_price": 10000
@@ -1712,6 +1798,11 @@
         },
         {
           "service": "oteryn:service.trade.tezila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 10000
+        },
+        {
+          "service": "oteryn:service.trade.the_lootmonger",
           "direction": "BuyFromPlayer",
           "unit_price": 10000
         },
@@ -1840,7 +1931,7 @@
         {
           "service": "oteryn:service.trade.briasol",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.chantalle",
@@ -1855,7 +1946,7 @@
         {
           "service": "oteryn:service.trade.gail",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.giri",
@@ -1865,12 +1956,12 @@
         {
           "service": "oteryn:service.trade.hanna",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.ishina",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.iwan",
@@ -1883,9 +1974,14 @@
           "unit_price": 2500
         },
         {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
-          "unit_price": 1000
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.oiriz",
@@ -1904,6 +2000,11 @@
         },
         {
           "service": "oteryn:service.trade.tezila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.the_lootmonger",
           "direction": "BuyFromPlayer",
           "unit_price": 1000
         },
@@ -2075,6 +2176,11 @@
           "unit_price": 5000
         },
         {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 5000
+        },
+        {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
           "unit_price": 5000
@@ -2096,6 +2202,11 @@
         },
         {
           "service": "oteryn:service.trade.tezila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 5000
+        },
+        {
+          "service": "oteryn:service.trade.the_lootmonger",
           "direction": "BuyFromPlayer",
           "unit_price": 5000
         },
@@ -2267,6 +2378,11 @@
           "unit_price": 10000
         },
         {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 10000
+        },
+        {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
           "unit_price": 10000
@@ -2288,6 +2404,11 @@
         },
         {
           "service": "oteryn:service.trade.tezila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 10000
+        },
+        {
+          "service": "oteryn:service.trade.the_lootmonger",
           "direction": "BuyFromPlayer",
           "unit_price": 10000
         },
@@ -2505,6 +2626,16 @@
         },
         {
           "service": "oteryn:service.trade.jessica",
+          "direction": "SellToPlayer",
+          "unit_price": 750000
+        },
+        {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
+        },
+        {
+          "service": "oteryn:service.trade.kiru",
           "direction": "SellToPlayer",
           "unit_price": 750000
         },
@@ -2779,6 +2910,16 @@
         },
         {
           "service": "oteryn:service.trade.jessica",
+          "direction": "SellToPlayer",
+          "unit_price": 2250000
+        },
+        {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.kiru",
           "direction": "SellToPlayer",
           "unit_price": 2250000
         },
@@ -3059,6 +3200,11 @@
           "unit_price": 500
         },
         {
+          "service": "oteryn:service.trade.tamru",
+          "direction": "SellToPlayer",
+          "unit_price": 500
+        },
+        {
           "service": "oteryn:service.trade.tefrit",
           "direction": "SellToPlayer",
           "unit_price": 500
@@ -3226,6 +3372,11 @@
         },
         {
           "service": "oteryn:service.trade.jessica",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.kiru",
           "direction": "BuyFromPlayer",
           "unit_price": 2500
         },
@@ -3422,6 +3573,11 @@
           "unit_price": 5000
         },
         {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 5000
+        },
+        {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
           "unit_price": 5000
@@ -3614,6 +3770,11 @@
           "unit_price": 10000
         },
         {
+          "service": "oteryn:service.trade.kiru",
+          "direction": "BuyFromPlayer",
+          "unit_price": 10000
+        },
+        {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
           "unit_price": 10000
@@ -3680,7 +3841,7 @@
   },
   "native_trade_coverage": {
     "item_keys_with_declarations": 18,
-    "declared_offer_count": 345,
+    "declared_offer_count": 377,
     "interpretation": "AUTHORING_DECLARATIONS; NOT_NATIVE_TRADE_ADMISSION"
   },
   "native_delivery_requires": [

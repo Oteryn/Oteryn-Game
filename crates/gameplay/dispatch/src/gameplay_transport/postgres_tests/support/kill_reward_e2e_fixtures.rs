@@ -211,10 +211,19 @@ pub(super) fn scenario_with_client_decay(drive: CorpseClientDriver) -> TestResul
 
 #[derive(Clone, Copy)]
 enum CorpseDecayCheck {
+    /// The background save is on. The experience and the corpse are in memory first.
+    Listed(listed::End),
     LiveConditionTick,
-    LogoutBlock { loot_corpse: bool },
-    RatTiming { held_at_due: bool },
-    RatTransform { drag: bool, successor: bool },
+    LogoutBlock {
+        loot_corpse: bool,
+    },
+    RatTiming {
+        held_at_due: bool,
+    },
+    RatTransform {
+        drag: bool,
+        successor: bool,
+    },
     Retirement(bool),
     Client(CorpseClientDriver),
 }
@@ -234,6 +243,21 @@ pub(super) fn scenario_with_logout_block(loot_corpse: bool) -> TestResult {
         None,
     )
 }
+
+pub(super) fn scenario_with_listed_kill() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Saved))
+}
+
+pub(super) fn scenario_with_lost_kill() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Crashed))
+}
+
+pub(super) fn scenario_with_kill_before_logout() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Left))
+}
+
+#[path = "kill_reward_e2e/listed.rs"]
+mod listed;
 
 #[path = "kill_reward_e2e/logout_block.rs"]
 mod logout_block;
@@ -1340,7 +1364,8 @@ fn scenario_with_creature_observed(
             for _ in 0..30 {
                 assert!(owner.tick_combat(actor, session).await.is_some());
                 let health = owner.runtime.lock().await.live_creature_health(target_actor);
-                damaged |= health.is_some_and(|hp| Some(hp) < initial_health);
+                // The swing draws follow the content digest: one hit can take the whole health.
+                damaged |= health.is_none_or(|hp| Some(hp) < initial_health);
                 dead = health.is_none();
                 if dead {
                     break;
@@ -1453,6 +1478,31 @@ fn scenario_with_creature_observed(
                         .get_mut(&runtime, actor, session)
                         .ok_or("player state")?;
                     state.restore_saved_vitals(state.facts.max_health, state.facts.max_mana);
+                    // A stronger hit may drop the rat to its flee health. Hold it in every
+                    // arm, so that each arm attacks the same adjacent target on each turn.
+                    if states.monster_melee.creature_ai.state(rat_actor).is_none() {
+                        let policy = runtime
+                            .companion_snapshot(rat_actor)
+                            .map_err(debug)?
+                            .state
+                            .policy;
+                        let creature = crate::content::ProjectV2DefinitionRef {
+                            family: crate::content::ProjectV2Family::Creature,
+                            key: policy.definition_key.clone(),
+                            revision: policy.definition_revision.clone(),
+                        };
+                        states
+                            .monster_melee
+                            .creature_ai
+                            .admit_native_creature(&runtime, native, rat_actor, &creature, now.get())
+                            .map_err(debug)?;
+                    }
+                    assert!(
+                        states
+                            .monster_melee
+                            .creature_ai
+                            .apply_fatal_hold(rat_actor, now.get() + 3_000_000)
+                    );
                 }
                 owner.refresh_attack_weapon_at(actor, session, now).await;
                 owner.drain_auto_attacks_at(now).await;
@@ -1682,6 +1732,29 @@ fn scenario_with_creature_observed(
         } else {
             None
         };
+        let listed = match decay_check {
+            Some(CorpseDecayCheck::Listed(end)) => Some(end),
+            _ => None,
+        };
+        let mut bodies = Vec::new();
+        if listed.is_some() {
+            let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                harness.root.clone(),
+            )
+            .current_session_at(session)
+            .await?
+            .0;
+            admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+            owner
+                .open_list(true)
+                .await
+                .ok_or("one list for one Channel")?;
+            bodies = listed::bodies(&owner, actor).await?;
+        }
+        let statistics = match listed {
+            Some(_) => Some(listed::count_statistics(&mut owner)?),
+            None => None,
+        };
         super::w22a_loot_fixtures::prepare_first_reward_drain(&owner, &harness, session, rat).await?;
         let mut drains = 0;
         while owner.drain_kill_rewards(session).await != DrainOutcome::Drained {
@@ -1711,6 +1784,16 @@ fn scenario_with_creature_observed(
             return harness.cleanup().await;
         }
 
+        if let Some(end) = listed {
+            let statistics = statistics.ok_or("the statistics")?;
+            listed::assert_counted(&owner, &statistics, &creature_key)?;
+            let body = (actor, bodies);
+            listed::qualify(&owner, &harness, body, expected_xp, admitted, end).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         // XP: exactly one committed receipt for the native amount on the fenced Character.
         assert_eq!(xp_receipts(&harness).await?, 1);
         let experience: i64 =
@@ -1994,7 +2077,8 @@ fn scenario_with_creature_observed(
                     .await
                     .map_err(|error| format!("corpse decay qualification: {error}").into())
             }
-            None => Ok(()),
+            // It ended above.
+            Some(CorpseDecayCheck::Listed(_)) | None => Ok(()),
         };
 
         drop(owner);

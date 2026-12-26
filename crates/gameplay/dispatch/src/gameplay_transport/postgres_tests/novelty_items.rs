@@ -29,8 +29,16 @@ enum Case {
     VoodooWithoutTarget,
     VoodooFarTarget,
     Present,
+    Charm,
+    CharmHeld,
+    GroundCharm,
+    ChristmasCard,
+    Blackjack,
+    Amulet,
+    AmuletInBag,
     DefinitionWatch(u32),
     DefinitionWatchReadFailure,
+    DefinitionLanternBusyWrite,
     CarriedLanternClue { has_key: bool },
     GroundDice,
     GroundLanternOff,
@@ -39,6 +47,7 @@ enum Case {
     DefinitionLanternOn,
     EquippedLantern,
     GroundRocket,
+    GroundSpecialFirework,
     GroundTrumpet,
     NestedCostume,
     NestedTrumpet,
@@ -54,16 +63,22 @@ impl Case {
         match self {
             Self::SecretServiceKit => "oteryn:item.tibia.i397",
             Self::Costume | Self::NestedCostume | Self::GroundCostume => "oteryn:item.tibia.i653",
-            Self::GroundLanternOff | Self::DefinitionLanternOff => "oteryn:item.tibia.i23738",
+            // A watch writes nothing; the lantern is the carried item whose USE has a write.
+            Self::GroundLanternOff
+            | Self::DefinitionLanternOff
+            | Self::DefinitionLanternBusyWrite => "oteryn:item.tibia.i23738",
             Self::GroundLanternOn | Self::DefinitionLanternOn | Self::EquippedLantern => {
                 "oteryn:item.tibia.i23734"
             }
-            Self::DefinitionWatch(2906) | Self::DefinitionWatchReadFailure => "oteryn:item.tibia.i2906",
+            Self::DefinitionWatch(2906) | Self::DefinitionWatchReadFailure => {
+                "oteryn:item.tibia.i2906"
+            }
             Self::DefinitionWatch(_) => "oteryn:item.tibia.i6091",
             Self::CarriedLanternClue { .. } => "oteryn:item.tibia.i23734",
             Self::Dice | Self::DiceStreak | Self::GroundDice => "oteryn:item.tibia.i5792",
             Self::Trumpet | Self::LiveTrumpet | Self::RuntimeRoleTrumpet | Self::GroundTrumpet | Self::NestedTrumpet => "oteryn:item.tibia.i6572",
             Self::Rocket | Self::GroundRocket | Self::PendingLifecycle => "oteryn:item.tibia.i6576",
+            Self::GroundSpecialFirework => "oteryn:item.tibia.i37448",
             Self::Hat | Self::HatInBag => "oteryn:item.tibia.i6578",
             Self::VoodooSuccess
             | Self::VoodooFailure
@@ -71,7 +86,20 @@ impl Case {
             | Self::VoodooFarTarget
             | Self::GroundVoodoo => "oteryn:item.tibia.i3002",
             Self::Present | Self::GroundPresent => "oteryn:item.tibia.i906",
+            Self::Charm | Self::CharmHeld | Self::GroundCharm => "oteryn:item.tibia.i10345",
+            Self::ChristmasCard => "oteryn:item.tibia.i6387",
+            Self::Blackjack => "oteryn:item.tibia.i11586",
+            Self::Amulet | Self::AmuletInBag => "oteryn:item.tibia.i22767",
             Self::FeroxaTrap | Self::FeroxaTrapOutside => "oteryn:item.tibia.i22074",
+        }
+    }
+    /// The equipment slot from which the item is used.
+    fn slot(self) -> Option<i16> {
+        match self {
+            Self::Hat => Some(1),
+            Self::Amulet => Some(2),
+            Self::EquippedLantern => Some(10),
+            _ => None,
         }
     }
     fn ground(self) -> bool {
@@ -81,9 +109,11 @@ impl Case {
                 | Self::GroundLanternOff
                 | Self::GroundLanternOn
                 | Self::GroundRocket
+                | Self::GroundSpecialFirework
                 | Self::GroundTrumpet
                 | Self::GroundCostume
                 | Self::GroundPresent
+                | Self::GroundCharm
                 | Self::GroundVoodoo
                 | Self::FeroxaTrap
                 | Self::FeroxaTrapOutside
@@ -117,7 +147,11 @@ impl Case {
     fn refused(self) -> bool {
         matches!(
             self,
-            Self::HatInBag | Self::VoodooWithoutTarget | Self::VoodooFarTarget | Self::FeroxaTrapOutside
+            Self::HatInBag
+                | Self::AmuletInBag
+                | Self::VoodooWithoutTarget
+                | Self::VoodooFarTarget
+                | Self::FeroxaTrapOutside
         )
     }
 }
@@ -169,6 +203,22 @@ fn novelty_hat_in_backpack_refuses_without_progress_or_effect() -> TestResult {
     run_case(Case::HatInBag)
 }
 #[test]
+fn novelty_christmas_card_is_kept() -> TestResult {
+    run_case(Case::ChristmasCard)
+}
+#[test]
+fn novelty_pot_of_blackjack_is_eaten_once_and_fills_for_ten_minutes() -> TestResult {
+    run_case(Case::Blackjack)
+}
+#[test]
+fn novelty_worn_amulet_works_once_and_then_recharges() -> TestResult {
+    run_case(Case::Amulet)
+}
+#[test]
+fn novelty_amulet_in_backpack_refuses_without_receipt() -> TestResult {
+    run_case(Case::AmuletInBag)
+}
+#[test]
 fn novelty_voodoo_success_targets_player_without_consumption() -> TestResult {
     run_case(Case::VoodooSuccess)
 }
@@ -189,14 +239,21 @@ fn novelty_explosive_present_commits_consumption_and_donor_cues_once() -> TestRe
 fn novelty_definition_probe_commit_loss_is_a_sequenced_read_refusal() -> TestResult {
     run_case(Case::DefinitionWatchReadFailure)
 }
+#[test]
+fn novelty_definition_write_waits_for_a_busy_holder() -> TestResult {
+    run_case(Case::DefinitionLanternBusyWrite)
+}
 
-async fn definition_watch_probe_commit_loss(
+async fn definition_watch_refusal(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: crate::gameplay_transport::connection::AdmittedSession,
     reference: std::num::NonZeroU32,
+    case: Case,
 ) -> TestResult {
     use super::cyclopedia_fixtures::support::exchange;
-    use crate::gameplay_transport::novelty_item_use::NOVELTY_PROBE_COMMIT_LOSS;
+    use crate::gameplay_transport::novelty_item_use::{
+        BEFORE_NOVELTY_WRITE, NOVELTY_PROBE_COMMIT_LOSS,
+    };
     use oteryn_protocol_oteryn::{
         CommandStatus,
         item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
@@ -229,6 +286,37 @@ async fn definition_watch_probe_commit_loss(
     .map_err(debug)?;
 
     let first = admitted.continuity.next_command_id;
+    if case == Case::DefinitionLanternBusyWrite {
+        let write = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        let using = BEFORE_NOVELTY_WRITE.scope(
+            std::cell::Cell::new(Some(Arc::clone(&write))),
+            exchange(owner, &mut admitted, first, wire::COMMAND_TYPE_USE_INTENT, &payload),
+        );
+        let contend = async {
+            write.0.notified().await;
+            super::maintain_ready(owner.root).await?;
+            let held = crate::gameplay_transport::fixture_checkout(
+                owner.root.checkout_semantic_pass(),
+            )?;
+            write.1.notify_one();
+            // The connection owner parks the refused USE and takes the holder ticket for it.
+            // `has_holder_waiter` sees only its own owner's ticket, so both run as one owner.
+            while !owner.root.has_holder_waiter() {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (reply, ()) = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            crate::durability::DurabilityRoot::with_holder_owner(async {
+                tokio::try_join!(using, contend)
+            }),
+        )
+        .await??;
+        assert_eq!(reply.0, CommandStatus::Accepted, "a busy holder only delays the USE");
+        return Ok(());
+    }
     let armed = Arc::new(AtomicBool::new(true));
     let reply = NOVELTY_PROBE_COMMIT_LOSS
         .scope(
@@ -284,6 +372,10 @@ fn novelty_ground_rocket_consumes_without_health_loss() -> TestResult {
     run_case(Case::GroundRocket)
 }
 #[test]
+fn novelty_ground_special_firework_is_taken_from_its_tile_once() -> TestResult {
+    run_case(Case::GroundSpecialFirework)
+}
+#[test]
 fn novelty_ground_trumpet_keeps_ground_order_and_original_deadline() -> TestResult {
     run_case(Case::GroundTrumpet)
 }
@@ -303,6 +395,18 @@ fn novelty_ground_costume_changes_player_and_consumes_ground_bag() -> TestResult
 #[test]
 fn novelty_ground_present_retains_player_cue_position() -> TestResult {
     run_case(Case::GroundPresent)
+}
+#[test]
+fn a_blessing_charm_grants_its_blessing_once() -> TestResult {
+    run_case(Case::Charm)
+}
+#[test]
+fn a_blessing_charm_stays_when_its_blessing_is_held() -> TestResult {
+    run_case(Case::CharmHeld)
+}
+#[test]
+fn a_blessing_charm_on_the_floor_grants_its_blessing_once() -> TestResult {
+    run_case(Case::GroundCharm)
 }
 #[test]
 fn novelty_ground_voodoo_preserves_source_and_targets_player() -> TestResult {
