@@ -119,6 +119,14 @@ fn native_wrap_eligible(id: u32) -> bool {
         .is_some_and(|source| source.wrap_eligible.binary_search(&id).is_ok())
 }
 
+/// Whether the decoration kit of a Store purchase may hold this item.
+pub(super) fn wrappable_furniture(production_key: &str) -> bool {
+    production_key
+        .strip_prefix("oteryn:item.tibia.i")
+        .and_then(|id| id.parse::<u32>().ok())
+        .is_some_and(|id| id != DECORATION_KIT_ITEM_ID && native_wrap_eligible(id))
+}
+
 fn draft(
     request: wire::Request,
     definition: &str,

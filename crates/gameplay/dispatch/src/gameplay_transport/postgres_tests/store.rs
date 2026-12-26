@@ -1823,5 +1823,42 @@ async fn verify_crystal_charge_purchases(
         (platform.purchases, platform.debits.last().copied())
     };
     assert_eq!((purchases, debit), (15, Some(6)));
+    verify_furniture_and_pouch(harness, owner, admitted, ledger, seed + 2).await
+}
+
+/// Furniture comes as one decoration kit per piece and the Gold Pouch is sold once.
+async fn verify_furniture_and_pouch(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    ledger: &SyncMutex<Ledger>,
+    seed: u8,
+) -> TestResult {
+    ledger.lock().expect("ledger").balance = 5_000;
+    for (request, offer, price, code) in [
+        (seed, "store:house:artist-chair", 50, wire::StorePurchaseCode::Accepted),
+        (seed + 1, "store:house:flower-bed", 150, wire::StorePurchaseCode::Accepted),
+        (seed + 2, "store:gold-pouch", 900, wire::StorePurchaseCode::Accepted),
+        (seed + 3, "store:gold-pouch", 900, wire::StorePurchaseCode::OfferUnavailable),
+    ] {
+        let result = purchase(owner, admitted, purchase_request(request, offer, price)?).await?;
+        assert_eq!(result.code, code, "{offer}");
+    }
+    let kits: Vec<String> = sqlx::query_scalar(
+        "SELECT k.target_key FROM game_house_store_kits k
+         JOIN game_item_instances i USING(item_instance_id)
+         JOIN game_item_character_inbox_locations l USING(item_instance_id)
+         JOIN store_delivery_receipts r USING(operation_id)
+         WHERE i.definition_production_key='oteryn:item.tibia.i23398' AND i.lifecycle=1
+         ORDER BY 1",
+    )
+    .fetch_all(&harness.pool)
+    .await?;
+    assert_eq!(kits, [34036, 39788, 39789].map(|id| format!("oteryn:item.tibia.i{id}")));
+    let pouches = count(harness,
+        "SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i23721'",
+    ).await?;
+    assert_eq!(pouches, 1);
+    assert_eq!(ledger.lock().expect("ledger").purchases, 18);
     Ok(())
 }

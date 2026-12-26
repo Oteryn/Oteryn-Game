@@ -511,6 +511,17 @@ async fn write_delivery(
             return Err(StoreDurabilityError::AuthorityRejected);
         }
     }
+    if let Some(furniture) = &plan.furniture {
+        sqlx::query(
+            "INSERT INTO game_house_store_kits (item_instance_id,operation_id,target_key)
+             VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3)",
+        )
+        .bind(plan.item_instance_id.as_slice())
+        .bind(operation_id.as_slice())
+        .bind(furniture)
+        .execute(&mut **tx)
+        .await?;
+    }
     let native_transaction = Some(store_attempt_id(operation_id, plan.command));
     write_receipt(
         tx,

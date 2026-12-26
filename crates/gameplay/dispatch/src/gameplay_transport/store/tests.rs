@@ -467,6 +467,27 @@ fn store_packs_split_into_full_stacks() -> Result<(), &'static str> {
 }
 
 #[test]
+fn store_furniture_arrives_in_decoration_kits() -> Result<(), &'static str> {
+    let catalogue = CATALOGUE.as_ref().ok_or("embedded catalogue")?;
+    let delivered = |offer: &str| {
+        catalogue.item_units(offer).iter()
+            .map(|unit| {
+                let (item, furniture) = unit.delivered(offer);
+                (item.production_key, furniture)
+            })
+            .collect::<Vec<_>>()
+    };
+    let kit = |furniture: u32| {
+        ("oteryn:item.tibia.i23398".to_owned(), Some(format!("oteryn:item.tibia.i{furniture}")))
+    };
+    assert_eq!(delivered("store:house:artist-chair"), [kit(34036)]);
+    // Crystal 201189f8 data/modules/scripts/gamestore/init.lua:1761-1807: a bed is two kits.
+    assert_eq!(delivered("store:house:flower-bed"), [kit(39788), kit(39789)]);
+    assert_eq!(delivered("store:gold-pouch"), [("oteryn:item.tibia.i23721".to_owned(), None)]);
+    Ok(())
+}
+
+#[test]
 fn store_pack_units_mint_under_their_own_repeatable_command() -> Result<(), String> {
     let command = CommandRef::new(
         crate::foundation::GameSessionId::from_bytes([7; 16]).map_err(|error| format!("{error:?}"))?,

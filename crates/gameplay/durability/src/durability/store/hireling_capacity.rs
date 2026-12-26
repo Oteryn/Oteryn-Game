@@ -67,6 +67,31 @@ async fn can_receive_items(
         .is_some_and(|total| total <= capacity))
 }
 
+/// The Gold Pouch is sold once per Character (Crystal
+/// data/modules/scripts/gamestore/init.lua, `OFFER_TYPE_ITEM_UNIQUE`).
+const GOLD_POUCH: &str = "oteryn:item.tibia.i23721";
+
+fn unique_item(units: &[(TypedDefinitionRef, u32)]) -> Option<&'static str> {
+    units.iter().any(|(definition, _)| definition.production_key == GOLD_POUCH).then_some(GOLD_POUCH)
+}
+
+async fn owns_unique_item(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8; 16],
+    units: &[(TypedDefinitionRef, u32)],
+) -> Result<bool, DurabilityError> {
+    let Some(unique) = unique_item(units) else {
+        return Ok(false);
+    };
+    // A paid pouch that is still on its way holds a reservation instead of an item.
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_item_bindings b JOIN game_item_instances i USING(item_instance_id)
+                       WHERE b.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND i.definition_production_key=$2)
+             OR EXISTS(SELECT 1 FROM game_store_item_reservations r
+                       WHERE r.character_id=encode($1,'hex')::uuid AND r.unique_item=$2)",
+    ).bind(character.as_slice()).bind(unique).fetch_one(&mut **tx).await?)
+}
+
 /// Entries and pending paid Store reservations consume the same 20 slots.
 pub(super) async fn inbox_occupancy(
     tx: &mut Transaction<'_, Postgres>,
@@ -134,16 +159,19 @@ impl super::super::DurabilityRoot {
             if !reserved {
                 // A legacy Sent journal can precede the first Platform call. Replaying
                 // it can debit, so require every slot and capacity before making that call.
-                if !can_receive_items(&mut tx, &fence, *weights, &units).await? {
+                if !can_receive_items(&mut tx, &fence, *weights, &units).await?
+                    || owns_unique_item(&mut tx, &request.character_id, &units).await?
+                {
                     return Ok(Ok(None));
                 }
                 if state.is_none() && let Err(error) = super::purchase::insert_request(&mut tx, &request).await {
                     return Ok(Err(error));
                 }
                 sqlx::query(
-                    "INSERT INTO game_store_item_reservations(purchase_request_id,character_id,slots)
-                     VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3)",
+                    "INSERT INTO game_store_item_reservations(purchase_request_id,character_id,slots,unique_item)
+                     VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4)",
                 ).bind(request.purchase_request_id.as_slice()).bind(request.character_id.as_slice()).bind(slots)
+                    .bind(unique_item(&units))
                     .execute(&mut *tx).await?;
             }
             commit_semantic_transaction(tx, deadline).await?;

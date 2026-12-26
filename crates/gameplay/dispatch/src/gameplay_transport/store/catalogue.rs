@@ -1,6 +1,8 @@
 //! The admitted runtime Store catalogue (`rulesets/economy/store/catalogue.json`).
 //! `tools/content-schema/store-authoring/build_runtime_catalogue.py` projects the pinned offer sources.
 use crate::content::blessing_catalogue::BlessingCatalogue;
+use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::store::FURNITURE_KIT;
 pub(super) use crate::durability::store::StoreService;
 use oteryn_gameplay_economy::store as rules;
 use serde::Deserialize;
@@ -70,6 +72,23 @@ pub(super) struct ItemUnit {
     pub(super) count: u16,
 }
 
+impl ItemUnit {
+    /// What the Store Inbox receives: the item itself, or the decoration kit around furniture.
+    /// Crystal data/modules/scripts/gamestore/init.lua:1761-1807.
+    pub(super) fn delivered(&self, offer: &str) -> (TypedDefinitionRef, Option<String>) {
+        let furniture = offer.starts_with(HOUSE_OFFER_PREFIX).then(|| self.key.clone());
+        let production_key = if furniture.is_some() { FURNITURE_KIT.into() } else { self.key.clone() };
+        (
+            TypedDefinitionRef {
+                family: "Item".into(),
+                production_key,
+                revision_ref: self.revision.clone(),
+            },
+            furniture,
+        )
+    }
+}
+
 /// The unit list of Platform's price list, and the largest stack of one unit.
 const MOST_ITEM_UNITS: usize = 8;
 const LARGEST_ITEM_UNIT: u16 = 100;
@@ -79,6 +98,8 @@ pub(super) const PREY_EXPANSION_UNLOCK: &str = "prey-list-expansion";
 pub(super) const CHARM_EXPANSION_UNLOCK: &str = "charm-expansion";
 pub(super) const BLESSING_CATEGORY: &str = "consumables.blessings";
 pub(super) const BLESSING_OFFER_PREFIX: &str = "store:blessing:";
+/// Offers whose units name furniture that arrives inside a decoration kit.
+pub(super) const HOUSE_OFFER_PREFIX: &str = "store:house:";
 const BLESSING_ENTITLEMENT_PREFIX: &str = "store-blessing:";
 
 pub(super) fn blessing_storage_key(entitlement: &str) -> Option<&str> {
@@ -284,6 +305,11 @@ impl RuntimeCatalogue {
                 || (offer.item.is_none() && !offer.more_items.is_empty())
                 || (offer.hireling.is_some() && units.iter().any(|unit| unit.count != 1))
                 || (offer.hireling.is_some() && units.len() > 1)
+                || (offer.key.starts_with(HOUSE_OFFER_PREFIX)
+                    && (units.is_empty()
+                        || units.iter().any(|unit| {
+                            unit.count != 1 || !super::super::house_wrap::wrappable_furniture(&unit.key)
+                        })))
             {
                 return None;
             }

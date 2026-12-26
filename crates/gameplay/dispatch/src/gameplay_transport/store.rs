@@ -537,7 +537,7 @@ pub(super) async fn execute(
                 HIRELING_CATALOGUE.as_ref()
             } else if request.category == catalogue::BLESSING_CATEGORY {
                 BLESSING_CATALOGUE.as_ref()
-            } else if wire::cosmetic_tokens::eligible(&request.category) {COSMETIC_CATALOGUE.as_ref()} else {CATALOGUE.as_ref()};
+            } else if !request.category.starts_with("houses.") && wire::cosmetic_tokens::eligible(&request.category) {COSMETIC_CATALOGUE.as_ref()} else {CATALOGUE.as_ref()};
             let Some(catalogue) = catalogue else {
                 return reject(RefusalDetail::CatalogueUnavailable);
             };
@@ -1252,11 +1252,7 @@ state
             let native = owner.active_generation?.native_gameplay()?;
             let weights = super::item_ref_admission::NativeInboxItemWeights::new(native, owner);
             let units = catalogue.item_units(&binding.offer_key).iter().map(|unit| {
-                (TypedDefinitionRef {
-                    family: "Item".into(),
-                    production_key: unit.key.clone(),
-                    revision_ref: unit.revision.clone(),
-                }, u32::from(unit.count))
+                (unit.delivered(&binding.offer_key).0, u32::from(unit.count))
             }).collect();
             let Some(state) = owner.root.reserve_store_item_purchase(
                 owner.character, owner.holder, current, journal.clone(), units, &weights,
@@ -1629,11 +1625,7 @@ async fn deliver(
             intent.grant_key.as_deref() == Some(unit.key.as_str()) && unit.count == quantity
         }),
     }?;
-    let definition = TypedDefinitionRef {
-        family: "Item".into(),
-        production_key: unit.key.clone(),
-        revision_ref: unit.revision.clone(),
-    };
+    let (definition, furniture) = unit.delivered(&binding.offer_key);
     let native = owner.active_generation?.native_gameplay()?;
     let item = if matches!(purchase.map(|p| &p.action),Some(HirelingStoreAction::Hire {..})) {
         generation_inbox_item_facts(native, &definition).ok()?
@@ -1649,6 +1641,7 @@ async fn deliver(
         item_instance_id: item_instance_id(&operation_id),
         purchase_request_id: Some(*binding.purchase_request_id.as_bytes()),
         command,
+        furniture,
         mint: RewardClaimInboxMintRequest {
             claim: TypedDefinitionRef {
                 family: "StoreOffer".into(),
