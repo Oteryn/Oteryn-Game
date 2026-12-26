@@ -12,8 +12,8 @@ pub struct CakeProgress {
 }
 
 impl CakeProgress {
-    pub const fn phase_one_active(self) -> bool {
-        self.substances < 200 || self.golems < 200
+    pub fn phase_one_active(self) -> bool {
+        self.substances < CAKE_ACTIONS.goal || self.golems < CAKE_ACTIONS.goal
     }
 }
 
@@ -49,15 +49,8 @@ pub async fn phase_one_in_transaction(
 
 /// Crystal startup/tables/tile.lua:1111-1153: these ten machine tiles contain
 /// Item8886 and receive the extraction action IDs43910..43914.
-pub const fn is_machine_position(position: [u16; 3]) -> bool {
-    matches!(
-        position,
-        [32346, 31822 | 31823, 7]
-            | [32350, 32275 | 32276, 7]
-            | [33251, 31802 | 31803, 7]
-            | [33191, 32397 | 32398, 7]
-            | [32377, 32801 | 32802, 7]
-    )
+pub fn is_machine_position(position: [u16; 3]) -> bool {
+    CAKE_ACTIONS.machines.contains(&position)
 }
 
 impl DurabilityRoot {
@@ -190,7 +183,7 @@ pub async fn extract_in_transaction(
     if !machine_present {
         return Ok(RaidWrite::CompareFailed);
     }
-    if !progress.phase_one_active() || progress.golems >= 200 {
+    if !progress.phase_one_active() || progress.golems >= CAKE_ACTIONS.goal {
         return Ok(RaidWrite::CompareFailed);
     }
     let changed = sqlx::query("UPDATE game_world_raid_creatures c SET state=2 WHERE c.firing_id=encode($1,'hex')::uuid AND c.channel_id=encode($2,'hex')::uuid AND c.wave=$3 AND c.entry=$4 AND c.creature_index=$5 AND c.state=1 AND c.creature_key='oteryn:creature.cake_golem' AND EXISTS(SELECT 1 FROM game_world_raid_channel_runs r WHERE r.firing_id=c.firing_id AND r.channel_id=c.channel_id AND r.owner_generation=$6::text::numeric) AND EXISTS(SELECT 1 FROM game_world_raid_creature_placements p JOIN game_world_raid_effects e ON e.firing_id=p.firing_id AND e.channel_id=p.channel_id AND e.wave=p.wave AND e.action_kind=2 WHERE (p.firing_id,p.channel_id,p.wave,p.entry,p.creature_index)=(c.firing_id,c.channel_id,c.wave,c.entry,c.creature_index) AND p.placed AND e.state=2 AND e.owner_generation=$6::text::numeric)")
@@ -266,4 +259,29 @@ mod tests {
         // The baker's tile is not the extraction machine.
         assert!(!is_machine_position([32348, 32272, 7]));
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct CakeActions {
+    machines: [[u16; 3]; 10],
+    pub(in crate::durability) goal: u16,
+    pub(in crate::durability) bakers: [&'static str; 5],
+    pub(in crate::durability) substance: &'static str,
+    pub(in crate::durability) bite: [u32; 2],
+    pub(in crate::durability) isle: [u16; 2],
+    pub(in crate::durability) machine: u16,
+    pub(in crate::durability) achievement: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static CAKE_ACTIONS: std::sync::LazyLock<CakeActions> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/encounters/world-changes/cake-actions.json"))
+        .expect("invalid encounters/world-changes/cake-actions.json")
+});
+
+#[test]
+fn loads_cake_actions() {
+    assert!(CAKE_ACTIONS.goal > 0 && CAKE_ACTIONS.isle[0] <= CAKE_ACTIONS.isle[1]);
 }

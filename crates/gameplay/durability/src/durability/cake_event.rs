@@ -1,5 +1,6 @@
 //! Cake's annual world phase. Existing world/reset owners call these helpers
 //! inside their already fenced physical transaction; no new identity registry.
+use crate::durability::raid_runner::cake::CAKE_ACTIONS;
 use super::DurabilityError;
 use crate::foundation::WorldId;
 use sqlx::{Postgres, Transaction};
@@ -178,7 +179,7 @@ impl DurabilityRoot {
         if request.command.game_session_id() != fence.game_session_id
             || request.intent.is_empty()
             || request.intent.len() > 529
-            || !matches!(request.mutation.before, 12085 | 12086)
+            || !CAKE_ACTIONS.bite.contains(&request.mutation.before)
             || request.mutation.after != 0
             || !request.mutation.decay.is_empty()
             || request.mutation.placement.len() != 40
@@ -427,7 +428,8 @@ impl DurabilityRoot {
     ) -> Result<String, DurabilityError> {
         let item_fence = fence.item_fence();
         permit.check_scope(item_fence.runtime_scope)?;
-        if !matches!(source, 12090..=12095 | 8886) {
+        let isle = (CAKE_ACTIONS.isle[0]..=CAKE_ACTIONS.isle[1]).contains(&source);
+        if !isle && source != CAKE_ACTIONS.machine {
             return Err(DurabilityError::InvalidStoredState);
         }
         let (world, _) = scope_of(&item_fence).map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -459,12 +461,12 @@ impl DurabilityRoot {
                 .bind(position).bind(i32::from(source)).fetch_one(&mut *tx).await?;
             // Crystal movements_cake_base_isle.lua:15-23 grants on stage-three
             // Cake Base entry, even when the Brutus errand is armed or complete.
-            if matches!(source, 12090..=12095) && matches!(outcome.as_str(), "armed" | "complete") {
+            if isle && matches!(outcome.as_str(), "armed" | "complete") {
                 let event = [actor.as_slice(), &movement_revision.to_be_bytes(), &epoch.to_be_bytes()].concat();
                 super::account_achievement::grant_missing(
                     &mut tx,
                     fence.character_id,
-                    &["oteryn:achievement/i_did_my_part"],
+                    &[CAKE_ACTIONS.achievement],
                     "oteryn:cake-isle",
                     &event,
                 )

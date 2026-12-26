@@ -20,33 +20,64 @@ pub const EMILIE_CELL: [u16; 3] = [32358, 32183, 7];
 pub const GRUFFY_CELL: [u16; 3] = [32568, 31582, 8];
 // Retained mould 7818 and the adjacent pressed winterberry tiles (12258).
 pub fn mould(x: u16, y: u16, z: u16) -> bool {
-    z == 8
-        && y == 31563
-        && matches!(
-            x,
-            32573 | 32575 | 32577 | 32579 | 32585 | 32587 | 32589 | 32591 | 32593
-        )
+    z == VINTAGE.floor && y == VINTAGE.mould_y && VINTAGE.mould_x.contains(&x)
 }
 
 pub fn vat(x: u16, y: u16, z: u16) -> bool {
-    z == 8 && (32572..=32575).contains(&x) && (31565..=31569).contains(&y)
+    z == VINTAGE.floor
+        && (VINTAGE.vat_x[0]..=VINTAGE.vat_x[1]).contains(&x)
+        && (VINTAGE.vat_y[0]..=VINTAGE.vat_y[1]).contains(&y)
 }
 
 pub const BERRIES: &str = "oteryn:item.tibia.i12252";
-const BONUS_SECONDS: i64 = 7 * 86_400;
-const DAILY_LIMIT: i64 = 10;
-const ADMISSION_BERRIES: i64 = 3;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+#[serde(bound(deserialize = "'de: 'static"))]
+struct Vintage {
+    berry_creatures: Vec<&'static str>,
+    mould_x: [u16; 9],
+    mould_y: u16,
+    floor: u16,
+    vat_x: [u16; 2],
+    vat_y: [u16; 2],
+    month: i32,
+    cycles: [(i32, i32, i32); 2],
+    bonus_days: i64,
+    daily_limit: i64,
+    admission_berries: i64,
+    load: u16,
+    treads: u16,
+    interruptions: [(u16, Supply); 2],
+    deadline_minutes: i64,
+    shipments: u16,
+    restore_percent: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static VINTAGE: std::sync::LazyLock<Vintage> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/encounters/world-changes/autumn-vintage.json"))
+        .expect("invalid encounters/world-changes/autumn-vintage.json")
+});
+
+#[test]
+fn loads_vintage() {
+    assert!(!VINTAGE.berry_creatures.is_empty() && VINTAGE.cycles.iter().all(|&(first, last, grace)| first <= last && last < grace));
+}
 // BR rev 443757 supplies the 100/40 thresholds and interruption kinds.
 // Six treads follow the six retained pressed-berry states (Canary items.xml 12253–12258).
 // The exact timer is unspecified. Use the 30-minute production window from
 // Crystal 201189f, data-global/scripts/lib/a_piece_of_cake_config.lua:110.
-const RULES: Rules = Rules {
-    load: 100,
-    treads: 6,
-    interruptions: &[(2, Supply::Sugar), (4, Supply::Water)],
-    deadline_seconds: 30 * 60,
-    shipments: 40,
-};
+fn rules() -> Rules {
+    Rules {
+        load: VINTAGE.load,
+        treads: VINTAGE.treads,
+        interruptions: &VINTAGE.interruptions,
+        deadline_seconds: VINTAGE.deadline_minutes * 60,
+        shipments: VINTAGE.shipments,
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -170,13 +201,9 @@ struct Window {
 }
 
 fn cycle(day: i32) -> Option<(i32, bool)> {
-    match day {
-        1..=7 => Some((1, false)),
-        8 => Some((1, true)),
-        17..=23 => Some((2, false)),
-        24 => Some((2, true)),
-        _ => None,
-    }
+    VINTAGE.cycles.iter().zip(1..).find_map(|(&(first, last, grace), part)| {
+        ((first..=last).contains(&day) || day == grace).then_some((part, day == grace))
+    })
 }
 
 async fn window(
@@ -198,7 +225,7 @@ async fn window(
     .await?;
     Ok(row.and_then(|(year, month, day, now)| {
         let (part, grace) = cycle(day)?;
-        (month == 10).then_some(Window {
+        (month == VINTAGE.month).then_some(Window {
             cycle: year * 10 + part,
             grace,
             now,
@@ -284,7 +311,7 @@ pub(crate) async fn apply(
           AND event_key=$2 AND cycle=$3 AND character_id=encode($4,'hex')::uuid AND action='join')")
         .bind(id).bind(EVENT).bind(cycle).bind(character).fetch_one(&mut **tx).await?;
     if action == Action::Join {
-        if joined || !carried(tx, fence, BERRIES, ADMISSION_BERRIES).await? {
+        if joined || !carried(tx, fence, BERRIES, VINTAGE.admission_berries).await? {
             return Ok(false);
         }
     } else if !joined {
@@ -297,9 +324,9 @@ pub(crate) async fn apply(
              WHERE world_id=encode($1,'hex')::uuid AND event_key=$2 AND cycle=$3
              AND character_id=encode($4,'hex')::uuid AND action='deposit' AND reset_epoch=$5::text::numeric
              LIMIT $6) deliveries")
-            .bind(id).bind(EVENT).bind(cycle).bind(character).bind(epoch.to_string()).bind(DAILY_LIMIT)
+            .bind(id).bind(EVENT).bind(cycle).bind(character).bind(epoch.to_string()).bind(VINTAGE.daily_limit)
             .fetch_one(&mut **tx).await?;
-        if deposited >= DAILY_LIMIT {
+        if deposited >= VINTAGE.daily_limit {
             return Ok(false);
         }
     }
@@ -318,7 +345,7 @@ pub(crate) async fn apply(
         }
     }
     let next = if let Some(operation) = action.production() {
-        let Some(next) = state.apply(RULES, operation, now) else {
+        let Some(next) = state.apply(rules(), operation, now) else {
             return Ok(false);
         };
         next
@@ -512,7 +539,7 @@ pub(super) async fn potion_bonus(
     )
     .bind(world.as_bytes().as_slice())
     .bind(EVENT)
-    .bind(BONUS_SECONDS)
+    .bind(VINTAGE.bonus_days * 86_400)
     .fetch_one(&mut **tx)
     .await?)
 }
@@ -521,48 +548,9 @@ pub(super) async fn potion_bonus(
 // Winter Wolf fur rate in Crystal 201189f, data-global/monster/mammals/winter_wolf.lua:76-79.
 pub const BERRY_DROP_PPM: u32 = 100_000;
 pub fn berry_drop_creature(key: &str) -> bool {
-    matches!(
-        key.strip_prefix("oteryn:creature.").unwrap_or(key),
-        "azure_frog"
-            | "badger"
-            | "bat"
-            | "bonelord"
-            | "crystal_spider"
-            | "deepling_guard"
-            | "deepling_scout"
-            | "deepling_spellsinger"
-            | "deepling_worker"
-            | "dire_penguin"
-            | "dragon"
-            | "dragon_lord"
-            | "elder_bonelord"
-            | "frost_dragon_hatchling"
-            | "frost_dragon"
-            | "frost_giant"
-            | "frost_giantess"
-            | "frost_troll"
-            | "ice_witch"
-            | "island_troll"
-            | "killer_caiman"
-            | "lancer_beetle"
-            | "lizard_chosen"
-            | "lizard_high_guard"
-            | "lizard_legionnaire"
-            | "mutated_bat"
-            | "orchid_frog"
-            | "penguin"
-            | "polar_bear"
-            | "quara_constrictor"
-            | "quara_mantassin_scout"
-            | "quara_mantassin"
-            | "sandcrawler"
-            | "squirrel"
-            | "terror_bird"
-            | "thornback_tortoise"
-            | "tortoise"
-            | "winter_wolf"
-            | "yeti"
-    )
+    static CREATURES: std::sync::LazyLock<std::collections::HashSet<&str>> =
+        std::sync::LazyLock::new(|| VINTAGE.berry_creatures.iter().copied().collect());
+    CREATURES.contains(key.strip_prefix("oteryn:creature.").unwrap_or(key))
 }
 
 pub(super) async fn extends_season(
@@ -590,7 +578,7 @@ pub(super) async fn extends_season(
 
 pub fn restore(amount: u64, bonus: bool) -> u64 {
     if bonus {
-        u64::try_from(u128::from(amount) * 133 / 100).unwrap_or(u64::MAX)
+        u64::try_from(u128::from(amount) * u128::from(VINTAGE.restore_percent) / 100).unwrap_or(u64::MAX)
     } else {
         amount
     }
@@ -603,31 +591,31 @@ mod tests {
     #[test]
     fn autumn_vintage_world_success_requires_forty_shipped_loads() -> Result<(), &'static str> {
         let mut state = Production::default();
-        for load in 1..=RULES.shipments {
+        for load in 1..=rules().shipments {
             let now = i64::from(load) * 10;
-            for _ in 0..RULES.load {
+            for _ in 0..rules().load {
                 state = state
-                    .apply(RULES, ProductionAction::Deposit, now)
+                    .apply(rules(), ProductionAction::Deposit, now)
                     .ok_or("deposit")?;
             }
-            for _ in 0..RULES.treads {
+            for _ in 0..rules().treads {
                 state = state
-                    .apply(RULES, ProductionAction::Tread, now + 1)
+                    .apply(rules(), ProductionAction::Tread, now + 1)
                     .ok_or("tread")?;
                 if let Phase::Interrupted(supply) = state.batch.phase {
                     state = state
-                        .apply(RULES, ProductionAction::Supply(supply), now + 2)
+                        .apply(rules(), ProductionAction::Supply(supply), now + 2)
                         .ok_or("supply")?;
                 }
             }
             assert_eq!(state.success_at, None);
             state = state
-                .apply(RULES, ProductionAction::Ship, now + 3)
+                .apply(rules(), ProductionAction::Ship, now + 3)
                 .ok_or("ship")?;
             assert_eq!(state.shipped, load);
         }
-        assert_eq!(state.success_at, Some(i64::from(RULES.shipments) * 10 + 3));
-        assert!(state.apply(RULES, ProductionAction::Deposit, 14).is_none());
+        assert_eq!(state.success_at, Some(i64::from(rules().shipments) * 10 + 3));
+        assert!(state.apply(rules(), ProductionAction::Deposit, 14).is_none());
         Ok(())
     }
 

@@ -1,6 +1,7 @@
 //! Crystal biff_the_baker.lua:69-100: surrender all carried substances up to the
 //! shared200 goal. A validated native NPC caller supplies this private context;
 //! ordinary USE never selects this recipe.
+use crate::durability::raid_runner::cake::CAKE_ACTIONS;
 use super::*;
 
 pub const RECIPE: &str = "oteryn:cake.baker-substances";
@@ -11,14 +12,7 @@ pub struct CakeBakerContext {
 }
 
 pub fn is_baker(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:npc.benny_the_baker"
-            | "oteryn:npc.biff_the_baker"
-            | "oteryn:npc.brian_the_baker"
-            | "oteryn:npc.balduin_the_baker"
-            | "oteryn:npc.billy_the_baker"
-    )
+    CAKE_ACTIONS.bakers.contains(&key)
 }
 
 impl DurabilityRoot {
@@ -92,7 +86,7 @@ pub(super) async fn prepare(
     if !is_baker(&context.npc_key)
         || request.target.is_some()
         || definition.family != "Item"
-        || definition.production_key != "oteryn:item.tibia.i12143"
+        || definition.production_key != CAKE_ACTIONS.substance
         || definition.revision_ref != "definition-r1"
         || !(1..=100).contains(&quantity)
     {
@@ -108,7 +102,7 @@ pub(super) async fn prepare(
     else {
         return Ok(None);
     };
-    let remaining = 200_u32
+    let remaining = u32::from(CAKE_ACTIONS.goal)
         .checked_sub(u32::from(progress.substances))
         .ok_or(DurabilityError::InvalidStoredState)?;
     if remaining == 0 || !progress.phase_one_active() {
@@ -178,7 +172,7 @@ pub(super) fn valid_shape(plan: &ActionPlan) -> bool {
         && plan.consume_source
         && plan.outputs.is_empty()
         && (1..=100).contains(&plan.source_count)
-        && plan.extra_inputs.len() <= 199
+        && plan.extra_inputs.len() < usize::from(CAKE_ACTIONS.goal)
         && plan
             .extra_inputs
             .iter()
@@ -189,7 +183,7 @@ pub(super) fn valid_shape(plan: &ActionPlan) -> bool {
             .map(|input| input.count)
             .sum::<u32>()
             + plan.source_count
-            <= 200
+            <= u32::from(CAKE_ACTIONS.goal)
 }
 
 pub(super) async fn apply_extra_inputs(
