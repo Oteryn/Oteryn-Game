@@ -3,3 +3,5 @@ pub mod death_followups;
 pub(crate) mod host;
 pub mod monster_ai_cycle;
 pub mod monster_profile_cycle;
+pub mod soul_war_callbacks;
+pub mod soul_war_malice;

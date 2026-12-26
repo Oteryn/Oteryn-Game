@@ -2,8 +2,10 @@
 //! 120 seconds. setType does not invoke the replacement's onSpawn callback.
 use super::*;
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::megalomania::splinter::next_due_us;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::megalomania::splinter::{PreparedSplinter, next};
+pub(crate) use crate::gameplay_transport::host::soul_war::megalomania::splinter::next_due_us;
+pub(super) use crate::gameplay_transport::host::soul_war::megalomania::splinter::{
+    PreparedSplinter, next,
+};
 
 pub(super) fn publish(
     runtime: &mut ChannelRuntimeV1,

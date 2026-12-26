@@ -5,37 +5,11 @@ use crate::durability::source_creature_names::{
 };
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::{
-    NativeHealthNamesData, SourceNameRole, SourceNamedActor,
+    NativeHealthNamesData, SourceNameRole, SourceNamedActor, creature_named,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::{
     NativeHealthNamesFrame, native_health_targets,
 };
-
-/// Game::getCreatureByName checks Players first, then NPCs, then Monsters.
-/// Same-role ambiguity is represented explicitly; callers must not invent
-/// an actor-ID sort as a substitute for the donor's registry iteration.
-pub(super) fn creature_named<'a>(
-    candidates: &'a [SourceNamedActor],
-    name: &str,
-) -> Result<Option<&'a SourceNamedActor>, ()> {
-    for role in [
-        SourceNameRole::Player,
-        SourceNameRole::Npc,
-        SourceNameRole::Creature,
-    ] {
-        let mut matches = candidates.iter().filter(|candidate| {
-            candidate.role == role && candidate.name.eq_ignore_ascii_case(name)
-        });
-        if let Some(first) = matches.next() {
-            return if matches.next().is_some() {
-                Err(())
-            } else {
-                Ok(Some(first))
-            };
-        }
-    }
-    Ok(None)
-}
 
 /// A bounded owned census captured before releasing the Runtime. It is neither
 /// a second actor registry nor a name cache; every seal rechecks the full census.
