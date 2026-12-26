@@ -59,6 +59,16 @@ pub(super) fn source_world_positions(
     source_world_positions_with_door(chest, choices, appearance, None)
 }
 
+/// The source chests with a free row south of them: a player walks round a chest, not over it.
+pub(super) fn source_world_positions_with_aisle(
+    chest: (u16, u16, i8),
+    choices: &[(u16, u16, u16)],
+    appearance: u16,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    let rows: Vec<_> = choices.iter().map(|(_, y, _)| (*y, appearance)).collect();
+    source_world_rectangle_positions(chest, choices, appearance, 2, 2, &[], &rows, None)
+}
+
 pub(super) fn source_world_choices_with_door(
     chest: (u16, u16, i8),
     choices: &[(u16, u16)],
