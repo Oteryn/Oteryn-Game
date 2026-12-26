@@ -198,8 +198,9 @@ fn scenario(admin: String, case: AuctionCase) -> TestResult {
             let demand = h.root.foreground_demand()?;
             let deferred = h.root.qualify_house_auction(&authority, &h.node, &catalogue, property()).await;
             assert!(matches!(deferred, Err(HouseOwnershipError::Unavailable(DurabilityError::RootNotReady))));
-            assert!(matches!(h.root.due_house_auctions(world, None).await,
-                Err(HouseOwnershipError::Unavailable(DurabilityError::RootNotReady))));
+            // The page of due auctions is a look on a read connection: it takes no turn
+            // from the waiting player, so it answers at once.
+            assert!(matches!(h.root.due_house_auctions(world, None).await, Ok(due) if due.is_empty()));
             drop(demand);
             drop(owner);
             drop(authority);

@@ -96,7 +96,7 @@ pub(in crate::gameplay_transport) async fn execute(
         .await
         .map_err(|_| WriteState::ReceiptReadFailed(ReceiptReadFailure::Deadline))?
         .ok_or_else(read_failed)?;
-        if intent.unit_kind != "ITEM" || intent.quantity != Some(1) {
+        if intent.unit_kind != "ITEM" || intent.quantity.is_none_or(|quantity| quantity == 0) {
             return Err(not_issued());
         }
         let delivery = super::uuid_bytes(intent.delivery_operation_id.as_deref().ok_or_else(not_issued)?)

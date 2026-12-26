@@ -277,7 +277,7 @@ async fn play(h: &Harness, route: &Route) -> TestResult {
     let combat_build = if matches!(route.objective, Objective::Hunt(_)) {
         super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 2000)
             .await?;
-        let (facts, build) = super::party_xp_fixtures::initialize_build(
+        let (facts, build) = super::character_build_fixtures::initialize_build(
             &owner,
             admitted.game_session_id,
             "knight",

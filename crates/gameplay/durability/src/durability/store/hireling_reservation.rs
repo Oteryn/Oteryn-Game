@@ -15,6 +15,7 @@ use super::purchase::{lock_request, lock_request_id, record_request_at};
 use super::storage::{
     PurchaseRequestState, StoreDurabilityError, account_matches, assert_store_fence,
 };
+use crate::durability::db::pass_locks::PassKeys;
 use sqlx::{Postgres, Row, Transaction};
 
 pub struct HirelingStoreTargets {
@@ -38,7 +39,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id)).await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

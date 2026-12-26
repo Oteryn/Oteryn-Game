@@ -3,7 +3,8 @@
 The worker polls the ADM-G8 Game telemetry spool and commits a private
 pseudonymous fact store in a separate PostgreSQL database. Its input is
 [spool v1](../../../docs/contracts/admin-analytics/spool-v1.md). The worker
-accepts session starts and ends, deaths and level changes. It records
+accepts session starts and ends, deaths and level changes, and the kills and
+loot drops that a producer counted per minute. It records
 unsupported and invalid observations in the checkpoint and advances past
 them. The worker surfaces a missing source sequence as `SourceGap` and stops
 before acknowledging any part of that batch. Investigate the two databases'
@@ -64,8 +65,11 @@ interval and any approved exception for abandoned streams.
 ## Rollups and retention
 
 After the foundation, apply `economy.sql`, `telemetry_partitions.sql`,
-`activity.sql` and `retention.sql`, in that order, each in a transaction. Stop
-the foundation-only worker while upgrading. The worker processes telemetry and
+`activity.sql`, `retention.sql` and `loot.sql`, in that order, each in a
+transaction. Stop the previous worker while upgrading. Apply `loot.sql` and
+start this worker before a Game node that counts kills and loot runs with
+`OTERYN_ANALYTICS_SPOOL_ENABLED=1`; an older worker counts those events as
+unsupported and drops them. The worker processes telemetry and
 durable economy facts, refreshes dirty World/day rollups and runs expiry at the
 end of a spool sweep. Eligible fact days are partitioned on demand. Ordinary
 retention is 90 UTC days for telemetry and 400 UTC days for economy facts.
@@ -74,6 +78,13 @@ and daily rollups retain aggregate counts and sums. Holds are placed and
 released by the analytics provisioning owner in
 `analytics_private.legal_hold`. Retention preserves rows intersecting a
 live hold, and preserves the pseudonym map while a retained fact uses it.
+
+`analytics_rollup.creature_kills` and `analytics_rollup.loot_drops` hold the
+kills and the dropped units per World, UTC day, creature and item, also of
+loot that nobody took. They are read through the reader login, for example
+`SELECT item_key, sum(units) FROM analytics_rollup.loot_drops WHERE world_id =
+$1 AND day_ms >= $2 GROUP BY item_key`. The counts keep no raw facts. A crash
+of a node loses at most the counts that it had not sent, about two minutes.
 
 The Game control role starts prospective economy coverage by recording
 `enabled_from` in `game_analytics_spool.economy_capture` after the source

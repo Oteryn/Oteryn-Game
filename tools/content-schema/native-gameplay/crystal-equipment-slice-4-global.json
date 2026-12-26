@@ -251,6 +251,11 @@
    "value": 43
   },
   {
+   "id": "50258",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 9
+  },
+  {
    "id": "50270",
    "pointer": "/semantics/skill_modifiers/value/modifiers/value/1/parameter/value/value",
    "value": 1

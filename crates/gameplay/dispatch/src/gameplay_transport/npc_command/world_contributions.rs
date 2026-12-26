@@ -273,6 +273,16 @@ pub(super) async fn apply(
             .await
         {
             Ok(progress) => progress,
+            Err(error) if error.is_holder_unavailable() => {
+                return super::busy(
+                    admission,
+                    command,
+                    &intent,
+                    error,
+                    "world_contribution_progress",
+                    |_| {},
+                );
+            }
             Err(_) => return rejected(),
         };
         let (substances, golems) =
@@ -295,6 +305,18 @@ pub(super) async fn apply(
         .await
     {
         Ok(inventory) => inventory,
+        Err(crate::durability::item_use::ItemUseError::Unavailable(error))
+            if error.is_holder_unavailable() =>
+        {
+            return super::busy(
+                admission,
+                command,
+                &intent,
+                error,
+                "world_contribution_items",
+                |_| {},
+            );
+        }
         Err(_) => return rejected(),
     };
     let (item_key, equipment) = match contribution {
@@ -397,6 +419,16 @@ pub(super) async fn apply(
                 .await
             {
                 Ok(progress) => progress,
+                Err(error) if error.is_holder_unavailable() => {
+                    return super::busy(
+                        admission,
+                        command,
+                        &intent,
+                        error,
+                        "world_contribution_stage",
+                        |_| {},
+                    );
+                }
                 Err(_) => return rejected(),
             };
             // Crystal biff_the_baker.lua:70-89: stage, carried count, then goal.

@@ -298,7 +298,7 @@ async fn use_published_corpse(
             .runtime
             .lock()
             .await
-            .retain_live_corpse_items(&[])
+            .retain_live_corpse_items(&std::collections::BTreeSet::new())
             .map_err(debug)?;
         assert_use(
             &mut client,

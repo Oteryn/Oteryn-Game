@@ -67,10 +67,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     .await;
     // The owner reads the stored items, so it needs what the player was shown before.
     if known.is_none() && authority.before_stored_items(*admitted).await == StoredItems::Behind {
-        return Ok(Dispatch::ItemMove(
-            ItemMoveOutcome::Rejected,
-            Vec::new(),
-            None,
+        // Nothing ran yet, so the press is repeated once the save is through.
+        return Ok(Dispatch::Retry(
+            crate::gameplay_transport::HolderBusy::deadline(),
         ));
     }
     let outcome = if let Some(outcome) = known {

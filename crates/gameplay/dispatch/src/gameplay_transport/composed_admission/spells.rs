@@ -138,6 +138,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actor_spell::native_combat_cast::ordinary_combat::permits_self_origin,
                 ))
         {
+            command_refused(command_id, "cast_self_origin");
             return Some(actor_spell::SpellCastOutcome::rejected());
         }
         // Convert once before all ordinary, native combat and world-item consumers.
@@ -185,6 +186,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             !find_fiend && self.staff_muted(game_session_id).await
         };
         if staff_muted {
+            command_refused(command_id, "cast_staff_muted");
             return Some(actor_spell::SpellCastOutcome::rejected());
         }
         // CHAT-0 §6: a muted character cannot cast any spell.
@@ -230,6 +232,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
         }
         if find_fiend && fiend_origin.is_none() {
+            command_refused(command_id, "cast_find_fiend_origin");
             return Some(actor_spell::SpellCastOutcome::rejected());
         }
         if let Some(conjure) = self
@@ -317,6 +320,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .states
                 .server_item_write(game_session_id, Part::Worn, unsaved);
             if writing.is_none() {
+                // Nothing ran yet: the cast is repeated once the save is through.
+                crate::gameplay_transport::flag_busy(
+                    crate::gameplay_transport::HolderBusy::deadline(),
+                );
+                command_refused(command_id, "cast_items_unsaved");
                 return Some(actor_spell::SpellCastOutcome::rejected());
             }
             writing
@@ -351,6 +359,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if self.states.owes_worn(game_session_id) {
             self.save_items_of(game_session_id).await;
             if self.states.owes_worn(game_session_id) {
+                // Nothing ran yet: the cast is repeated once the save is through.
+                crate::gameplay_transport::flag_busy(
+                    crate::gameplay_transport::HolderBusy::deadline(),
+                );
+                command_refused(command_id, "cast_worn_unsaved");
                 return Some(actor_spell::SpellCastOutcome::rejected());
             }
         }
@@ -428,6 +441,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     vitals: None,
                 },
                 actor_spell::NativeCastDispatch::RuneRefused(_) => {
+                    command_refused(command_id, "cast_rune_refused");
                     actor_spell::SpellCastOutcome::rejected()
                 }
             };
@@ -456,6 +470,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             actor_spell::NativeCastDispatch::Outcome(outcome) => return Some(outcome),
             actor_spell::NativeCastDispatch::Pending => return None,
             actor_spell::NativeCastDispatch::RuneRefused(_) => {
+                command_refused(command_id, "cast_rune_refused");
                 return Some(actor_spell::SpellCastOutcome::rejected());
             }
             actor_spell::NativeCastDispatch::NotApplicable => (),
@@ -467,6 +482,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             actor_spell::NativeCastDispatch::Outcome(outcome) => return Some(outcome),
             actor_spell::NativeCastDispatch::Pending => return None,
             actor_spell::NativeCastDispatch::RuneRefused(_) => {
+                command_refused(command_id, "cast_rune_refused");
                 return Some(actor_spell::SpellCastOutcome::rejected());
             }
             actor_spell::NativeCastDispatch::NotApplicable => (),
@@ -481,6 +497,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             actor_spell::NativeCastDispatch::Pending => None,
             actor_spell::NativeCastDispatch::RuneRefused(_) => {
+                command_refused(command_id, "cast_rune_refused");
                 Some(actor_spell::SpellCastOutcome::rejected())
             }
             actor_spell::NativeCastDispatch::NotApplicable => {

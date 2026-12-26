@@ -140,6 +140,7 @@ pub struct ChannelSpellStates {
     pub(super) drunk_seed_fixture: Option<[u8; 32]>,
     pub(super) encounter_phases: super::encounter_phases::Registry,
     pub(super) herald_field_schedule: super::herald_fire_fields::HeraldFieldSchedule,
+    pub(super) welter_brood: super::monster_ai_cycle::companion::welter::WelterBrood,
     pub(super) maior_attempt: std::sync::Mutex<Option<super::quest_callbacks::maior::Attempt>>,
     pub(super) timira_ending: std::sync::Mutex<Option<super::quest_callbacks::timira::Ending>>,
     pub(super) phosphorus_trial: std::sync::Mutex<Option<super::quest_callbacks::phosphorus::Trial>>,
@@ -160,6 +161,8 @@ pub struct ChannelSpellStates {
     pub(in crate::gameplay_transport) pending_gourmet: Vec<super::item_use::gourmet::PendingUse>,
     pub(in crate::gameplay_transport) pending_hireling_lamps: Vec<super::hireling::PendingLampUse>,
     pub(super) prey: Vec<super::prey::LivePrey>,
+    /// Admitted sessions whose Prey a busy database could not load yet.
+    pub(super) prey_deferred: Vec<super::connection::AdmittedSession>,
     pub(in crate::gameplay_transport) elite_bounties:
         std::collections::BTreeMap<GameSessionId, (ExactActorRef, String)>,
     pub(super) hunting_stamina: Vec<super::hunting_stamina::LiveStamina>,
@@ -173,6 +176,8 @@ pub struct ChannelSpellStates {
     >,
     pub(super) cooldown_subscribers: std::collections::BTreeMap<[u8; 16], super::spell_cooldowns::Subscriber>,
     pub(in crate::gameplay_transport) actors: Vec<(ExactActorRef, GameSessionId, PlayerSpellState)>,
+    /// Where the last lookup found an actor in `actors`.
+    actor_places: ActorPlaces,
     pub(in crate::gameplay_transport) charm_states: Vec<(
         ExactActorRef,
         GameSessionId,
@@ -391,6 +396,7 @@ impl Default for ChannelSpellStates {
             drunk_seed_fixture: None,
             encounter_phases: Default::default(),
             herald_field_schedule: Default::default(),
+            welter_brood: Default::default(),
             maior_attempt: Default::default(),
             timira_ending: Default::default(),
             phosphorus_trial: Default::default(),
@@ -403,11 +409,13 @@ impl Default for ChannelSpellStates {
             pending_gourmet: Vec::new(),
             pending_hireling_lamps: Vec::new(),
             prey: Vec::new(),
+            prey_deferred: Vec::new(),
             elite_bounties: std::collections::BTreeMap::new(),
             hunting_stamina: Vec::new(),
             analyser: Default::default(),
             owner_wake: Default::default(),
             actors: Vec::new(),
+            actor_places: ActorPlaces::default(),
             cooldown_generations: Default::default(),
             recovering_transports: Default::default(),
             cooldown_subscribers: Default::default(),
@@ -1407,9 +1415,63 @@ impl ChannelSpellStates {
     }
 
     fn index(&self, actor: ExactActorRef, game_session_id: GameSessionId) -> Option<usize> {
-        self.actors
-            .iter()
-            .position(|(present, session, _)| *present == actor && *session == game_session_id)
+        let named = |(present, session, _): &(ExactActorRef, GameSessionId, _)| {
+            *present == actor && *session == game_session_id
+        };
+        if let Some(place) = self.actor_places.of(actor)
+            && self.actors.get(place).is_some_and(named)
+        {
+            return Some(place);
+        }
+        let found = self.actors.iter().position(named)?;
+        self.actor_places.keep(actor, found);
+        Some(found)
+    }
+
+    /// The entry of `actor`, whatever session it names. An actor has one: each owner that adds an
+    /// entry first drops those whose session is no longer the actor's.
+    pub(in crate::gameplay_transport) fn entry_of(
+        &self,
+        actor: ExactActorRef,
+    ) -> Option<&(ExactActorRef, GameSessionId, PlayerSpellState)> {
+        self.actor_places
+            .of(actor)
+            .and_then(|place| self.actors.get(place))
+            .filter(|entry| entry.0 == actor)
+            .or_else(|| self.actors.iter().find(|entry| entry.0 == actor))
+    }
+}
+
+/// A place in [`ChannelSpellStates::actors`] for each low part of an actor's local id. It is only a
+/// hint: `actors` may have changed since, so a reader asks the entry there whose it is.
+#[derive(Debug)]
+struct ActorPlaces(Box<[std::sync::atomic::AtomicU32]>);
+
+impl Default for ActorPlaces {
+    fn default() -> Self {
+        Self(
+            (0..4096)
+                .map(|_| std::sync::atomic::AtomicU32::new(0))
+                .collect(),
+        )
+    }
+}
+
+impl ActorPlaces {
+    fn cell(&self, actor: ExactActorRef) -> Option<&std::sync::atomic::AtomicU32> {
+        let id = usize::try_from(actor.actor_local_id()).ok()?;
+        self.0.get(id.checked_rem(self.0.len())?)
+    }
+
+    fn of(&self, actor: ExactActorRef) -> Option<usize> {
+        let place = self.cell(actor)?.load(std::sync::atomic::Ordering::Relaxed);
+        usize::try_from(place).ok()
+    }
+
+    fn keep(&self, actor: ExactActorRef, place: usize) {
+        if let (Some(cell), Ok(place)) = (self.cell(actor), u32::try_from(place)) {
+            cell.store(place, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 }
 

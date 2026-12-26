@@ -113,6 +113,8 @@ struct Waiter {
     last_refused: Option<Instant>,
     /// The refused pass can run beside others, so it does not end a running group of them.
     shared: bool,
+    /// Returned holders offered to this owner since it last looked at the holder.
+    unanswered: u8,
 }
 
 impl Waiter {
@@ -121,7 +123,10 @@ impl Waiter {
     }
 
     fn waiting(&self, now: Instant) -> bool {
-        self.suspended == 0 && now < self.deadline && self.last_refused.is_some()
+        self.suspended == 0
+            && self.unanswered < LAPSED_OFFERS
+            && now < self.deadline
+            && self.last_refused.is_some()
     }
 }
 
@@ -139,6 +144,12 @@ pub(super) enum Turn {
 
 /// How long a returned holder stays idle for an older owner that does not take it.
 pub(super) const IDLE_RESERVATION: Duration = Duration::from_millis(10);
+
+/// Returned holders that an owner may leave unanswered before it stops holding later owners
+/// back. An owner that waits for the holder looks at every return; one that waits for something
+/// else, such as a lock of the owner behind it, would keep every return idle until its deadline.
+/// It keeps its number and is first again as soon as it asks.
+const LAPSED_OFFERS: u8 = 4;
 
 /// Maximum retry tickets retained by one root; excess owners keep using plain backoff.
 const MAX_HOLDER_WAITERS: usize = 1024;
@@ -178,6 +189,14 @@ impl HolderQueue {
     pub(super) fn returned(&mut self, now: Instant) {
         self.idle_since = Some(now);
         self.wake_oldest(now);
+        if let Some(waiter) = self
+            .waiters
+            .iter_mut()
+            .find(|waiter| waiter.waiting(now))
+            .filter(|waiter| waiter.refused(now))
+        {
+            waiter.unanswered = waiter.unanswered.saturating_add(1);
+        }
     }
 
     /// The holder is checked out, by an owner with or without a ticket.
@@ -223,6 +242,14 @@ impl HolderQueue {
             waiter.refused_at.get_or_insert(now);
             waiter.last_refused = Some(now);
             waiter.shared = false;
+            waiter.unanswered = 0;
+        }
+    }
+
+    /// The owner looks for its turn, so it answers the holders offered to it.
+    pub(super) fn attending(&mut self, owner: OwnerKey) {
+        if let Some(waiter) = self.waiter_mut(owner) {
+            waiter.unanswered = 0;
         }
     }
 
@@ -246,6 +273,7 @@ impl HolderQueue {
     pub(super) fn served(&mut self, owner: OwnerKey) {
         if let Some(waiter) = self.waiter_mut(owner) {
             waiter.refused_at = None;
+            waiter.unanswered = 0;
         }
     }
 
@@ -261,12 +289,23 @@ impl HolderQueue {
         self.waiters.iter_mut().find(|waiter| waiter.owner == owner)
     }
 
-    /// Enqueues `owner` as refused now. `false` when full or it already holds a ticket.
+    /// Enqueues `owner` as refused now. `false` when full or it already holds a ticket. A held
+    /// ticket that ends before this wait keeps its number and lasts as long as the wait: an
+    /// expired one would leave the owner waiting behind every later owner.
     fn enqueue(&mut self, owner: OwnerKey, now: Instant, deadline: Instant) -> bool {
-        if now >= deadline
-            || self.waiters.len() >= MAX_HOLDER_WAITERS
-            || self.waiters.iter().any(|waiter| waiter.owner == owner)
-        {
+        if now >= deadline {
+            return false;
+        }
+        if let Some(waiter) = self.waiter_mut(owner) {
+            if waiter.deadline < deadline {
+                waiter.deadline = deadline;
+                waiter.refused_at.get_or_insert(now);
+                waiter.last_refused = Some(now);
+                waiter.unanswered = 0;
+            }
+            return false;
+        }
+        if self.waiters.len() >= MAX_HOLDER_WAITERS {
             return false;
         }
         let ticket = self.next_ticket;
@@ -280,6 +319,7 @@ impl HolderQueue {
             refused_at: Some(now),
             last_refused: Some(now),
             shared: false,
+            unanswered: 0,
         });
         true
     }
@@ -420,6 +460,7 @@ impl HolderPlace {
             waiter.deadline = until;
             waiter.refused_at = Some(now);
             waiter.last_refused = Some(now);
+            waiter.unanswered = 0;
         }
         AttendedPlace(&self.0)
     }
@@ -488,6 +529,50 @@ mod tests {
         assert!(queue.alone_ahead(last, now));
         queue.mark_shared(first);
         assert!(!queue.alone_ahead(last, now));
+    }
+
+    #[test]
+    fn an_owner_that_answers_no_offer_stops_holding_the_queue_and_keeps_its_number() {
+        let mut queue = HolderQueue::default();
+        let now = Instant::now();
+        let [absent, waiting] = [1, 2].map(OwnerKey::Scoped);
+        for owner in [absent, waiting] {
+            assert!(queue.enqueue(owner, now, now + OPERATION_WINDOW));
+        }
+        for _ in 0..LAPSED_OFFERS {
+            assert_eq!(queue.turn(waiting, now), Turn::Kept);
+            queue.returned(now);
+            queue.attending(waiting);
+        }
+        assert_eq!(queue.turn(waiting, now), Turn::Mine);
+        // It asks again: its older number puts it first.
+        queue.attending(absent);
+        assert_eq!(queue.turn(absent, now), Turn::Mine);
+        assert_eq!(queue.turn(waiting, now), Turn::Kept);
+        // An owner that looks at every return never lapses.
+        for _ in 0..=LAPSED_OFFERS {
+            queue.returned(now);
+            queue.refused(absent, now);
+        }
+        assert_eq!(queue.turn(waiting, now), Turn::Kept);
+    }
+
+    #[test]
+    fn a_later_wait_of_the_same_owner_extends_its_expired_ticket() {
+        let mut queue = HolderQueue::default();
+        let now = Instant::now();
+        let [first, second] = [1, 2].map(OwnerKey::Scoped);
+        assert!(queue.enqueue(first, now, now + IDLE_RESERVATION));
+        assert!(queue.enqueue(second, now, now + OPERATION_WINDOW));
+        let later = now + IDLE_RESERVATION * 2;
+        assert_eq!(queue.turn(second, later), Turn::Mine);
+        assert!(
+            !queue.enqueue(first, later, now + OPERATION_WINDOW),
+            "the owner keeps its one ticket"
+        );
+        assert_eq!(queue.turn(first, later), Turn::Mine);
+        assert_eq!(queue.turn(second, later), Turn::Kept);
+        assert_eq!(queue.waiters.len(), 2);
     }
 
     #[test]

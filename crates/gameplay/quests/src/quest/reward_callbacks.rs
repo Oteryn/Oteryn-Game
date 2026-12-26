@@ -593,6 +593,9 @@ pub struct RewardCallback {
     /// bundle receives the probability not assigned to alternatives.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub weighted_rewards: Vec<WeightedReward>,
+    /// The ordinary bundle and every alternative are equally likely; each chance is one.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub uniform_rewards: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weighted_exchange: Option<weighted_exchange::WeightedExchange>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -677,9 +680,24 @@ impl RewardCallback {
         })
     }
 
+    /// How many draws select a bundle: one for each bundle, or a percentile.
+    pub fn reward_draws(&self) -> usize {
+        if self.uniform_rewards {
+            self.weighted_rewards.len() + 1
+        } else {
+            100
+        }
+    }
+
     /// Select the entire bundle using a zero-based percentile. The ordinary
     /// bundle comes first, followed by the alternatives in authored order.
     pub fn reward_for_percentile(&self, percentile: u8) -> Option<&ItemReward> {
+        if self.uniform_rewards {
+            return match usize::from(percentile).checked_sub(1) {
+                None => self.give.as_ref(),
+                Some(index) => self.weighted_rewards.get(index).map(|entry| &entry.reward),
+            };
+        }
         if percentile >= 100 {
             return None;
         }
@@ -705,13 +723,26 @@ impl RewardCallback {
         self.fresh_corpse && self.carried_item.is_none()
     }
 
+    /// A kept tool takes something from an authored corpse and leaves the corpse as it is.
+    fn harvests_corpse(&self) -> bool {
+        self.corpse_target
+            .as_ref()
+            .is_some_and(|target| target.transform.is_none() && !target.advance_decay)
+            && self.take.is_empty()
+    }
+
     fn valid_weighted_rewards(&self) -> bool {
-        self.weighted_rewards.is_empty()
+        (self.weighted_rewards.is_empty() && !self.uniform_rewards)
             || (self.give.is_some()
                 && self.world_claim.is_none()
-                && (self.carried_item.is_none() || self.carried_exchange)
+                && (self.carried_item.is_none() || self.carried_exchange || self.harvests_corpse())
                 && self.counter.is_none()
-                && self.weighted_rewards.len() <= 8
+                && if self.uniform_rewards {
+                    (1..=15).contains(&self.weighted_rewards.len())
+                        && self.weighted_rewards.iter().all(|entry| entry.chance == 1)
+                } else {
+                    self.weighted_rewards.len() <= 8
+                }
                 && self.weighted_rewards.iter().all(|entry| {
                     entry.chance > 0 && entry.reward.valid() && entry.reward.key_number.is_none()
                 })
@@ -2936,6 +2967,12 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
             &callback.weighted_rewards,
         ))
         .map_err(|error| error.to_string())?
+    };
+    let current = if callback.uniform_rewards {
+        serde_json::to_vec(&("oteryn:quest-reward-uniform-v1", current))
+            .map_err(|error| error.to_string())?
+    } else {
+        current
     };
     let current = if callback.addon_only {
         serde_json::to_vec(&("oteryn:quest-reward-addon-only-v1", current))
@@ -6418,6 +6455,40 @@ mod lane_counter_tests {
         callback.weighted_rewards[0].chance = 8;
         assert_ne!(primary_transition(&callback)?, weighted_transition);
         callback.weighted_rewards[0].chance = 99;
+        assert!(!callback.valid_weighted_rewards());
+
+        callback.uniform_rewards = true;
+        assert!(!callback.valid_weighted_rewards());
+        callback.weighted_rewards[0].chance = 1;
+        assert!(callback.valid_weighted_rewards());
+        assert_eq!(callback.reward_draws(), 3);
+        let counts: Vec<_> = (0..4)
+            .map(|draw| {
+                callback
+                    .reward_for_percentile(draw)
+                    .map(|reward| reward.count)
+            })
+            .collect();
+        assert_eq!(counts, [Some(5), Some(3), Some(1), None]);
+        let uniform = primary_transition(&callback)?;
+        callback.uniform_rewards = false;
+        assert_ne!(primary_transition(&callback)?, uniform);
+
+        // Only a corpse that stays as it is may give a drawn bundle to a carried tool.
+        callback.carried_item = Some("oteryn:item.tibia.i5908".into());
+        callback.carried_exchange = false;
+        assert!(!callback.valid_weighted_rewards());
+        callback.take.clear();
+        callback.corpse_target = Some(CorpseTarget {
+            appearance: 8133,
+            maximum_age_ms: 310_000,
+            transform: None,
+            advance_decay: false,
+        });
+        assert!(callback.valid_weighted_rewards());
+        if let Some(target) = &mut callback.corpse_target {
+            target.advance_decay = true;
+        }
         assert!(!callback.valid_weighted_rewards());
         Ok(())
     }

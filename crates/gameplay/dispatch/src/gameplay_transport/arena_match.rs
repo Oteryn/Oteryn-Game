@@ -51,6 +51,8 @@ mod pit_exit;
 mod pit_reset;
 #[path = "arena_match/portal_step.rs"]
 mod portal_step;
+#[path = "arena_match/prize_chest.rs"]
+mod prize_chest;
 #[path = "arena_match/timeout_poll.rs"]
 mod timeout_poll;
 #[cfg(test)]
@@ -700,8 +702,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let runtime = self.runtime.lock().await;
                     let at = runtime.read_actor_position(actor).ok()?.position();
                     let room = position(donor::REWARD_ROOM);
+                    // The prize chests stand one floor below the landing of the winner
+                    // (Crystal data-global/startup/tables/chest.lua:2308-2420).
                     if after.phase != 3
-                        || at.floor != room.floor
+                        || !(room.floor..=room.floor + 1).contains(&at.floor)
                         || at.x.abs_diff(room.x) > 20
                         || at.y.abs_diff(room.y) > 30
                     {

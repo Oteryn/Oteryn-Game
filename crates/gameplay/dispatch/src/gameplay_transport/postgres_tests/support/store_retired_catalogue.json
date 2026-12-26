@@ -1,0 +1,21 @@
+{
+  "schema": "OTERYN_STORE_RUNTIME_CATALOGUE/v1",
+  "source": {
+    "note": "Test-only predecessor: every offer of the real predecessors is on sale again."
+  },
+  "offers": [
+    {
+      "key": "store:retired-health-keg",
+      "category": "consumables.kegs",
+      "title": "Retired Health Keg",
+      "price": 175,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25906",
+        "revision": "definition-r1",
+        "charges": 500
+      },
+      "source_line": 651
+    }
+  ]
+}

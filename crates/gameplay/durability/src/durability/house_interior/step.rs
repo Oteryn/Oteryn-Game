@@ -2,6 +2,7 @@
 //! The same Character -> Guild -> House -> house-items locks as native placement
 //! protect missing-row collision checks. A published step may release its
 //! original native entry reservation through the existing handoff owner.
+use crate::durability::db::pass_locks::PassKeys;
 use super::super::character_equipment::EquipmentSnapshot;
 use super::*;
 
@@ -77,7 +78,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         let mut context = (Some(publish), None);
-        let read = self.issue_semantic_pass_in_turn()
+        let read = self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run_with_context(&mut context, move |holder, deadline, (publish, result)| {
                 Box::pin(async move {

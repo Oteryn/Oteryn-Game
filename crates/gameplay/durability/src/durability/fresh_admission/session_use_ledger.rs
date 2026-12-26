@@ -56,9 +56,25 @@ async fn session_use_state(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,
 ) -> Result<SessionUseState> {
+    read_session_use_state(tx, character, true).await
+}
+
+/// `lock` is false only in a read-only look, whose one snapshot takes the place of the row lock.
+async fn read_session_use_state(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    lock: bool,
+) -> Result<SessionUseState> {
     use sqlx::Row;
-    let row = sqlx::query("SELECT version, complete, revision::text, revision_floor::text FROM game_durability_session_use_ledgers WHERE character_id = encode($1, 'hex')::uuid FOR UPDATE")
-        .bind(character.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    const LOCKED: &str = "SELECT version, complete, revision::text, revision_floor::text FROM game_durability_session_use_ledgers WHERE character_id = encode($1, 'hex')::uuid FOR UPDATE";
+    let row = sqlx::query(if lock {
+        LOCKED
+    } else {
+        LOCKED.trim_end_matches(" FOR UPDATE")
+    })
+    .bind(character.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
     let (revision, complete) = if let Some(row) = row {
         let revision = checked(row.try_get::<String, _>("revision")?.parse::<u64>())?;
         let floor = checked(row.try_get::<String, _>("revision_floor")?.parse::<u64>())?;
@@ -102,8 +118,28 @@ impl FreshAdmissionStore {
         character: CharacterId,
         session: GameSessionId,
     ) -> Result<bool> {
+        self.session_use(tx, character, session, true).await
+    }
+
+    /// The same proof for a read-only look: one snapshot and no row lock.
+    pub(super) async fn observed_session_use(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        character: CharacterId,
+        session: GameSessionId,
+    ) -> Result<bool> {
+        self.session_use(tx, character, session, false).await
+    }
+
+    async fn session_use(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        character: CharacterId,
+        session: GameSessionId,
+        lock: bool,
+    ) -> Result<bool> {
         use sqlx::Row;
-        let state = match session_use_state(tx, character).await {
+        let state = match read_session_use_state(tx, character, lock).await {
             Ok(state) => state,
             Err(DurabilityError::InvalidStoredState) => return Ok(false),
             Err(error) => return Err(error),

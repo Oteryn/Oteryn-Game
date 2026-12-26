@@ -372,6 +372,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return ReleaseAttempt::Retry("release_condition_save");
         }
+        // A commit that settles on its own hides the actor's current food and vitals from the
+        // position below. Nothing irrevocable has happened yet, so the end tries again first.
+        enter_logout_stage("release_position_pending");
+        if !hold.finish_logout
+            && self.final_position_settles(session, actor).await
+            && hold.position_wait.take()
+        {
+            #[cfg(test)]
+            super::super::logout::pause_durability_retry("release_position_pending").await;
+            return ReleaseAttempt::Retry("release_position_pending");
+        }
         // KILL-REWARD-COMP-1 §1.3: the session's own kills settle before it ends.
         enter_logout_stage("release_kill_rewards");
         let queue = self.states.attack.lock().await.kills().clone();
@@ -425,7 +436,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // CHAR-POSITION-0 §3.2 "At logout": the release writes the fenced actor's cell.
         enter_logout_stage("release_final_position");
-        let releasing = self.final_position_store(store, session, actor).await;
+        let (releasing, missing_position) = self.final_position_store(store, session, actor).await;
         enter_logout_stage("release_offline_training");
         let Some(releasing) = self
             .training_release_store(releasing, admitted, logout.is_some())
@@ -507,6 +518,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Ok(ExpiredLossReleaseV1::Released { .. } | ExpiredLossReleaseV1::Terminal) => {
                 leaving.released();
+                Self::report_missing_final_position(missing_position);
                 kill_acknowledgement
                     .settle(self, ReleaseEnd::Committed)
                     .await;

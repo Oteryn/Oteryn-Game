@@ -75,6 +75,11 @@ impl BundleFacts {
         .into_iter()
         .chain(6594..=6608)
         .chain(light_period_items.iter().map(|item| item.appearance))
+        .chain(oteryn_gameplay_quests::quest::world_callbacks::TARGETS)
+        .chain(oteryn_gameplay_quests::quest::world_callbacks::FUSE_ITEMS)
+        // The body of a staged quest death, both forms of the large seashell and a special
+        // firework that burns (Crystal special_firework_rocket.lua:2).
+        .chain([4240, 197, 198, 30_329])
         .chain([234, 2066, 2374, 2904, 2979, 2998, 3485])
         .filter_map(|id| {
             let definition = item(&format!("oteryn:item.tibia.i{id}"))?;
@@ -121,6 +126,34 @@ impl BundleFacts {
             )?;
             movement_definitions.insert(appearance, projected.facts);
             movement_solidities.insert(appearance, projected.solid);
+        }
+        // Quest rows put these on the map later. An appearance that the base palette has keeps
+        // the palette's own facts.
+        for appearance in oteryn_gameplay_quests::quest::creature_steps::shown_later() {
+            if movement_definitions.contains_key(&appearance)
+                || palette
+                    .iter()
+                    .any(|entry| entry.facts.appearance_id == appearance)
+            {
+                continue;
+            }
+            let Some(definition) = item(&format!("oteryn:item.tibia.i{appearance}")) else {
+                continue;
+            };
+            movement_solidities.insert(appearance, definition.solid.unwrap_or(true));
+            movement_definitions.insert(
+                appearance,
+                EntryFacts {
+                    definition: MapDefinition::Item(definition.reference),
+                    terrain_kind: None,
+                    appearance_id: appearance,
+                    blocks_projectile: definition.blocks_projectile,
+                    pickupable: definition.pickupable,
+                    bound: false,
+                    count: 1,
+                    sub_type: 0,
+                },
+            );
         }
         let mut movement_blocks: BTreeMap<_, _> = movement_definitions
             .keys()
@@ -396,6 +429,30 @@ impl BundleFacts {
                             });
                     }
                 }
+                let quest_bound = |appearance| {
+                    item.attrs.unique.is_some_and(|unique| unique > 0)
+                        || (tile.house == 0
+                            && u8::try_from(ordinal).is_ok_and(|ordinal| {
+                                let cell = BoundCell {
+                                    x: pos.x,
+                                    y: pos.y,
+                                    floor: pos.floor,
+                                };
+                                is_fixed_native_reward_fixture(cell, ordinal, appearance)
+                            }))
+                };
+                if let Some(appearance) = palette.map(|entry| entry.facts.appearance_id)
+                    && door::walks_back(appearance, action, || quest_bound(appearance))
+                {
+                    self.door_entry
+                        .entry(pos)
+                        .or_default()
+                        .push(PlacedDoorEntry {
+                            key,
+                            tracked: false,
+                            requirement: door::DoorEntryRequirement::WalkBack,
+                        });
+                }
                 match door {
                     PaletteDoor::Pair {
                         open,
@@ -533,6 +590,14 @@ impl BundleFacts {
         self.house_doors.sort_unstable();
         self.house_doors.shrink_to_fit();
         self.doors.finish();
+    }
+
+    /// Whether quest furniture sends a player back from `pos`, whatever doors stand there.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn qualification_walks_back(&self, pos: TilePos) -> bool {
+        self.blocks_player_entry(pos, |requirement| {
+            !matches!(requirement, door::DoorEntryRequirement::WalkBack)
+        })
     }
 
     pub(super) fn blocks_player_entry(

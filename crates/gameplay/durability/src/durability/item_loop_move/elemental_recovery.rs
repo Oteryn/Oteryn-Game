@@ -20,6 +20,56 @@ fn clock_error(error: BossClockError) -> DurabilityError {
 }
 
 impl DurabilityRoot {
+    /// Whether one snapshot shows the current owner, Content, frame and reset and no active
+    /// summon: the answer of a complete claim of nothing. Every other case goes to the claim.
+    async fn finds_no_elemental_summon(
+        &self,
+        record: crate::character_recovery_fence::CharacterRecoveryFenceV1,
+        node: &NodeIncarnationProof,
+        owner: CorpseDecayFence,
+        projection: ElementalSummonProjection,
+        reset: i64,
+    ) -> Result<bool, DurabilityError> {
+        let node = node.clone();
+        self.run_look_in_turn(record, move |tx| {
+            Box::pin(async move {
+                let scope = owner.runtime_scope;
+                if !crate::durability::character_progression::observe_runtime_scope_fence(
+                    tx,
+                    scope,
+                    owner.scope_ownership_generation,
+                    &node,
+                )
+                .await?
+                {
+                    return Ok(false);
+                }
+                let empty: Option<bool> = sqlx::query_scalar(
+                    "SELECT a.server_artifact_digest=$3 AND game_elemental_placement_frame_matches( \
+                       a.world_id,'sha256:'||encode($6,'hex'),$4,a.frame_binding_digest) \
+                       AND $5=coalesce((SELECT r.reset_epoch FROM game_world_reset_active r \
+                         WHERE r.world_id=a.world_id),0) \
+                       AND NOT EXISTS(SELECT 1 FROM game_world_reset_jobs j \
+                         WHERE j.world_id=a.world_id AND j.phase='RETIRING') \
+                       AND NOT EXISTS(SELECT 1 FROM game_elemental_boss_leases l \
+                         WHERE l.world_id=a.world_id AND l.channel_id=a.channel_id AND l.reset_epoch=$5) \
+                     FROM game_content_activations a WHERE a.world_id=encode($1,'hex')::uuid \
+                       AND a.channel_id=encode($2,'hex')::uuid ORDER BY a.activation_sequence DESC LIMIT 1",
+                )
+                .bind(scope.world_id().as_bytes().as_slice())
+                .bind(scope.channel_id().map(|channel| channel.as_bytes().to_vec()))
+                .bind(projection.content.as_slice())
+                .bind(projection.frame.as_slice())
+                .bind(reset)
+                .bind(projection.scope.map.as_slice())
+                .fetch_optional(&mut **tx)
+                .await?;
+                Ok(empty == Some(true))
+            })
+        })
+        .await
+    }
+
     /// Claim the complete, bounded active set under the native Channel owner.
     /// Only a successful empty result proves absence. A stale binding, reset,
     /// Content pin or partial claim errors, so a projector must retain its actors.
@@ -52,6 +102,12 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
+        if self
+            .finds_no_elemental_summon(record.clone(), &node, owner, projection, reset)
+            .await?
+        {
+            return Ok(Vec::new());
+        }
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = crate::durability::db::begin_type2_transaction(holder, deadline).await?;
             clocks::assert_channel_owner(&mut tx, &record, &node, world, channel, owner.scope_ownership_generation)

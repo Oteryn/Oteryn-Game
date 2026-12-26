@@ -1368,8 +1368,6 @@ fn crystal_portable_containers_load_with_exact_inventory_capacities()
                 .active()
                 .and_then(|generation| generation.native_gameplay())
                 .ok_or("active native gameplay")?;
-            // The verified definition has 22 slots and is held by the ordinary container owner.
-            assert!(native.item_policy_for_source_id(53074).is_none());
             // Crystal 201189f8 data/items/items.xml and its container/take appearance flags.
             for (capacity, source_ids) in [
                 (1, &[6104][..]),
@@ -1386,6 +1384,8 @@ fn crystal_portable_containers_load_with_exact_inventory_capacities()
                         22084, 24395, 35577, 37536,
                     ],
                 ),
+                // The Global client shows 22 slots (market_ware_item_profiles.py).
+                (22, &[53074]),
             ] {
                 for &id in source_ids {
                     let profile = native

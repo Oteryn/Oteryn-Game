@@ -1,6 +1,7 @@
 //! Permanent promotion read by fenced owners; absence means never purchased.
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{CharacterProgressionError, assert_item_only_fence};
+use super::db::pass_locks::PassKeys;
 use super::db::{
     begin_background_sensitive_transaction, begin_semantic_transaction, commit_semantic_read,
     lock_admission_relations,
@@ -80,7 +81,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

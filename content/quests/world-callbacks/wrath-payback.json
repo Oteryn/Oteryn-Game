@@ -216,7 +216,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission11_payback_time_lever.lua:sha256:a6e07c8c4f510342eea75ceb309049d54d7f649a237e3626fb8e5aaacbf40aa3",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/wrath_of_the_emperor/actions_mission11_payback_time_lever.lua:sha256:a6e07c8c4f510342eea75ceb309049d54d7f649a237e3626fb8e5aaacbf40aa3",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/wrath_of_the_emperor/creaturescripts_zalamon_kill.lua",
-        "content/world/placements/region-z09-x130-y122.b3:sha256:6839fc5502f0f1dea407b8f5bf46e83204e28859d5b5bc110ec10504833f3e41"
+        "content/world/placements/region-z09-x130-y122.b3:sha256:3f39c5e11df9426a7d1fe15c29fe5c84b745e29636a7e8e8606cb25414ac2374"
       ]
     }
   ]

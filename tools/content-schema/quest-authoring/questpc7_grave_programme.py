@@ -1,5 +1,6 @@
 """Whole selected twelve-grave journey; native actors and retained physical sites."""
 
+import copy
 import hashlib
 import json
 
@@ -53,6 +54,15 @@ BOSSES = [
         23897,
     ),
 ]
+# City grave (GRAVES index) that reopens each Lich Knight pocket, nearest the donor
+# lever exit of the stage's boss.
+RETURN_GRAVES = (0, 9, 3, 2, 8)
+# King Zelos reopens from the source KingZelosDoor beside his lever's exit
+# (Crystal startup/tables/door_quest.lua, itemPos).
+ZELOS_DOOR = ((32173, 31922, -8), 6260)
+# The World placement of that door carries this source action id, and a source-bound
+# object only answers a callback that names it.
+ZELOS_DOOR_ACTION = 46890
 ENTRY = (33221, 31670, -7)
 ENTRY_APPEARANCE = 103
 COBRA_POSITION = (33384, 32627, -7)
@@ -95,6 +105,135 @@ ZELOS_TUNNELS = [
     ((33463, 31538), (33463, 31541)), ((33463, 31550), (33463, 31553)),
 ]
 
+# Source boss levers (Crystal actions_*_lever.lua, scarlett cobra_bastion): the lever
+# (Scarlett: the armour relic), first staging tile, arrival, exit, room and boss tile.
+# BOSSES index -> data. The boss spawns from its lever, so it has no standing guardian.
+BOSS_LEVERS = {
+    1: {
+        "name": "krule",
+        "lever": (33454, 31493, -13),
+        "players": [(x, 31493, -13) for x in range(33455, 33460)],
+        "arrival": (33455, 31464, -13),
+        "boss": (33456, 31473, -13),
+        "room": ((33447, 31464, -13), (33464, 31481, -13)),
+        "exit": (32347, 32167, -12),
+        "minimum_level": 250,
+        "source": "actions_duke_krule_lever.lua:1-23:sha256:"
+        "88f0501371c85b690db03686c7e2da8efcded8b5cbbfc4851f4b882a052c24d4",
+        "fight": {
+            "duke_krule": {
+                "first_cycle_ms": 3000,
+                "cycle_ms": 16000,
+                "active_ms": 6000,
+                "pulse_ms": 2000,
+                "pulses": 3,
+                "radius_squared": 10,
+                "min_damage": 1100,
+                "max_damage": 2000,
+                "fire_look": 49,
+                "water_look": 286,
+            }
+        },
+    },
+    2: {
+        "name": "osam",
+        "lever": (33515, 31444, -13),
+        "players": [(x, 31444, -13) for x in range(33516, 33521)],
+        "arrival": (33488, 31430, -13),
+        "boss": (33488, 31441, -13),
+        "room": ((33479, 31429, -13), (33497, 31446, -13)),
+        "exit": (33261, 31986, -8),
+        "minimum_level": 250,
+        "source": "actions_earl_osam_lever.lua:1-23:sha256:"
+        "70e52dcada604e3444abd4ed46ec11043a4c270f41e5799abcb56a2b4d731f03",
+        "fight": {
+            "earl_osam": {
+                "center": (33488, 31438, -13),
+                "channel_creature": "oteryn:creature.channeling_earl_osam",
+                "sphere_creature": "oteryn:creature.magical_sphere",
+                "spheres": [
+                    (33480, 31438, -13),
+                    (33488, 31430, -13),
+                    (33496, 31438, -13),
+                    (33488, 31446, -13),
+                ],
+                "threshold_percent": 15,
+                "step_ms": 4000,
+                "sphere_heal": 80000,
+                "return_after_ms": 3000,
+                "scatter_radius": 4,
+            }
+        },
+    },
+    3: {
+        "name": "azaram",
+        "lever": (33421, 31493, -13),
+        "players": [(x, 31493, -13) for x in range(33422, 33427)],
+        "arrival": (33423, 31465, -13),
+        "boss": (33424, 31473, -13),
+        "room": ((33416, 31463, -13), (33432, 31481, -13)),
+        "exit": (32192, 31819, -8),
+        "minimum_level": 250,
+        "source": "actions_lord_azaram_lever.lua:1-23:sha256:"
+        "61767895e2331b8c03f0e031846af8f4dc761f8554c120ba13787440f2b56649",
+        "fight": {
+            "lord_azaram": {
+                "soul_creature": "oteryn:creature.azaram_s_soul",
+                "splinter_creature": "oteryn:creature.tainted_soul_splinter",
+                "splinters": [
+                    (33422, 31470, -13),
+                    (33427, 31470, -13),
+                    (33422, 31476, -13),
+                    (33427, 31476, -13),
+                ],
+                "threshold_percent": 20,
+                "soul_health_percent": 30,
+                "absorbs": 3,
+                "return_after_ms": 500,
+            }
+        },
+    },
+    7: {
+        "name": "scarlett",
+        "lever": (33395, 32660, -6),
+        "players": [
+            (33395, 32661, -6),
+            (33394, 32662, -6),
+            (33396, 32662, -6),
+            (33395, 32662, -6),
+            (33395, 32663, -6),
+        ],
+        "arrival": (33396, 32651, -6),
+        "boss": (33396, 32643, -6),
+        "room": ((33385, 32638, -6), (33406, 32660, -6)),
+        "exit": (33395, 32665, -6),
+        "minimum_level": 0,
+        "source": "cobra_bastion/actions_scarlett.lua:1-101:sha256:"
+        "7cf1f42e77e0f20423eae7cc8d898200cd7f739e6c4fa0bc57cad08398f9ac2c",
+        "fight": {
+            "scarlett_etzel": {
+                "armor": (33398, 32640, -6),
+                "armor_item": 31482,
+                "armor_cooldown_ms": 20000,
+                "window_ms": 2000,
+                "shuffle_after_ms": 10000,
+                "squares_min": (33390, 32642, -6),
+                "square_size": 4,
+                "squares": 3,
+                "mirrors": [31474, 31475, 31476, 31477],
+                "reduction_percent": 99,
+                "lock_ms": 4000,
+                "burst_health_percent": 25,
+                "blast_damage": 7500,
+            }
+        },
+    },
+}
+# Source relic the Scarlett lever-use is bound to; the map has no lever item there.
+SCARLETT_RELIC = 31484
+SCARLETT_WALL = (33395, 32667, -6)
+SCARLETT_WALL_EXIT = (33395, 32668, -6)
+
 
 def pos(p):
     return {"x": p[0], "y": p[1], "floor": p[2]}
@@ -109,6 +248,69 @@ def state(key, lo, hi, value, preserve=False):
     if preserve:
         r["preserve"] = True
     return r
+
+
+def fight_positions(value):
+    """Turn every (x, y, floor) tuple of a fight block into a position object."""
+    if isinstance(value, tuple):
+        return pos(value)
+    if isinstance(value, list):
+        return [fight_positions(v) for v in value]
+    if isinstance(value, dict):
+        return {k: fight_positions(v) for k, v in value.items()}
+    return value
+
+
+def staging(i):
+    """A lever boss is reached on its first staging tile; the others at its arrival."""
+    return BOSS_LEVERS[i]["players"][0] if i in BOSS_LEVERS else BOSSES[i][2]
+
+
+def return_sites():
+    """(position, appearance) that reopens each stage, in stage order."""
+    return [GRAVES[i][1:3] for i in RETURN_GRAVES] + [ZELOS_DOOR]
+
+
+def stage_ways_back(worlds, stages, callback, sources):
+    """A pocket is entered by one passage tile only; a lever exit, the time limit or
+    death leaves it. Reopen each stage from outside: return while a boss stands,
+    or apply the stage's own passage once every boss is credited."""
+    rows = {r["key"].rsplit("-grave-", 1)[1]: r for r in worlds}
+    entered = ["survey-11"] + [f"knight-passage-{n}" for n in range(5)]
+    left = [f"knight-passage-{n}" for n in range(5)] + ["zelos-passage"]
+    result = []
+    for stage, members in enumerate(stages):
+        site, appearance = return_sites()[stage]
+        action = ZELOS_DOOR_ACTION if (site, appearance) == ZELOS_DOOR else None
+        # Disjoint boss-counter ranges that together mean "not every boss is dead".
+        standing = [[(0, 0)]] if len(members) == 1 else [[(0, 0), (0, 1)], [(1, 1), (0, 0)]]
+        for case, ranges in enumerate(standing):
+            gates = [
+                (TRACK, 1, 1),
+                (VISITS, 12, 12),
+                (PASSAGES, stage, stage),
+                *[(counter(i), lo, hi) for i, (lo, hi) in zip(members, ranges)],
+            ]
+            row = callback(
+                f"return-{stage}" + ("ab"[case] if len(standing) > 1 else ""),
+                "use",
+                site,
+                appearance,
+                [{**state(key, lo, hi, lo), "read_only": True} for key, lo, hi in gates],
+                "The spectral trail leads you back to the Lich Knights.",
+            )
+            row.update(requirements=None, teleport=dict(rows[entered[stage]]["teleport"]))
+            row["selector"]["action"] = action
+            result.append(row)
+        row = copy.deepcopy(rows[left[stage]])
+        row.update(
+            key=f"oteryn:quest-callback/questpc7-grave-onward-{stage}",
+            trigger="use",
+            selector={"position": pos(site), "appearance": appearance, "unique": None, "action": action},
+            sources=sources(site),
+        )
+        result.append(row)
+    return result
 
 
 def build(root):
@@ -218,7 +420,43 @@ def build(root):
             storage,
             "The Lich Knight encounter is settled. Your expedition may continue.",
         )
-        row["teleport"] = pos(ZELOS_STAGING if next_boss == 6 else BOSSES[next_boss][2])
+        # A lever boss room is sealed from its lever: the journey lands on the staging tile.
+        row["teleport"] = pos(ZELOS_STAGING if next_boss == 6 else staging(next_boss))
+        worlds.append(row)
+    for boss_index, data in BOSS_LEVERS.items():
+        scarlett = data["name"] == "scarlett"
+        row = callback(
+            data["name"] + "-lever",
+            "use",
+            data["lever"],
+            SCARLETT_RELIC if scarlett else 8911,
+            [],
+            None,
+        )
+        row.update(requirements=None)
+        if not scarlett:
+            row.update(lever=[8911, 8912], reversible=True)
+        row["sources"].append(CRYSTAL + data["source"])
+        row["effects"] = {"encounter": {
+            "minimum_level": data["minimum_level"],
+            "players": [
+                {"from": pos(p), "to": pos(data["arrival"])} for p in data["players"]
+            ],
+            "monsters": [
+                {
+                    "creature": "oteryn:creature." + BOSSES[boss_index][0],
+                    "position": pos(data["boss"]),
+                }
+            ],
+            "room_min": pos(data["room"][0]),
+            "room_max": pos(data["room"][1]),
+            "phase": {"grave_danger": {
+                "exit": pos(data["exit"]),
+                "limit_ms": 1200000,
+                "after_kill_ms": 60000,
+                "fight": fight_positions(data["fight"]),
+            }},
+        }}
         worlds.append(row)
     lever = callback("zelos-lever", "use", ZELOS_LEVER, 8911, [], None)
     lever.update(lever=[8911, 8912], reversible=True, requirements=None)
@@ -290,15 +528,25 @@ def build(root):
         "use",
         COBRA_POSITION,
         COBRA_APPEARANCE,
-        [
-            state(TRACK, 2, 2, 3),
-            state(COBRA, 1, 1, 1, True),
-            state(counter(7), -1, -1, 0),
-        ],
+        [],
         "You have investigated the Cobra Bastion. Confront Scarlett Etzel.",
     )
-    row["activation"] = {"track": TRACK, "minimum": 2, "maximum": 2}
-    row["teleport"] = pos(BOSSES[7][2])
+    # A player who died or left returns to the lever. A credited Scarlett kill (1)
+    # is retained: the counter is only raised from -1 to 0.
+    row["storage"] = [
+        state(TRACK, 2, 3, 3),
+        state(COBRA, 1, 1, 1, True),
+        {**state(counter(7), -1, 1, 0), "at_least": True},
+    ]
+    row["activation"] = {"track": TRACK, "minimum": 2, "maximum": 3}
+    row["teleport"] = pos(staging(7))
+    worlds.append(row)
+    # Source wall of the Scarlett alcove, the only way out of it. The source sends a
+    # player on y 32666 out to y 32668; a callback has one destination, so only that
+    # direction is bound.
+    row = callback("scarlett-wall", "use", SCARLETT_WALL, 31449, [], None)
+    row.update(teleport=pos(SCARLETT_WALL_EXIT), requirements=None)
+    row["sources"].append(CRYSTAL + BOSS_LEVERS[7]["source"])
     worlds.append(row)
     scar = BOSSES[7]
     row = callback(
@@ -329,6 +577,9 @@ def build(root):
     )
     row.update(completes=True, activation={"track": TRACK, "minimum": 3, "maximum": 3})
     worlds.append(row)
+    worlds += stage_ways_back(
+        worlds, [members for members, _ in encounters] + [[6]], callback, sources
+    )
     objectives = []
     for i, (name, center, arrival, exit, appearance) in enumerate(BOSSES):
         stage = (0, 1, 2, 3, 4, 4, 5)[i] if i < 7 else 3
@@ -347,6 +598,11 @@ def build(root):
                 "sources": sources(center),
             }
         )
+        if i in BOSS_LEVERS:
+            del objectives[-1]["guardian"]
+            # A kill counts anywhere in the sealed room.
+            room = BOSS_LEVERS[i]["room"]
+            objectives[-1].update(minimum=pos(room[0]), maximum=pos(room[1]))
         if i == 6:
             del objectives[-1]["guardian"]
             objectives[-1]["state_ops"] = [report_ready]

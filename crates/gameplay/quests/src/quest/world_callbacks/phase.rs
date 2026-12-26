@@ -5,6 +5,10 @@ use super::{ActorKind, Callback, Storage, Trigger};
 use crate::quest::QuestStateCatalogue;
 use std::collections::BTreeMap;
 
+/// One shrine exit flame has thirteen town phases and the home phase
+/// (Crystal movements/teleport/shrine_exit.lua:1-15).
+pub const MAX_STEP_PHASES: usize = 16;
+
 pub(super) fn disjoint(a: &Callback, b: &Callback) -> bool {
     a.quest == b.quest
         && a.selector == b.selector
@@ -29,7 +33,7 @@ pub fn select_storage_phase<'a>(
     values: &BTreeMap<String, i64>,
     catalogue: &QuestStateCatalogue,
 ) -> Result<Option<&'a Callback>, String> {
-    if candidates.is_empty() || candidates.len() > super::MAX_EFFECTS {
+    if candidates.is_empty() || candidates.len() > MAX_STEP_PHASES {
         return Err("phase candidate bound".into());
     }
     for (index, left) in candidates.iter().enumerate() {

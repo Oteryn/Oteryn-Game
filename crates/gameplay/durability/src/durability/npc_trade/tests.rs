@@ -373,6 +373,7 @@ fn a_request_outside_its_shape_is_invalid() {
     let mut value = request(NpcTradeSide::Buy, 1, 1);
     value.occurred_at_unix_ms = 0;
     cases.push(("time 0", value));
+    // The single-stack validator only; `validate_extended` admits several of them.
     let mut value = request(NpcTradeSide::Buy, 2, 1);
     value.item.stack = ItemStackClass::NonStackable;
     cases.push(("two of a non-stackable", value));
@@ -398,6 +399,116 @@ fn a_request_outside_its_shape_is_invalid() {
     let mut value = request(NpcTradeSide::Buy, 20, 1);
     value.offer_count = 5;
     assert_eq!(item_units(&value).unwrap(), 100);
+}
+
+/// Crystal 201189f8 npc_functions.cpp 636-676 creates one item for each unit bought, and
+/// npc.cpp 613-725 takes the units of a sale item by item.
+#[test]
+fn several_items_that_do_not_stack_are_traded_one_line_each() {
+    use crate::durability::npc_trade_audit::decode_npc_trade_envelope;
+    use crate::foundation::{
+        ChannelId, ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration,
+    };
+
+    let several = |side, quantity, price| {
+        let mut value = request(side, quantity, price);
+        value.item.stack = ItemStackClass::NonStackable;
+        value
+    };
+    let extended = |value: &NpcTradeRequest| validate_extended(value, false);
+    let buy = several(NpcTradeSide::Buy, 2, 10);
+    let sell = several(NpcTradeSide::Sell, 2, 10);
+    assert_eq!(extended(&buy).unwrap(), Some((20, 2)));
+    assert_eq!(extended(&sell).unwrap(), Some((20, 2)));
+    for side in [NpcTradeSide::Buy, NpcTradeSide::Sell] {
+        // The record holds one fluid or charge state, and an offer of several is not one item.
+        let mut fluid = several(side, 2, 10);
+        fluid.item.definition = definition("Item", "oteryn:item.tibia.i2880");
+        fluid.fluid_subtype = Some(3);
+        let mut charged = several(side, 2, 10);
+        charged.full_charges = Some(500);
+        let mut bundle = several(side, 2, 10);
+        bundle.offer_count = 2;
+        for value in [fluid, charged, bundle, several(side, 101, 1)] {
+            assert!(matches!(extended(&value), Err(NpcTradeError::InvalidInput)));
+        }
+    }
+
+    let paid = [entry(10, 1, coin(Coin::Gold), 20)];
+    let bought = plan_buy(&buy, 20, 2, 2, &paid, Type2EventTuple::V1, false).unwrap();
+    let minted: Vec<_> = bought
+        .lines
+        .iter()
+        .filter(|line| line.kind == NpcTradeLineKind::ItemMint)
+        .map(|line| (line.quantity_after, line.item_instance_id))
+        .collect();
+    assert_eq!(minted.len(), 2);
+    assert!(minted.iter().all(|(quantity, _)| *quantity == 1));
+    assert_ne!(minted[0].1, minted[1].1);
+    assert_eq!(bought.burned_gold_units, 20);
+    // Every item needs its own place, and the coins pay for all of them.
+    assert!(matches!(
+        plan_buy(&buy, 20, 2, 1, &paid, Type2EventTuple::V1, false),
+        Err(NpcTradeError::DoesNotFit)
+    ));
+    let short = [entry(10, 1, coin(Coin::Gold), 19)];
+    assert!(matches!(
+        plan_buy(&buy, 20, 2, 20, &short, Type2EventTuple::V1, false),
+        Err(NpcTradeError::InsufficientFunds)
+    ));
+
+    let held = [
+        entry(11, 3, sword(), 1),
+        entry(12, 2, sword(), 1),
+        entry(13, 1, sword(), 1),
+    ];
+    let sold = plan_sell(&sell, 20, 2, 20, (&held, &held)).unwrap();
+    assert_eq!(
+        sold.lines
+            .iter()
+            .filter(|line| line.kind == NpcTradeLineKind::ItemBurn)
+            .map(|line| (line.item_instance_id, line.quantity_after))
+            .collect::<Vec<_>>(),
+        [(id(11), 0), (id(12), 0)]
+    );
+    assert!(matches!(
+        plan_sell(&sell, 20, 2, 20, (&held[..1], &held[..1])),
+        Err(NpcTradeError::ItemNotFound)
+    ));
+
+    let world = WorldId::decode(&id(1)).unwrap();
+    let channel = ChannelId::decode(&id(2)).unwrap();
+    let fence = CurrentCharacterItemFence {
+        character_id: CharacterId::from_bytes(id(3)).unwrap(),
+        game_session_id: GameSessionId::decode(&id(50)).unwrap(),
+        connection_generation: ConnectionGeneration::new(1).unwrap(),
+        character_lease_generation: 1,
+        runtime_scope: RuntimeScopeRefV1::channel(world, channel),
+        scope_ownership_generation: ScopeOwnershipGeneration::new(1).unwrap(),
+    };
+    for (value, plan) in [(&buy, &bought), (&sell, &sold)] {
+        let message = trade_message(
+            &fence,
+            world,
+            channel,
+            &id(4),
+            value,
+            (2, 20, false),
+            (plan, None, &Default::default(), None),
+        );
+        let wire = encode_npc_trade_event(
+            NpcTradeEventIdentity {
+                event_id: value.event_id,
+                transaction_id: value.transaction_id,
+                occurred_at_unix_ms: value.occurred_at_unix_ms,
+                server_build_id: SERVER_BUILD_ID,
+            },
+            message.clone(),
+            Type2EventTuple::V1,
+        )
+        .unwrap();
+        assert_eq!(decode_npc_trade_envelope(&wire).unwrap().1, message);
+    }
 }
 
 /// Exercise the actual producer and codec together: quantity is purchase count, not

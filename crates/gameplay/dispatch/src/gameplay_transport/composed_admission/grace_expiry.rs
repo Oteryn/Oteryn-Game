@@ -352,6 +352,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 tokio::time::sleep(next_backoff()).await;
                 continue;
             }
+            // As at a logout: a commit that settles on its own hides the actor's current food
+            // and vitals from the final position.
+            if self.final_position_settles(session, actor).await && hold.position_wait.take() {
+                pending("position_pending");
+                deferred(DeferReason::PositionPending, expired, attempts);
+                tokio::time::sleep(next_backoff()).await;
+                continue;
+            }
             // KILL-REWARD-COMP-1 §1.3: the session's own kills settle before it ends; a deferred
             // drain sends nothing, and the lifecycle retries the expiry behind its backoff.
             let kills = match self.seal_kill_rewards(session).await {
@@ -363,9 +371,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             };
             // CHAR-POSITION-0 §3.2 "At logout": the release writes the fenced actor's cell.
+            let missing_position = std::sync::Mutex::new(None);
             let pause = match AdmissionRetryBudget::for_command(self.root)
                 .retry_durability("release_commit", async || {
-                    let releasing = self.final_position_store(&store, session, actor).await;
+                    let (releasing, missing) =
+                        self.final_position_store(&store, session, actor).await;
+                    if let Ok(mut latest) = missing_position.lock() {
+                        *latest = missing;
+                    }
                     let dead = self.states.spell_states.lock().await.is_dead(actor);
                     if dead {
                         releasing
@@ -441,6 +454,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     ExpiredLossReleaseV1::Released { .. } | ExpiredLossReleaseV1::Terminal,
                 )) => {
                     leaving.released();
+                    Self::report_missing_final_position(
+                        missing_position.lock().ok().and_then(|latest| *latest),
+                    );
                     self.settle_kill_release(kills, ReleaseEnd::Committed).await;
                     // PREM-1b: the session is over; its Premium pulls stop.
                     self.release_premium(account, session);

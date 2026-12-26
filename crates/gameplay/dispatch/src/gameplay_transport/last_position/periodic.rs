@@ -94,7 +94,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Captured::Vocation(retained) => {
                     changed.push((session, track, PeriodicCapture::Retained(retained)));
                 }
-                Captured::Held => {}
+                Captured::Held(_) => {}
                 // The placement of its respawn writes the respawn cell.
                 Captured::Dead => {}
                 Captured::Gone => self.states.last_positions.forget(session),
@@ -146,7 +146,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             self.states.last_positions.forget(session);
                             continue;
                         }
-                        Captured::Held | Captured::Vocation(_) => {
+                        Captured::Held(_) | Captured::Vocation(_) => {
                             failed += 1;
                             continue;
                         }

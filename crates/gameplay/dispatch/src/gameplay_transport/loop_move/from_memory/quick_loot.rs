@@ -17,6 +17,7 @@ use crate::durability::item_loop_move::queued::quick_loot::{
     QuickLootAsk, QuickLootFacts, plan_quick_loot,
 };
 use crate::durability::item_transfer::queued::CorpseCopy;
+use crate::gameplay_transport::channel_journal::Corpses;
 use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::item_use::from_memory::QuickLooted;
 use crate::gameplay_transport::item_view::SessionItemView;
@@ -182,7 +183,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<Opened> {
         let runtime = self.runtime.lock().await;
         let own = runtime.read_actor_position(actor).ok()?.position();
-        let near = corpses_in_reach(&runtime, actor)?;
+        let mut near = corpses_in_reach(&runtime, actor)?;
+        if let Some(journal) = self.states.journal.get() {
+            near.retain(|corpse| !journal.is_left_behind(*corpse));
+        }
         let selected = match request.corpse {
             Some(identity) if command_type != wire::COMMAND_TYPE_QUICK_LOOT_V2 => {
                 Some(runtime.bound_corpse(identity)?.item.item_instance_id)
@@ -214,6 +218,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             corpses,
             cell,
         })
+    }
+
+    /// Before the stored corpses beside `actor` are looted: one that lies in memory alone is saved,
+    /// and loot from them too. `false` when it is not in time. A body that nobody can save any more
+    /// does not keep the others back, and neither does one that finds no place in the store, unless
+    /// the command is for it: `named` is that corpse or an item in it. The caller holds no lane.
+    pub(in crate::gameplay_transport) async fn near_corpses_are_stored(
+        &self,
+        actor: ExactActorRef,
+        named: Option<[u8; 16]>,
+    ) -> bool {
+        let Some(journal) = self.states.journal.get() else {
+            return true;
+        };
+        let mut near = corpses_in_reach(&*self.runtime.lock().await, actor).unwrap_or_default();
+        let shown = near.len();
+        near.retain(|corpse| !journal.is_left_behind(*corpse));
+        if let Some(named) = named.filter(|named| near.contains(named)) {
+            near = vec![named];
+        }
+        if near.is_empty() {
+            return shown == 0;
+        }
+        let deadline = Instant::now() + SAVED_BEFORE_COMMAND;
+        let stored = journal.store_corpses(&near);
+        // An item in an open body has its body stored with it.
+        let named_waits = named.is_some_and(|named| journal.store_corpses(&[named]).is_empty());
+        if stored.is_empty() || named_waits {
+            return false;
+        }
+        journal.loot_saved(Corpses::These(&stored), deadline).await
     }
 
     /// The settings of the Character. The first command that needs them reads them.
@@ -387,15 +422,15 @@ fn corpses_in_reach(
     runtime: &crate::foundation::ChannelRuntimeV1,
     actor: ExactActorRef,
 ) -> Option<Vec<[u8; 16]>> {
-    let own = runtime.read_actor_position(actor).ok()?.position();
+    let centre = runtime.read_actor_position(actor).ok()?.position();
     let own = ActorPosition {
-        x: own.x,
-        y: own.y,
-        floor: own.floor,
+        x: centre.x,
+        y: centre.y,
+        floor: centre.floor,
     };
     Some(
         runtime
-            .visible_corpses()
+            .visible_corpses_near(centre, 1)
             .into_iter()
             .filter(|corpse| {
                 within_reach(

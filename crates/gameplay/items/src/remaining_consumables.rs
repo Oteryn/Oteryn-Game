@@ -24,10 +24,9 @@ pub fn is_dispenser(item: u32) -> bool {
         .any(|flask| keg_fill(item, flask, 1, 1).is_some())
 }
 
-/// Match the flask to the dispenser, then fill at most the available charges.
-/// The caller must commit both inventory changes together; this plan grants no custody.
-pub fn keg_fill(keg: u32, flask: u32, count: u16, charges: u16) -> Option<KegFill> {
-    let (required, potion_id) = match keg {
+/// The empty flask a dispenser takes and the potion it gives.
+const fn contents(keg: u32) -> Option<(u32, u32)> {
+    Some(match keg {
         25879 | 25903 => (285, 266),
         25880 | 25904 => (283, 236),
         25881 | 25905 => (284, 239),
@@ -40,7 +39,21 @@ pub fn keg_fill(keg: u32, flask: u32, count: u16, charges: u16) -> Option<KegFil
         25899 | 25913 => (284, 7642),
         25900 | 25914 => (284, 23374),
         _ => return None,
-    };
+    })
+}
+
+/// The potion a cask or keg fills into a flask, if `keg` is one.
+pub const fn dispensed_potion(keg: u32) -> Option<u32> {
+    match contents(keg) {
+        Some((_, potion)) => Some(potion),
+        None => None,
+    }
+}
+
+/// Match the flask to the dispenser, then fill at most the available charges.
+/// The caller must commit both inventory changes together; this plan grants no custody.
+pub fn keg_fill(keg: u32, flask: u32, count: u16, charges: u16) -> Option<KegFill> {
+    let (required, potion_id) = contents(keg)?;
     if flask != required || count == 0 || charges == 0 {
         return None;
     }

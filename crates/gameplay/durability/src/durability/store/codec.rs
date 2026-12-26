@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 pub const MAX_ANSWER_BYTES: usize = 8_192;
 pub const MAX_RECEIPT_BYTES: usize = 4_096;
+/// The decoration kit in which Store furniture arrives.
+pub const FURNITURE_KIT: &str = "oteryn:item.tibia.i23398";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreValidationError {
     InvalidUuid,
@@ -70,6 +72,8 @@ pub struct DeliveryPlan {
     pub purchase_request_id: Option<[u8; 16]>,
     pub command: crate::foundation::CommandRef,
     pub mint: crate::durability::character_inbox::RewardClaimInboxMintRequest,
+    /// The furniture inside the minted decoration kit; `None` for every other item.
+    pub furniture: Option<String>,
 }
 impl DeliveryPlan {
     pub(super) fn identity(&self) -> DeliveryIdentity {
@@ -97,6 +101,14 @@ impl DeliveryPlan {
         }
         if self.mint.outputs.len() != 1 || self.mint.outputs[0].quantity == 0 {
             return Err(StoreValidationError::InvalidQuantity);
+        }
+        if let Some(furniture) = &self.furniture
+            && (self.mint.outputs[0].quantity != 1
+                || self.mint.outputs[0].item.definition.production_key != FURNITURE_KIT
+                || !furniture.starts_with("oteryn:item.tibia.i")
+                || furniture == FURNITURE_KIT)
+        {
+            return Err(StoreValidationError::InvalidText);
         }
         Ok(())
     }

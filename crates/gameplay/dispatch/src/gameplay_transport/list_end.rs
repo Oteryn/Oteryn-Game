@@ -58,6 +58,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some((journal, session)) = self.journal_of(&fence) else {
                 continue;
             };
+            self.states
+                .timed_items
+                .weapon_charges
+                .record(&fence, journal);
             left.push((journal.leave(session, deadline).await.ok()?, session));
         }
         Some(Leaving(left))

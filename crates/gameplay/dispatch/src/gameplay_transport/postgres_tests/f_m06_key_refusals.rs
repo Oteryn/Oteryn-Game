@@ -1026,7 +1026,24 @@ async fn native_client_door(
 
         if quest {
             seed_quest_storage(harness).await?;
-            owner.admit_quest_session(&admitted).await;
+            // The live client shares the connection, so a load may find it busy.
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                loop {
+                    owner.admit_quest_session(&admitted).await;
+                    let loaded = {
+                        let sessions = owner.states.quest_sessions.lock().map_err(debug)?;
+                        sessions
+                            .get(&admitted.game_session_id)
+                            .and_then(|entry| entry.copy.as_ref())
+                            .is_some_and(|copy| !copy.tracks().is_empty())
+                    };
+                    if loaded {
+                        return TestResult::Ok(());
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            })
+            .await??;
         }
         // Keep the wire test independent of the owner's elapsed action clock.
         *owner.states.world_gate.lock().map_err(debug)? = Default::default();

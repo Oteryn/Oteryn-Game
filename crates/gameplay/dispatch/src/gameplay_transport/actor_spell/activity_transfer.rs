@@ -13,6 +13,8 @@ struct HeldPlayerState {
     charm: Option<crate::durability::charm_state::CombatCharmState>,
     pvp: Option<oteryn_gameplay_combat_rules::pvp::CombatLock>,
     prey: Option<super::super::prey::LivePrey>,
+    /// The session whose Prey is not loaded yet. It is tried again at the destination.
+    prey_deferred: Option<super::super::connection::AdmittedSession>,
     stamina: Option<super::super::hunting_stamina::LiveStamina>,
     item_uses: super::super::item_use::ItemUseGates,
 }
@@ -105,6 +107,10 @@ impl ChannelSpellStates {
         destination.pvp_locks.try_reserve(count).map_err(|_| ())?;
         destination.prey.try_reserve(count).map_err(|_| ())?;
         destination
+            .prey_deferred
+            .try_reserve(count)
+            .map_err(|_| ())?;
+        destination
             .hunting_stamina
             .try_reserve(count)
             .map_err(|_| ())?;
@@ -152,6 +158,11 @@ impl ChannelSpellStates {
                 .iter()
                 .position(|p| p.activity_matches(actor, session))
                 .map(|i| self.prey.swap_remove(i));
+            let prey_deferred = self
+                .prey_deferred
+                .iter()
+                .position(|p| p.runtime_actor == Some(actor) && p.game_session_id == session)
+                .map(|i| self.prey_deferred.swap_remove(i));
             let stamina = self
                 .hunting_stamina
                 .iter()
@@ -167,6 +178,7 @@ impl ChannelSpellStates {
                 charm,
                 pvp,
                 prey,
+                prey_deferred,
                 stamina,
                 item_uses,
             });
@@ -193,6 +205,9 @@ impl ChannelSpellStates {
             }
             if let Some(prey) = player.prey {
                 self.prey.push(prey);
+            }
+            if let Some(deferred) = player.prey_deferred {
+                self.prey_deferred.push(deferred);
             }
             if let Some(stamina) = player.stamina {
                 self.hunting_stamina.push(stamina);
@@ -251,6 +266,11 @@ impl ChannelSpellStates {
             if let Some(mut prey) = player.prey {
                 prey.rebind_activity(next.destination_actor, next.destination_session);
                 self.prey.push(prey);
+            }
+            if let Some(mut deferred) = player.prey_deferred {
+                deferred.runtime_actor = Some(next.destination_actor);
+                deferred.game_session_id = next.destination_session;
+                self.prey_deferred.push(deferred);
             }
             if let Some(mut stamina) = player.stamina {
                 stamina.rebind_activity(next.destination_actor, next.destination_session);

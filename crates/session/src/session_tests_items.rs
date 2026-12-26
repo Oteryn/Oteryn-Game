@@ -104,6 +104,8 @@ fn hotkey_equip_refusal_detail_does_not_poison_the_session() -> Result<(), BoxEr
                             (42, ItemMoveOutcome::Rejected, CommandStatus::Accepted),
                             // Refused before dispatch, for example behind a busy durable owner.
                             (43, ItemMoveOutcome::Rejected, CommandStatus::Rejected),
+                            (44, ItemMoveOutcome::Rejected, CommandStatus::Rejected),
+                            (45, ItemMoveOutcome::Rejected, CommandStatus::Rejected),
                         ] {
                             let frame = read_frame(&mut server).await?;
                             let envelope = decode_wire_envelope(&frame)?;
@@ -114,6 +116,12 @@ fn hotkey_equip_refusal_detail_does_not_poison_the_session() -> Result<(), BoxEr
                             );
                             let mut payload = item_view::encode_item_move_result(outcome)
                                 .map_err(|e| format!("{e:?}"))?;
+                            // The generic busy refusal, then the empty command-rate refusal.
+                            if sequence == 44 {
+                                payload = oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec();
+                            } else if sequence == 45 {
+                                payload.clear();
+                            }
                             if sequence == 41 {
                                 refusal_detail::append_refusal_detail(
                                     &mut payload,
@@ -149,12 +157,14 @@ fn hotkey_equip_refusal_detail_does_not_poison_the_session() -> Result<(), BoxEr
                         .await?;
                     assert_eq!(second.outcome, ItemMoveOutcome::Rejected);
                     assert_eq!(session.last_refusal_detail(), None);
-                    let third = session
-                        .equip_item_definition(std::num::NonZeroU32::MIN)
-                        .await?;
-                    assert_eq!(third.status, CommandStatus::Rejected);
-                    assert_eq!(third.outcome, ItemMoveOutcome::Rejected);
-                    assert_eq!(session.last_refusal_detail(), None);
+                    for _ in 43..=45 {
+                        let refused = session
+                            .equip_item_definition(std::num::NonZeroU32::MIN)
+                            .await?;
+                        assert_eq!(refused.status, CommandStatus::Rejected);
+                        assert_eq!(refused.outcome, ItemMoveOutcome::Rejected);
+                        assert_eq!(session.last_refusal_detail(), None);
+                    }
                     peer.await??;
                 }
                 Ok::<(), BoxError>(())

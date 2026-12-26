@@ -31,7 +31,7 @@
     },
     {
       "path": "content/items/definitions/items-02000-02499.json",
-      "sha256": "1e5a2704af38f87777e90cb22408a35f5d1c91bfe333e460747a74a472931a26"
+      "sha256": "473875c8b0ba00ca152905817a2673f25d10047cdb6d2efd55498c2b2fd2bd2a"
     },
     {
       "path": "content/items/definitions/items-06500-06999.json",
@@ -47,7 +47,7 @@
     },
     {
       "path": "content/items/definitions/items-11000-11499.json",
-      "sha256": "56975bc23ad5292d7ddda777c3a6c5bf87aab218ddb192a387d1d5ba1a37c993"
+      "sha256": "bae417a493c36d065c75417c0946f08c73c9c287767df2e2e1f8a73ab6147bb8"
     },
     {
       "path": "content/items/definitions/items-15500-15999.json",
@@ -55,11 +55,11 @@
     },
     {
       "path": "content/items/definitions/items-20500-20999.json",
-      "sha256": "820ac19987ef2bf23e174fadfc7759c8726eeb49660075c9cfaf8261228d1dd8"
+      "sha256": "5b0117d60ec564c1d0334a5ce183a9ec90f14695a8b7c2a037e662048cf18cd9"
     },
     {
       "path": "content/items/definitions/items-29500-29999.json",
-      "sha256": "be7c45cfd4e0ea4fcae56a44cad181c651fcefec4beae1587b00c07dcce51aea"
+      "sha256": "e720cfa4b51f1610ce9df86c60ae95311f840188c8474899b924ada6c893ba77"
     },
     {
       "path": "content/items/definitions/items-31000-31499.json",
@@ -67,7 +67,7 @@
     },
     {
       "path": "content/items/definitions/items-33500-33999.json",
-      "sha256": "e7e403068da370d56485a1e3564c66f97e53d11526306422da5ad2b04ec3d070"
+      "sha256": "2782bfec4511a7e238889dc3fc3318719df39609d5d77ea4cd949e1c7d9510a7"
     }
   ],
   "records": [

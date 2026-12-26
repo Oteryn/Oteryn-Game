@@ -140,19 +140,17 @@ impl DurabilityRoot {
     }
 
     pub async fn seasonal_bosses(&self, world: WorldId) -> Result<Vec<Snapshot>, DurabilityError> {
-        self.try_issue_background_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+        self.run_unfenced_look(move |tx| Box::pin(async move {
             let mut result = Vec::new();
             for season in seasons() {
-                let (year, now, timing) = clock(&mut tx, season, None).await?;
-                let state = progress(&mut tx, world, season, year, false).await?;
+                let (year, now, timing) = clock(tx, season, None).await?;
+                let state = progress(tx, world, season, year, false).await?;
                 let phase = state.active_phase(timing, now);
                 let available = phase.and_then(|idx| season.phases.get(idx)).map_or_else(Vec::new, |phase| {
                     phase.bosses.iter().filter(|boss| state.boss_available(phase, boss, now)).cloned().collect()
                 });
                 result.push(Snapshot { season, phase, year: u64::try_from(year).map_err(|_| DurabilityError::InvalidStoredState)?, available });
             }
-            commit_semantic_read(tx, deadline).await?;
             Ok(result)
         })).await
     }
@@ -160,16 +158,14 @@ impl DurabilityRoot {
     pub async fn seasonal_regeneration(
         &self, world: WorldId,
     ) -> Result<Option<(u64, u32)>, DurabilityError> {
-        self.try_issue_background_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+        self.run_unfenced_look(move |tx| Box::pin(async move {
             let mut bonus = None;
             for season in seasons() {
-                let (year, now, timing) = clock(&mut tx, season, None).await?;
-                if progress(&mut tx, world, season, year, false).await?.bonus_active(timing, now) {
+                let (year, now, timing) = clock(tx, season, None).await?;
+                if progress(tx, world, season, year, false).await?.bonus_active(timing, now) {
                     bonus = bonus.max(Some((season.regeneration_percent, timing.bonus_until.abs_diff(now))));
                 }
             }
-            commit_semantic_read(tx, deadline).await?;
             Ok(bonus.map(|(percent, remaining)| (remaining, percent)))
         })).await
     }

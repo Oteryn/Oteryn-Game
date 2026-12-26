@@ -361,6 +361,7 @@ fn vocation_scenario(case: Case) -> TestResult {
                 let old = owner
                     .npc_vocation_fence(admitted.game_session_id)
                     .await
+                    .map_err(debug)?
                     .ok_or("old fence")?;
                 if case == Case::RetainedBacktrack {
                     let session = admitted.game_session_id;

@@ -136,6 +136,59 @@ impl ArmorObservation {
 /// Rats one mode may use up: a good first hit can kill one before it bites back.
 const MODE_TARGETS: usize = 8;
 
+/// The chase ended while other creatures held every way to the held one.
+const WAY_BLOCKED: &str = "step=chase observed=every-way-held-by-other-creatures";
+
+/// Whether a chase from `from` finds a tile next to `target` without stepping on `occupied`.
+/// The bounds are the server's: all eight directions, one floor, no protection zone, and at
+/// most `CHASE_SEARCH_DISTANCE` (12) tiles from the start.
+fn chase_way_open(
+    world: &BundleWorld,
+    from: TilePos,
+    target: TilePos,
+    occupied: &BTreeSet<TilePos>,
+) -> bool {
+    use oteryn_protocol_oteryn::world_spatial::StepDirection as Step;
+    if from.floor != target.floor {
+        return false;
+    }
+    let gap = |a: TilePos, b: TilePos| a.x.abs_diff(b.x).max(a.y.abs_diff(b.y));
+    let mut seen = BTreeSet::from([from]);
+    let mut open = vec![from];
+    while let Some(at) = open.pop() {
+        if gap(at, target) <= 1 {
+            return true;
+        }
+        for step in [
+            Step::North,
+            Step::East,
+            Step::South,
+            Step::West,
+            Step::NorthEast,
+            Step::SouthEast,
+            Step::SouthWest,
+            Step::NorthWest,
+        ] {
+            let Some(next) = destination(world, at, step) else {
+                continue;
+            };
+            // A stair or teleport lands elsewhere; a chase never takes one.
+            let path_tile = next.floor == from.floor
+                && gap(at, next) == 1
+                && gap(from, next) <= 12
+                && !occupied.contains(&next)
+                && world
+                    .base()
+                    .tile(next.x, next.y, next.floor)
+                    .is_some_and(|tile| !tile.protection_zone());
+            if path_tile && seen.insert(next) {
+                open.push(next);
+            }
+        }
+    }
+    false
+}
+
 /// The held creature left the view or shows no health.
 fn target_died(client: &DevClientSession, creature: EntityRef) -> bool {
     client.world_entities().is_none_or(|entities| {
@@ -151,21 +204,173 @@ fn target_died(client: &DevClientSession, creature: EntityRef) -> bool {
     })
 }
 
-/// `None`: the creature died before the mode was proven, so the player needs another one.
+/// Where the player, the held creature and every other adjacent creature stand. It tells a held
+/// creature that left the player's side from an adjacent one that does not fight.
+fn surroundings(client: &DevClientSession, creature: EntityRef) -> String {
+    let here = client.world_spatial().actor_position;
+    let mut held = "absent".to_owned();
+    let mut others = Vec::new();
+    for entry in client
+        .world_entities()
+        .into_iter()
+        .flat_map(|view| view.iter())
+    {
+        let at = entry.position;
+        let gap = at.x.abs_diff(here.x).max(at.y.abs_diff(here.y));
+        let shown = format!(
+            "{:032x}/{}@{},{},{} {:?}",
+            u128::from_be_bytes(entry.entity.identity),
+            entry.entity.generation,
+            at.x,
+            at.y,
+            at.floor,
+            entry.detail
+        );
+        if entry.entity == creature {
+            held = format!("{shown} gap={gap}");
+        } else if entry.kind == EntityKind::Creature && at.floor == here.floor && gap <= 1 {
+            others.push(shown);
+        }
+    }
+    format!(
+        "player={},{},{} held=[{held}] other-adjacent={others:?}",
+        here.x, here.y, here.floor
+    )
+}
+
+/// The other live creature beside the player that `event` shows biting the player, with the
+/// damage it dealt and whether the armor blocked the bite whole.
+fn other_biter(
+    client: &DevClientSession,
+    held: EntityRef,
+    own: EntityRef,
+    event: &SessionEvent,
+) -> Option<(EntityRef, u64, bool)> {
+    let here = client.world_spatial().actor_position;
+    client.world_entities()?.iter().find_map(|entry| {
+        let at = entry.position;
+        if entry.kind != EntityKind::Creature
+            || entry.entity == held
+            || at.floor != here.floor
+            || at.x.abs_diff(here.x).max(at.y.abs_diff(here.y)) > 1
+            || live_health(client, entry.entity).is_none()
+        {
+            return None;
+        }
+        let mut block = ArmorObservation::new(entry.entity, own);
+        block.observe(event);
+        let dealt = match event {
+            SessionEvent::Presentation(delta) => delta
+                .value
+                .iter()
+                .filter_map(|shown| match shown.kind {
+                    PresentationEventKind::ValueText {
+                        target,
+                        attacker: Some(attacker),
+                        primary,
+                        ..
+                    } if target == own && attacker == entry.entity => Some(primary.value),
+                    _ => None,
+                })
+                .sum(),
+            _ => 0_u64,
+        };
+        (dealt > 0 || block.seen).then_some((entry.entity, dealt, block.seen))
+    })
+}
+
+fn live_health(client: &DevClientSession, creature: EntityRef) -> Option<u8> {
+    match client.world_entities()?.get(&creature)?.detail {
+        EntityDetail::Actor { health_percent, .. } if health_percent > 0 => Some(health_percent),
+        _ => None,
+    }
+}
+
+/// The damage the shown value texts of this event took from the player, whoever dealt it.
+fn shown_damage(own: EntityRef, event: &SessionEvent) -> u64 {
+    let SessionEvent::Presentation(delta) = event else {
+        return 0;
+    };
+    delta
+        .value
+        .iter()
+        .filter_map(|shown| match shown.kind {
+            PresentationEventKind::ValueText {
+                target,
+                attacker: Some(_),
+                primary,
+                ..
+            } if target == own => Some(primary.value),
+            _ => None,
+        })
+        .sum()
+}
+
+/// The server sends a hit's value text and its vitals in separate deltas, in either order. Serve
+/// the session until neither came for `HIT_SETTLES`, so that health and shown hits agree about
+/// which hits are in. Returns the damage shown meanwhile.
+async fn settle_hits(
+    client: &mut DevClientSession,
+    own: EntityRef,
+    armor_block: &mut ArmorObservation,
+) -> TestResult<u64> {
+    const HIT_SETTLES: Duration = Duration::from_millis(1500);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut health = client.actor_vitals().map(|vitals| vitals.health);
+    let mut last = tokio::time::Instant::now();
+    let mut taken = 0_u64;
+    loop {
+        for event in client.take_events() {
+            armor_block.observe(&event);
+            let shown = shown_damage(own, &event);
+            if shown > 0 {
+                taken = taken.saturating_add(shown);
+                last = tokio::time::Instant::now();
+            }
+        }
+        let current = client.actor_vitals().map(|vitals| vitals.health);
+        if current < health {
+            last = tokio::time::Instant::now();
+        }
+        health = current;
+        // Without a quiet moment the caller compares what it has, as strictly as ever.
+        if last.elapsed() >= HIT_SETTLES || tokio::time::Instant::now() >= deadline {
+            return Ok(taken);
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
+/// `None`: the creature died, or others held every way to it, before the mode was proven, so the player needs another one.
 /// The first value is the damage the creature dealt; zero when the armor blocked every bite.
 async fn mode_attack(
     client: &mut DevClientSession,
     world: &BundleWorld,
     modes: FightModes,
 ) -> TestResult<Option<(u32, bool)>> {
-    let creature = target(client)?;
-    let EntityDetail::Actor { health_percent: before, .. } = client.world_entities()
+    let mut creature = target(client)?;
+    let own = own(client)?;
+    client.take_events();
+    // Only a settled health is a starting value: a hit before it is in neither count.
+    settle_hits(client, own, &mut ArmorObservation::new(creature, own)).await?;
+    if target_died(client, creature) {
+        return Ok(None);
+    }
+    let starting_hp = client.actor_vitals().ok_or("step=armor observed=no-vitals")?.health;
+    let counted_from = tokio::time::Instant::now();
+    let mut taken = 0_u64;
+    // One regenerated point can hide a one-point hit, so a shown hit also has to be seen as a drop.
+    let mut last_hp = starting_hp;
+    let mut fell = false;
+    let EntityDetail::Actor { health_percent: mut before, .. } = client.world_entities()
         .and_then(|entities| entities.get(&creature)).ok_or("step=mode observed=target-vanished")?.detail
     else { return Err("step=mode observed=target-without-health".into()); };
-    client.take_events();
     let reply = client.session_mut().set_fight_modes(&modes).await?;
     // The state delta can follow its reply in a later frame.
-    let changed = character_prep::await_state(client, "fight modes", |client, _| {
+    let changed = character_prep::await_state(client, "fight modes", |client, events| {
+        for event in &events {
+            taken = taken.saturating_add(shown_damage(own, event));
+        }
         client.session_mut().combat_state().is_some_and(|state| state.modes == modes).then_some(())
     }).await;
     if reply.disposition != AttackIntentDisposition::Ok || changed.is_err() {
@@ -177,20 +382,21 @@ async fn mode_attack(
                 .map(|entry| (entry.item.item_definition_ref.get(), entry.item.count.get()))
         })
     });
-    let own = own(client)?;
-    let starting_hp = client.actor_vitals().ok_or("step=armor observed=no-vitals")?.health;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(35);
+    let window = tokio::time::Instant::now();
+    let deadline = window + Duration::from_secs(35);
     let mut target_damage = false;
     let mut attributed: Option<u64> = None;
-    let mut taken = 0_u64;
     let mut attacking = None;
     let mut targeted = false;
     let mut armor_block = ArmorObservation::new(creature, own);
+    let bite_wait = window + Duration::from_secs(10);
     loop {
         // The creature bites first: an offensive swing kills a rat before most of its bites land.
         // The kit's armor blocks most rat bites whole; the server names the biter of those too.
         let bitten = attributed.is_some() || armor_block.seen;
-        if bitten && attacking.is_none() {
+        // A creature that does not bite by itself is hit first and has to bite back.
+        let idle = tokio::time::Instant::now() >= bite_wait;
+        if (bitten || idle) && attacking.is_none() {
             let selected = client.session_mut().attack_target(Some(&creature)).await?;
             if selected.disposition != AttackIntentDisposition::Ok {
                 return Err(format!(
@@ -201,12 +407,22 @@ async fn mode_attack(
             attacking = Some(tokio::time::Instant::now() + Duration::from_secs(5));
         }
         client.service_liveness(Duration::from_millis(50)).await?;
+        if let Some(vitals) = client.actor_vitals() {
+            fell |= vitals.health < last_hp;
+            last_hp = vitals.health;
+        }
         targeted |= client
             .session_mut()
             .combat_state()
             .is_some_and(|state| state.target == Some(creature));
+        let mut engaged = None;
         for event in client.take_events() {
             armor_block.observe(&event);
+            // The vitals delta covers every hit taken in this window, whoever dealt it.
+            taken = taken.saturating_add(shown_damage(own, &event));
+            if attacking.is_none() && engaged.is_none() {
+                engaged = other_biter(client, creature, own, &event);
+            }
             if let SessionEvent::WorldSpatialEntities(delta) = &event {
                 target_damage |= delta.value.update.iter().any(|entry| entry.entity == creature
                     && matches!(entry.detail, EntityDetail::Actor { health_percent, .. } if health_percent < before));
@@ -214,15 +430,29 @@ async fn mode_attack(
             if let SessionEvent::Presentation(delta) = event {
                 for shown in delta.value {
                     if let PresentationEventKind::ValueText { target, attacker: Some(attacker), primary, .. } = shown.kind
-                        && target == own && primary.value > 0 {
-                        // The vitals delta covers every hit taken in this window, whoever dealt it.
-                        taken = taken.saturating_add(primary.value);
-                        if attacker == creature {
-                            attributed = Some(attributed.map_or(primary.value, |sum| sum.saturating_add(primary.value)));
-                        }
+                        && target == own && attacker == creature && primary.value > 0 {
+                        attributed = Some(attributed.map_or(primary.value, |sum| sum.saturating_add(primary.value)));
                     }
                 }
             }
+        }
+        // The held creature stands by while another one fights the player: hold the one that
+        // fights. Nothing was attacked yet, so both damage deltas still come from one creature.
+        if attributed.is_none()
+            && !armor_block.seen
+            && let Some((other, dealt, blocked)) = engaged
+            && let Some(health) = live_health(client, other)
+        {
+            evidence(&format!(
+                "C01 held creature {creature:?} idle, now holding the biter {other:?}"
+            ));
+            creature = other;
+            before = health;
+            target_damage = false;
+            targeted = false;
+            attributed = (dealt > 0).then_some(dealt);
+            armor_block = ArmorObservation::new(creature, own);
+            armor_block.seen = blocked;
         }
         if target_damage && (attributed.is_some() || armor_block.seen) && targeted { break; }
         if target_damage && target_died(client, creature) { return Ok(None); }
@@ -230,18 +460,49 @@ async fn mode_attack(
             return Err("step=attack observed=no-target-delta need=accepted-target-delta".into());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("step=damage observed=target:{target_damage}/incoming:{attributed:?}/blocked:{} left_hand_ref_and_count={:?} right_hand_ref_and_count={:?} need=both-damage-deltas", armor_block.seen, swing_hands[0], swing_hands[1]).into());
+            return Err(format!("step=damage observed=target:{target_damage}/incoming:{attributed:?}/blocked:{} attack-sent:{}/targeted:{targeted} {} left_hand_ref_and_count={:?} right_hand_ref_and_count={:?} need=both-damage-deltas", armor_block.seen, attacking.is_some(), surroundings(client, creature), swing_hands[0], swing_hands[1]).into());
         }
     }
-    let ending_hp = client.actor_vitals().ok_or("step=armor observed=post-vitals-absent")?.health;
     let shown = u32::try_from(attributed.unwrap_or(0))?;
-    if starting_hp.checked_sub(u32::try_from(taken)?) != Some(ending_hp) {
-        return Err(format!("step=armor observed=hp-{starting_hp}->{ending_hp}/shown-{taken} need=matching-observed-delta").into());
+    // Natural regeneration heals without a shown event. The server completes one health tick per
+    // `FED_HEALTH_PERIOD_MS` at the fastest (gameplay progression `credit_second`), and one tick
+    // gives a character of this size at most one point (`credit_pool`). A window of that many
+    // periods holds one tick more than its whole periods. Nothing else may differ.
+    // One half of the last hit can still be on its way, so a difference is judged once settled.
+    let mut settled = false;
+    loop {
+        let ending_hp = client
+            .actor_vitals()
+            .ok_or("step=armor observed=post-vitals-absent")?
+            .health;
+        fell |= ending_hp < last_hp;
+        last_hp = ending_hp;
+        let elapsed_ms = counted_from.elapsed().as_millis();
+        let regenerated = u32::try_from(
+            elapsed_ms
+                / u128::from(oteryn_gameplay_progression::regeneration::FED_HEALTH_PERIOD_MS),
+        )? + 1;
+        let expected_hp = starting_hp.checked_sub(u32::try_from(taken)?);
+        if (taken == 0 || fell)
+            && expected_hp
+                .is_some_and(|low| (low..=low.saturating_add(regenerated)).contains(&ending_hp))
+        {
+            break;
+        }
+        if settled {
+            return Err(format!("step=armor observed=hp-{starting_hp}->{ending_hp}/shown-{taken}/fell-{fell}/elapsed-ms-{elapsed_ms} need=matching-observed-delta-plus-at-most-{regenerated}-regenerated").into());
+        }
+        taken = taken.saturating_add(settle_hits(client, own, &mut armor_block).await?);
+        settled = true;
     }
     if let Err(error) = chase_or_stand(client, world, creature, modes.chase, &mut armor_block).await
     {
         // A STAND failure is a server step and counts whatever happened to the creature.
         if target_died(client, creature) && !error.to_string().starts_with("step=stand") {
+            return Ok(None);
+        }
+        if error.to_string().starts_with(WAY_BLOCKED) {
+            evidence(&format!("C01 {error}"));
             return Ok(None);
         }
         return Err(error);
@@ -268,41 +529,60 @@ async fn chase_or_stand(
         tile(entry.position)
     };
     let gap = |a: TilePos, b: TilePos| if a.floor == b.floor { a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)) } else { u16::MAX };
-    let here = tile(client.world_spatial().actor_position)?;
-    let target = at(client)?;
-    let away = route(world, here, |tile| gap(tile, target) >= 3).ok_or("step=chase observed=no-route-away-from-target")?;
-    walk_with_landing_budget(
-        client,
-        &away,
-        |at, direction| destination(world, at, direction),
-        None,
-        None,
-        None,
-        |event| armor_block.observe(event),
-    )
-    .await
-    .map_err(|error| {
-        verdict::record_error(verdict::IndexedError::as_error(&error));
-        verdict::context(format!("step=chase observed=step-away:{error}"), error)
-    })?;
-    let left = tile(client.world_spatial().actor_position)?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
-    let mut moved = false;
-    while tokio::time::Instant::now() < deadline {
-        client.service_liveness(Duration::from_millis(100)).await?;
-        for event in client.take_events() {
-            armor_block.observe(&event);
+    // A creature can come back to the player first. Then the server has nothing to chase, so the
+    // player steps away again; only a server step ever passes CHASE.
+    let mut closed_in = 0;
+    loop {
+        let here = tile(client.world_spatial().actor_position)?;
+        let target = at(client)?;
+        let away = route(world, here, |tile| gap(tile, target) >= 3).ok_or("step=chase observed=no-route-away-from-target")?;
+        walk_with_landing_budget(
+            client,
+            &away,
+            |at, direction| destination(world, at, direction),
+            None,
+            None,
+            None,
+            |event| armor_block.observe(event),
+        )
+        .await
+        .map_err(|error| {
+            verdict::record_error(verdict::IndexedError::as_error(&error));
+            verdict::context(format!("step=chase observed=step-away:{error}"), error)
+        })?;
+        let left = tile(client.world_spatial().actor_position)?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+        let mut moved = false;
+        while tokio::time::Instant::now() < deadline {
+            client.service_liveness(Duration::from_millis(100)).await?;
+            for event in client.take_events() {
+                armor_block.observe(&event);
+            }
+            let now = tile(client.world_spatial().actor_position)?;
+            moved |= now != left;
+            if chase == ChaseMode::Chase && moved && gap(now, at(client)?) <= 1 {
+                return Ok(());
+            }
         }
+        let target = at(client)?;
         let now = tile(client.world_spatial().actor_position)?;
-        moved |= now != left;
-        if chase == ChaseMode::Chase && moved && gap(now, at(client)?) <= 1 {
-            return Ok(());
+        // Other creatures that hold every way to the target say nothing about CHASE, so the
+        // caller proves the mode on another creature. With a detour open, the chase is at fault.
+        if chase == ChaseMode::Chase
+            && chase_way_open(world, now, target, &BTreeSet::new())
+            && !chase_way_open(world, now, target, &visible_blocking_tiles(client))
+        {
+            return Err(format!("{WAY_BLOCKED} moved-{moved}-from-{left:?} player={now:?} target={target:?}").into());
         }
-    }
-    match chase {
-        ChaseMode::Stand if !moved => Ok(()),
-        ChaseMode::Stand => Err(format!("step=stand observed=player-moved-from-{left:?} need=no-server-step").into()),
-        _ => Err(format!("step=chase observed=moved-{moved}-from-{left:?} need=server-steps-back-next-to-target").into()),
+        return match chase {
+            ChaseMode::Stand if !moved => Ok(()),
+            ChaseMode::Stand => Err(format!("step=stand observed=player-moved-from-{left:?} need=no-server-step").into()),
+            _ if !moved && gap(left, target) <= 1 && closed_in < 4 => {
+                closed_in += 1;
+                continue;
+            }
+            _ => Err(format!("step=chase observed=moved-{moved}-from-{left:?} player={now:?} target={target:?} closed-in={closed_in} need=server-steps-back-next-to-target").into()),
+        };
     }
 }
 
@@ -313,7 +593,18 @@ fn inventory_signature(client: &DevClientSession) -> TestResult<Vec<(u32, u32)>>
     Ok(values)
 }
 
-/// Every fight and chase mode against live rats. At least one bite must get through the armor.
+/// The worn items that can block a whole rat bite. The club stays in the hand for the swings.
+const BLOCKING: [EquipmentSlot; 5] = [
+    EquipmentSlot::LeftHand,
+    EquipmentSlot::Head,
+    EquipmentSlot::Armor,
+    EquipmentSlot::Legs,
+    EquipmentSlot::Feet,
+];
+
+/// Every fight and chase mode against live rats. At least one bite must deal damage. The kit
+/// blocks most rat bites whole, so when the armor block is proven and no bite got through yet,
+/// the player takes the blocking items off for the last two modes.
 async fn prove_modes(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -322,6 +613,12 @@ async fn prove_modes(
 ) -> TestResult {
     let mut dealt = 0_u64;
     for (name, fight) in [("offensive", FightMode::Offensive), ("balanced", FightMode::Balanced), ("defensive", FightMode::Defensive)] {
+        if fight == FightMode::Defensive && dealt == 0 && row.passed.contains("armor-defence") {
+            full_e2ef5::unequip(client, &BLOCKING)
+                .await
+                .map_err(|error| format!("step=damage observed={error} need=blocking-items-off"))?;
+            evidence("C01 no bite dealt damage yet; armor and shield are off for the last modes");
+        }
         for (suffix, chase) in [("stand", ChaseMode::Stand), ("chase", ChaseMode::Chase)] {
             let mut fought = None;
             for _ in 0..MODE_TARGETS {
@@ -348,11 +645,11 @@ async fn prove_modes(
                     break;
                 }
                 evidence(&format!(
-                    "C01 mode={name}-{suffix} target-died-before-proof"
+                    "C01 mode={name}-{suffix} target-lost-before-proof"
                 ));
             }
             let (incoming, blocked) = fought
-                .ok_or_else(|| format!("step={name}-{suffix} observed={MODE_TARGETS}-targets-died-before-proof need=both-damage-deltas"))?;
+                .ok_or_else(|| format!("step={name}-{suffix} observed={MODE_TARGETS}-targets-lost-before-proof need=both-damage-deltas"))?;
             dealt += u64::from(incoming);
             if blocked {
                 row.pass("armor-defence", "server-attributed-full-armor-block");

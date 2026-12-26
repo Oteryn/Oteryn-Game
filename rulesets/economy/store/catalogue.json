@@ -22,12 +22,557 @@
         "store:strong-health-keg",
         "store:strong-mana-keg",
         "store:supreme-health-keg",
+        "store:ultimate-health-keg",
         "store:ultimate-mana-keg",
         "store:ultimate-spirit-keg"
+      ]
+    },
+    "stack_items": {
+      "crystal": {
+        "repository": "zimbadev/crystalserver",
+        "commit": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data/modules/scripts/gamestore/gamestore.lua",
+        "sha256": "6affeb63a5d10fbdff1da5311d6db9e37e2097e6f13a2b14e9d2b8e87bca5df7",
+        "evidence": "OTS_HYPOTHESIS_ONLY"
+      },
+      "wiki": {
+        "url": "https://tibia.fandom.com/wiki/Store",
+        "note": "Rows with source_line 0: on sale in the global Store, absent from the Crystal list."
+      },
+      "offer_keys": [
+        "store:animate-dead-rune-250",
+        "store:avalanche-rune-250",
+        "store:chameleon-rune-250",
+        "store:convince-creature-rune-250",
+        "store:cure-poison-rune-250",
+        "store:disintegrate-rune-250",
+        "store:energy-bomb-rune-250",
+        "store:energy-field-rune-250",
+        "store:energy-wall-rune-250",
+        "store:explosion-rune-250",
+        "store:fire-bomb-rune-250",
+        "store:fire-field-rune-250",
+        "store:fire-wall-rune-250",
+        "store:fireball-rune-250",
+        "store:great-fireball-rune-250",
+        "store:great-health-potion-100",
+        "store:great-health-potion-250",
+        "store:great-mana-potion-100",
+        "store:great-mana-potion-250",
+        "store:great-spirit-potion-100",
+        "store:great-spirit-potion-250",
+        "store:health-potion-125",
+        "store:health-potion-300",
+        "store:icicle-rune-250",
+        "store:intense-healing-rune-250",
+        "store:magic-wall-rune-250",
+        "store:mana-potion-125",
+        "store:mana-potion-300",
+        "store:paralyse-rune-250",
+        "store:poison-bomb-rune-250",
+        "store:poison-wall-rune-250",
+        "store:soulfire-rune-250",
+        "store:stone-shower-rune-250",
+        "store:strong-health-potion-100",
+        "store:strong-health-potion-250",
+        "store:strong-mana-potion-100",
+        "store:strong-mana-potion-250",
+        "store:sudden-death-rune-250",
+        "store:supreme-health-potion-100",
+        "store:supreme-health-potion-250",
+        "store:thunderstorm-rune-250",
+        "store:ultimate-healing-rune-250",
+        "store:ultimate-health-potion-100",
+        "store:ultimate-health-potion-250",
+        "store:ultimate-mana-potion-100",
+        "store:ultimate-mana-potion-250",
+        "store:ultimate-spirit-potion-100",
+        "store:ultimate-spirit-potion-250",
+        "store:wild-growth-rune-250"
+      ]
+    },
+    "house_items": {
+      "crystal": {
+        "repository": "zimbadev/crystalserver",
+        "commit": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data/modules/scripts/gamestore/gamestore.lua",
+        "sha256": "6affeb63a5d10fbdff1da5311d6db9e37e2097e6f13a2b14e9d2b8e87bca5df7",
+        "evidence": "OTS_HYPOTHESIS_ONLY"
+      },
+      "wiki": {
+        "url": "https://tibia.fandom.com/wiki/Store",
+        "note": "Prices of Sculptor Table, Sculptor Shelf, Dwarven Stone Chest, Dwarven Stone Cabinet, Artist Table and Artist Shelf: the global Store."
+      },
+      "offer_keys": [
+        "store:gold-pouch",
+        "store:house:alchemistic-bookstand",
+        "store:house:alchemistic-cabinet",
+        "store:house:alchemistic-chair",
+        "store:house:alchemistic-cupboard",
+        "store:house:alchemistic-scales",
+        "store:house:alchemistic-table",
+        "store:house:all-seeing-tapestry",
+        "store:house:anglerfish-lamp",
+        "store:house:anvil",
+        "store:house:arrival-the-thais-paint",
+        "store:house:artist-chair",
+        "store:house:artist-chest",
+        "store:house:artist-shelf",
+        "store:house:artist-table",
+        "store:house:azure-carpet",
+        "store:house:baby-bonelord",
+        "store:house:baby-dragon",
+        "store:house:baby-elephant",
+        "store:house:baby-polar-bear",
+        "store:house:baby-rotworm",
+        "store:house:baby-seal",
+        "store:house:baby-unicorn",
+        "store:house:bamboo-mat",
+        "store:house:barrel",
+        "store:house:barrel-anchor-lamp",
+        "store:house:bat",
+        "store:house:bath-tub",
+        "store:house:bellflower",
+        "store:house:bitter-smack-leaf",
+        "store:house:blank-zaoan-panel",
+        "store:house:blooming-cactus",
+        "store:house:blue-round-cushion",
+        "store:house:blue-square-cushion",
+        "store:house:brocade-tapestry",
+        "store:house:captain-crab",
+        "store:house:carnivorous-plant",
+        "store:house:cat-in-a-basket",
+        "store:house:chameleon",
+        "store:house:chest-of-abundance",
+        "store:house:colourful-carpet",
+        "store:house:colourful-pom-pom-carpet",
+        "store:house:comfy-cabinet",
+        "store:house:comfy-chair",
+        "store:house:comfy-chest",
+        "store:house:comfy-table",
+        "store:house:crested-carpet",
+        "store:house:crimson-carpet",
+        "store:house:crystal-lamp",
+        "store:house:cupboard",
+        "store:house:curly-hortensis-lamp",
+        "store:house:daily-reward-shrine",
+        "store:house:dark-parquet",
+        "store:house:decorated-carpet",
+        "store:house:demon-baller",
+        "store:house:demon-exercise-dummy",
+        "store:house:demon-pet",
+        "store:house:demon-skull",
+        "store:house:demon-statue",
+        "store:house:diamond-carpet",
+        "store:house:djinn-lamp",
+        "store:house:dog-house",
+        "store:house:dragon-plant",
+        "store:house:drawing-board",
+        "store:house:dungeon-scene-painting",
+        "store:house:dwarven-stone-cabinet",
+        "store:house:dwarven-stone-chair",
+        "store:house:dwarven-stone-chest",
+        "store:house:dwarven-stone-table",
+        "store:house:emerald-carpet",
+        "store:house:fennec",
+        "store:house:ferocious-cabinet",
+        "store:house:ferocious-chair",
+        "store:house:ferocious-table",
+        "store:house:ferocious-trunk",
+        "store:house:ferumbras-dust",
+        "store:house:ferumbras-exercise-dummy",
+        "store:house:ferumbras-portrait",
+        "store:house:ferumbras-snowman",
+        "store:house:festive-filled-shoes",
+        "store:house:festive-fireplace",
+        "store:house:festive-pile-of-presents",
+        "store:house:festive-pyramid",
+        "store:house:festive-rocking-chair",
+        "store:house:festive-sack-of-presents",
+        "store:house:festive-sleigh",
+        "store:house:festive-table",
+        "store:house:festive-tree",
+        "store:house:fish-hook-board",
+        "store:house:fish-tank",
+        "store:house:flower-bed",
+        "store:house:flower-cabinet",
+        "store:house:flower-chair",
+        "store:house:flower-chest",
+        "store:house:flower-table",
+        "store:house:flowery-carpet",
+        "store:house:flowery-grass",
+        "store:house:fluorescent-fungi",
+        "store:house:forge",
+        "store:house:forget-me-not",
+        "store:house:four-hearts-lamp",
+        "store:house:fur-carpet",
+        "store:house:gilded-imbuing-shrine",
+        "store:house:gloomy-poisonous-fungi",
+        "store:house:glowing-sulphur-fungi",
+        "store:house:glowworms",
+        "store:house:golden-demon-skull",
+        "store:house:golden-dragon-tapestry",
+        "store:house:golden-minotaur-skull",
+        "store:house:grandiose-bed",
+        "store:house:grandiose-carpet",
+        "store:house:grandiose-chair",
+        "store:house:grandiose-couch-left",
+        "store:house:grandiose-couch-middle",
+        "store:house:grandiose-couch-right",
+        "store:house:grandiose-cupboard",
+        "store:house:grandiose-gilded-chest",
+        "store:house:grandiose-lamp",
+        "store:house:grandiose-painting",
+        "store:house:grandiose-refined-chest",
+        "store:house:grandiose-table",
+        "store:house:grass",
+        "store:house:great-health-cask",
+        "store:house:great-mana-cask",
+        "store:house:great-spirit-cask",
+        "store:house:green-round-cushion",
+        "store:house:green-square-cushion",
+        "store:house:grinding-wheel",
+        "store:house:hamster-in-a-wheel",
+        "store:house:health-cask",
+        "store:house:heart-cabinet",
+        "store:house:heart-chair",
+        "store:house:heart-chest",
+        "store:house:heart-lamp",
+        "store:house:heart-table",
+        "store:house:hedgehog",
+        "store:house:homely-bed",
+        "store:house:hrodmir-chair",
+        "store:house:hrodmir-chest",
+        "store:house:hrodmir-cupboard",
+        "store:house:hrodmir-table",
+        "store:house:hrodmir-weapons-rack",
+        "store:house:ice-cabinet",
+        "store:house:ice-chandelier",
+        "store:house:ice-chest",
+        "store:house:ice-stool",
+        "store:house:ice-table",
+        "store:house:idol-lamp",
+        "store:house:imbuing-shrine",
+        "store:house:incomprehensible-riches",
+        "store:house:katana-display",
+        "store:house:king-tibianus-bust",
+        "store:house:kitchen-chair",
+        "store:house:kitchen-chest",
+        "store:house:kitchen-clock",
+        "store:house:kitchen-lamp",
+        "store:house:kitchen-shelf",
+        "store:house:kitchen-table",
+        "store:house:knightly-bed",
+        "store:house:knightly-bench-large-left",
+        "store:house:knightly-bench-large-right",
+        "store:house:knightly-bench-left",
+        "store:house:knightly-bench-middle",
+        "store:house:knightly-bench-right",
+        "store:house:knightly-cabinet",
+        "store:house:knightly-candelabra",
+        "store:house:knightly-candle-holder",
+        "store:house:knightly-chair",
+        "store:house:knightly-chess-table",
+        "store:house:knightly-chest",
+        "store:house:knightly-decorative-shield",
+        "store:house:knightly-fire-bowl",
+        "store:house:knightly-guard",
+        "store:house:knightly-sword-lamp",
+        "store:house:knightly-table",
+        "store:house:knightly-wall-lamp",
+        "store:house:kraken-bed",
+        "store:house:kraken-buoy-lamp",
+        "store:house:kraken-cabinet",
+        "store:house:kraken-chair",
+        "store:house:kraken-chest",
+        "store:house:kraken-shelf",
+        "store:house:kraken-table",
+        "store:house:kraken-tentacle-lamp",
+        "store:house:kraken-watcher-lamp",
+        "store:house:leaf-chair",
+        "store:house:life-buoy",
+        "store:house:light-of-change",
+        "store:house:light-parquet",
+        "store:house:lit-predator-lamp",
+        "store:house:lit-protectress-lamp",
+        "store:house:lit-skull-lamp",
+        "store:house:little-big-flower-lamp",
+        "store:house:log-bed",
+        "store:house:log-chest",
+        "store:house:loose-opulent-floor-intarsia",
+        "store:house:lordly-tapestry",
+        "store:house:luminescent-fungi",
+        "store:house:magnificent-bed",
+        "store:house:magnificent-cabinet",
+        "store:house:magnificent-chair",
+        "store:house:magnificent-table",
+        "store:house:magnificent-trunk",
+        "store:house:mailbox",
+        "store:house:mana-cask",
+        "store:house:marble-floor",
+        "store:house:menacing-tapestry",
+        "store:house:merchant-portrait",
+        "store:house:mermaid-figure-head",
+        "store:house:metal-wall-lamp",
+        "store:house:midnight-panther-rug",
+        "store:house:minotaur-skull",
+        "store:house:model-ship-lamp",
+        "store:house:monk-exercise-dummy",
+        "store:house:monkey",
+        "store:house:moon-carpet",
+        "store:house:mystic-carpet",
+        "store:house:natural-pom-pom-carpet",
+        "store:house:night-sky-carpet",
+        "store:house:octoputz",
+        "store:house:opulent-book-case",
+        "store:house:opulent-carpet",
+        "store:house:opulent-chair",
+        "store:house:opulent-chest",
+        "store:house:opulent-floor-intarsia",
+        "store:house:opulent-floor-lamp",
+        "store:house:opulent-item-stand",
+        "store:house:opulent-kline",
+        "store:house:opulent-spice-rack",
+        "store:house:opulent-table",
+        "store:house:opulent-wood-floor-planks",
+        "store:house:opulent-wooden-floor",
+        "store:house:ornate-bed",
+        "store:house:ornate-cabinet",
+        "store:house:ornate-chair",
+        "store:house:ornate-chest",
+        "store:house:ornate-mailbox",
+        "store:house:ornate-table",
+        "store:house:oven",
+        "store:house:owin-rug",
+        "store:house:painting-of-tibiasula",
+        "store:house:pair-of-bellows",
+        "store:house:parrot",
+        "store:house:patterned-carpet",
+        "store:house:pile-of-alchemistic-books",
+        "store:house:pile-of-riches",
+        "store:house:pink-roses",
+        "store:house:pink-shroom-lamp",
+        "store:house:pirate-flag",
+        "store:house:pirate-ship-ballista",
+        "store:house:pirate-skeleton-cage",
+        "store:house:pirate-treasure-chest",
+        "store:house:pirate-treasure-map",
+        "store:house:podium-of-renown",
+        "store:house:podium-of-tenacity",
+        "store:house:portable-aqueduct",
+        "store:house:purple-flower-lamp",
+        "store:house:queen-eloise-bust",
+        "store:house:red-geranium",
+        "store:house:red-roses",
+        "store:house:rolled-up-opulent-carpet",
+        "store:house:romantic-carpet",
+        "store:house:round-side-table",
+        "store:house:rustic-cabinet",
+        "store:house:rustic-chair",
+        "store:house:rustic-table",
+        "store:house:rustic-trunk",
+        "store:house:sabertooth-skull",
+        "store:house:sarcophagus",
+        "store:house:scales-wall-lamp",
+        "store:house:sculptor-chair",
+        "store:house:sculptor-chest",
+        "store:house:sculptor-shelf",
+        "store:house:sculptor-table",
+        "store:house:sculpture-of-a-fox",
+        "store:house:sculpture-of-a-noblewoman",
+        "store:house:sculpture-of-an-octoputz",
+        "store:house:sea-devil-wall-lamp",
+        "store:house:seafarer-bed",
+        "store:house:seafarer-cabinet",
+        "store:house:seafarer-chair",
+        "store:house:seafarer-chest",
+        "store:house:seafarer-table",
+        "store:house:seafood-bucket",
+        "store:house:seashell-lamp",
+        "store:house:shaggy-carpet",
+        "store:house:shiny-daily-reward-shrine",
+        "store:house:ship-bell",
+        "store:house:ships-wheel",
+        "store:house:shroom-cupboard",
+        "store:house:skeletal-cabinet",
+        "store:house:skeletal-chair",
+        "store:house:skeletal-chest",
+        "store:house:skeletal-table",
+        "store:house:sleeping-mat",
+        "store:house:small-hearts-lamp",
+        "store:house:square-side-table",
+        "store:house:star-carpet",
+        "store:house:stone-tiles",
+        "store:house:striped-carpet",
+        "store:house:strong-health-cask",
+        "store:house:strong-mana-cask",
+        "store:house:stuffed-bear-display",
+        "store:house:stuffed-teddy-display",
+        "store:house:stump-table",
+        "store:house:sulphur-blossom-lamp",
+        "store:house:supreme-health-cask",
+        "store:house:sword-tapestry",
+        "store:house:tendrils",
+        "store:house:tentacle-lamp",
+        "store:house:terrarium-snake",
+        "store:house:terrarium-spider",
+        "store:house:tibia-streets-painting",
+        "store:house:toolbox",
+        "store:house:torch-of-change",
+        "store:house:turquoise-flower-lamp",
+        "store:house:ultimate-health-cask",
+        "store:house:ultimate-mana-cask",
+        "store:house:ultimate-spirit-cask",
+        "store:house:vegetable-basket",
+        "store:house:vengothic-bed",
+        "store:house:vengothic-cabinet",
+        "store:house:vengothic-chair",
+        "store:house:vengothic-chest",
+        "store:house:vengothic-lamp",
+        "store:house:vengothic-table",
+        "store:house:venorean-table-clock",
+        "store:house:verdant-bed",
+        "store:house:verdant-cabinet",
+        "store:house:verdant-carpet",
+        "store:house:verdant-chair",
+        "store:house:verdant-table",
+        "store:house:verdant-trunk",
+        "store:house:violet-round-cushion",
+        "store:house:violet-square-cushion",
+        "store:house:volcanic-basin",
+        "store:house:volcanic-bulb",
+        "store:house:volcanic-chair",
+        "store:house:volcanic-chest",
+        "store:house:volcanic-mirror",
+        "store:house:volcanic-shelf",
+        "store:house:volcanic-sphere",
+        "store:house:volcanic-spire",
+        "store:house:volcanic-table",
+        "store:house:wall-fern",
+        "store:house:wall-flowers",
+        "store:house:wall-leaves",
+        "store:house:wallcupboard",
+        "store:house:water-bucket",
+        "store:house:water-nymph",
+        "store:house:wheat-carpet",
+        "store:house:white-fur-carpet",
+        "store:house:white-shark-trophy",
+        "store:house:wooden-bookcase",
+        "store:house:wooden-cabinet",
+        "store:house:wooden-planks",
+        "store:house:wooden-sandals",
+        "store:house:wooden-stool",
+        "store:house:workbench",
+        "store:house:wrought-iron-bed",
+        "store:house:yalaharian-carpet",
+        "store:house:yellow-roses",
+        "store:house:yellow-shroom-lamp",
+        "store:house:zaoan-bamboo-tiles-1",
+        "store:house:zaoan-bamboo-tiles-2",
+        "store:house:zaoan-bamboo-tiles-3",
+        "store:house:zaoan-bamboo-tiles-4",
+        "store:house:zaoan-bamboo-tiles-5",
+        "store:house:zaoan-bamboo-tiles-6",
+        "store:house:zaoan-bonsai",
+        "store:house:zaoan-cabinet",
+        "store:house:zaoan-divider",
+        "store:house:zaoan-drawing",
+        "store:house:zaoan-hassock",
+        "store:house:zaoan-panel",
+        "store:house:zaoan-panel-base",
+        "store:house:zaoan-paravent",
+        "store:house:zaoan-pot-bamboo",
+        "store:house:zaoan-side-table",
+        "store:house:zaoan-wall-lamp",
+        "store:house:zaoan-wall-lamps"
       ]
     }
   },
   "offers": [
+    {
+      "key": "store:animate-dead-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Animate Dead Rune",
+      "price": 75,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3203",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3203",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3203",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 895
+    },
+    {
+      "key": "store:avalanche-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Avalanche Rune",
+      "price": 12,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3161",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3161",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3161",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 904
+    },
+    {
+      "key": "store:chameleon-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Chameleon Rune",
+      "price": 42,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3178",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3178",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3178",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 913
+    },
     {
       "key": "store:character-name-change",
       "category": "extras.extra-services",
@@ -54,6 +599,90 @@
       "currency": "TIBIA_COIN",
       "unlock_key": "charm-expansion",
       "source_line": 6554
+    },
+    {
+      "key": "store:convince-creature-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Convince Creature Rune",
+      "price": 16,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3177",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3177",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3177",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 922
+    },
+    {
+      "key": "store:cure-poison-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Cure Poison Rune",
+      "price": 13,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3153",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3153",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3153",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 931
+    },
+    {
+      "key": "store:disintegrate-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Disintegrate Rune",
+      "price": 5,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3197",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3197",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3197",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 940
     },
     {
       "key": "store:durable-exercise-axe",
@@ -160,6 +789,90 @@
       "source_line": 73
     },
     {
+      "key": "store:energy-bomb-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Energy Bomb Rune",
+      "price": 40,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3149",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3149",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3149",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 949
+    },
+    {
+      "key": "store:energy-field-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Energy Field Rune",
+      "price": 8,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3164",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3164",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3164",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 958
+    },
+    {
+      "key": "store:energy-wall-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Energy Wall Rune",
+      "price": 17,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3166",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3166",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3166",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 967
+    },
+    {
       "key": "store:exercise-axe",
       "category": "consumables.exercise-weapons",
       "title": "Exercise Axe",
@@ -264,6 +977,146 @@
       "source_line": 488
     },
     {
+      "key": "store:explosion-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Explosion Rune",
+      "price": 6,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3200",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3200",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3200",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 976
+    },
+    {
+      "key": "store:fire-bomb-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Fire Bomb Rune",
+      "price": 29,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3192",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3192",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3192",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 994
+    },
+    {
+      "key": "store:fire-field-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Fire Field Rune",
+      "price": 6,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3188",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3188",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3188",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 1003
+    },
+    {
+      "key": "store:fire-wall-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Fire Wall Rune",
+      "price": 12,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3190",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3190",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3190",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 1012
+    },
+    {
+      "key": "store:fireball-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Fireball Rune",
+      "price": 6,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3189",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3189",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3189",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 985
+    },
+    {
       "key": "store:gold-converter",
       "category": "useful-things",
       "title": "Gold Converter",
@@ -275,6 +1128,47 @@
         "charges": 500
       },
       "source_line": 6579
+    },
+    {
+      "key": "store:gold-pouch",
+      "category": "extras.useful-things",
+      "title": "Gold Pouch",
+      "price": 900,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23721",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6588
+    },
+    {
+      "key": "store:great-fireball-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Great Fireball Rune",
+      "price": 12,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3191",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3191",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3191",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 1021
     },
     {
       "key": "store:great-health-keg",
@@ -290,6 +1184,48 @@
       "source_line": 579
     },
     {
+      "key": "store:great-health-potion-100",
+      "category": "consumables.potions",
+      "title": "100x Great Health Potion",
+      "price": 18,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i239",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "source_line": 687
+    },
+    {
+      "key": "store:great-health-potion-250",
+      "category": "consumables.potions",
+      "title": "250x Great Health Potion",
+      "price": 41,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i239",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i239",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i239",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 696
+    },
+    {
       "key": "store:great-mana-keg",
       "category": "consumables.kegs",
       "title": "Great Mana Keg",
@@ -301,6 +1237,48 @@
         "charges": 500
       },
       "source_line": 588
+    },
+    {
+      "key": "store:great-mana-potion-100",
+      "category": "consumables.potions",
+      "title": "100x Great Mana Potion",
+      "price": 11,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i238",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "source_line": 705
+    },
+    {
+      "key": "store:great-mana-potion-250",
+      "category": "consumables.potions",
+      "title": "250x Great Mana Potion",
+      "price": 26,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i238",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i238",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i238",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 714
     },
     {
       "key": "store:great-spirit-keg",
@@ -316,6 +1294,48 @@
       "source_line": 597
     },
     {
+      "key": "store:great-spirit-potion-100",
+      "category": "consumables.potions",
+      "title": "100x Great Spirit Potion",
+      "price": 18,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i7642",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "source_line": 723
+    },
+    {
+      "key": "store:great-spirit-potion-250",
+      "category": "consumables.potions",
+      "title": "250x Great Spirit Potion",
+      "price": 41,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i7642",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i7642",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i7642",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 732
+    },
+    {
       "key": "store:health-keg",
       "category": "consumables.kegs",
       "title": "Health Keg",
@@ -327,6 +1347,5150 @@
         "charges": 500
       },
       "source_line": 606
+    },
+    {
+      "key": "store:health-potion-125",
+      "category": "consumables.potions",
+      "title": "125x Health Potion",
+      "price": 6,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i266",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i266",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 25
+        }
+      ],
+      "source_line": 741
+    },
+    {
+      "key": "store:health-potion-300",
+      "category": "consumables.potions",
+      "title": "300x Health Potion",
+      "price": 11,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i266",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i266",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i266",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        }
+      ],
+      "source_line": 750
+    },
+    {
+      "key": "store:house:alchemistic-bookstand",
+      "category": "houses.decorations",
+      "title": "Alchemistic Bookstand",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27679",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 2943
+    },
+    {
+      "key": "store:house:alchemistic-cabinet",
+      "category": "houses.furniture",
+      "title": "Alchemistic Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27664",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4997
+    },
+    {
+      "key": "store:house:alchemistic-chair",
+      "category": "houses.furniture",
+      "title": "Alchemistic Chair",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27662",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5006
+    },
+    {
+      "key": "store:house:alchemistic-cupboard",
+      "category": "houses.decorations",
+      "title": "Alchemistic Cupboard",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27689",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 2952
+    },
+    {
+      "key": "store:house:alchemistic-scales",
+      "category": "houses.decorations",
+      "title": "Alchemistic Scales",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27683",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 2961
+    },
+    {
+      "key": "store:house:alchemistic-table",
+      "category": "houses.furniture",
+      "title": "Alchemistic Table",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27665",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5015
+    },
+    {
+      "key": "store:house:all-seeing-tapestry",
+      "category": "houses.decorations",
+      "title": "All-Seeing Tapestry",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23450",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 2970
+    },
+    {
+      "key": "store:house:anglerfish-lamp",
+      "category": "houses.decorations",
+      "title": "Anglerfish Lamp",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28675",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 2979
+    },
+    {
+      "key": "store:house:anvil",
+      "category": "houses.decorations",
+      "title": "Anvil",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35185",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 2988
+    },
+    {
+      "key": "store:house:arrival-the-thais-paint",
+      "category": "houses.decorations",
+      "title": "Arrival The Thais Paint",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27698",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 2997
+    },
+    {
+      "key": "store:house:artist-chair",
+      "category": "houses.furniture",
+      "title": "Artist Chair",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34036",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5024
+    },
+    {
+      "key": "store:house:artist-chest",
+      "category": "houses.furniture",
+      "title": "Artist Chest",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34040",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5033
+    },
+    {
+      "key": "store:house:artist-shelf",
+      "category": "houses.furniture",
+      "title": "Artist Shelf",
+      "price": 110,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34030",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5042
+    },
+    {
+      "key": "store:house:artist-table",
+      "category": "houses.furniture",
+      "title": "Artist Table",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34034",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5051
+    },
+    {
+      "key": "store:house:azure-carpet",
+      "category": "houses.decorations",
+      "title": "Azure Carpet",
+      "price": 35,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23710",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3006
+    },
+    {
+      "key": "store:house:baby-bonelord",
+      "category": "houses.decorations",
+      "title": "Baby Bonelord",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34026",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3015
+    },
+    {
+      "key": "store:house:baby-dragon",
+      "category": "houses.decorations",
+      "title": "Baby Dragon",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23442",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3024
+    },
+    {
+      "key": "store:house:baby-elephant",
+      "category": "houses.decorations",
+      "title": "Baby Elephant",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35153",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3033
+    },
+    {
+      "key": "store:house:baby-polar-bear",
+      "category": "houses.decorations",
+      "title": "Baby Polar Bear",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i32790",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3042
+    },
+    {
+      "key": "store:house:baby-rotworm",
+      "category": "houses.decorations",
+      "title": "Baby Rotworm",
+      "price": 150,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28690",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3051
+    },
+    {
+      "key": "store:house:baby-seal",
+      "category": "houses.decorations",
+      "title": "Baby Seal",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i32788",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3060
+    },
+    {
+      "key": "store:house:baby-unicorn",
+      "category": "houses.decorations",
+      "title": "Baby Unicorn",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31703",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3069
+    },
+    {
+      "key": "store:house:bamboo-mat",
+      "category": "houses.decorations",
+      "title": "Bamboo Mat",
+      "price": 25,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23433",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3078
+    },
+    {
+      "key": "store:house:barrel",
+      "category": "houses.decorations",
+      "title": "Barrel",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34300",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3087
+    },
+    {
+      "key": "store:house:barrel-anchor-lamp",
+      "category": "houses.decorations",
+      "title": "Barrel & Anchor Lamp",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31937",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3096
+    },
+    {
+      "key": "store:house:bat",
+      "category": "houses.decorations",
+      "title": "Bat",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i33040",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3105
+    },
+    {
+      "key": "store:house:bath-tub",
+      "category": "houses.decorations",
+      "title": "Bath Tub",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26076",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3114
+    },
+    {
+      "key": "store:house:bellflower",
+      "category": "houses.decorations",
+      "title": "Bellflower",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28697",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3123
+    },
+    {
+      "key": "store:house:bitter-smack-leaf",
+      "category": "houses.decorations",
+      "title": "Bitter-Smack Leaf",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25217",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3132
+    },
+    {
+      "key": "store:house:blank-zaoan-panel",
+      "category": "houses.decorations",
+      "title": "Blank Zaoan Panel",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37777",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3141
+    },
+    {
+      "key": "store:house:blooming-cactus",
+      "category": "houses.decorations",
+      "title": "Blooming Cactus",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25216",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3150
+    },
+    {
+      "key": "store:house:blue-round-cushion",
+      "category": "houses.decorations",
+      "title": "Blue Round Cushion",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31222",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3159
+    },
+    {
+      "key": "store:house:blue-square-cushion",
+      "category": "houses.decorations",
+      "title": "Blue Square Cushion",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31219",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3168
+    },
+    {
+      "key": "store:house:brocade-tapestry",
+      "category": "houses.decorations",
+      "title": "Brocade Tapestry",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23725",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3177
+    },
+    {
+      "key": "store:house:captain-crab",
+      "category": "houses.decorations",
+      "title": "Captain Crab",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42308",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3186
+    },
+    {
+      "key": "store:house:carnivorous-plant",
+      "category": "houses.decorations",
+      "title": "Carnivorous Plant",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28689",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3195
+    },
+    {
+      "key": "store:house:cat-in-a-basket",
+      "category": "houses.decorations",
+      "title": "Cat in a Basket",
+      "price": 150,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23451",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3204
+    },
+    {
+      "key": "store:house:chameleon",
+      "category": "houses.decorations",
+      "title": "Chameleon",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25213",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3213
+    },
+    {
+      "key": "store:house:chest-of-abundance",
+      "category": "houses.decorations",
+      "title": "Chest of Abundance",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28945",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3222
+    },
+    {
+      "key": "store:house:colourful-carpet",
+      "category": "houses.decorations",
+      "title": "Colourful Carpet",
+      "price": 35,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i24416",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3231
+    },
+    {
+      "key": "store:house:colourful-pom-pom-carpet",
+      "category": "houses.decorations",
+      "title": "Colourful Pom-Pom Carpet",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35889",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3240
+    },
+    {
+      "key": "store:house:comfy-cabinet",
+      "category": "houses.furniture",
+      "title": "Comfy Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28942",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5060
+    },
+    {
+      "key": "store:house:comfy-chair",
+      "category": "houses.furniture",
+      "title": "Comfy Chair",
+      "price": 70,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28934",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5069
+    },
+    {
+      "key": "store:house:comfy-chest",
+      "category": "houses.furniture",
+      "title": "Comfy Chest",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28938",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5078
+    },
+    {
+      "key": "store:house:comfy-table",
+      "category": "houses.furniture",
+      "title": "Comfy Table",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28936",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5087
+    },
+    {
+      "key": "store:house:crested-carpet",
+      "category": "houses.decorations",
+      "title": "Crested Carpet",
+      "price": 25,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26152",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3249
+    },
+    {
+      "key": "store:house:crimson-carpet",
+      "category": "houses.decorations",
+      "title": "Crimson Carpet",
+      "price": 35,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23707",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3258
+    },
+    {
+      "key": "store:house:crystal-lamp",
+      "category": "houses.decorations",
+      "title": "Crystal Lamp",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31196",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3267
+    },
+    {
+      "key": "store:house:cupboard",
+      "category": "houses.furniture",
+      "title": "Cupboard",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34276",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5096
+    },
+    {
+      "key": "store:house:curly-hortensis-lamp",
+      "category": "houses.decorations",
+      "title": "Curly Hortensis Lamp",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31695",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3276
+    },
+    {
+      "key": "store:house:daily-reward-shrine",
+      "category": "houses.upgrades",
+      "title": "Daily Reward Shrine",
+      "price": 150,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25721",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6214
+    },
+    {
+      "key": "store:house:dark-parquet",
+      "category": "houses.decorations",
+      "title": "Dark Parquet",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23713",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3285
+    },
+    {
+      "key": "store:house:decorated-carpet",
+      "category": "houses.decorations",
+      "title": "Decorated Carpet",
+      "price": 35,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26154",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3294
+    },
+    {
+      "key": "store:house:demon-baller",
+      "category": "houses.decorations",
+      "title": "Demon Baller",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i36646",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3303
+    },
+    {
+      "key": "store:house:demon-exercise-dummy",
+      "category": "houses.upgrades",
+      "title": "Demon Exercise Dummy",
+      "price": 900,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28561",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6223
+    },
+    {
+      "key": "store:house:demon-pet",
+      "category": "houses.decorations",
+      "title": "Demon Pet",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26173",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3312
+    },
+    {
+      "key": "store:house:demon-skull",
+      "category": "houses.decorations",
+      "title": "Demon Skull",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31212",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3321
+    },
+    {
+      "key": "store:house:demon-statue",
+      "category": "houses.decorations",
+      "title": "Demon Statue",
+      "price": 25,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34058",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3330
+    },
+    {
+      "key": "store:house:diamond-carpet",
+      "category": "houses.decorations",
+      "title": "Diamond Carpet",
+      "price": 25,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i24420",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3339
+    },
+    {
+      "key": "store:house:djinn-lamp",
+      "category": "houses.decorations",
+      "title": "Djinn Lamp",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42363",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3348
+    },
+    {
+      "key": "store:house:dog-house",
+      "category": "houses.decorations",
+      "title": "Dog House",
+      "price": 150,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23697",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3357
+    },
+    {
+      "key": "store:house:dragon-plant",
+      "category": "houses.decorations",
+      "title": "Dragon Plant",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37021",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3366
+    },
+    {
+      "key": "store:house:drawing-board",
+      "category": "houses.decorations",
+      "title": "Drawing Board",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34062",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3375
+    },
+    {
+      "key": "store:house:dungeon-scene-painting",
+      "category": "houses.decorations",
+      "title": "Dungeon Scene Painting",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27697",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3384
+    },
+    {
+      "key": "store:house:dwarven-stone-cabinet",
+      "category": "houses.furniture",
+      "title": "Dwarven Stone Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31192",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5105
+    },
+    {
+      "key": "store:house:dwarven-stone-chair",
+      "category": "houses.furniture",
+      "title": "Dwarven Stone Chair",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31185",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5114
+    },
+    {
+      "key": "store:house:dwarven-stone-chest",
+      "category": "houses.furniture",
+      "title": "Dwarven Stone Chest",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31187",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5123
+    },
+    {
+      "key": "store:house:dwarven-stone-table",
+      "category": "houses.furniture",
+      "title": "Dwarven Stone Table",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31191",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5132
+    },
+    {
+      "key": "store:house:emerald-carpet",
+      "category": "houses.decorations",
+      "title": "Emerald Carpet",
+      "price": 35,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23711",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3393
+    },
+    {
+      "key": "store:house:fennec",
+      "category": "houses.decorations",
+      "title": "Fennec",
+      "price": 150,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28694",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3402
+    },
+    {
+      "key": "store:house:ferocious-cabinet",
+      "category": "houses.furniture",
+      "title": "Ferocious Cabinet",
+      "price": 110,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23421",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5141
+    },
+    {
+      "key": "store:house:ferocious-chair",
+      "category": "houses.furniture",
+      "title": "Ferocious Chair",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23409",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5150
+    },
+    {
+      "key": "store:house:ferocious-table",
+      "category": "houses.furniture",
+      "title": "Ferocious Table",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23414",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5159
+    },
+    {
+      "key": "store:house:ferocious-trunk",
+      "category": "houses.furniture",
+      "title": "Ferocious Trunk",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23423",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5168
+    },
+    {
+      "key": "store:house:ferumbras-dust",
+      "category": "houses.decorations",
+      "title": "Ferumbras Dust",
+      "price": 70,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27692",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3411
+    },
+    {
+      "key": "store:house:ferumbras-exercise-dummy",
+      "category": "houses.upgrades",
+      "title": "Ferumbras Exercise Dummy",
+      "price": 900,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28559",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6232
+    },
+    {
+      "key": "store:house:ferumbras-portrait",
+      "category": "houses.decorations",
+      "title": "Ferumbras Portrait",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27700",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3420
+    },
+    {
+      "key": "store:house:ferumbras-snowman",
+      "category": "houses.decorations",
+      "title": "Ferumbras Snowman",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i32786",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3429
+    },
+    {
+      "key": "store:house:festive-filled-shoes",
+      "category": "houses.decorations",
+      "title": "Festive Filled Shoes",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i30227",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3438
+    },
+    {
+      "key": "store:house:festive-fireplace",
+      "category": "houses.decorations",
+      "title": "Festive Fireplace",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i30233",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3447
+    },
+    {
+      "key": "store:house:festive-pile-of-presents",
+      "category": "houses.decorations",
+      "title": "Festive Pile of Presents",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i30245",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3456
+    },
+    {
+      "key": "store:house:festive-pyramid",
+      "category": "houses.decorations",
+      "title": "Festive Pyramid",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i30248",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3465
+    },
+    {
+      "key": "store:house:festive-rocking-chair",
+      "category": "houses.decorations",
+      "title": "Festive Rocking Chair",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i30241",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3474
+    },
+    {
+      "key": "store:house:festive-sack-of-presents",
+      "category": "houses.decorations",
+      "title": "Festive Sack of Presents",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i30247",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3483
+    },
+    {
+      "key": "store:house:festive-sleigh",
+      "category": "houses.decorations",
+      "title": "Festive Sleigh",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i30244",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3492
+    },
+    {
+      "key": "store:house:festive-table",
+      "category": "houses.decorations",
+      "title": "Festive Table",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i30229",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3501
+    },
+    {
+      "key": "store:house:festive-tree",
+      "category": "houses.decorations",
+      "title": "Festive Tree",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i30237",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3510
+    },
+    {
+      "key": "store:house:fish-hook-board",
+      "category": "houses.decorations",
+      "title": "Fish Hook Board",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42304",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3519
+    },
+    {
+      "key": "store:house:fish-tank",
+      "category": "houses.decorations",
+      "title": "Fish Tank",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23691",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3528
+    },
+    {
+      "key": "store:house:flower-bed",
+      "category": "houses.furniture.beds",
+      "title": "Flower Bed",
+      "price": 150,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39788",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i39789",
+          "revision": "definition-r1",
+          "charges": 0
+        }
+      ],
+      "source_line": 6078
+    },
+    {
+      "key": "store:house:flower-cabinet",
+      "category": "houses.furniture",
+      "title": "Flower Cabinet",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39775",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5177
+    },
+    {
+      "key": "store:house:flower-chair",
+      "category": "houses.furniture",
+      "title": "Flower Chair",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39768",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5186
+    },
+    {
+      "key": "store:house:flower-chest",
+      "category": "houses.furniture",
+      "title": "Flower Chest",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39777",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5195
+    },
+    {
+      "key": "store:house:flower-table",
+      "category": "houses.furniture",
+      "title": "Flower Table",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39772",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5204
+    },
+    {
+      "key": "store:house:flowery-carpet",
+      "category": "houses.decorations",
+      "title": "Flowery Carpet",
+      "price": 35,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i24417",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3537
+    },
+    {
+      "key": "store:house:flowery-grass",
+      "category": "houses.decorations",
+      "title": "Flowery Grass",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39797",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3546
+    },
+    {
+      "key": "store:house:fluorescent-fungi",
+      "category": "houses.decorations",
+      "title": "Fluorescent Fungi",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28920",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3555
+    },
+    {
+      "key": "store:house:forge",
+      "category": "houses.decorations",
+      "title": "Forge",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35155",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3564
+    },
+    {
+      "key": "store:house:forget-me-not",
+      "category": "houses.decorations",
+      "title": "Forget-Me-Not",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28698",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3573
+    },
+    {
+      "key": "store:house:four-hearts-lamp",
+      "category": "houses.decorations",
+      "title": "Four Hearts Lamp",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i33028",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3582
+    },
+    {
+      "key": "store:house:fur-carpet",
+      "category": "houses.decorations",
+      "title": "Fur Carpet",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i24419",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3591
+    },
+    {
+      "key": "store:house:gilded-imbuing-shrine",
+      "category": "houses.upgrades",
+      "title": "Gilded Imbuing Shrine",
+      "price": 200,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25183",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6241
+    },
+    {
+      "key": "store:house:gloomy-poisonous-fungi",
+      "category": "houses.decorations",
+      "title": "Gloomy Poisonous Fungi",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28926",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3600
+    },
+    {
+      "key": "store:house:glowing-sulphur-fungi",
+      "category": "houses.decorations",
+      "title": "Glowing Sulphur Fungi",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28924",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3609
+    },
+    {
+      "key": "store:house:glowworms",
+      "category": "houses.decorations",
+      "title": "Glowworms",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34270",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3618
+    },
+    {
+      "key": "store:house:golden-demon-skull",
+      "category": "houses.decorations",
+      "title": "Golden Demon Skull",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31211",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3627
+    },
+    {
+      "key": "store:house:golden-dragon-tapestry",
+      "category": "houses.decorations",
+      "title": "Golden Dragon Tapestry",
+      "price": 70,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23723",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3636
+    },
+    {
+      "key": "store:house:golden-minotaur-skull",
+      "category": "houses.decorations",
+      "title": "Golden Minotaur Skull",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31209",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3645
+    },
+    {
+      "key": "store:house:grandiose-bed",
+      "category": "houses.furniture.beds",
+      "title": "Grandiose Bed",
+      "price": 150,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35936",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i35937",
+          "revision": "definition-r1",
+          "charges": 0
+        }
+      ],
+      "source_line": 6087
+    },
+    {
+      "key": "store:house:grandiose-carpet",
+      "category": "houses.decorations",
+      "title": "Grandiose Carpet",
+      "price": 35,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35942",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3654
+    },
+    {
+      "key": "store:house:grandiose-chair",
+      "category": "houses.furniture",
+      "title": "Grandiose Chair",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35915",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5213
+    },
+    {
+      "key": "store:house:grandiose-couch-left",
+      "category": "houses.furniture",
+      "title": "Grandiose Couch Left",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35959",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5222
+    },
+    {
+      "key": "store:house:grandiose-couch-middle",
+      "category": "houses.furniture",
+      "title": "Grandiose Couch Middle",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35960",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5231
+    },
+    {
+      "key": "store:house:grandiose-couch-right",
+      "category": "houses.furniture",
+      "title": "Grandiose Couch Right",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35961",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5240
+    },
+    {
+      "key": "store:house:grandiose-cupboard",
+      "category": "houses.furniture",
+      "title": "Grandiose Cupboard",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35911",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5249
+    },
+    {
+      "key": "store:house:grandiose-gilded-chest",
+      "category": "houses.furniture",
+      "title": "Grandiose Gilded Chest",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35923",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5258
+    },
+    {
+      "key": "store:house:grandiose-lamp",
+      "category": "houses.decorations",
+      "title": "Grandiose Lamp",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35943",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3663
+    },
+    {
+      "key": "store:house:grandiose-painting",
+      "category": "houses.decorations",
+      "title": "Grandiose Painting",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35940",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3672
+    },
+    {
+      "key": "store:house:grandiose-refined-chest",
+      "category": "houses.furniture",
+      "title": "Grandiose Refined Chest",
+      "price": 70,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35919",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5267
+    },
+    {
+      "key": "store:house:grandiose-table",
+      "category": "houses.furniture",
+      "title": "Grandiose Table",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35913",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5276
+    },
+    {
+      "key": "store:house:grass",
+      "category": "houses.decorations",
+      "title": "Grass",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37019",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3681
+    },
+    {
+      "key": "store:house:great-health-cask",
+      "category": "consumables.casks",
+      "title": "Great Health Cask",
+      "price": 22,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25881",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 244
+    },
+    {
+      "key": "store:house:great-mana-cask",
+      "category": "consumables.casks",
+      "title": "Great Mana Cask",
+      "price": 14,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25891",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 253
+    },
+    {
+      "key": "store:house:great-spirit-cask",
+      "category": "consumables.casks",
+      "title": "Great Spirit Cask",
+      "price": 22,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25899",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 262
+    },
+    {
+      "key": "store:house:green-round-cushion",
+      "category": "houses.decorations",
+      "title": "Green Round Cushion",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31221",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3690
+    },
+    {
+      "key": "store:house:green-square-cushion",
+      "category": "houses.decorations",
+      "title": "Green Square Cushion",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31218",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3699
+    },
+    {
+      "key": "store:house:grinding-wheel",
+      "category": "houses.decorations",
+      "title": "Grinding Wheel",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35177",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3708
+    },
+    {
+      "key": "store:house:hamster-in-a-wheel",
+      "category": "houses.decorations",
+      "title": "Hamster in a Wheel",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23444",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3717
+    },
+    {
+      "key": "store:house:health-cask",
+      "category": "consumables.casks",
+      "title": "Health Cask",
+      "price": 5,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25879",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 271
+    },
+    {
+      "key": "store:house:heart-cabinet",
+      "category": "houses.furniture",
+      "title": "Heart Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i33032",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5285
+    },
+    {
+      "key": "store:house:heart-chair",
+      "category": "houses.furniture",
+      "title": "Heart Chair",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i33036",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5294
+    },
+    {
+      "key": "store:house:heart-chest",
+      "category": "houses.furniture",
+      "title": "Heart Chest",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i33043",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5303
+    },
+    {
+      "key": "store:house:heart-lamp",
+      "category": "houses.decorations",
+      "title": "Heart Lamp",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i33026",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3726
+    },
+    {
+      "key": "store:house:heart-table",
+      "category": "houses.furniture",
+      "title": "Heart Table",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i33034",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5312
+    },
+    {
+      "key": "store:house:hedgehog",
+      "category": "houses.decorations",
+      "title": "Hedgehog",
+      "price": 150,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31680",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3735
+    },
+    {
+      "key": "store:house:homely-bed",
+      "category": "houses.furniture.beds",
+      "title": "Homely Bed",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34320",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i34321",
+          "revision": "definition-r1",
+          "charges": 0
+        }
+      ],
+      "source_line": 6096
+    },
+    {
+      "key": "store:house:hrodmir-chair",
+      "category": "houses.furniture",
+      "title": "Hrodmir Chair",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31693",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5321
+    },
+    {
+      "key": "store:house:hrodmir-chest",
+      "category": "houses.furniture",
+      "title": "Hrodmir Chest",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31687",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5330
+    },
+    {
+      "key": "store:house:hrodmir-cupboard",
+      "category": "houses.furniture",
+      "title": "Hrodmir Cupboard",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31705",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5339
+    },
+    {
+      "key": "store:house:hrodmir-table",
+      "category": "houses.furniture",
+      "title": "Hrodmir Table",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31679",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5348
+    },
+    {
+      "key": "store:house:hrodmir-weapons-rack",
+      "category": "houses.decorations",
+      "title": "Hrodmir Weapons Rack",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26081",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3744
+    },
+    {
+      "key": "store:house:ice-cabinet",
+      "category": "houses.furniture",
+      "title": "Ice Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i32775",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5357
+    },
+    {
+      "key": "store:house:ice-chandelier",
+      "category": "houses.decorations",
+      "title": "Ice_Chandelier",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i32784",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3753
+    },
+    {
+      "key": "store:house:ice-chest",
+      "category": "houses.furniture",
+      "title": "Ice Chest",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i32780",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5366
+    },
+    {
+      "key": "store:house:ice-stool",
+      "category": "houses.furniture",
+      "title": "Ice Stool",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i32778",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5375
+    },
+    {
+      "key": "store:house:ice-table",
+      "category": "houses.furniture",
+      "title": "Ice Table",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i32777",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5384
+    },
+    {
+      "key": "store:house:idol-lamp",
+      "category": "houses.decorations",
+      "title": "Idol Lamp",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31214",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3762
+    },
+    {
+      "key": "store:house:imbuing-shrine",
+      "category": "houses.upgrades",
+      "title": "Imbuing Shrine",
+      "price": 150,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25175",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6250
+    },
+    {
+      "key": "store:house:incomprehensible-riches",
+      "category": "houses.decorations",
+      "title": "Incomprehensible Riches",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28944",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3771
+    },
+    {
+      "key": "store:house:katana-display",
+      "category": "houses.furniture",
+      "title": "Katana Display",
+      "price": 70,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37804",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5393
+    },
+    {
+      "key": "store:house:king-tibianus-bust",
+      "category": "houses.decorations",
+      "title": "King Tibianus Bust",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27702",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3780
+    },
+    {
+      "key": "store:house:kitchen-chair",
+      "category": "houses.furniture",
+      "title": "Kitchen Chair",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34292",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5402
+    },
+    {
+      "key": "store:house:kitchen-chest",
+      "category": "houses.furniture",
+      "title": "Kitchen Chest",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34296",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5411
+    },
+    {
+      "key": "store:house:kitchen-clock",
+      "category": "houses.decorations",
+      "title": "Kitchen Clock",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34309",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3789
+    },
+    {
+      "key": "store:house:kitchen-lamp",
+      "category": "houses.decorations",
+      "title": "Kitchen Lamp",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34304",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3798
+    },
+    {
+      "key": "store:house:kitchen-shelf",
+      "category": "houses.decorations",
+      "title": "Kitchen Shelf",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34282",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3807
+    },
+    {
+      "key": "store:house:kitchen-table",
+      "category": "houses.furniture",
+      "title": "Kitchen Table",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34285",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5420
+    },
+    {
+      "key": "store:house:knightly-bed",
+      "category": "houses.furniture.beds",
+      "title": "Knightly Bed",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39437",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i39438",
+          "revision": "definition-r1",
+          "charges": 0
+        }
+      ],
+      "source_line": 6105
+    },
+    {
+      "key": "store:house:knightly-bench-large-left",
+      "category": "houses.furniture",
+      "title": "Knightly Bench Large Left",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39518",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5429
+    },
+    {
+      "key": "store:house:knightly-bench-large-right",
+      "category": "houses.furniture",
+      "title": "Knightly Bench Large Right",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39520",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5438
+    },
+    {
+      "key": "store:house:knightly-bench-left",
+      "category": "houses.furniture",
+      "title": "Knightly Bench Left",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39517",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5447
+    },
+    {
+      "key": "store:house:knightly-bench-middle",
+      "category": "houses.furniture",
+      "title": "Knightly Bench Middle",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39519",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5456
+    },
+    {
+      "key": "store:house:knightly-bench-right",
+      "category": "houses.furniture",
+      "title": "Knightly Bench Right",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39521",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5465
+    },
+    {
+      "key": "store:house:knightly-cabinet",
+      "category": "houses.furniture",
+      "title": "Knightly Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39441",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5474
+    },
+    {
+      "key": "store:house:knightly-candelabra",
+      "category": "houses.decorations",
+      "title": "Knightly Candelabra",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39498",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3816
+    },
+    {
+      "key": "store:house:knightly-candle-holder",
+      "category": "houses.decorations",
+      "title": "Knightly Candle Holder",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39500",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3825
+    },
+    {
+      "key": "store:house:knightly-chair",
+      "category": "houses.furniture",
+      "title": "Knightly Chair",
+      "price": 70,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39419",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5483
+    },
+    {
+      "key": "store:house:knightly-chess-table",
+      "category": "houses.furniture",
+      "title": "Knightly Chess Table",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39427",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5492
+    },
+    {
+      "key": "store:house:knightly-chest",
+      "category": "houses.furniture",
+      "title": "Knightly Chest",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39504",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5501
+    },
+    {
+      "key": "store:house:knightly-decorative-shield",
+      "category": "houses.furniture",
+      "title": "Knightly Decorative Shield",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39502",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5510
+    },
+    {
+      "key": "store:house:knightly-fire-bowl",
+      "category": "houses.decorations",
+      "title": "Knightly Fire Bowl",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39443",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3834
+    },
+    {
+      "key": "store:house:knightly-guard",
+      "category": "houses.decorations",
+      "title": "Knightly Guard",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39508",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3843
+    },
+    {
+      "key": "store:house:knightly-sword-lamp",
+      "category": "houses.decorations",
+      "title": "Knightly Sword Lamp",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39496",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3852
+    },
+    {
+      "key": "store:house:knightly-table",
+      "category": "houses.furniture",
+      "title": "Knightly Table",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39423",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5519
+    },
+    {
+      "key": "store:house:knightly-wall-lamp",
+      "category": "houses.decorations",
+      "title": "Knightly Wall Lamp",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39446",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3861
+    },
+    {
+      "key": "store:house:kraken-bed",
+      "category": "houses.furniture.beds",
+      "title": "Kraken Bed",
+      "price": 150,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37201",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i37202",
+          "revision": "definition-r1",
+          "charges": 0
+        }
+      ],
+      "source_line": 6114
+    },
+    {
+      "key": "store:house:kraken-buoy-lamp",
+      "category": "houses.decorations",
+      "title": "Kraken Buoy Lamp",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37187",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3870
+    },
+    {
+      "key": "store:house:kraken-cabinet",
+      "category": "houses.furniture",
+      "title": "Kraken Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37179",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5528
+    },
+    {
+      "key": "store:house:kraken-chair",
+      "category": "houses.furniture",
+      "title": "Kraken Chair",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37174",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5537
+    },
+    {
+      "key": "store:house:kraken-chest",
+      "category": "houses.furniture",
+      "title": "Kraken Chest",
+      "price": 70,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37181",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5546
+    },
+    {
+      "key": "store:house:kraken-shelf",
+      "category": "houses.decorations",
+      "title": "Kraken Shelf",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37189",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3879
+    },
+    {
+      "key": "store:house:kraken-table",
+      "category": "houses.furniture",
+      "title": "Kraken Table",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37178",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5555
+    },
+    {
+      "key": "store:house:kraken-tentacle-lamp",
+      "category": "houses.decorations",
+      "title": "Kraken Tentacle Lamp",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37520",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3888
+    },
+    {
+      "key": "store:house:kraken-watcher-lamp",
+      "category": "houses.decorations",
+      "title": "Kraken Watcher Lamp",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37700",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3897
+    },
+    {
+      "key": "store:house:leaf-chair",
+      "category": "houses.furniture",
+      "title": "Leaf Chair",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37004",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5564
+    },
+    {
+      "key": "store:house:life-buoy",
+      "category": "houses.decorations",
+      "title": "Life Buoy",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42305",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3906
+    },
+    {
+      "key": "store:house:light-of-change",
+      "category": "houses.decorations",
+      "title": "Light of Change",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27667",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3915
+    },
+    {
+      "key": "store:house:light-parquet",
+      "category": "houses.decorations",
+      "title": "Light Parquet",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23712",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3924
+    },
+    {
+      "key": "store:house:lit-predator-lamp",
+      "category": "houses.decorations",
+      "title": "Lit Predator Lamp",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23436",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3933
+    },
+    {
+      "key": "store:house:lit-protectress-lamp",
+      "category": "houses.decorations",
+      "title": "Lit Protectress Lamp",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23440",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3942
+    },
+    {
+      "key": "store:house:lit-skull-lamp",
+      "category": "houses.decorations",
+      "title": "Lit Skull Lamp",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i24435",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3951
+    },
+    {
+      "key": "store:house:little-big-flower-lamp",
+      "category": "houses.decorations",
+      "title": "Little Big Flower Lamp",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31697",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3960
+    },
+    {
+      "key": "store:house:log-bed",
+      "category": "houses.furniture.beds",
+      "title": "Log Bed",
+      "price": 150,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37031",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i37032",
+          "revision": "definition-r1",
+          "charges": 0
+        }
+      ],
+      "source_line": 6123
+    },
+    {
+      "key": "store:house:log-chest",
+      "category": "houses.furniture",
+      "title": "Log Chest",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37011",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5573
+    },
+    {
+      "key": "store:house:loose-opulent-floor-intarsia",
+      "category": "houses.decorations",
+      "title": "Loose Opulent Floor Intarsia",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42338",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3969
+    },
+    {
+      "key": "store:house:lordly-tapestry",
+      "category": "houses.decorations",
+      "title": "Lordly Tapestry",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23448",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3978
+    },
+    {
+      "key": "store:house:luminescent-fungi",
+      "category": "houses.decorations",
+      "title": "Luminescent Fungi",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28922",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3987
+    },
+    {
+      "key": "store:house:magnificent-bed",
+      "category": "houses.furniture.beds",
+      "title": "Magnificent Bed",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35859",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i35860",
+          "revision": "definition-r1",
+          "charges": 0
+        }
+      ],
+      "source_line": 6132
+    },
+    {
+      "key": "store:house:magnificent-cabinet",
+      "category": "houses.furniture",
+      "title": "Magnificent Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23419",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5582
+    },
+    {
+      "key": "store:house:magnificent-chair",
+      "category": "houses.furniture",
+      "title": "Magnificent Chair",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23405",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5591
+    },
+    {
+      "key": "store:house:magnificent-table",
+      "category": "houses.furniture",
+      "title": "Magnificent Table",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23418",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5600
+    },
+    {
+      "key": "store:house:magnificent-trunk",
+      "category": "houses.furniture",
+      "title": "Magnificent Trunk",
+      "price": 70,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23427",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5609
+    },
+    {
+      "key": "store:house:mailbox",
+      "category": "houses.upgrades",
+      "title": "Mailbox",
+      "price": 150,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23399",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6259
+    },
+    {
+      "key": "store:house:mana-cask",
+      "category": "consumables.casks",
+      "title": "Mana Cask",
+      "price": 5,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25889",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 280
+    },
+    {
+      "key": "store:house:marble-floor",
+      "category": "houses.decorations",
+      "title": "Marble Floor",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23720",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 3996
+    },
+    {
+      "key": "store:house:menacing-tapestry",
+      "category": "houses.decorations",
+      "title": "Menacing Tapestry",
+      "price": 70,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23449",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4005
+    },
+    {
+      "key": "store:house:merchant-portrait",
+      "category": "houses.decorations",
+      "title": "Merchant Portrait",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42343",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4014
+    },
+    {
+      "key": "store:house:mermaid-figure-head",
+      "category": "houses.decorations",
+      "title": "Mermaid Figure Head",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31949",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4023
+    },
+    {
+      "key": "store:house:metal-wall-lamp",
+      "category": "houses.decorations",
+      "title": "Metal Wall Lamp",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35161",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4032
+    },
+    {
+      "key": "store:house:midnight-panther-rug",
+      "category": "houses.decorations",
+      "title": "Midnight Panther Rug",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35895",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4041
+    },
+    {
+      "key": "store:house:minotaur-skull",
+      "category": "houses.decorations",
+      "title": "Minotaur Skull",
+      "price": 70,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31210",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4050
+    },
+    {
+      "key": "store:house:model-ship-lamp",
+      "category": "houses.decorations",
+      "title": "Model Ship Lamp",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31942",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4059
+    },
+    {
+      "key": "store:house:monk-exercise-dummy",
+      "category": "houses.upgrades",
+      "title": "Monk Exercise Dummy",
+      "price": 900,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28563",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6268
+    },
+    {
+      "key": "store:house:monkey",
+      "category": "houses.decorations",
+      "title": "Monkey",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31955",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4068
+    },
+    {
+      "key": "store:house:moon-carpet",
+      "category": "houses.decorations",
+      "title": "Moon Carpet",
+      "price": 35,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35898",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4077
+    },
+    {
+      "key": "store:house:mystic-carpet",
+      "category": "houses.decorations",
+      "title": "Mystic Carpet",
+      "price": 35,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26118",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4086
+    },
+    {
+      "key": "store:house:natural-pom-pom-carpet",
+      "category": "houses.decorations",
+      "title": "Natural Pom-Pom Carpet",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35891",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4095
+    },
+    {
+      "key": "store:house:night-sky-carpet",
+      "category": "houses.decorations",
+      "title": "Night Sky Carpet",
+      "price": 25,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i24422",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4104
+    },
+    {
+      "key": "store:house:octoputz",
+      "category": "houses.decorations",
+      "title": "Octoputz",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37211",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4113
+    },
+    {
+      "key": "store:house:opulent-book-case",
+      "category": "houses.furniture",
+      "title": "Opulent Book Case",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42332",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5618
+    },
+    {
+      "key": "store:house:opulent-carpet",
+      "category": "houses.decorations",
+      "title": "Opulent Carpet",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42341",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4122
+    },
+    {
+      "key": "store:house:opulent-chair",
+      "category": "houses.furniture",
+      "title": "Opulent Chair",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42320",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5627
+    },
+    {
+      "key": "store:house:opulent-chest",
+      "category": "houses.furniture",
+      "title": "Opulent Chest",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42328",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5636
+    },
+    {
+      "key": "store:house:opulent-floor-intarsia",
+      "category": "houses.decorations",
+      "title": "Opulent Floor Intarsia",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42339",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4131
+    },
+    {
+      "key": "store:house:opulent-floor-lamp",
+      "category": "houses.decorations",
+      "title": "Opulent Floor Lamp",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42348",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4140
+    },
+    {
+      "key": "store:house:opulent-item-stand",
+      "category": "houses.furniture",
+      "title": "Opulent Item Stand",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42350",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5645
+    },
+    {
+      "key": "store:house:opulent-kline",
+      "category": "houses.furniture.beds",
+      "title": "Opulent Kline",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42359",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i42360",
+          "revision": "definition-r1",
+          "charges": 0
+        }
+      ],
+      "source_line": 6141
+    },
+    {
+      "key": "store:house:opulent-spice-rack",
+      "category": "houses.furniture",
+      "title": "Opulent Spice Rack",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42334",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5654
+    },
+    {
+      "key": "store:house:opulent-table",
+      "category": "houses.furniture",
+      "title": "Opulent Table",
+      "price": 70,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42324",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5663
+    },
+    {
+      "key": "store:house:opulent-wood-floor-planks",
+      "category": "houses.decorations",
+      "title": "Opulent Wood Floor Planks",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42336",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4158
+    },
+    {
+      "key": "store:house:opulent-wooden-floor",
+      "category": "houses.decorations",
+      "title": "Opulent Wooden Floor",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42337",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4149
+    },
+    {
+      "key": "store:house:ornate-bed",
+      "category": "houses.furniture.beds",
+      "title": "Ornate Bed",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35871",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i35872",
+          "revision": "definition-r1",
+          "charges": 0
+        }
+      ],
+      "source_line": 6150
+    },
+    {
+      "key": "store:house:ornate-cabinet",
+      "category": "houses.furniture",
+      "title": "Ornate Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26162",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5672
+    },
+    {
+      "key": "store:house:ornate-chair",
+      "category": "houses.furniture",
+      "title": "Ornate Chair",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26158",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5681
+    },
+    {
+      "key": "store:house:ornate-chest",
+      "category": "houses.furniture",
+      "title": "Ornate Chest",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26165",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5690
+    },
+    {
+      "key": "store:house:ornate-mailbox",
+      "category": "houses.upgrades",
+      "title": "Ornate Mailbox",
+      "price": 200,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23401",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6277
+    },
+    {
+      "key": "store:house:ornate-table",
+      "category": "houses.furniture",
+      "title": "Ornate Table",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26161",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5699
+    },
+    {
+      "key": "store:house:oven",
+      "category": "houses.decorations",
+      "title": "Oven",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34272",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4167
+    },
+    {
+      "key": "store:house:owin-rug",
+      "category": "houses.decorations",
+      "title": "Owin Rug",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35893",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4176
+    },
+    {
+      "key": "store:house:painting-of-tibiasula",
+      "category": "houses.decorations",
+      "title": "Painting of Tibiasula",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28947",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4185
+    },
+    {
+      "key": "store:house:pair-of-bellows",
+      "category": "houses.decorations",
+      "title": "Pair of Bellows",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35181",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4194
+    },
+    {
+      "key": "store:house:parrot",
+      "category": "houses.decorations",
+      "title": "Parrot",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i24432",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4203
+    },
+    {
+      "key": "store:house:patterned-carpet",
+      "category": "houses.decorations",
+      "title": "Patterned Carpet",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i24421",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4221
+    },
+    {
+      "key": "store:house:pile-of-alchemistic-books",
+      "category": "houses.decorations",
+      "title": "Pile of Alchemistic Books",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27687",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4230
+    },
+    {
+      "key": "store:house:pile-of-riches",
+      "category": "houses.decorations",
+      "title": "Pile of Riches",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42342",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4239
+    },
+    {
+      "key": "store:house:pink-roses",
+      "category": "houses.decorations",
+      "title": "Pink Roses",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25218",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4248
+    },
+    {
+      "key": "store:house:pink-shroom-lamp",
+      "category": "houses.decorations",
+      "title": "Pink Shroom Lamp",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37018",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4257
+    },
+    {
+      "key": "store:house:pirate-flag",
+      "category": "houses.decorations",
+      "title": "Pirate Flag",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31945",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4266
+    },
+    {
+      "key": "store:house:pirate-ship-ballista",
+      "category": "houses.decorations",
+      "title": "Pirate Ship Ballista",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31933",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4275
+    },
+    {
+      "key": "store:house:pirate-skeleton-cage",
+      "category": "houses.decorations",
+      "title": "Pirate Skeleton Cage",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31947",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4284
+    },
+    {
+      "key": "store:house:pirate-treasure-chest",
+      "category": "houses.decorations",
+      "title": "Pirate Treasure Chest",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31936",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4293
+    },
+    {
+      "key": "store:house:pirate-treasure-map",
+      "category": "houses.decorations",
+      "title": "Pirate Treasure Map",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31946",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4302
+    },
+    {
+      "key": "store:house:podium-of-renown",
+      "category": "houses.decorations",
+      "title": "Podium of Renown",
+      "price": 500,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35973",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4311
+    },
+    {
+      "key": "store:house:podium-of-tenacity",
+      "category": "houses.decorations",
+      "title": "Podium of Tenacity",
+      "price": 375,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42367",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4320
+    },
+    {
+      "key": "store:house:portable-aqueduct",
+      "category": "houses.decorations",
+      "title": "Portable Aqueduct",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35949",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4330
+    },
+    {
+      "key": "store:house:purple-flower-lamp",
+      "category": "houses.decorations",
+      "title": "Purple Flower Lamp",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39795",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4339
+    },
+    {
+      "key": "store:house:queen-eloise-bust",
+      "category": "houses.decorations",
+      "title": "Queen Eloise Bust",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27695",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4348
+    },
+    {
+      "key": "store:house:red-geranium",
+      "category": "houses.decorations",
+      "title": "Red Geranium",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28699",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4357
+    },
+    {
+      "key": "store:house:red-roses",
+      "category": "houses.decorations",
+      "title": "Red Roses",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25219",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4366
+    },
+    {
+      "key": "store:house:rolled-up-opulent-carpet",
+      "category": "houses.decorations",
+      "title": "Rolled-Up Opulent Carpet",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42340",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4212
+    },
+    {
+      "key": "store:house:romantic-carpet",
+      "category": "houses.decorations",
+      "title": "Romantic Carpet",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35899",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4375
+    },
+    {
+      "key": "store:house:round-side-table",
+      "category": "houses.furniture",
+      "title": "Round Side Table",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31208",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5708
+    },
+    {
+      "key": "store:house:rustic-cabinet",
+      "category": "houses.furniture",
+      "title": "Rustic Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23700",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5717
+    },
+    {
+      "key": "store:house:rustic-chair",
+      "category": "houses.furniture",
+      "title": "Rustic Chair",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23695",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5726
+    },
+    {
+      "key": "store:house:rustic-table",
+      "category": "houses.furniture",
+      "title": "Rustic Table",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23698",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5735
+    },
+    {
+      "key": "store:house:rustic-trunk",
+      "category": "houses.furniture",
+      "title": "Rustic Trunk",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23702",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5744
+    },
+    {
+      "key": "store:house:sabertooth-skull",
+      "category": "houses.decorations",
+      "title": "Sabertooth Skull",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34060",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4384
+    },
+    {
+      "key": "store:house:sarcophagus",
+      "category": "houses.decorations",
+      "title": "Sarcophagus",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31683",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4393
+    },
+    {
+      "key": "store:house:scales-wall-lamp",
+      "category": "houses.decorations",
+      "title": "Scales Wall Lamp",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42345",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4402
+    },
+    {
+      "key": "store:house:sculptor-chair",
+      "category": "houses.furniture",
+      "title": "Sculptor Chair",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34050",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5753
+    },
+    {
+      "key": "store:house:sculptor-chest",
+      "category": "houses.furniture",
+      "title": "Sculptor Chest",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34054",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5762
+    },
+    {
+      "key": "store:house:sculptor-shelf",
+      "category": "houses.furniture",
+      "title": "Sculptor Shelf",
+      "price": 110,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34044",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5771
+    },
+    {
+      "key": "store:house:sculptor-table",
+      "category": "houses.furniture",
+      "title": "Sculptor Table",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34048",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5780
+    },
+    {
+      "key": "store:house:sculpture-of-a-fox",
+      "category": "houses.decorations",
+      "title": "Sculpture of a Fox",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37811",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4411
+    },
+    {
+      "key": "store:house:sculpture-of-a-noblewoman",
+      "category": "houses.decorations",
+      "title": "Sculpture of a Noblewoman",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34064",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4420
+    },
+    {
+      "key": "store:house:sculpture-of-an-octoputz",
+      "category": "houses.decorations",
+      "title": "Sculpture of an Octoputz",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37205",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4429
+    },
+    {
+      "key": "store:house:sea-devil-wall-lamp",
+      "category": "houses.decorations",
+      "title": "Sea-devil Wall Lamp",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42300",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4438
+    },
+    {
+      "key": "store:house:seafarer-bed",
+      "category": "houses.furniture.beds",
+      "title": "Seafarer Bed",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42287",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i42288",
+          "revision": "definition-r1",
+          "charges": 0
+        }
+      ],
+      "source_line": 6159
+    },
+    {
+      "key": "store:house:seafarer-cabinet",
+      "category": "houses.furniture",
+      "title": "Seafarer Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42273",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5789
+    },
+    {
+      "key": "store:house:seafarer-chair",
+      "category": "houses.furniture",
+      "title": "Seafarer Chair",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42267",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5798
+    },
+    {
+      "key": "store:house:seafarer-chest",
+      "category": "houses.furniture",
+      "title": "Seafarer Chest",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42275",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5807
+    },
+    {
+      "key": "store:house:seafarer-table",
+      "category": "houses.furniture",
+      "title": "Seafarer Table",
+      "price": 70,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42271",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5816
+    },
+    {
+      "key": "store:house:seafood-bucket",
+      "category": "houses.decorations",
+      "title": "Seafood Bucket",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42301",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4447
+    },
+    {
+      "key": "store:house:seashell-lamp",
+      "category": "houses.decorations",
+      "title": "Seashell Lamp",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42292",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4456
+    },
+    {
+      "key": "store:house:shaggy-carpet",
+      "category": "houses.decorations",
+      "title": "Shaggy Carpet",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26116",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4465
+    },
+    {
+      "key": "store:house:shiny-daily-reward-shrine",
+      "category": "houses.upgrades",
+      "title": "Shiny Daily Reward Shrine",
+      "price": 200,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25723",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6286
+    },
+    {
+      "key": "store:house:ship-bell",
+      "category": "houses.decorations",
+      "title": "Ship Bell",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42303",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4474
+    },
+    {
+      "key": "store:house:ships-wheel",
+      "category": "houses.decorations",
+      "title": "Ship's Wheel",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31948",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4483
+    },
+    {
+      "key": "store:house:shroom-cupboard",
+      "category": "houses.furniture",
+      "title": "Shroom Cupboard",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37009",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5825
+    },
+    {
+      "key": "store:house:skeletal-cabinet",
+      "category": "houses.furniture",
+      "title": "Skeletal Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28687",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5834
+    },
+    {
+      "key": "store:house:skeletal-chair",
+      "category": "houses.furniture",
+      "title": "Skeletal Chair",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28676",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5843
+    },
+    {
+      "key": "store:house:skeletal-chest",
+      "category": "houses.furniture",
+      "title": "Skeletal Chest",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28682",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5852
+    },
+    {
+      "key": "store:house:skeletal-table",
+      "category": "houses.furniture",
+      "title": "Skeletal Table",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28680",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5861
+    },
+    {
+      "key": "store:house:sleeping-mat",
+      "category": "houses.furniture.beds",
+      "title": "Sleeping Mat",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37793",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i37794",
+          "revision": "definition-r1",
+          "charges": 0
+        }
+      ],
+      "source_line": 6168
+    },
+    {
+      "key": "store:house:small-hearts-lamp",
+      "category": "houses.decorations",
+      "title": "Small Hearts Lamp",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i33030",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4492
+    },
+    {
+      "key": "store:house:square-side-table",
+      "category": "houses.furniture",
+      "title": "Square Side Table",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31207",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5870
+    },
+    {
+      "key": "store:house:star-carpet",
+      "category": "houses.decorations",
+      "title": "Star Carpet",
+      "price": 25,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i24423",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4501
+    },
+    {
+      "key": "store:house:stone-tiles",
+      "category": "houses.decorations",
+      "title": "Stone Tiles",
+      "price": 25,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26121",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4510
+    },
+    {
+      "key": "store:house:striped-carpet",
+      "category": "houses.decorations",
+      "title": "Striped Carpet",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i24418",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4519
+    },
+    {
+      "key": "store:house:strong-health-cask",
+      "category": "consumables.casks",
+      "title": "Strong Health Cask",
+      "price": 11,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25880",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 289
+    },
+    {
+      "key": "store:house:strong-mana-cask",
+      "category": "consumables.casks",
+      "title": "Strong Mana Cask",
+      "price": 9,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25890",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 298
+    },
+    {
+      "key": "store:house:stuffed-bear-display",
+      "category": "houses.decorations",
+      "title": "Stuffed Bear Display",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28928",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4528
+    },
+    {
+      "key": "store:house:stuffed-teddy-display",
+      "category": "houses.decorations",
+      "title": "Stuffed Teddy Display",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i28930",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4537
+    },
+    {
+      "key": "store:house:stump-table",
+      "category": "houses.furniture",
+      "title": "Stump Table",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37008",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5879
+    },
+    {
+      "key": "store:house:sulphur-blossom-lamp",
+      "category": "houses.decorations",
+      "title": "Sulphur Blossom Lamp",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31723",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4546
+    },
+    {
+      "key": "store:house:supreme-health-cask",
+      "category": "consumables.casks",
+      "title": "Supreme Health Cask",
+      "price": 59,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25883",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 307
+    },
+    {
+      "key": "store:house:sword-tapestry",
+      "category": "houses.decorations",
+      "title": "Sword Tapestry",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23724",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4555
+    },
+    {
+      "key": "store:house:tendrils",
+      "category": "houses.decorations",
+      "title": "Tendrils",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39803",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4564
+    },
+    {
+      "key": "store:house:tentacle-lamp",
+      "category": "houses.decorations",
+      "title": "Tentacle Lamp",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i42298",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4573
+    },
+    {
+      "key": "store:house:terrarium-snake",
+      "category": "houses.decorations",
+      "title": "Terrarium Snake",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26171",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4582
+    },
+    {
+      "key": "store:house:terrarium-spider",
+      "category": "houses.decorations",
+      "title": "Terrarium Spider",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26078",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4591
+    },
+    {
+      "key": "store:house:tibia-streets-painting",
+      "category": "houses.decorations",
+      "title": "Tibia Streets Painting",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27699",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4600
+    },
+    {
+      "key": "store:house:toolbox",
+      "category": "houses.furniture",
+      "title": "Toolbox",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35171",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5888
+    },
+    {
+      "key": "store:house:torch-of-change",
+      "category": "houses.decorations",
+      "title": "Torch of Change",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i27673",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4609
+    },
+    {
+      "key": "store:house:turquoise-flower-lamp",
+      "category": "houses.decorations",
+      "title": "Turquoise Flower Lamp",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39793",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4618
+    },
+    {
+      "key": "store:house:ultimate-health-cask",
+      "category": "consumables.casks",
+      "title": "Ultimate Health Cask",
+      "price": 36,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25882",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 316
+    },
+    {
+      "key": "store:house:ultimate-mana-cask",
+      "category": "consumables.casks",
+      "title": "Ultimate Mana Cask",
+      "price": 42,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25892",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 325
+    },
+    {
+      "key": "store:house:ultimate-spirit-cask",
+      "category": "consumables.casks",
+      "title": "Ultimate Spirit Cask",
+      "price": 42,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25900",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 334
+    },
+    {
+      "key": "store:house:vegetable-basket",
+      "category": "houses.decorations",
+      "title": "Vegetable Basket",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34302",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4627
+    },
+    {
+      "key": "store:house:vengothic-bed",
+      "category": "houses.furniture.beds",
+      "title": "Vengothic Bed",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35883",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i35884",
+          "revision": "definition-r1",
+          "charges": 0
+        }
+      ],
+      "source_line": 6177
+    },
+    {
+      "key": "store:house:vengothic-cabinet",
+      "category": "houses.furniture",
+      "title": "Vengothic Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25227",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5897
+    },
+    {
+      "key": "store:house:vengothic-chair",
+      "category": "houses.furniture",
+      "title": "Vengothic Chair",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25223",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5906
+    },
+    {
+      "key": "store:house:vengothic-chest",
+      "category": "houses.furniture",
+      "title": "Vengothic Chest",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25229",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5915
+    },
+    {
+      "key": "store:house:vengothic-lamp",
+      "category": "houses.decorations",
+      "title": "Vengothic Lamp",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25210",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4636
+    },
+    {
+      "key": "store:house:vengothic-table",
+      "category": "houses.furniture",
+      "title": "Vengothic Table",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25225",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5924
+    },
+    {
+      "key": "store:house:venorean-table-clock",
+      "category": "houses.decorations",
+      "title": "Venorean Table Clock",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26112",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4645
+    },
+    {
+      "key": "store:house:verdant-bed",
+      "category": "houses.furniture.beds",
+      "title": "Verdant Bed",
+      "price": 150,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26096",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i26097",
+          "revision": "definition-r1",
+          "charges": 0
+        }
+      ],
+      "source_line": 6186
+    },
+    {
+      "key": "store:house:verdant-cabinet",
+      "category": "houses.furniture",
+      "title": "Verdant Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26105",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5933
+    },
+    {
+      "key": "store:house:verdant-carpet",
+      "category": "houses.decorations",
+      "title": "Verdant Carpet",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26114",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4654
+    },
+    {
+      "key": "store:house:verdant-chair",
+      "category": "houses.furniture",
+      "title": "Verdant Chair",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26103",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5942
+    },
+    {
+      "key": "store:house:verdant-table",
+      "category": "houses.furniture",
+      "title": "Verdant Table",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26111",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5951
+    },
+    {
+      "key": "store:house:verdant-trunk",
+      "category": "houses.furniture",
+      "title": "Verdant Trunk",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26107",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5960
+    },
+    {
+      "key": "store:house:violet-round-cushion",
+      "category": "houses.decorations",
+      "title": "Violet Round Cushion",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31220",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4663
+    },
+    {
+      "key": "store:house:violet-square-cushion",
+      "category": "houses.decorations",
+      "title": "Violet Square Cushion",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31217",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4672
+    },
+    {
+      "key": "store:house:volcanic-basin",
+      "category": "houses.decorations",
+      "title": "Volcanic Basin",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i36618",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4681
+    },
+    {
+      "key": "store:house:volcanic-bulb",
+      "category": "houses.decorations",
+      "title": "Volcanic Bulb",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i36624",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4690
+    },
+    {
+      "key": "store:house:volcanic-chair",
+      "category": "houses.furniture",
+      "title": "Volcanic Chair",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i36634",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5969
+    },
+    {
+      "key": "store:house:volcanic-chest",
+      "category": "houses.furniture",
+      "title": "Volcanic Chest",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i36630",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5978
+    },
+    {
+      "key": "store:house:volcanic-mirror",
+      "category": "houses.decorations",
+      "title": "Volcanic Mirror",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i36626",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4699
+    },
+    {
+      "key": "store:house:volcanic-shelf",
+      "category": "houses.furniture",
+      "title": "Volcanic Shelf",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i36640",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5987
+    },
+    {
+      "key": "store:house:volcanic-sphere",
+      "category": "houses.decorations",
+      "title": "Volcanic Sphere",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i36620",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4708
+    },
+    {
+      "key": "store:house:volcanic-spire",
+      "category": "houses.decorations",
+      "title": "Volcanic Spire",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i36622",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4717
+    },
+    {
+      "key": "store:house:volcanic-table",
+      "category": "houses.furniture",
+      "title": "Volcanic Table",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i36638",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 5996
+    },
+    {
+      "key": "store:house:wall-fern",
+      "category": "houses.decorations",
+      "title": "Wall Fern",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39800",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4726
+    },
+    {
+      "key": "store:house:wall-flowers",
+      "category": "houses.decorations",
+      "title": "Wall Flowers",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39799",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4735
+    },
+    {
+      "key": "store:house:wall-leaves",
+      "category": "houses.decorations",
+      "title": "Wall Leaves",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39801",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4744
+    },
+    {
+      "key": "store:house:wallcupboard",
+      "category": "houses.decorations",
+      "title": "Wallcupboard",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i34280",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4753
+    },
+    {
+      "key": "store:house:water-bucket",
+      "category": "houses.decorations",
+      "title": "Water Bucket",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35187",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4762
+    },
+    {
+      "key": "store:house:water-nymph",
+      "category": "houses.decorations",
+      "title": "Water Nymph",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i39805",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4771
+    },
+    {
+      "key": "store:house:wheat-carpet",
+      "category": "houses.decorations",
+      "title": "Wheat Carpet",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26151",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4780
+    },
+    {
+      "key": "store:house:white-fur-carpet",
+      "category": "houses.decorations",
+      "title": "White Fur Carpet",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23432",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4789
+    },
+    {
+      "key": "store:house:white-shark-trophy",
+      "category": "houses.decorations",
+      "title": "White Shark Trophy",
+      "price": 80,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31951",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4798
+    },
+    {
+      "key": "store:house:wooden-bookcase",
+      "category": "houses.furniture",
+      "title": "Wooden Bookcase",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i31194",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6005
+    },
+    {
+      "key": "store:house:wooden-cabinet",
+      "category": "houses.furniture",
+      "title": "Wooden Cabinet",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35175",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6014
+    },
+    {
+      "key": "store:house:wooden-planks",
+      "category": "houses.decorations",
+      "title": "Wooden Planks",
+      "price": 25,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i26123",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4807
+    },
+    {
+      "key": "store:house:wooden-sandals",
+      "category": "houses.decorations",
+      "title": "Wooden Sandals",
+      "price": 40,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37801",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4816
+    },
+    {
+      "key": "store:house:wooden-stool",
+      "category": "houses.furniture",
+      "title": "Wooden Stool",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35167",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6023
+    },
+    {
+      "key": "store:house:workbench",
+      "category": "houses.furniture",
+      "title": "Workbench",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35163",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6032
+    },
+    {
+      "key": "store:house:wrought-iron-bed",
+      "category": "houses.furniture.beds",
+      "title": "Wrought-Iron Bed",
+      "price": 150,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i35206",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i35207",
+          "revision": "definition-r1",
+          "charges": 0
+        }
+      ],
+      "source_line": 6195
+    },
+    {
+      "key": "store:house:yalaharian-carpet",
+      "category": "houses.decorations",
+      "title": "Yalaharian Carpet",
+      "price": 35,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23431",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4825
+    },
+    {
+      "key": "store:house:yellow-roses",
+      "category": "houses.decorations",
+      "title": "Yellow Roses",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25220",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4834
+    },
+    {
+      "key": "store:house:yellow-shroom-lamp",
+      "category": "houses.decorations",
+      "title": "Yellow Shroom Lamp",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37015",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4843
+    },
+    {
+      "key": "store:house:zaoan-bamboo-tiles-1",
+      "category": "houses.decorations",
+      "title": "Zaoan Bamboo Tiles 1",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37763",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4852
+    },
+    {
+      "key": "store:house:zaoan-bamboo-tiles-2",
+      "category": "houses.decorations",
+      "title": "Zaoan Bamboo Tiles 2",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37764",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4861
+    },
+    {
+      "key": "store:house:zaoan-bamboo-tiles-3",
+      "category": "houses.decorations",
+      "title": "Zaoan Bamboo Tiles 3",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37765",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4870
+    },
+    {
+      "key": "store:house:zaoan-bamboo-tiles-4",
+      "category": "houses.decorations",
+      "title": "Zaoan Bamboo Tiles 4",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37766",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4879
+    },
+    {
+      "key": "store:house:zaoan-bamboo-tiles-5",
+      "category": "houses.decorations",
+      "title": "Zaoan Bamboo Tiles 5",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37767",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4888
+    },
+    {
+      "key": "store:house:zaoan-bamboo-tiles-6",
+      "category": "houses.decorations",
+      "title": "Zaoan Bamboo Tiles 6",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37768",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4897
+    },
+    {
+      "key": "store:house:zaoan-bonsai",
+      "category": "houses.decorations",
+      "title": "Zaoan Bonsai",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37798",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4906
+    },
+    {
+      "key": "store:house:zaoan-cabinet",
+      "category": "houses.furniture",
+      "title": "Zaoan Cabinet",
+      "price": 100,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37782",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6041
+    },
+    {
+      "key": "store:house:zaoan-divider",
+      "category": "houses.decorations",
+      "title": "Zaoan Divider",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37815",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4915
+    },
+    {
+      "key": "store:house:zaoan-drawing",
+      "category": "houses.decorations",
+      "title": "Zaoan Drawing",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37800",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4924
+    },
+    {
+      "key": "store:house:zaoan-hassock",
+      "category": "houses.furniture",
+      "title": "Zaoan Hassock",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37778",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6050
+    },
+    {
+      "key": "store:house:zaoan-panel",
+      "category": "houses.decorations",
+      "title": "Zaoan Panel",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37776",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4933
+    },
+    {
+      "key": "store:house:zaoan-panel-base",
+      "category": "houses.decorations",
+      "title": "Zaoan Panel Base",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37775",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4942
+    },
+    {
+      "key": "store:house:zaoan-paravent",
+      "category": "houses.decorations",
+      "title": "Zaoan Paravent",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37784",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4951
+    },
+    {
+      "key": "store:house:zaoan-pot-bamboo",
+      "category": "houses.decorations",
+      "title": "Zaoan Pot Bamboo",
+      "price": 50,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37799",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4960
+    },
+    {
+      "key": "store:house:zaoan-side-table",
+      "category": "houses.furniture",
+      "title": "Zaoan Side Table",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37803",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 6059
+    },
+    {
+      "key": "store:house:zaoan-wall-lamp",
+      "category": "houses.decorations",
+      "title": "Zaoan Wall Lamp",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37806",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4969
+    },
+    {
+      "key": "store:house:zaoan-wall-lamps",
+      "category": "houses.decorations",
+      "title": "Zaoan Wall Lamps",
+      "price": 60,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i37808",
+        "revision": "definition-r1",
+        "charges": 0
+      },
+      "source_line": 4978
+    },
+    {
+      "key": "store:icicle-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Icicle Rune",
+      "price": 6,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3158",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3158",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3158",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 1030
+    },
+    {
+      "key": "store:intense-healing-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Intense Healing Rune",
+      "price": 19,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3152",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3152",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3152",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 1039
     },
     {
       "key": "store:lasting-exercise-axe",
@@ -446,6 +6610,34 @@
       "source_line": 6597
     },
     {
+      "key": "store:magic-wall-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Magic Wall Rune",
+      "price": 23,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3180",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3180",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3180",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 1048
+    },
+    {
       "key": "store:mana-keg",
       "category": "consumables.kegs",
       "title": "Mana Keg",
@@ -459,6 +6651,84 @@
       "source_line": 615
     },
     {
+      "key": "store:mana-potion-125",
+      "category": "consumables.potions",
+      "title": "125x Mana Potion",
+      "price": 6,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i268",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i268",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 25
+        }
+      ],
+      "source_line": 759
+    },
+    {
+      "key": "store:mana-potion-300",
+      "category": "consumables.potions",
+      "title": "300x Mana Potion",
+      "price": 12,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i268",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i268",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i268",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        }
+      ],
+      "source_line": 768
+    },
+    {
+      "key": "store:paralyse-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Paralyse Rune",
+      "price": 140,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3165",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3165",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3165",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 0
+    },
+    {
       "key": "store:permanent-prey-slot",
       "category": "useful-things.prey",
       "title": "Permanent Prey Slot",
@@ -467,6 +6737,62 @@
       "currency": "TIBIA_COIN",
       "unlock_key": "permanent-prey-slot",
       "source_line": 0
+    },
+    {
+      "key": "store:poison-bomb-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Poison Bomb Rune",
+      "price": 17,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3173",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3173",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3173",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 1057
+    },
+    {
+      "key": "store:poison-wall-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Poison Wall Rune",
+      "price": 10,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3176",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3176",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3176",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 1066
     },
     {
       "key": "store:prey-list-expansion",
@@ -482,7 +6808,7 @@
       "key": "store:prey-wildcards-20",
       "category": "extras.useful-things",
       "title": "20 Prey Wildcards",
-      "price": 100,
+      "price": 200,
       "currency": "TIBIA_COIN",
       "source_line": 6536,
       "service": {
@@ -494,13 +6820,69 @@
       "key": "store:prey-wildcards-5",
       "category": "extras.useful-things",
       "title": "5 Prey Wildcards",
-      "price": 25,
+      "price": 50,
       "currency": "TIBIA_COIN",
       "source_line": 6536,
       "service": {
         "kind": "prey_wildcards",
         "count": 5
       }
+    },
+    {
+      "key": "store:soulfire-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Soulfire Rune",
+      "price": 9,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3195",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3195",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3195",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 1075
+    },
+    {
+      "key": "store:stone-shower-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Stone Shower Rune",
+      "price": 7,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3175",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3175",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3175",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 1084
     },
     {
       "key": "store:strong-health-keg",
@@ -516,6 +6898,48 @@
       "source_line": 624
     },
     {
+      "key": "store:strong-health-potion-100",
+      "category": "consumables.potions",
+      "title": "100x Strong Health Potion",
+      "price": 10,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i236",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "source_line": 777
+    },
+    {
+      "key": "store:strong-health-potion-250",
+      "category": "consumables.potions",
+      "title": "250x Strong Health Potion",
+      "price": 21,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i236",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i236",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i236",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 786
+    },
+    {
       "key": "store:strong-mana-keg",
       "category": "consumables.kegs",
       "title": "Strong Mana Keg",
@@ -527,6 +6951,76 @@
         "charges": 500
       },
       "source_line": 633
+    },
+    {
+      "key": "store:strong-mana-potion-100",
+      "category": "consumables.potions",
+      "title": "100x Strong Mana Potion",
+      "price": 7,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i237",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "source_line": 795
+    },
+    {
+      "key": "store:strong-mana-potion-250",
+      "category": "consumables.potions",
+      "title": "250x Strong Mana Potion",
+      "price": 17,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i237",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i237",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i237",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 804
+    },
+    {
+      "key": "store:sudden-death-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Sudden Death Rune",
+      "price": 28,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3155",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3155",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3155",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 1093
     },
     {
       "key": "store:supreme-health-keg",
@@ -542,6 +7036,159 @@
       "source_line": 642
     },
     {
+      "key": "store:supreme-health-potion-100",
+      "category": "consumables.potions",
+      "title": "100x Supreme Health Potion",
+      "price": 47,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23375",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "source_line": 813
+    },
+    {
+      "key": "store:supreme-health-potion-250",
+      "category": "consumables.potions",
+      "title": "250x Supreme Health Potion",
+      "price": 113,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23375",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i23375",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i23375",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 822
+    },
+    {
+      "key": "store:thunderstorm-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Thunderstorm Rune",
+      "price": 9,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3202",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3202",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3202",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 1102
+    },
+    {
+      "key": "store:ultimate-healing-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Ultimate Healing Rune",
+      "price": 35,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3160",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3160",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3160",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 1111
+    },
+    {
+      "key": "store:ultimate-health-keg",
+      "category": "consumables.kegs",
+      "title": "Ultimate Health Keg",
+      "price": 175,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i25906",
+        "revision": "definition-r1",
+        "charges": 500
+      },
+      "source_line": 651
+    },
+    {
+      "key": "store:ultimate-health-potion-100",
+      "category": "consumables.potions",
+      "title": "100x Ultimate Health Potion",
+      "price": 29,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i7643",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "source_line": 831
+    },
+    {
+      "key": "store:ultimate-health-potion-250",
+      "category": "consumables.potions",
+      "title": "250x Ultimate Health Potion",
+      "price": 68,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i7643",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i7643",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i7643",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 840
+    },
+    {
       "key": "store:ultimate-mana-keg",
       "category": "consumables.kegs",
       "title": "Ultimate Mana Keg",
@@ -555,6 +7202,48 @@
       "source_line": 660
     },
     {
+      "key": "store:ultimate-mana-potion-100",
+      "category": "consumables.potions",
+      "title": "100x Ultimate Mana Potion",
+      "price": 33,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23373",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "source_line": 849
+    },
+    {
+      "key": "store:ultimate-mana-potion-250",
+      "category": "consumables.potions",
+      "title": "250x Ultimate Mana Potion",
+      "price": 79,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23373",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i23373",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i23373",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 858
+    },
+    {
       "key": "store:ultimate-spirit-keg",
       "category": "consumables.kegs",
       "title": "Ultimate Spirit Keg",
@@ -566,6 +7255,76 @@
         "charges": 500
       },
       "source_line": 668
+    },
+    {
+      "key": "store:ultimate-spirit-potion-100",
+      "category": "consumables.potions",
+      "title": "100x Ultimate Spirit Potion",
+      "price": 33,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23374",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "source_line": 867
+    },
+    {
+      "key": "store:ultimate-spirit-potion-250",
+      "category": "consumables.potions",
+      "title": "250x Ultimate Spirit Potion",
+      "price": 79,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i23374",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i23374",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i23374",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 876
+    },
+    {
+      "key": "store:wild-growth-rune-250",
+      "category": "consumables.runes",
+      "title": "250x Wild Growth Rune",
+      "price": 32,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i3156",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i3156",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i3156",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 1120
     },
     {
       "key": "store:xp-boost-1",

@@ -51,6 +51,7 @@ enum PremiumEntry {
     Respawn,
     BlackSkullRespawn,
     Arrival,
+    StoreTeleport,
 }
 
 #[test]
@@ -65,6 +66,15 @@ fn black_skull_premium_relocation_keeps_respawn_vitals() -> TestResult {
     };
     drop(admin);
     on_large_stack(Some(PremiumEntry::BlackSkullRespawn))
+}
+
+#[test]
+fn store_temple_teleport_enters_the_next_login_at_the_home_temple_once() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    on_large_stack(Some(PremiumEntry::StoreTeleport))
 }
 
 #[test]
@@ -224,6 +234,13 @@ fn scenario(p20: Option<PremiumEntry>, client: bool) -> TestResult {
                 .await
                 .map_err(debug)?,
         );
+        if let Some(PremiumEntry::StoreTeleport) = p20 {
+            store_teleport(&h, &owner, session, (&deps, &request)).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if let Some(entry) = p20 {
             premium_ended(
                 &h,
@@ -405,6 +422,100 @@ fn premium_reads(
     (consumer, coordinator)
 }
 
+/// A settled Store purchase moves the next login to the home temple and is then gone.
+async fn store_teleport(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+    (deps, request): (
+        &Dependencies,
+        &crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1,
+    ),
+) -> TestResult {
+    let cell = |x| MovementLocalPosition { x, y: 11, floor: 7 };
+    let save = async |x| -> TestResult {
+        let saved = {
+            let runtime = owner.runtime.lock().await;
+            owner.placed_record(&runtime, cell(x))
+        };
+        let fence = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(debug)?
+            .ok_or("fence")?;
+        assert_eq!(
+            owner
+                .root
+                .write_character_last_position(
+                    owner.character,
+                    owner.holder,
+                    fence,
+                    saved.write_sequence,
+                    saved.record
+                )
+                .await?,
+            crate::durability::character_last_position::LastPositionWrite::Written
+        );
+        Ok(())
+    };
+    let town = owner.home_town(session, None).await;
+    let temple = owner.home_temple(session).await.ok_or("home temple")?;
+    assert_ne!(temple, cell(14));
+    // Only the settled row matters here; the purchase itself is proven with the Store services.
+    let mut seed = h.pool.begin().await?;
+    sqlx::raw_sql("SET LOCAL session_replication_role=replica")
+        .execute(&mut *seed)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_store_service_purchases(purchase_id,account_id,world_id,character_id,kind,amount,blessing_keys,operation_id)
+         SELECT encode($1,'hex')::uuid,account_id,world_id,character_id,'TEMPLE_TELEPORT',1,'{}',encode($2,'hex')::uuid
+         FROM game_character_roots WHERE character_id=encode($3,'hex')::uuid",
+    )
+    .bind(id(90).as_slice())
+    .bind(id(91).as_slice())
+    .bind(id(41).as_slice())
+    .execute(&mut *seed)
+    .await?;
+    seed.commit().await?;
+    let pin = deps.runtime.lock().await.content_pin().clone();
+    for expected in [temple, cell(14)] {
+        save(14).await?;
+        let mut fresh =
+            Dependencies::with_content(pin.clone(), deps.room.clone(), deps.spells.clone())?;
+        fresh.combat_room = deps.combat_room.clone();
+        let mut login = fresh.owner(h, owner.character);
+        login.active_generation = owner.active_generation;
+        login.movement_cells = owner.movement_cells.clone();
+        let (outcome, _, _) = Box::pin(login.initialize_first_entry(
+            request,
+            session,
+            crate::foundation::AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?,
+            fresh.actor,
+        ))
+        .await;
+        assert_eq!(
+            outcome,
+            crate::gameplay_transport::connection::FirstEntryOutcome::Positioned
+        );
+        assert_eq!(
+            fresh
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(fresh.actor)
+                .map_err(debug)?
+                .position(),
+            expected
+        );
+        let uses: i64 = sqlx::query_scalar("SELECT count(*) FROM game_store_temple_teleport_uses")
+            .fetch_one(&h.pool)
+            .await?;
+        assert_eq!(uses, 1);
+        assert_eq!(owner.home_town(session, None).await, town);
+    }
+    Ok(())
+}
+
 /// P20: Crystal 201189f8 `data-global/scripts/creaturescripts/others/login.lua:8-15`.
 async fn premium_ended<'a>(
     h: &Harness,
@@ -484,7 +595,7 @@ async fn premium_ended<'a>(
     assert_eq!(owner.premium_ended_temple(id(40), session).await, None);
     assert_eq!(town(h).await?, 11);
     match entry {
-        PremiumEntry::Stored => {}
+        PremiumEntry::Stored | PremiumEntry::StoreTeleport => {}
         PremiumEntry::Respawn | PremiumEntry::BlackSkullRespawn => {
             if matches!(entry, PremiumEntry::BlackSkullRespawn) {
                 sqlx::query("INSERT INTO game_character_pvp_state(character_id,world_id,skull,skull_until) \
@@ -669,7 +780,7 @@ async fn premium_ended<'a>(
             crate::durability::character_last_position::LastVitals::new(40, 0),
             None,
         ),
-        PremiumEntry::Stored | PremiumEntry::Arrival => (saved.record.vitals, saved.record.rest),
+        PremiumEntry::Stored | PremiumEntry::Arrival | PremiumEntry::StoreTeleport => (saved.record.vitals, saved.record.rest),
     };
     assert_eq!(restored.record.vitals, vitals);
     assert_eq!(restored.record.rest, rest);

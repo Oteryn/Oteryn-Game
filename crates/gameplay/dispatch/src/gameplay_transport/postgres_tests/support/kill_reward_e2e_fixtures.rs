@@ -1751,6 +1751,10 @@ fn scenario_with_creature_observed(
                 .ok_or("one list for one Channel")?;
             bodies = listed::bodies(&owner, actor).await?;
         }
+        let statistics = match listed {
+            Some(_) => Some(listed::count_statistics(&mut owner)?),
+            None => None,
+        };
         super::w22a_loot_fixtures::prepare_first_reward_drain(&owner, &harness, session, rat).await?;
         let mut drains = 0;
         while owner.drain_kill_rewards(session).await != DrainOutcome::Drained {
@@ -1781,6 +1785,8 @@ fn scenario_with_creature_observed(
         }
 
         if let Some(end) = listed {
+            let statistics = statistics.ok_or("the statistics")?;
+            listed::assert_counted(&owner, &statistics, &creature_key)?;
             let body = (actor, bodies);
             listed::qualify(&owner, &harness, body, expected_xp, admitted, end).await?;
             drop(owner);

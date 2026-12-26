@@ -24,6 +24,11 @@ The publisher registers the stream with the node's runtime database role on
 a separate single-connection pool. It appends FIFO batches of up to 1,000
 events with local counters. It retries an unconfirmed append once with the
 same event values and counts abandoned batches as `publish_failed`.
+The kills and the dropped loot are counted in memory per UTC minute, at most
+4,096 different counts at a time. With the heartbeat the publisher sends the
+minutes that are over as `CREATURE_KILL_AGG` and `LOOT_DROP_AGG`, and at an
+orderly end the open minute too. A count that finds no room is counted as
+`queue_full`.
 PostgreSQL owns capacity rejection and its `spool_full` counter. Registration
 and append each have a two-second timeout per attempt. An idle publisher
 sends a heartbeat every minute. On orderly shutdown the node allows up to ten
@@ -32,6 +37,8 @@ unset while the source coverage is incomplete.
 
 Pinned examples follow the G8 envelope. [PLAYER_DIED](fixtures/adm-g9/player-died.json)
 [LEVEL_CHANGED](fixtures/adm-g9/level-changed.json)
+[CREATURE_KILL_AGG](fixtures/adm-g9/creature-kill-agg.json)
+[LOOT_DROP_AGG](fixtures/adm-g9/loot-drop-agg.json)
 
 Session start, session end and XP-driven levels need their own producer
 boundaries. There is no ADM operation or host action in this observation path.

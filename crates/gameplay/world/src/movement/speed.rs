@@ -450,10 +450,10 @@ impl CurrentCreatureSpeedReader for crate::content::native_gameplay::NativeGamep
             return None;
         }
         let snapshot = runtime.companion_snapshot(actor).ok()?;
-        let record = self.creature_profiles().records.iter().find(|record| {
-            record.profile.target.key == snapshot.state.policy.definition_key
-                && record.profile.target.revision == snapshot.state.policy.definition_revision
-        })?;
+        let record = self.creature_record_at(
+            &snapshot.state.policy.definition_key,
+            &snapshot.state.policy.definition_revision,
+        )?;
         if !self.qualifies_current_creature_profile(
             runtime.content_pin().server_artifact_digest(),
             &record.profile,

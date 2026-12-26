@@ -1,3 +1,4 @@
+use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::super::character_last_position::{
     LastPositionKey, LastPositionWrite, LastVitals, upsert_last_position,
@@ -575,7 +576,7 @@ impl ActivityHandoffOwner {
             .map_err(|_| DurabilityError::Unavailable)?;
         let root = self.root.clone();
         let node = node.clone();
-        self.root.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
+        self.root.issue_owned_pass_in_turn(PassKeys::of_character(source.character_id)).await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
             if retained_participant(&mut tx,&root,source).await?.is_none() || assert_item_only_fence(&mut tx,&source,&node).await?.is_err(){return Ok(None);}

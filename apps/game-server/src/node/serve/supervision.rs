@@ -1,6 +1,8 @@
 use super::*;
 use crate::map::boot::BundleCollisionIndexExt;
 
+mod item_audit_cleanup;
+
 pub(super) struct Serving<'a, 'f, 's> {
     pub(super) listener: &'a TcpListener,
     pub(super) control: &'a UnixListener,
@@ -187,7 +189,15 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     let mut expiry = holder_family(Box::pin(both(
         both(
             audit_expiry_loop(root, authority, &loops_stop),
-            online_statistics_retention_loop(root, authority, &loops_stop),
+            both(
+                online_statistics_retention_loop(root, authority, &loops_stop),
+                scheduled_holder_family(Box::pin(item_audit_cleanup::run(
+                    config.database.item_audit_cleanup,
+                    root,
+                    authority,
+                    &loops_stop,
+                ))),
+            ),
         ),
         both(
             both(

@@ -213,7 +213,7 @@ async fn capture_cast(
         position,
         spell,
         1,
-        full_row_c12::AUGMENT_BPS,
+        full_row_c12::SELECTED_BPS,
     )
     .await?;
     let clear_start = wire_boundary(&received)?;
@@ -334,7 +334,7 @@ async fn capture_cast(
         position,
         fresh_spell,
         1,
-        full_row_c12::AUGMENT_BPS,
+        full_row_c12::SELECTED_BPS,
     )
     .await?;
     // Once the two-second attack group ends, the eight-second spell cooldown still applies.
@@ -354,7 +354,7 @@ async fn capture_cast(
     )?;
     durable_cast.verify_hits()?;
     evidence(&format!(
-        "C12_CLIENT_DURABLE_AUGMENT xp=100000 perks=1,3 augment_bps=800 damage={}",
+        "C12_CLIENT_DURABLE_AUGMENT xp=100000 perks=1,3 augment_bps=1600 damage={}",
         durable_cast.damage
     ));
     let handle = fresh
@@ -580,7 +580,13 @@ pub(super) async fn verify_individual_perks(
             )
             .await?;
         }
-        let bps = if active_level == 0 { 0 } else { 400 };
+        // The Fists stay equipped, so their own augment remains without any perk.
+        let bps = full_row_c12::AUGMENT_BPS
+            + if active_level == 0 {
+                0
+            } else {
+                full_row_c12::PERK_BPS
+            };
         let mut control = cast_checked(
             fresh.session_mut(),
             own,
@@ -885,7 +891,13 @@ pub(super) async fn cast_at_authored_spawn<S: SessionStream>(
         );
     }
     let marker = damage_marker(session, target, outcome.command_id);
-    let damage = full_row_c12::committed_authored_damage(&path, offset, &marker, bps)?;
+    let damage = full_row_c12::committed_authored_damage(
+        &path,
+        offset,
+        &marker,
+        bps,
+        full_row_c12::held_element(session.inventory())?,
+    )?;
     let id = full_row_c12::hex_bytes(session.join_snapshot().game_session_id.as_bytes());
     full_row_c12::verify_harmony_evidence(
         &path,
@@ -1278,7 +1290,13 @@ fn committed_damage<S: SessionStream>(
     offset: u64,
     bps: u64,
 ) -> TestResult<full_row_c12::CommittedDamage> {
-    full_row_c12::committed_base_damage(path, offset, &damage_marker(session, target, command), bps)
+    full_row_c12::committed_base_damage(
+        path,
+        offset,
+        &damage_marker(session, target, command),
+        bps,
+        full_row_c12::held_element(session.inventory())?,
+    )
 }
 
 fn damage_marker<S: SessionStream>(

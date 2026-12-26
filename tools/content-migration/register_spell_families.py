@@ -2251,6 +2251,9 @@ def _outputs(
     loot_admissions.update(
         cloot3_item_profiles.complete_records(root, items["records"], provider_order)
     )
+    import market_ware_item_profiles
+
+    market_ware_item_profiles.complete_records(root, items["records"], provider_order)
     existing_items = {
         "records": [
             row
@@ -2341,13 +2344,14 @@ def _outputs(
     weapon_equip_requirements.apply_off_hand_group(starter_items["records"])
     # The login kit lives in its own fragment: give it the client values too.
     item_detail_source_facts.apply_global_item_values(starter_items, capture)
+    import native_item_consumer_facts
+
+    native_item_consumer_facts.complete(root, starter_items["records"])
     starting_loadout_profiles.write_fragment(
         generated, native_manifest, starter_items["records"]
     )
     generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(native_manifest)
     # Complete the consumer facts after equipment and loot settle Item custody.
-    import native_item_consumer_facts
-
     native_item_consumer_facts.apply(root, items, loot_admissions)
     item_detail_source_facts.apply_global_shield_defence(items, capture)
     # Source owners qualify their donor weights before Global client weights

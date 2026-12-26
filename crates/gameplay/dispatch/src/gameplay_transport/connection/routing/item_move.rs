@@ -256,7 +256,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         }
         // The owners read the stored items, so they need what the player was shown before.
         if authority.before_stored_items(*admitted).await == StoredItems::Behind {
-            return Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None);
+            // Nothing ran yet, so the move is repeated once the save is through.
+            return Dispatch::Retry(transport::HolderBusy::deadline());
         }
     }
     {
@@ -271,6 +272,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 {
                     Some(true) => {}
                     Some(false) => {
+                        transport::command_refused(command.command_id, "player_trade");
                         return Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None);
                     }
                     None => {

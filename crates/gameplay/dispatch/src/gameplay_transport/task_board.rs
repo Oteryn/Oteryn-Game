@@ -249,7 +249,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return TaskBoardReply::Rejected;
             }
             markers_selected
-                && super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_some()
+                && super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                    .is_some()
         };
         // Every contributor and shared-XP member can own task credit from another
         // principal's queue. Drain it before changing the board, then retain the
@@ -322,7 +323,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return TaskBoardReply::Rejected;
             }
             Err(CharacterProgressionError::Unavailable(
-                crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected,
+                crate::durability::DurabilityError::CommitTransactionTimeout
+                | crate::durability::DurabilityError::CommitRejected,
             )) => return TaskBoardReply::Rejected,
             Err(CharacterProgressionError::Unavailable(error)) => {
                 super::flag_checkout(error);
@@ -383,7 +385,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             (Some(digest) == catalogue.content_generation).then_some((
                                 digest,
                                 super::charm_progression::canonical_races()?,
-                                active.native_gameplay()?.creature_profiles(),
+                                active.native_gameplay()?,
                             ))
                         });
                     projection::markers(
@@ -394,19 +396,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 .creatures
                                 .binary_search_by(|creature| creature.race.as_str().cmp(key))
                                 .is_ok()
-                                && generation.is_some_and(|(_, _, profiles)| {
-                                    profiles.records.iter().any(|record| {
-                                        let target = &record.profile.target;
-                                        target.key == key && target.revision == revision
-                                    })
+                                && generation.is_some_and(|(_, _, native)| {
+                                    native.creature_record_at(key, revision).is_some()
                                 })
                         },
                     )
                 } else {
                     wire::full::Markers::default()
                 };
-                wire::full::encode_reply_with_extensions(&reply, markers, include_daily_bounty_claimed)
-                    .ok()
+                wire::full::encode_reply_with_extensions(
+                    &reply,
+                    markers,
+                    include_daily_bounty_claimed,
+                )
+                .ok()
             })
         };
         if encoded.is_none() {
@@ -488,7 +491,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         race: &str,
         occurrence: [u8; 16],
     ) -> bool {
-        self.credit_task_board_kill_durable(fence, race, occurrence).await.is_ok()
+        self.credit_task_board_kill_durable(fence, race, occurrence)
+            .await
+            .is_ok()
     }
 
     pub(super) async fn credit_task_board_kill_durable(

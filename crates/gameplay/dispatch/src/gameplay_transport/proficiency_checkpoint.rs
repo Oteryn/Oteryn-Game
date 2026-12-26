@@ -166,6 +166,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         force: bool,
         budget: &AdmissionRetryBudget<'_>,
     ) -> TrainingSave {
+        // A candidate kept from an earlier attempt expects the Character revision of that time,
+        // and another save may have moved it since. Its refusal is proven, so a save that must
+        // end now writes the same progress again at the current revision.
+        let mut refused = false;
+        let first = self
+            .save_weapon_proficiency_once(actor, session, force, budget, &mut refused)
+            .await;
+        if !force || !refused {
+            return first;
+        }
+        self.save_weapon_proficiency_once(actor, session, force, budget, &mut refused)
+            .await
+    }
+
+    async fn save_weapon_proficiency_once(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+        budget: &AdmissionRetryBudget<'_>,
+        refused: &mut bool,
+    ) -> TrainingSave {
         if force && self.proficiency_catalogue.is_some() {
             let queue = self.states.attack.lock().await.kills().clone();
             for principal in queue.proficiency_principals(session) {
@@ -334,6 +356,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .is_some_and(|checkpoint| checkpoint.request == retained.request)
                     {
                         state.checkpoint = None;
+                        *refused = true;
                     }
                     return TrainingSave::Unknown;
                 }

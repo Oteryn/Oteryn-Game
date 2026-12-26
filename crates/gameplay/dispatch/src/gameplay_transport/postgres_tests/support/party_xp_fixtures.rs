@@ -1096,8 +1096,9 @@ async fn scenario(
     // from the outside contributor and the party member before the leader kills.
     let foreign_hit = 4..=9;
     // The PZ leader earns XP from five damage and leaves the ally at least as much:
-    // the rat has 20 health and no defence to soften the leader's swing.
-    let pz_hit = 5..=9;
+    // the rat has 20 health and no defence to soften the leader's swing. The monk ally of
+    // the modifier cases needs the same bound: its content-seeded swing can kill the rat.
+    let earning_hit = 5..=9;
     let finishing_health = if matches!(case, Case::ForgeForeign) {
         // Keep the leader the top damager even though the other two swing first.
         foreign_hit.end() + 1
@@ -1119,8 +1120,12 @@ async fn scenario(
                     }
                 ));
             }
-            let command = if foreign_case || matches!(case, Case::Pz) {
-                let staged_hit = if foreign_case { &foreign_hit } else { &pz_hit };
+            let command = if foreign_case || matches!(case, Case::Pz | Case::Modifiers) {
+                let staged_hit = if foreign_case {
+                    &foreign_hit
+                } else {
+                    &earning_hit
+                };
                 let states = owner.states.spell_states.lock().await;
                 let state = states
                     .get(&runtime, actor, session)
@@ -2238,7 +2243,7 @@ async fn scenario(
 #[path = "party_xp/support.rs"]
 mod support;
 
-pub(super) use support::{fixture_fist_damage, initialize_build};
+use super::character_build_fixtures::{fixture_fist_damage, initialize_build};
 
 use support::join_two;
 

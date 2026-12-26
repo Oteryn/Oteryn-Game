@@ -14,7 +14,7 @@ async fn drive(
     shutdown: &CancellationToken,
     map: Option<&crate::map::boot::BundleMap>,
 ) -> RespawnExit {
-    super::drive(runtime, wake, shutdown, |_, _| Ok(()), map).await
+    super::drive(runtime, wake, shutdown, |_, _| Ok(()), map, None).await
 }
 
 struct Wake {

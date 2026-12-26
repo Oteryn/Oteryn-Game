@@ -209,15 +209,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let now = tokio::time::Instant::now();
         let deadline = operation_deadline(crate::durability::ROOT_RECOVERY_WINDOW);
-        // The read keeps its place for the holder through the logout's own window: passes that
-        // waited before it must not refuse the logout. It leaves one command window each to the
-        // terminal release and to the settlement that lifts its fence, so that checkout
-        // exhaustion returns its holder error before the logout watchdog can cancel the read
-        // and classify the outcome as unknown.
-        let retry_deadline = deadline
-            .checked_sub(COMMAND_HOLDER_WINDOW * 2)
-            .filter(|at| *at > now)
-            .unwrap_or_else(|| deadline.min(now + COMMAND_HOLDER_WINDOW));
+        // The read keeps its place for the holder half a window longer than a command: passes
+        // that waited before it must not refuse the logout. A holder kept longer still ends in
+        // `Busy` within one pass deadline, before the logout watchdog can cancel the read and
+        // classify the outcome as unknown.
+        let retry_deadline = deadline.min(now + COMMAND_HOLDER_WINDOW * 3 / 2);
         self.refresh_pvp_locks_with_deadlines(actor, session, None, deadline, retry_deadline)
             .await
     }

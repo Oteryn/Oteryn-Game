@@ -15,6 +15,17 @@ const OWNER_TURN: Duration = Duration::from_millis(250);
 /// refused one by hand, so it keeps its place in the holder order over several passes of others.
 const PAYMENT_TURN: Duration = Duration::from_secs(1);
 
+/// The turn of an ordinary owner. A command that already wrote in this attempt is never repeated,
+/// so a refused later pass would leave it half done and answer the player wrongly: that pass
+/// waits like a payment. The command's own deadline bounds both.
+fn owner_turn() -> Duration {
+    if super::attempt_cannot_repeat() && !holder_queue::is_background() {
+        PAYMENT_TURN
+    } else {
+        OWNER_TURN
+    }
+}
+
 struct StepTurns {
     until: Instant,
     refused: Cell<Option<Site>>,
@@ -147,7 +158,8 @@ impl DurabilityRoot {
     /// A short turn for an owner that repeats refused work on its own cadence. A single
     /// attempt takes no place in the holder order, so on a busy Channel owners that wait can
     /// refuse it every time. Background work keeps its own arbitration and one attempt. The
-    /// turn bounds the wait only; the pass keeps its ordinary budget.
+    /// turn bounds the wait only; the pass keeps its ordinary budget. See [`owner_turn`] for a
+    /// command that already wrote.
     #[track_caller]
     pub(in crate::durability) fn issue_semantic_pass_in_turn(
         &self,
@@ -183,12 +195,12 @@ impl DurabilityRoot {
         let lanes = self.has_write_lanes();
         loop {
             let issued = if let Some(keys) = keys.as_ref().filter(|_| lanes) {
-                let turn = Instant::now() + OWNER_TURN;
+                let turn = Instant::now() + owner_turn();
                 Box::pin(self.issue_lane_pass_in_turn(keys.clone(), turn, caller)).await
             } else if super::holder_queue::is_background() {
                 self.try_issue_semantic_pass_at(caller)
             } else {
-                let turn = Instant::now() + OWNER_TURN;
+                let turn = Instant::now() + owner_turn();
                 self.issue_ready_semantic_pass_at(caller, None, None, Some(turn))
                     .await
             };

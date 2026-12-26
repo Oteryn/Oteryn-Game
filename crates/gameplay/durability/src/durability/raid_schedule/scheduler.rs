@@ -6,6 +6,7 @@ use super::{
     pass::{LuaSelection, RaidPass},
 };
 use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use crate::durability::db::pass_locks::{PassKey, PassKeys};
 use crate::durability::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -14,7 +15,7 @@ use crate::durability::runtime_scope_assignment::{
 };
 use crate::durability::world_event::changes::timed_hatch;
 use crate::durability::{DurabilityError, DurabilityRoot};
-use crate::foundation::{ChannelId, ScopeOwnershipGeneration};
+use crate::foundation::{ChannelId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use oteryn_gameplay_encounter_rules::raid::{
     CalendarDay, FiringState, MAX_CANDIDATES, RaidAction, RaidDefeatGate, RaidDefinition,
     RaidPolicy,
@@ -131,7 +132,13 @@ impl DurabilityRoot {
         // exclude it from the holder's bounded background turns.
         let candidates = request.candidates.len();
         let started = Instant::now();
-        let outcome = self.try_issue_background_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        // The raid-world lock below orders the checks of the World's Channels, and the raid
+        // runner's passes take the World lock, so this pass locks its own Channel only.
+        let scope = PassKey::scope(RuntimeScopeRefV1::channel(request.world, request.channel));
+        let pass = self
+            .try_issue_background_semantic_pass()?
+            .of_owners(PassKeys::new([scope]));
+        let outcome = pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

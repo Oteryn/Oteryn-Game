@@ -3,7 +3,74 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ProjectV2AuthoringProfileData, ReferenceItemField};
 use oteryn_protocol_oteryn::zones_nologout::MAX_SERVER_MOTD_BYTES;
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
+
+/// The further rolls of the base loot that a corpse holds, fixed when the creature dies.
+#[derive(Debug, Default, Clone, Copy)]
+pub(in crate::gameplay_transport) struct LootReasons {
+    /// The creature is the boosted one of the day (`ondroploot_boosted.lua:25-29`).
+    pub(in crate::gameplay_transport) boosted: bool,
+    /// The hazard level of the loot owner gave one roll (`ondroploot_hazard.lua:33-37`).
+    pub(in crate::gameplay_transport) hazard: bool,
+    /// The loot bonus of a prey slot gave a roll (`ondroploot_prey.lua:44-50`).
+    pub(in crate::gameplay_transport) prey: bool,
+}
+
+impl LootReasons {
+    /// The words of the donor in the order of its callbacks. A player too tired for loot gets no
+    /// further roll and no words (`Player:canReceiveLoot`). The donor's words for the Gut Charm
+    /// never show: `generateLootRoll` compares the chance with itself (monstertype.lua:120).
+    fn words(self, receives_loot: bool, wealth_duplex: bool) -> String {
+        if !receives_loot {
+            return String::new();
+        }
+        [
+            (self.boosted, "boosted loot"),
+            (self.hazard, "hazard system"),
+            (self.prey, "active prey bonus"),
+            (wealth_duplex, "active wealth duplex"),
+        ]
+        .into_iter()
+        .filter_map(|(given, words)| given.then_some(words))
+        .collect::<Vec<_>>()
+        .join(", ")
+    }
+}
+
+/// The reasons of one death and, from the first settle on, their words.
+#[derive(Debug, Default)]
+pub(in crate::gameplay_transport) struct LootWords {
+    reasons: LootReasons,
+    words: OnceLock<String>,
+}
+
+impl LootWords {
+    pub(in crate::gameplay_transport) fn new(reasons: LootReasons) -> Self {
+        Self {
+            reasons,
+            words: OnceLock::new(),
+        }
+    }
+
+    /// A repeated settle keeps the loot of the first one, and so its words.
+    pub(in crate::gameplay_transport) fn settle(&self, receives_loot: bool, wealth_duplex: bool) {
+        self.words
+            .get_or_init(|| self.reasons.words(receives_loot, wealth_duplex));
+    }
+
+    pub(in crate::gameplay_transport) fn text(&self) -> &str {
+        self.words.get().map_or("", String::as_str)
+    }
+}
+
+/// The end of a report: " (boosted loot)." or "." (creature.cpp:727-732).
+pub(in crate::gameplay_transport) fn closing(words: &str) -> String {
+    if words.is_empty() {
+        ".".to_owned()
+    } else {
+        format!(" ({words}).")
+    }
+}
 
 /// The creature's inspection name ("a demon"), as the loot report names it.
 pub(in crate::gameplay_transport) fn creature_name<'a>(
@@ -98,15 +165,22 @@ fn describe_item(name: &str, article: &str, plural: &str, count: u32) -> String 
 pub(in crate::gameplay_transport) fn format_report(
     creature: &str,
     descriptions: impl IntoIterator<Item = String>,
+    words: &str,
 ) -> Vec<String> {
+    let closing = closing(words);
     let mut line = format!("Loot of {creature}: ");
     let mut lines = Vec::new();
     let mut items = descriptions.into_iter().peekable();
     if items.peek().is_none() {
-        line.push_str("nothing.");
+        line.push_str("nothing");
+        line.push_str(&closing);
     }
     while let Some(item) = items.next() {
-        let suffix = if items.peek().is_some() { "," } else { "." };
+        let suffix = if items.peek().is_some() {
+            ","
+        } else {
+            closing.as_str()
+        };
         if line.len() + item.len() + suffix.len() > MAX_SERVER_MOTD_BYTES {
             lines.push(std::mem::take(&mut line).trim_end().to_owned());
         }
@@ -147,21 +221,52 @@ mod tests {
                 [
                     describe_item(coins.name, coins.article, coins.plural, 11),
                     describe_item(rapier.name, rapier.article, rapier.plural, 1),
-                ]
+                ],
+                "",
             ),
             ["Loot of a demon: 11 gold coins, an ice rapier."]
         );
         assert_eq!(
-            format_report("an angry demon", []),
+            format_report("an angry demon", [], ""),
             ["Loot of an angry demon: nothing."]
         );
+    }
+
+    #[test]
+    fn the_report_names_the_reasons_of_further_rolls() {
+        let all = LootReasons {
+            boosted: true,
+            hazard: true,
+            prey: true,
+        };
+        let words = LootWords::new(all);
+        assert_eq!(words.text(), "");
+        words.settle(true, true);
+        words.settle(false, false);
+        assert_eq!(
+            format_report("a demon", ["a gold coin".to_owned()], words.text()),
+            [
+                "Loot of a demon: a gold coin (boosted loot, hazard system, active prey bonus, \
+                 active wealth duplex)."
+            ]
+        );
+        let prey = LootReasons {
+            prey: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            format_report("a demon", [], &prey.words(true, false)),
+            ["Loot of a demon: nothing (active prey bonus)."]
+        );
+        assert_eq!(all.words(false, false), "");
+        assert_eq!(LootReasons::default().words(true, false), "");
     }
 
     #[test]
     fn long_loot_report_fits_existing_utf8_status_frames() {
         let descriptions = vec!["é".repeat(90); 6];
         let expected = format!("Loot of a demon: {}.", descriptions.join(", "));
-        let lines = format_report("a demon", descriptions);
+        let lines = format_report("a demon", descriptions, "");
         assert!(lines.len() > 1);
         assert!(lines.iter().all(|line| line.len() <= MAX_SERVER_MOTD_BYTES));
         assert_eq!(lines.join(" "), expected);

@@ -65,6 +65,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
+        // The catalogue is constant: the Channel does not wait for its bytes.
+        drop(runtime);
         wire::encode_catalogue().ok()
     }
 }

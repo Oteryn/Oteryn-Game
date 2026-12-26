@@ -132,7 +132,7 @@ const RESPAWN_FALLBACK_RADIUS: i32 = 3;
 
 /// `recorded`, then each ring of the same floor out to [`RESPAWN_FALLBACK_RADIUS`], each ring
 /// from its north cell clockwise (north is `y - 1`, east is `x + 1`).
-fn respawn_fallback_cells(
+pub(super) fn respawn_fallback_cells(
     recorded: MovementLocalPosition,
 ) -> impl Iterator<Item = MovementLocalPosition> {
     let ring = |radius: i32| {

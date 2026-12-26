@@ -686,6 +686,8 @@ fn w18_house_decoration_effects_follow_current_house_custody_and_hide_channel_cu
         achievement: None,
         achievement_progress: Vec::new(),
         timed_output: None,
+        blessing: None,
+        personal: None,
     };
     chat.publish_item_speech(&runtime, actor, session, &effects);
     assert!(

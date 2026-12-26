@@ -52,6 +52,27 @@ pub(super) mod checkout_probe {
             let _ = pass.run(|_, _| Box::pin(async { Ok(()) })).await;
         }
     }
+
+    /// Runs a read that meets the held pass and waits for its turn. The holder
+    /// lets go only after the read had its first poll, so the read parks once
+    /// and must still answer inside its own command budget.
+    pub(super) async fn beside<T>(
+        held: Option<IssuedSemanticPass>,
+        read: impl Future<Output = T>,
+    ) -> T {
+        tokio::pin!(read);
+        if let std::task::Poll::Ready(value) = poll_once(read.as_mut()).await {
+            release(held).await;
+            return value;
+        }
+        tokio::join!(read, release(held)).0
+    }
+
+    async fn poll_once<T>(
+        mut read: std::pin::Pin<&mut impl Future<Output = T>>,
+    ) -> std::task::Poll<T> {
+        std::future::poll_fn(|cx| std::task::Poll::Ready(read.as_mut().poll(cx))).await
+    }
 }
 
 /// Pure state-transition boundary; the wire path below adds the admitted Character fence,
@@ -740,16 +761,14 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             #[cfg(test)]
             let checkout =
                 checkout_probe::hold(self.root, checkout_probe::Read::GemBuildProjection);
-            let result = self
-                .root
-                .read_character_gem_build(
-                    self.character,
-                    character,
-                    std::sync::Arc::clone(self.wheel_ruleset.as_ref().ok_or(Error::InvalidInput)?),
-                )
-                .await;
+            let read = self.root.read_character_gem_build(
+                self.character,
+                character,
+                std::sync::Arc::clone(self.wheel_ruleset.as_ref().ok_or(Error::InvalidInput)?),
+            );
             #[cfg(test)]
-            checkout_probe::release(checkout).await;
+            let read = checkout_probe::beside(checkout, read);
+            let result = read.await;
             match result {
                 Ok((allocation, atelier)) => break (allocation, atelier, slot),
                 Err(Error::Unavailable(error)) if error.is_holder_unavailable() => {

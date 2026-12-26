@@ -111,6 +111,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 rows[index].same_guild = None;
             }
         }
+        // The rows are owned: the Channel does not wait for their bytes.
+        drop(runtime);
         encode_reply(&rows)
     }
 }

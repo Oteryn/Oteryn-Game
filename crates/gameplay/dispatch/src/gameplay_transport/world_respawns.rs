@@ -104,6 +104,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 shutdown,
                 |runtime, utc_ms| night_cycle.tick_stag(self, runtime, utc_ms),
                 self.bundle_map(),
+                Some(self.movement_cells()),
             )
             .await
         };
@@ -396,6 +397,7 @@ pub(super) async fn drive(
         Option<u64>,
     ) -> Result<(), RespawnExit>,
     map: Option<&crate::map::boot::BundleMap>,
+    cells: Option<&crate::content::NativeEntryMovementCells>,
 ) -> RespawnExit {
     let mut installed: Option<(ScopeRuntimeAssignmentBinding, MonsterRespawnJob)> = None;
     loop {
@@ -432,7 +434,7 @@ pub(super) async fn drive(
             }
             let now = wake.now().get();
             let world_time = wake.world_clock_utc_ms();
-            job.pass(&mut runtime, now, world_time)?;
+            job.pass_on(&mut runtime, now, world_time, cells)?;
             drive_world_population(&mut runtime, world_time)?;
             let mut next = job
                 .next_owner_window(now)

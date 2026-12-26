@@ -153025,7 +153025,7 @@
       "binding_status": "CLIENT_AND_CANONICAL_NAME",
       "identity_evidence": {
         "canonical_path": "content/items/definitions/items-27000-27499.json",
-        "canonical_definition_sha256": "c12f53dbd90670c50993344ba03717116d82f3e9cc9b481d737b07c750f03b0b",
+        "canonical_definition_sha256": "a44bb554e2012104c9efe022eed1dfa2db5a513e3f7ac971921321adf787455d",
         "canonical_name": "bursa obscura",
         "wiki_observations": [
           {

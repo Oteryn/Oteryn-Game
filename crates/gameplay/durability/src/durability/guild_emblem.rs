@@ -1,6 +1,6 @@
 //! GUILD-EMBLEM-1: Tibia's observer-relative guild emblem of each viewed character, from
 //! live guild membership and the World's active guild wars (state 2, as war kills use).
-use super::character_authority::{ReconciledCharacterAuthority, observe_recovery_fence};
+use super::character_authority::ReconciledCharacterAuthority;
 use super::character_progression::observe_session_fence;
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
@@ -23,22 +23,18 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(record, move |tx| {
                 Box::pin(async move {
-                    let mut tx = super::db::begin_observation_transaction(holder, deadline).await?;
-                    observe_recovery_fence(&mut tx, &record).await?;
                     let current = if let Some(origin) = house_origin {
                         super::house_hireling::fence::observe_house_custody_fence(
-                            &mut tx, &node, &fence, origin,
+                            tx, &node, &fence, origin,
                         )
                         .await?
                         .is_some()
                     } else {
-                        observe_session_fence(&mut tx, &fence, &node).await?.is_ok()
+                        observe_session_fence(tx, &fence, &node).await?.is_ok()
                     };
                     if !current {
-                        tx.rollback().await?;
                         return Ok(None);
                     }
                     let world = fence.runtime_scope.world_id();
@@ -68,9 +64,8 @@ impl DurabilityRoot {
                     .bind(fence.character_id.as_bytes().as_slice())
                     .bind(&viewed)
                     .bind(world.as_bytes().as_slice())
-                    .fetch_all(&mut *tx)
+                    .fetch_all(&mut **tx)
                     .await?;
-                    tx.rollback().await?;
                     let mut emblems = Vec::with_capacity(rows.len());
                     for row in rows {
                         let character: [u8; 16] = row

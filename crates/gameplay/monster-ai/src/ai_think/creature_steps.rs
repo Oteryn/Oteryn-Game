@@ -12,6 +12,7 @@ use crate::movement::path_budget::ChannelPathBudget;
 use crate::movement::speed::{CurrentCreatureSpeedReader, GroundSpeedSource};
 use oteryn_simulation_determinism::GameplayDecisionRoot;
 
+mod companion_follow;
 mod creature_current_map;
 mod creature_goal_adoption;
 mod creature_paths;
@@ -113,6 +114,7 @@ impl CreatureAiTable {
             return None;
         }
         self.forget_dead(runtime);
+        self.follow_orders(runtime, navigation, now);
         let all = self.entries.keys();
         self.refresh_goals(
             &all, runtime, cells, blocking, None, navigation, now, source,

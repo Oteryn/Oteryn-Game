@@ -1,5 +1,10 @@
 //! Advisory branch classification reads the same bounded custody as the writer.
-use crate::durability::db::commit_semantic_read;
+use crate::durability::character_progression::assert_gameplay_fence;
+use crate::durability::character_authority::assert_recovery_fence;
+use crate::durability::db::pass_locks::PassKeys;
+use crate::durability::db::{
+    begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
+};
 use super::*;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -93,7 +98,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let npc = npc.to_owned();
         let mut participant = content;
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run_with_context(&mut participant, move |holder, deadline, content| {
                 Box::pin(async move {

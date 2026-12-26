@@ -44,9 +44,10 @@ class CallbackOwnerInventoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'QUESTPC7_CALLBACK_'):
                     audit.check_callback_inventory(root)
             else:
-                # q115 train 3 adds 55 main-owner keys outside the legacy residual.
-                self.assertEqual(audit.check_callback_inventory(root), (237, 2, 239, 148))
-                self.assertEqual(audit.check_callback_inventory(root), (237, 2, 239, 148))
+                # q115 train 3 adds 55 main-owner keys outside the legacy residual; the
+                # boss levers add five and the Grave Danger ways back thirteen.
+                self.assertEqual(audit.check_callback_inventory(root), (256, 2, 258, 148))
+                self.assertEqual(audit.check_callback_inventory(root), (256, 2, 258, 148))
             self.assertEqual({path: (root / path).read_bytes() for path in original}, original,
                              'validation and refusal must preserve both owners and the Rust guards')
 
@@ -89,6 +90,7 @@ class CallbackOwnerInventoryTests(unittest.TestCase):
             'oteryn:quest-callback/questpc7-goblin-trunk-1',
             'oteryn:quest-callback/authored-smith-cache',
             'oteryn:quest-callback/authored-smith-cache-reward-hammer',
+            'oteryn:quest-callback/questpc7-grave-onward-0',
         ):
             with self.subTest(key=key):
                 main = copy.deepcopy(self.main)
@@ -102,9 +104,9 @@ class CallbackOwnerInventoryTests(unittest.TestCase):
     def test_missing_commented_or_monolithic_runtime_guards_are_refused(self):
         # Staging's q115 train 3 runtime guards include its 55 main-owner callbacks.
         guards = (
-            'assert_eq!((callbacks.len(), phase_callbacks.len()), (237, 2));',
+            'assert_eq!((callbacks.len(), phase_callbacks.len()), (256, 2));',
             'assert!(keys.is_disjoint(&phase_keys));',
-            'assert_eq!(keys.len() + phase_keys.len(), 239);',
+            'assert_eq!(keys.len() + phase_keys.len(), 258);',
         )
         for guard in guards:
             self.assertEqual(self.fixture.count(guard), 1)

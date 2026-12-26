@@ -313,7 +313,7 @@ async fn register_premium_delivery(
 }
 
 pub(super) async fn remember_claim(root: &DurabilityRoot, intent: &DeliveryIntent) -> Option<()> {
-    if intent.unit_kind != "ITEM" || intent.quantity != Some(1) {
+    if intent.unit_kind != "ITEM" || intent.quantity.is_none_or(|quantity| quantity == 0) {
         return None;
     }
     root.remember_store_claim_operation(

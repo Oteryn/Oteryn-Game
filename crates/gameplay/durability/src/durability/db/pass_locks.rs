@@ -11,6 +11,7 @@
 //! relations `EXCLUSIVE` for every pass. That conflicts with the shared mode, so the two are
 //! correct beside each other and only wait more.
 use super::format_trace;
+use crate::domain::CharacterId;
 use crate::durability::DurabilityError;
 use crate::foundation::RuntimeScopeRefV1;
 use std::cell::Cell;
@@ -96,6 +97,12 @@ impl PassKeys {
         keys.sort_unstable();
         keys.dedup();
         Self(keys.into())
+    }
+
+    /// The one owner of a pass that locks only the rows of this Character, for example a read of
+    /// the Character's own receipt that has to wait for an earlier write of the same Character.
+    pub(in crate::durability) fn of_character(character: CharacterId) -> Self {
+        Self::new([PassKey::Character(*character.as_bytes())])
     }
 
     pub(super) fn iter(&self) -> std::slice::Iter<'_, PassKey> {

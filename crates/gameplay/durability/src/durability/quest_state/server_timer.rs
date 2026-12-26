@@ -22,6 +22,7 @@ pub struct DueQuestTimer {
     pub transition: String,
     pub actor_placement: [u8; 16],
 }
+const EXPIRED_LEASE: &str = "SELECT EXISTS(SELECT 1 FROM game_shared_switch_leases l JOIN game_quest_timer_rules p ON p.source_recipe=l.recipe WHERE l.character_id=encode($1,'hex')::uuid AND l.game_session_id=encode($2,'hex')::uuid AND l.expires_at_unix_ms<=floor(extract(epoch FROM statement_timestamp())*1000)::bigint AND NOT EXISTS(SELECT 1 FROM game_quest_timer_observations o WHERE o.lease_id=l.transaction_id AND o.recipe=p.recipe))";
 impl DurabilityRoot {
     pub async fn read_due_quest_timers(
         &self,
@@ -34,6 +35,14 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
+        // The source check locks the World's reset state, so only an expired lease takes the pass.
+        let (character, session) = (fence.character_id, fence.game_session_id);
+        let expired = self.run_look_once(recovery.clone(), move |tx| Box::pin(async move {
+            Ok(sqlx::query_scalar::<_, bool>(EXPIRED_LEASE).bind(character.as_bytes().as_slice()).bind(session.as_bytes().as_slice()).fetch_one(&mut **tx).await?)
+        })).await?;
+        if !expired {
+            return Ok(Vec::new());
+        }
         self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;

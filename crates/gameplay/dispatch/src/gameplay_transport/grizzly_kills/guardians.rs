@@ -97,6 +97,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 matches!(&encounter.phase,
                     Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::Rebirth(plan))
                         if plan.boss == creature)
+                    || matches!(&encounter.phase,
+                        Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::BossRoom(room))
+                            if room.owns(creature))
             })
         })
         };

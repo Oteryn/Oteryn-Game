@@ -288,6 +288,7 @@ impl ChannelActorCarrier {
             .map(|entry| RewardDamageShare {
                 character: entry.character,
                 total: entry.total,
+                summon: entry.summon_total,
                 lease_generation: entry.high_water.map(|(lease, _, _, _)| lease),
                 session: entry.high_water.map(|(_, session, _, _)| session),
                 last_damage_at_ms: entry.last_damage_at_ms,

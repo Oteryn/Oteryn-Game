@@ -20,6 +20,8 @@ pub struct HomeTownRelocation {
     pub placed: FinalLastPosition,
     pub respawn: Option<PlayerDeathOccurrence>,
     pub arrival: Option<TravelOccurrence>,
+    /// The Store Temple Teleport this placement uses up.
+    pub temple_teleport: Option<[u8; 16]>,
 }
 
 impl DurabilityRoot {
@@ -109,6 +111,13 @@ impl DurabilityRoot {
                     ).await? == LastPositionWrite::Written
                 };
                 if !written {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                if let Some(purchase) = relocation.temple_teleport
+                    && !super::store::temple_teleport::consume(
+                        &mut tx, fence.character_id.as_bytes(), fence.game_session_id.as_bytes(), &purchase,
+                    ).await?
+                {
                     return Err(DurabilityError::InvalidStoredState);
                 }
             }

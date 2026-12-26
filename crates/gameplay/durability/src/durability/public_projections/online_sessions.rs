@@ -1,6 +1,10 @@
 //! Retention source work is independent of Platform publication configuration.
 use super::*;
 
+/// The rows that `game_public_online_maintain` would erase.
+const INTERVALS_EXPIRED: &str = "SELECT EXISTS(SELECT 1 FROM game_character_online_intervals \
+    WHERE state<>3 AND expires_ms<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint)";
+
 impl DurabilityRoot {
     /// Erase one bounded interval batch and queue its tombstones under current
     /// reconciled Character authority, even when publication is disabled.
@@ -9,6 +13,9 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<u32> {
         let recovery = authority.record_for(self)?;
+        if !self.finds_work(recovery.clone(), INTERVALS_EXPIRED).await? {
+            return Ok(0);
+        }
         self.issue_semantic_pass_in_turn()
             .await?
             .run(move |holder, deadline| {

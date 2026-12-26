@@ -486,6 +486,7 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
                 "drome",
                 "movement",
                 "holder_busy",
+                "read_overtaken",
             )
         ]
         lines = [
@@ -494,6 +495,11 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
             for event in events
         ]
         lines.append("oteryn-game-server event=step_rejected_movement kind=secret")
+        events.append("npc_trade_refused")
+        lines.extend(
+            f"oteryn-game-server event=npc_trade_refused cause={cause} character=secret"
+            for cause in ("InsufficientFunds", "secret")
+        )
         script = prefix + "\n" + "\n".join(f"report({line!r})" for line in lines)
         result = subprocess.run(
             [sys.executable, "-c", script, "unused", "test", "1", "0"],
@@ -504,6 +510,7 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
         for event in events:
             self.assertIn(f"event={event} ", result.stdout)
         self.assertIn("kind=Actor", result.stdout)
+        self.assertIn("cause=InsufficientFunds", result.stdout)
         self.assertNotIn("secret", result.stdout)
 
     def exercise(self, signum):

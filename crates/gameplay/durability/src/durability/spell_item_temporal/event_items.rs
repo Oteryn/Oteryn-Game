@@ -2,7 +2,7 @@
 use crate::durability::DurabilityError;
 use crate::durability::item_mint_audit::Type2Transaction;
 use oteryn_gameplay_content::content::{ReferenceItemField, native_gameplay::NativeGameplayState};
-use oteryn_gameplay_items::event_planting::decay_steps;
+use oteryn_gameplay_items::event_planting::pot_decays;
 use serde_json::{Value, json};
 use std::fmt::Write;
 
@@ -18,12 +18,9 @@ pub(crate) fn decorate_output(
     let Some(id) = id else {
         return Ok(());
     };
-    // This receipt admits only the exact ice-flower planting output. Map pickup
-    // preserves other pot chains separately; trumpet uses the single-stage owner.
-    if id != 14031 {
-        return Ok(());
-    }
-    let steps = decay_steps(id);
+    // The callers are the pot actions. Map pickup preserves its own chains separately and
+    // the trumpet uses the single-stage owner. A finished plant has no steps.
+    let steps = pot_decays(id);
     if steps.is_empty() {
         return Ok(());
     }
@@ -32,15 +29,21 @@ pub(crate) fn decorate_output(
     }
     let mut current = id;
     let mut stages = Vec::with_capacity(steps.len());
-    for step in steps {
+    for step in &steps {
         let before = native
             .item_policy_for_source_id(current)
             .ok_or(DurabilityError::InvalidStoredState)?
             .record();
-        let after = native
-            .item_policy_for_source_id(step.target)
-            .ok_or(DurabilityError::InvalidStoredState)?
-            .record();
+        // Target 0 is a withered plant that disappears.
+        let after = match step.target {
+            0 => None,
+            target => Some(
+                native
+                    .item_policy_for_source_id(target)
+                    .ok_or(DurabilityError::InvalidStoredState)?
+                    .record(),
+            ),
+        };
         let ReferenceItemField::Known(physical) = &before.semantics.physical else {
             return Err(DurabilityError::InvalidStoredState);
         };
@@ -62,7 +65,7 @@ pub(crate) fn decorate_output(
         stages.push(json!({
             "definition": definition(&before.production_definition),
             "duration_millis": step.after_ms,
-            "target": definition(&after.production_definition),
+            "target": after.map(|after| definition(&after.production_definition)),
             "blocks_movement": blocks,
             "blocks_projectile": projectile,
             "immovable_block_solid": blocks && !movable,
@@ -111,7 +114,7 @@ pub(crate) async fn schedule_consume_output(
             .bind(item).bind(i32::try_from(index + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
             .bind(transaction).bind(source_ordinal).bind(duration).bind(deadline)
             .bind(text(&definition["family"])?).bind(text(&definition["key"])?).bind(text(&definition["revision"])?)
-            .bind(text(&target["family"])?).bind(text(&target["key"])?).bind(text(&target["revision"])?)
+            .bind(target["family"].as_str()).bind(target["key"].as_str()).bind(target["revision"].as_str())
             .bind(digest)
             .bind(stage["blocks_movement"].as_bool().ok_or(DurabilityError::InvalidStoredState)?)
             .bind(stage["blocks_projectile"].as_bool().ok_or(DurabilityError::InvalidStoredState)?)

@@ -1,5 +1,11 @@
 use super::*;
 
+/// The progress namespace of the Ferumbras' Ascension blood well callbacks.
+pub(super) fn blood_well_namespace(callback: &Callback) -> &'static str {
+    assert_eq!(callback.quest, "oteryn:quest.ferumbras_ascension_quest");
+    "oteryn:quest-progress/fa/well/"
+}
+
 #[test]
 fn merged_registry_keeps_document_and_runtime_bounds() -> Result<(), String> {
     let callbacks = load()?;

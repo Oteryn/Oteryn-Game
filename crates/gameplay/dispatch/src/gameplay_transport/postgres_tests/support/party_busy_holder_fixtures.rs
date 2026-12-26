@@ -75,6 +75,36 @@ pub(super) async fn check(
         .fetch_one(&h.pool)
         .await?;
     assert_eq!(members, 2);
+    look_while_hunting(owner, admitted[0]).await
+}
+
+/// MP09: a look at the party needs neither the spell lane, which a hunting party keeps busy,
+/// nor a turn that never comes: with a busy database it ends as busy, never as an empty party.
+async fn look_while_hunting(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    leader: AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::party_command::is_unavailable;
+    let mut view = SessionPartyView::default();
+    let lane = owner.spell_lane_permit().await.map_err(debug)?;
+    let look = owner.party_wire_command(leader, 701, COMMAND_TYPE_PARTY_QUERY, &[], &mut view);
+    let reply = tokio::time::timeout(std::time::Duration::from_secs(2), look)
+        .await
+        .map_err(|_| "the look waited for the spell lane")?
+        .ok_or("party look reply")?;
+    drop(lane);
+    let party = decode_party_result(&reply).map_err(debug)?;
+    assert_eq!(party.disposition, PartyDisposition::Ok);
+    assert_eq!(party.members.len(), 2);
+
+    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+    let look = owner.party_wire_command(leader, 702, COMMAND_TYPE_PARTY_QUERY, &[], &mut view);
+    let reply = tokio::time::timeout(std::time::Duration::from_secs(5), look)
+        .await
+        .map_err(|_| "a look at a busy database has no end")?
+        .ok_or("a busy look is no empty refusal")?;
+    drop(held);
+    assert!(is_unavailable(&reply) || reply == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL);
     Ok(())
 }
 

@@ -180,6 +180,7 @@
     "envelope_scope": "Game-local projection rows; existing canonical audit envelopes keep their retention and purpose",
     "sources": [
       {"id":"activity_spool_v1","inputs":["SESSION_STARTED","SESSION_ENDED","LEVEL_CHANGED","PLAYER_DIED"],"purpose":"Pseudonymous Activity, session and progression observations","retention_days":90},
+      {"id":"loot_spool_v1","inputs":["CREATURE_KILL_AGG","LOOT_DROP_AGG"],"purpose":"Count kills and dropped loot per World, day and content key, without raw facts","retention_days":null},
       {"id":"currency_flow_v1","inputs":["game_gold_movements"],"purpose":"Classify authoritative currency sources, sinks and transfers by World","retention_days":400},
       {"id":"item_custody_flow_v1","inputs":["game_item_instances","game_character_stash_balances"],"purpose":"Measure typed item supply deltas across live and virtual custody by World","retention_days":400},
       {"id":"market_execution_v1","inputs":["game_market_history","game_market_settlements","game_market_offers"],"purpose":"Measure executed Market trade units and value by World and item","retention_days":400}

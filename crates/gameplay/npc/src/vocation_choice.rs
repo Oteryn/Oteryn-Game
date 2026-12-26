@@ -83,6 +83,17 @@ impl<O: Copy + PartialEq, R: Clone + PartialEq> NpcVocationConversation<O, R> {
             self.selected = None;
         }
     }
+    /// Takes the confirmation back but keeps its quote, so only a new `yes` confirms it again.
+    /// A retained request may still be committing and is left alone.
+    pub fn ask_again_unretained(&mut self, occurrence: O) {
+        if self
+            .confirmed
+            .as_ref()
+            .is_some_and(|choice| choice.occurrence == occurrence && choice.retained.is_none())
+        {
+            self.confirmed = None;
+        }
+    }
     #[allow(
         dead_code,
         reason = "D1220: A2 native NPC caller retains the exact build intent through this operation; D1173 integration is pending."

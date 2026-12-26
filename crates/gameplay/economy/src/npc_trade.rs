@@ -472,7 +472,7 @@ pub fn plan_sell(
     })
 }
 
-/// Extended ordinary sales may span several stacks.
+/// Extended ordinary sales may span several stacks, or several items that do not stack.
 pub fn plan_sell_for(
     request: &PlanInput<'_>,
     total: u64,
@@ -490,7 +490,7 @@ pub fn plan_sell_for(
         return plan_sell(request, total, units, capacity, entries, stock);
     }
     use oteryn_gameplay_domain::domain::item_definition::ItemStackClass;
-    if !matches!(request.item.stack, ItemStackClass::Stackable { .. }) {
+    if matches!(request.item.stack, ItemStackClass::Unknown) {
         return Err(PlanError::ItemNotFound);
     }
     let mut lines = Vec::new();

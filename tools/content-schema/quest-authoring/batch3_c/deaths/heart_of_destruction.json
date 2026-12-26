@@ -3,6 +3,12 @@
   "quest": "oteryn:quest.heart_of_destruction_quest",
   "tracks": [
     {
+      "key": "oteryn:quest-progress/storage/14322",
+      "initial": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
       "key": "oteryn:quest-progress/storage/14326",
       "initial": 0,
       "min": 0,
@@ -222,6 +228,32 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/heart_of_destruction/creaturescripts_heart_boss_death.lua:26",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/heart_of_destruction/creaturescripts_heart_boss_death.lua:138"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.depolarized_crackler",
+      "transition": "oteryn:quest-transition/heart-destruction/crackler-charges",
+      "room": [
+        32192,
+        31311,
+        32225,
+        31343,
+        -14
+      ],
+      "define_transition": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/storage/14322",
+          "from": {
+            "kind": "lt",
+            "value": 1
+          },
+          "set": 1,
+          "default": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/heart_of_destruction/creaturescripts_depolarized_death.lua:27-36"
       ]
     }
   ],

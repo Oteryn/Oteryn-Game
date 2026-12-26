@@ -1303,11 +1303,11 @@ fn positioned_listeners(
     runtime: &ChannelRuntimeV1,
     sessions: &HashMap<GameSessionId, ChatSession>,
 ) -> Vec<(GameSessionId, ChatPosition)> {
+    let places = runtime.positioned_players_by_session().unwrap_or_default();
     sessions
         .keys()
         .filter_map(|listener| {
-            let (_, snapshot) = runtime.positioned_player_for_session(*listener).ok()??;
-            let position = snapshot.position();
+            let position = places.get(listener)?.position();
             Some((
                 *listener,
                 ChatPosition {

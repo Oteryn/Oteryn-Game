@@ -44,6 +44,16 @@ pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEn
     ServeEnd::Disconnected
 }
 
+/// Names the cause of a logout that ended before its owner saw it. The client only learns that
+/// it can try again.
+pub(super) fn note_unserved_logout(command: ClientCommandView<'_>, stage: &'static str) {
+    if command.command_type == oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+        && crate::gameplay_transport::current_write().is_not_issued()
+    {
+        operator_event(&format!("event=logout_busy stage={stage}"));
+    }
+}
+
 /// [`disconnected`] for the House loop, which runs its commands outside the command future: it
 /// names the source there as well.
 pub(super) fn house_disconnected(source: &'static str, error: impl Display) -> ServeEnd {
@@ -672,7 +682,15 @@ where
                 && !looks_past_memory(command, &selected)
                 && authority.before_stored_items(session.admitted).await == StoredItems::Behind
             {
-                return Ok(integrity::refusal(&selected, command.command_type));
+                // The save of earlier actions is late: the database is busy, and nothing ran.
+                note_unserved_logout(command, "stored_items");
+                let refused = integrity::refusal(&selected, command.command_type);
+                return Ok(busy_after_expiry(
+                    selected,
+                    command,
+                    crate::gameplay_transport::current_write(),
+                    refused,
+                ));
             }
             let route = crate::durability::track_holder_use(async {
                 let entered = crate::gameplay_transport::current_write();
@@ -772,7 +790,8 @@ fn looks_past_memory(command: ClientCommandView<'_>, selected: &SelectedCapabili
         | wire::store::browse::COMMAND_TYPE_BANNERS
         | wire::house::COMMAND_TYPE_HOUSE_QUERY
         | wire::house::COMMAND_TYPE_HOUSE_AUCTION_LIST
-        | wire::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY => true,
+        | wire::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY
+        | wire::party::COMMAND_TYPE_PARTY_QUERY => true,
         wire::npc_shop::COMMAND_TYPE_NPC_SHOP => looks_at_npc_shop(command, selected),
         wire::item_forge::COMMAND_TYPE_ITEM_FORGE => {
             wire::item_forge::Request::decode(command.payload).is_some_and(|request| {
@@ -1211,6 +1230,7 @@ where
         return Ok(());
     }
     if recovering && !issued_item {
+        note_unserved_logout(command, "receipt_recovery");
         let dispatch = wake_exit::resolve(
             &session.admitted,
             command,
@@ -1251,14 +1271,27 @@ where
         if selected_hotkey {
             RejectionStage::Throttled.log(command.command_id);
         }
+        note_unserved_logout(
+            command,
+            match (woken, park) {
+                (false, _) => "command_rate",
+                (true, Some(ParkWake::Expired)) => "parked_expired",
+                (true, _) => "input_permit",
+            },
+        );
         let dispatch = if woken {
-            resolve_input_unavailable(
+            let refused = resolve_input_unavailable(
                 &session.admitted,
                 command,
                 write,
                 park == Some(ParkWake::Expired),
                 session.item_view.as_mut(),
-            )?
+            )?;
+            if park == Some(ParkWake::Expired) {
+                busy_after_expiry(session.selected_capabilities, command, write, refused)
+            } else {
+                refused
+            }
         } else if command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
             routing::forge_world_open::refusal(session.admitted, command.payload)
         } else {
@@ -1527,6 +1560,14 @@ where
     } else if guard_deferred
         || (woken && (input_permit.is_none() || tokio::time::Instant::now() >= execution_deadline))
     {
+        note_unserved_logout(
+            command,
+            if guard_deferred {
+                "input_guard"
+            } else {
+                "input_permit"
+            },
+        );
         resolve_input_unavailable(
             &session.admitted,
             command,
@@ -1544,6 +1585,7 @@ where
         if selected_hotkey {
             RejectionStage::InputUnavailable.log(command.command_id);
         }
+        note_unserved_logout(command, "input_permit");
         resolve_input_unavailable(
             &session.admitted,
             command,
@@ -2442,6 +2484,68 @@ pub(super) fn busy_refusal(selected: SelectedCapabilities, command_type: u32) ->
             || result::unavailable_payload(command_type, selected)
                 .is_ok_and(|typed| typed.is_empty())))
     .then(|| oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec())
+}
+
+/// A parked command that ran out of time before it wrote anything only met the busy holder. It
+/// says so in place of the empty or plain refusal of its codec. A command that names its busy
+/// refusal itself, or that has another contract for it (see [`busy_refusal`]), keeps its answer.
+pub(super) fn busy_after_expiry(
+    selected: SelectedCapabilities,
+    command: ClientCommandView<'_>,
+    write: WriteState,
+    refused: Dispatch,
+) -> Dispatch {
+    use oteryn_protocol_oteryn::{
+        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT, house::COMMAND_TYPE_GUILDHALL_LEADERSHIP,
+        logout::COMMAND_TYPE_LOGOUT_INTENT,
+    };
+    let kind = command.command_type;
+    let names_busy = matches!(
+        kind,
+        COMMAND_TYPE_ATTACK_TARGET_INTENT
+            | COMMAND_TYPE_GUILDHALL_LEADERSHIP
+            | COMMAND_TYPE_LOGOUT_INTENT
+    ) && matches!(&refused, Dispatch::Reply(_, reason) if !reason.is_empty());
+    if !write.is_not_issued()
+        || names_busy
+        || !selected.command_selected(kind)
+        || routing::npc_trade::packed_command(&selected, command)
+    {
+        return refused;
+    }
+    if let Some(payload) = routing::arena_match::guard_busy(command) {
+        return Dispatch::Reply(CommandStatus::Accepted, payload);
+    }
+    match busy_refusal(selected, kind) {
+        Some(payload) => Dispatch::Reply(CommandStatus::Rejected, payload),
+        None => refused,
+    }
+}
+
+/// What a route answers when the busy holder took its result: the attempt repeats if the holder
+/// was refused, and a pass that ran out of time is told as busy. `None` when the error is the
+/// command's own, or when a write may have been sent.
+pub(in crate::gameplay_transport::connection) fn busy_attempt(
+    error: &crate::durability::DurabilityError,
+    read_only: bool,
+) -> Option<Dispatch> {
+    if crate::gameplay_transport::current_write().has_issued_write() {
+        return None;
+    }
+    if let Some(busy) = crate::durability::checkout_refusal_ended_attempt(read_only) {
+        return Some(Dispatch::Retry(busy));
+    }
+    let transient = error.is_holder_unavailable()
+        || matches!(
+            error,
+            crate::durability::DurabilityError::RootPassDeadlineExceeded
+        );
+    (transient && (read_only || crate::durability::attempt_only_read())).then(|| {
+        Dispatch::Reply(
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+        )
+    })
 }
 
 pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(

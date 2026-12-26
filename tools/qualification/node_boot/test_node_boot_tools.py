@@ -559,6 +559,7 @@ pvp_character_bootstrap
         for groups, batch, expected in (
             ('npc_sweep', '', []),
             ('core,f4', '', []),
+            ('corerows', '', []),
             ('npc_sweep,mp', '', secondary),
             ('core,f5', '', secondary),
             ('core,f6', '', secondary),

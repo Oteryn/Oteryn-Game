@@ -114,6 +114,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ = cadence.tick() => {}
                 () = self.states.training_checkpoint_due.notified() => {}
             }
+            Box::pin(self.run_deferred_prey_load()).await;
             let now = self.owner_now().get();
             let due: Vec<_> = self
                 .states
@@ -236,7 +237,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .unwrap_or(TrainingSave::Unknown)
     }
 
-    async fn save_spell_training_checked_with_budget(
+    pub(in crate::gameplay_transport) async fn save_spell_training_checked_with_budget(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,

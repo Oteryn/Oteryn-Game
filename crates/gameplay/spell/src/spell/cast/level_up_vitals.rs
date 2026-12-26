@@ -2,7 +2,8 @@
 use super::{CharacterCastFacts, PlayerSpellState};
 
 impl PlayerSpellState {
-    /// Canary `Player::addExperience` adds each level's maximum gain to the current pool too.
+    /// Crystal `Player::addExperience` (player.cpp:3675-3677) fills health and mana to the new
+    /// maxima after any number of levels.
     /// The live magic level is kept: training owns it and may be ahead of the durable read.
     /// A dead actor, another class, a lower level or a shrinking pool is refused.
     pub fn after_level_up(&self, facts: CharacterCastFacts) -> Option<Self> {
@@ -12,15 +13,13 @@ impl PlayerSpellState {
         {
             return None;
         }
-        let health_gain = facts.max_health.checked_sub(self.base_max_health)?;
-        let mana_gain = facts.max_mana.checked_sub(self.base_max_mana)?;
+        if facts.max_health < self.base_max_health || facts.max_mana < self.base_max_mana {
+            return None;
+        }
         let mut next = self.clone();
         next.rebase_level_vitals(facts.level, facts.max_health, facts.max_mana)?;
-        next.health = next
-            .health
-            .saturating_add(health_gain)
-            .min(next.facts.max_health);
-        next.mana = next.mana.saturating_add(mana_gain).min(next.facts.max_mana);
+        next.health = next.facts.max_health;
+        next.mana = next.facts.max_mana;
         next.revision = next.revision.checked_add(1)?;
         Some(next)
     }
@@ -86,7 +85,7 @@ mod tests {
     }
 
     #[test]
-    fn level_up_preserves_promoted_soul_maximum_and_current_pool() {
+    fn level_up_preserves_promoted_soul_maximum_and_current_soul() {
         let mut before = PlayerSpellState::new(
             CharacterCastFacts {
                 max_soul: 200,
@@ -103,7 +102,7 @@ mod tests {
     }
 
     #[test]
-    fn level_gain_raises_maxima_current_pools_and_base_speed() {
+    fn level_gain_fills_the_pools_and_raises_base_speed() {
         let before = wounded(8);
         let next = before
             .after_level_up(CharacterCastFacts {
@@ -112,7 +111,7 @@ mod tests {
             })
             .expect("level up");
         assert_eq!(next.facts, knight(9, 200, 95));
-        assert_eq!((next.health, next.mana), (115, 45));
+        assert_eq!((next.health, next.mana), (200, 95));
         assert_eq!(next.base_speed, before.base_speed + 1);
         assert_eq!(next.revision, before.revision + 1);
     }
@@ -166,7 +165,7 @@ mod tests {
         );
         next.apply_wheel_maximum_bonus(100, 50)
             .expect("reproject wheel");
-        assert_eq!((next.health, next.mana), (115, 45));
+        assert_eq!((next.health, next.mana), (300, 145));
         assert_eq!(
             (next.vitals().max_health, next.vitals().max_mana),
             (300, 145)
@@ -185,6 +184,17 @@ mod tests {
         assert_eq!(
             (next.vitals().max_health, next.vitals().max_mana),
             (300, 145)
+        );
+    }
+
+    #[test]
+    fn a_lost_level_does_not_heal() {
+        let mut state = wounded(9);
+        state.rebase_level_vitals(8, 170, 85).expect("lost level");
+        assert_eq!((state.health, state.mana), (100, 40));
+        assert_eq!(
+            (state.vitals().max_health, state.vitals().max_mana),
+            (170, 85)
         );
     }
 

@@ -30,7 +30,7 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/43/definition:sha256:42d952d40aebaf7e0c0e3e7396b729bbec2a4351285e2575b8839c6cbb74805e",
         "canary:04b83b512:data-otservbr-global/scripts/quests/hidden_threats/movement-chests_check.lua:18-22:sha256:0e00845e4ce1d3cf40dba3139210f86bc96dcb0f8f3242345a4a01aa3badc9b4",
-        "content/world/placements/region-z13-x129-y125.b3:sha256:cd6d870e934961d3e6dd89e5b4b9ec6922c4d63b79203678bb876370859c83a1"
+        "content/world/placements/region-z13-x129-y125.b3:sha256:b0950c9d2c703f36271f0d8e7f0490863b7b431832765a02613fd6322d64d5bc"
       ]
     },
     {
@@ -55,7 +55,7 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/43/definition:sha256:42d952d40aebaf7e0c0e3e7396b729bbec2a4351285e2575b8839c6cbb74805e",
         "canary:04b83b512:data-otservbr-global/scripts/quests/hidden_threats/movement-chests_check.lua:18-22:sha256:0e00845e4ce1d3cf40dba3139210f86bc96dcb0f8f3242345a4a01aa3badc9b4",
-        "content/world/placements/region-z13-x129-y125.b3:sha256:cd6d870e934961d3e6dd89e5b4b9ec6922c4d63b79203678bb876370859c83a1"
+        "content/world/placements/region-z13-x129-y125.b3:sha256:b0950c9d2c703f36271f0d8e7f0490863b7b431832765a02613fd6322d64d5bc"
       ]
     },
     {
@@ -80,7 +80,7 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/43/definition:sha256:42d952d40aebaf7e0c0e3e7396b729bbec2a4351285e2575b8839c6cbb74805e",
         "canary:04b83b512:data-otservbr-global/scripts/quests/hidden_threats/movement-chests_check.lua:18-22:sha256:0e00845e4ce1d3cf40dba3139210f86bc96dcb0f8f3242345a4a01aa3badc9b4",
-        "content/world/placements/region-z13-x129-y125.b3:sha256:cd6d870e934961d3e6dd89e5b4b9ec6922c4d63b79203678bb876370859c83a1"
+        "content/world/placements/region-z13-x129-y125.b3:sha256:b0950c9d2c703f36271f0d8e7f0490863b7b431832765a02613fd6322d64d5bc"
       ]
     },
     {
@@ -475,22 +475,14 @@
       "counter": "oteryn:quest-progress/questpc7/grave/boss_1",
       "required": 1,
       "minimum": {
-        "x": 33448,
-        "y": 31465,
+        "x": 33447,
+        "y": 31464,
         "floor": -13
       },
       "maximum": {
         "x": 33464,
         "y": 31481,
         "floor": -13
-      },
-      "guardian": {
-        "position": {
-          "x": 33456,
-          "y": 31473,
-          "floor": -13
-        },
-        "respawn_ms": 60000
       },
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
@@ -507,22 +499,14 @@
       "counter": "oteryn:quest-progress/questpc7/grave/boss_2",
       "required": 1,
       "minimum": {
-        "x": 33480,
-        "y": 31433,
+        "x": 33479,
+        "y": 31429,
         "floor": -13
       },
       "maximum": {
-        "x": 33496,
-        "y": 31449,
+        "x": 33497,
+        "y": 31446,
         "floor": -13
-      },
-      "guardian": {
-        "position": {
-          "x": 33488,
-          "y": 31441,
-          "floor": -13
-        },
-        "respawn_ms": 60000
       },
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
@@ -540,21 +524,13 @@
       "required": 1,
       "minimum": {
         "x": 33416,
-        "y": 31465,
+        "y": 31463,
         "floor": -13
       },
       "maximum": {
         "x": 33432,
         "y": 31481,
         "floor": -13
-      },
-      "guardian": {
-        "position": {
-          "x": 33424,
-          "y": 31473,
-          "floor": -13
-        },
-        "respawn_ms": 60000
       },
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
@@ -672,22 +648,14 @@
       "counter": "oteryn:quest-progress/questpc7/grave/boss_7",
       "required": 1,
       "minimum": {
-        "x": 33388,
-        "y": 32635,
+        "x": 33385,
+        "y": 32638,
         "floor": -6
       },
       "maximum": {
-        "x": 33404,
-        "y": 32651,
+        "x": 33406,
+        "y": 32660,
         "floor": -6
-      },
-      "guardian": {
-        "position": {
-          "x": 33396,
-          "y": 32643,
-          "floor": -6
-        },
-        "respawn_ms": 60000
       },
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
@@ -915,7 +883,7 @@
       },
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z09-x129-y125.b3:1:sha256:ab9e36320980f97138b022f778bb9021cb83dff2bf732fd15869b726e72a0bbc",
+        "content/world/placements/region-z09-x129-y125.b3:1:sha256:35bac7aa429cc56b3592849ead6101a6b1329538952085268647e40ae22789c5",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
     },
@@ -1478,7 +1446,7 @@
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/49/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
         "reused:questpc8:3b315d18dbb0a3a00149a2a14b9a19fcb42053a1:content/quests/authored-world-callbacks.json:authored-smith-cache",
         "https://tibia.fandom.com/index.php?curid=4377&oldid=748685",
-        "content/world/placements/region-z08-x128-y125.b3:sha256:c5d2aefe37c52ffa0648e346bbd928e3291cc9541d1fc6d4fdae3583719318ef"
+        "content/world/placements/region-z08-x128-y125.b3:sha256:3705f4039a092ce0be8c4e376d85fa3ffb6dcb458a6d2869497f2abc0b42318c"
       ]
     }
   ],

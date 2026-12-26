@@ -167,6 +167,8 @@ message WorldSpatialEntityV1 {
   // Includes last translation revision, authoritative step duration (zero for a
   // teleport), active mount look type and own-actor adjacent prewalk forecasts.
   bytes actor_motion = 16;
+  // Capability 803 CREATURE_HEALTH_HIDDEN_V1: 1 on a creature whose name and health bar are hidden.
+  uint32 health_hidden = 17;
 }
 
 // All fields must be explicitly present, including zero category or count.

@@ -128,6 +128,16 @@ fn lost_disband() -> TestResult {
             GuildResult::Ok.code(),
         )];
         assert_eq!(disband_receipts().await?, expected_receipts);
+        // The start is durable. The command lost its answer before the first cleanup step, so
+        // the roster is left to the World pass.
+        let (state, members): (i16, i64) = sqlx::query_as(
+            "SELECT state,(SELECT count(*) FROM game_guild_members m WHERE m.guild_id=g.guild_id)
+             FROM game_guilds g WHERE guild_id=encode($1,'hex')::uuid",
+        )
+        .bind(g.as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!((state, members), (3, 1));
         h.root.await_ready().await?;
         assert_eq!(
             owner

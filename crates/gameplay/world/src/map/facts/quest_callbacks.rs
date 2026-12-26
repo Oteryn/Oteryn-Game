@@ -2281,6 +2281,16 @@ impl BundleFacts {
         })
     }
 
+    /// Create a silent item and return its key, for an owner that follows it.
+    pub fn place_movement_item(&self, pos: TilePos, appearance: u16) -> Option<u64> {
+        let mut placed = None;
+        let created = self.create_movement_item_inner(pos, appearance, 0, None, |key| {
+            placed = Some(key);
+            Some(None)
+        });
+        placed.filter(|_| created)
+    }
+
     /// Tag the added item with the exact creature removed by the same callback.
     pub(crate) fn create_captured_movement_item(
         &self,
@@ -2444,6 +2454,55 @@ impl BundleFacts {
         apply: impl FnOnce() -> bool,
     ) -> bool {
         self.remove_current_movement_item(pos, key, appearance, Some(now), apply)
+    }
+
+    /// Put one callback-created item on another tile, as its last thing. Its identity, its
+    /// transforms and its timers stay.
+    pub fn move_movement_item(&self, key: u64, from: TilePos, to: TilePos) -> bool {
+        if key >> 62 != 2 || from == to || self.house_tile(to) {
+            return false;
+        }
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        if states.position_reserved(from)
+            || states.position_reserved(to)
+            || states.captures.contains_key(&key)
+            || states
+                .timed_obstructions
+                .get(&from)
+                .is_some_and(|(_, id)| *id == key)
+        {
+            return false;
+        }
+        let Some((at, id)) = states.movement_item(key).filter(|(at, _)| *at == from) else {
+            return false;
+        };
+        let Some(sequence) = states.movement_sequence.checked_add(1) else {
+            return false;
+        };
+        let states = Arc::make_mut(&mut states);
+        let Some(entries) = states.movement_items.get_mut(&at) else {
+            return false;
+        };
+        let Some(index) = entries
+            .iter()
+            .position(|entry| entry.source == view::EntrySource::Added(id))
+        else {
+            return false;
+        };
+        let entry = entries.remove(index);
+        if entries.is_empty() {
+            states.movement_items.remove(&at);
+        }
+        states.movement_items.entry(to).or_default().push(entry);
+        for ((_, timed), position) in &mut states.timed_movement_items {
+            if *timed == key {
+                *position = to;
+            }
+        }
+        states.movement_sequence = sequence;
+        true
     }
 
     fn remove_current_movement_item(

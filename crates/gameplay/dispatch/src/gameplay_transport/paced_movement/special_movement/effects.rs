@@ -347,6 +347,20 @@ impl ChannelSpellStates {
                 );
             }
         }
+        if let Some(at) = tile_position(destination) {
+            let shown = ids
+                .iter()
+                .map(|(_, entry)| entry.appearance_id)
+                .collect::<Vec<_>>();
+            changed |= super::super::quest_callbacks::vitals::step_on_hazard(
+                self,
+                map,
+                runtime,
+                (actor, session),
+                (at, &shown),
+                now,
+            );
+        }
         changed
     }
 }

@@ -136,10 +136,8 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self).map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let catalogue = BlessingCatalogue::load().map_err(|_| DurabilityError::InvalidStoredState)?;
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_observation_transaction(holder, deadline).await?;
-            observe_recovery_fence(&mut tx, &recovery).await?;
-            if observe_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if observe_item_only_fence(tx, &fence, &node).await?.is_err() {
                 return Ok(Err(CharacterProgressionError::AuthorityRejected));
             }
             let keys: Vec<_> = catalogue.blessings.into_iter().map(|blessing| blessing.storage_key).collect();
@@ -152,11 +150,10 @@ impl DurabilityRoot {
               LEFT JOIN game_character_store_blessing_copies store
                      ON store.character_id=encode($1,'hex')::uuid AND store.blessing_key=known.key
                ORDER BY known.key COLLATE \"C\""
-            ).bind(fence.character_id.as_bytes().as_slice()).bind(&keys).fetch_all(&mut *tx).await?;
+            ).bind(fence.character_id.as_bytes().as_slice()).bind(&keys).fetch_all(&mut **tx).await?;
             let holdings = rows.into_iter().map(|(key, held, copies)| {
                 Ok(Holding { key, held, store_copies: u8::try_from(copies).map_err(|_| DurabilityError::InvalidStoredState)? })
             }).collect::<Result<Vec<_>, DurabilityError>>()?;
-            tx.rollback().await?;
             Ok(Ok(holdings))
         })).await?
     }

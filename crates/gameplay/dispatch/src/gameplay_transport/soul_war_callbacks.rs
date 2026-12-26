@@ -466,13 +466,10 @@ pub(super) fn source_actor(
         return None;
     }
     native
-        .creature_profiles()
-        .records
-        .iter()
-        .find(|record| {
-            record.profile.target.key == current.state.policy.definition_key
-                && record.profile.target.revision == current.state.policy.definition_revision
-        })
+        .creature_record_at(
+            &current.state.policy.definition_key,
+            &current.state.policy.definition_revision,
+        )
         .map(|record| record.profile.target.key.clone())
 }
 

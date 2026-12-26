@@ -159,18 +159,15 @@ fn basin_world(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<crate::map::boot::BundleWorld> {
     let rule = basin_rule()?;
+    let recipient = rule.recipient.ok_or("basin recipient tile")?;
+    let destination = rule.destination.ok_or("basin destination")?;
     native_scene(
         native,
         vec![
             NativeCrop {
                 bytes: region!("13-x129-y127"),
                 region: (13, rule.anchor.x / 256, rule.anchor.y / 256),
-                bounds: (
-                    BASIN_MOVER.x,
-                    rule.destination.y,
-                    rule.destination.x,
-                    rule.recipient.y + 1,
-                ),
+                bounds: (BASIN_MOVER.x, destination.y, destination.x, recipient.y + 1),
                 start: (BASIN_MOVER.x, BASIN_MOVER.y),
                 expected: vec![
                     ExpectedTile {
@@ -179,7 +176,7 @@ fn basin_world(
                         counted_entry: None,
                     },
                     ExpectedTile {
-                        position: (rule.recipient.x, rule.recipient.y),
+                        position: (recipient.x, recipient.y),
                         ids: vec![10145, 1959],
                         counted_entry: None,
                     },
@@ -187,16 +184,16 @@ fn basin_world(
             },
             NativeCrop {
                 bytes: region!("13-x129-y127"),
-                region: (13, rule.destination.x / 256, rule.destination.y / 256),
+                region: (13, destination.x / 256, destination.y / 256),
                 bounds: (
-                    rule.destination.x,
-                    rule.destination.y,
-                    rule.destination.x + 1,
-                    rule.destination.y + 1,
+                    destination.x,
+                    destination.y,
+                    destination.x + 1,
+                    destination.y + 1,
                 ),
-                start: (rule.destination.x, rule.destination.y),
+                start: (destination.x, destination.y),
                 expected: vec![ExpectedTile {
-                    position: (rule.destination.x, rule.destination.y),
+                    position: (destination.x, destination.y),
                     ids: vec![415],
                     counted_entry: None,
                 }],
@@ -221,6 +218,8 @@ async fn exercise_basin(
     };
     use oteryn_protocol_oteryn::item_view::WorldTilePosition;
     let rule = basin_rule()?;
+    let recipient = rule.recipient.ok_or("basin recipient tile")?;
+    let destination = rule.destination.ok_or("basin destination")?;
     let peer = if other_player {
         let session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
         let observer = {
@@ -228,7 +227,7 @@ async fn exercise_basin(
             let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
             let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
             runtime
-                .initialize_pinned_test_position(actor, local(rule.recipient))
+                .initialize_pinned_test_position(actor, local(recipient))
                 .map_err(debug)?;
             runtime
                 .bind_attacker_lease(
@@ -338,7 +337,7 @@ async fn exercise_basin(
                     .read_actor_position(peer.ok_or("basin recipient")?)
                     .map_err(debug)?
                     .position(),
-                local(rule.recipient),
+                local(recipient),
             );
         } else {
             assert_eq!(
@@ -401,7 +400,7 @@ async fn exercise_basin(
     .bind(id(101).as_slice())
     .fetch_optional(&h.pool)
     .await?;
-    let arrival = local(rule.destination);
+    let arrival = local(destination);
     assert_eq!(
         durable_arrival,
         other_player.then_some((arrival.x, arrival.y, arrival.floor))
@@ -417,7 +416,7 @@ async fn exercise_basin(
     if let Some(peer) = peer {
         assert_eq!(
             runtime.read_actor_position(peer).map_err(debug)?.position(),
-            local(rule.destination)
+            local(destination)
         );
     }
     Ok(())

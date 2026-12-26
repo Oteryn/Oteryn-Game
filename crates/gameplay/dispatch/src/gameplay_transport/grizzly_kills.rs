@@ -1439,6 +1439,7 @@ mod encounter_credit_tests {
                     character: CharacterId::decode(&p.character)
                         .map_err(|_| CarrierError::PlanConflict)?,
                     total: (i as u64 + 1) * 10,
+                    summon: 0,
                     lease_generation: Some(p.lease_generation),
                     session: Some(p.session),
                     last_damage_at_ms: Some(1),

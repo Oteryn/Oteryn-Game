@@ -520,6 +520,31 @@ pub(super) async fn assert_equipment_content(
     }
     Ok(())
 }
+/// The worn items of a Channel session as of the snapshot of `tx`, for a picture. The caller has
+/// proved `fence` and the Character `revision` in the same snapshot.
+pub(super) async fn observe_channel_equipment(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: &CurrentCharacterItemFence,
+    content_digest: [u8; 32],
+    revision: u64,
+) -> Result<EquipmentSnapshot> {
+    let crate::foundation::RuntimeScopeRefV1::Channel {
+        world_id,
+        channel_id,
+    } = fence.runtime_scope
+    else {
+        return Err(rejected("equipment observation scope"));
+    };
+    assert_equipment_content(
+        tx,
+        world_id.as_bytes(),
+        channel_id.as_bytes(),
+        content_digest,
+    )
+    .await?;
+    equipment_snapshot(tx, fence, content_digest, revision, false).await
+}
+
 /// Qualify a worn-item clock against the actual committed activity and return
 /// its origin Channel for the existing timed-expiry audit envelope.
 pub(super) async fn activity_clock_origin_in_transaction(

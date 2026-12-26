@@ -235,6 +235,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         };
         let fence = command.item_fence?;
+        if super::super::super::use_admission::rules_out(command, Some(item), |definition| {
+            definition.production_key == "oteryn:item.tibia.i28493"
+        }) {
+            return None;
+        }
         let in_room = |at: MovementLocalPosition| {
             at.floor == 9 && (33924..=33934).contains(&at.x) && (32748..=32765).contains(&at.y)
         };

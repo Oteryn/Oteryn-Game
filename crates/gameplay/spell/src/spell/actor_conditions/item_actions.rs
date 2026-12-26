@@ -119,6 +119,65 @@ pub fn stage_item_health_loss(
     )
 }
 
+/// claw_of_the_noxious_spawn.lua:1-7: a delayed curse that starts at 1 and falls from its peak,
+/// 800 to 1200 in all. A running curse is replaced.
+pub fn stage_item_curse(
+    state: &PlayerSpellState,
+    occurrence: [u8; 16],
+    now_us: u64,
+) -> Result<PlayerSpellState, SpellCastDisposition> {
+    use oteryn_gameplay_domain::domain::condition::DotElement;
+    use oteryn_gameplay_foundation::foundation::condition::DamageSchedule;
+    if state.health == 0 {
+        return rejected();
+    }
+    let definition = ConditionDefinition::new_damage_schedule(
+        "item.noxious_claw",
+        1,
+        DotElement::Cursed,
+        DamageSchedule::Decreasing {
+            delayed: true,
+            minimum: 800,
+            maximum: 1200,
+            initial: Some(1),
+            interval_ms: 4000,
+        },
+    )
+    .ok_or(SpellCastDisposition::Rejected)?;
+    let root = GameplayDecisionRoot::from_bytes([0; 32]);
+    let facts = ApplicationFacts {
+        now: now_us,
+        base_speed: u16::try_from(state.base_speed).map_err(|_| SpellCastDisposition::Rejected)?,
+        mana_shield_capacity: 0,
+        target_reentry_protected: false,
+        source_reentry_protected: false,
+        target_is_player: true,
+        decision_root: &root,
+        occurrence: DecisionOccurrenceId::from_bytes(occurrence),
+    };
+    let mut next = state.clone();
+    next.conditions
+        .apply_forced_self_damage_schedule(&definition, &facts)
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    next.advance_batch_revision()?;
+    Ok(next)
+}
+
+/// Removes a running poison; None when there is none.
+pub fn stage_item_poison_cure(
+    state: &PlayerSpellState,
+) -> Result<Option<PlayerSpellState>, SpellCastDisposition> {
+    if state.health == 0 {
+        return rejected();
+    }
+    let mut next = state.clone();
+    if !remove_condition(&mut next, "poison")? {
+        return Ok(None);
+    }
+    next.advance_batch_revision()?;
+    Ok(Some(next))
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(
@@ -212,6 +271,28 @@ mod tests {
         assert_eq!(next.conditions.appearance_at(20_000_999), Some(&selection));
         assert_eq!(next.conditions.appearance_at(20_001_000), None);
         assert_eq!(next.conditions.outfit_at(20_001_000), None);
+    }
+
+    #[test]
+    fn a_claw_curse_waits_and_a_cure_ends_only_poison() {
+        use oteryn_gameplay_domain::domain::condition::DotElement;
+        let state = player();
+        let cursed = stage_item_curse(&state, [7; 16], 5_000_000).expect("curse");
+        assert_eq!(cursed.health, state.health, "the curse is delayed");
+        assert_eq!(cursed.revision(), state.revision() + 1);
+        assert!(cursed.conditions.instances().iter().any(|instance| {
+            instance.definition().condition_type()
+                == ConditionType::DamageOverTime(DotElement::Cursed)
+        }));
+        assert!(
+            stage_item_poison_cure(&cursed)
+                .expect("no poison")
+                .is_none()
+        );
+        let mut dead = state;
+        dead.health = 0;
+        assert!(stage_item_curse(&dead, [7; 16], 0).is_err());
+        assert!(stage_item_poison_cure(&dead).is_err());
     }
 
     #[test]

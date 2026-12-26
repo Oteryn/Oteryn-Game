@@ -2404,7 +2404,8 @@ fn d1_two_creature_deaths_have_distinct_keys_and_items() -> TestResult {
 // MINT (`commit_corpse_mint`): its two additive receipt columns, the
 // deferred `materialized_at` trigger and its narrow immutability exception,
 // and the per-scope `oteryn:corpse-cap:` advisory-locked, commit-time
-// COMBAT01-CORPSES-PER-SCOPE = 64 recount. The loot-into-corpse-container
+// COMBAT01-CORPSES-PER-SCOPE limit (migration 5273; made small here, so that a
+// case can fill it). The loot-into-corpse-container
 // admission gate and its GAMEITEM01-CORPSE-CONTAINER-ENTRIES-MAX = 16
 // ceiling (migration 0013) are proven directly against the schema: no Rust
 // freeze/commit caller exists yet for that shape (DUR-03 §39.4 itself defers
@@ -2676,7 +2677,8 @@ fn concurrent_corpse_mints_at_capacity_produce_exactly_one_success() -> TestResu
             .await
             .map_err(debug)?;
 
-        // Seed the scope to exactly 63 live corpses.
+        // Seed the scope to exactly 63 live corpses, with a limit that is made small to fill it.
+        crate::durability::item_mint::limit_ground_corpses_for_test(&harness.pool, 64).await?;
         for actor in 1..=63_u32 {
             mint_corpse(&harness, &authority, actor).await?;
         }

@@ -61,10 +61,9 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseOwnershipError::AuthorityRejected)?;
         let character = fence.character_id;
-        let account=self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;
+        let account=self.run_unfenced_look(move |tx|Box::pin(async move {
             let text: String=sqlx::query_scalar("SELECT account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
-                .bind(character.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+                .bind(character.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
             super::super::character_progression::uuid_text(&text)
         })).await?;
         if request.kind == "guildhall" {

@@ -8,12 +8,13 @@ use std::sync::OnceLock;
 pub(super) fn walkable_coal_basin_flame(pos: TilePos, ordinal: usize, appearance: u16) -> bool {
     appearance == 1959
         && ordinal == 1
-        && oteryn_gameplay_quests::quest::world_callbacks::ground_add::rules().is_ok_and(|rules| {
-            rules.iter().any(|rule| {
-                (rule.recipient.x, rule.recipient.y, rule.recipient.floor)
-                    == (pos.x, pos.y, pos.floor)
-            })
-        })
+        && oteryn_gameplay_quests::quest::world_callbacks::ground_add::moves_from(
+            oteryn_gameplay_quests::quest::world_callbacks::Position {
+                x: pos.x,
+                y: pos.y,
+                floor: pos.floor,
+            },
+        )
 }
 /// Crystal items.xml:1002–1006 defines the dug Bear Cave ground's down flag.
 pub(super) const DRAGON_CORPSE_HOLE: TilePos = TilePos {

@@ -758,6 +758,29 @@ fn native_source_profiles<'a>(
     Some(std::borrow::Cow::Owned(projected))
 }
 
+/// Whether this spell can meet a player. One that a wild creature casts at another creature does
+/// so only with its area; the rest of it belongs to the owner of the casts on creatures.
+pub(super) fn reaches_players(
+    runtime: &ChannelRuntimeV1,
+    native: &NativeGameplayState,
+    proposal: &ProfileAbilityProposal,
+) -> bool {
+    if proposal.list != crate::ai_think::profile_schedule::ScheduleList::Attack
+        || runtime.positioned_player_session(proposal.target).is_some()
+        || runtime.companion_snapshot(proposal.target).is_err()
+    {
+        return true;
+    }
+    source_for(runtime, native, proposal).is_some_and(|parent| {
+        let source = match parent.selected_variant(proposal) {
+            Ok(Some((_, child))) => child,
+            Ok(None) => &parent,
+            Err(_) => return false,
+        };
+        source.area.is_some() && source.chain.is_none()
+    })
+}
+
 fn source_for(
     runtime: &ChannelRuntimeV1,
     native: &NativeGameplayState,
@@ -773,10 +796,10 @@ fn source_for(
     ) {
         return None;
     }
-    let record = native.creature_profiles().records.iter().find(|record| {
-        record.profile.target.key == creature.state.policy.definition_key
-            && record.profile.target.revision == creature.state.policy.definition_revision
-    })?;
+    let record = native.creature_record_at(
+        &creature.state.policy.definition_key,
+        &creature.state.policy.definition_revision,
+    )?;
     let definitions = record.attack_definitions.as_ref()?;
     let profiles = native_source_profiles(
         native,
@@ -1272,10 +1295,8 @@ fn finish_source_reader<'native>(
 ) -> Result<CurrentTarget<'native>, PreparationError> {
     let area = source.has_area();
     let record = native
-        .creature_profiles()
-        .records
-        .iter()
-        .find(|record| record.profile.target.key == source.creature_key())
+        .creature_records(source.creature_key())
+        .next()
         .ok_or(PreparationError::Refused)?;
     let mut players = Vec::new();
     let mut facts = Vec::new();

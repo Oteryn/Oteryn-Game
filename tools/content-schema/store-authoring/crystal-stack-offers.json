@@ -1,0 +1,407 @@
+{
+  "source": {
+    "repository": "zimbadev/crystalserver",
+    "commit": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "path": "data/modules/scripts/gamestore/gamestore.lua",
+    "sha256": "6affeb63a5d10fbdff1da5311d6db9e37e2097e6f13a2b14e9d2b8e87bca5df7",
+    "evidence": "OTS_HYPOTHESIS_ONLY"
+  },
+  "wiki_source": {
+    "url": "https://tibia.fandom.com/wiki/Store",
+    "note": "Rows with source_line 0: on sale in the global Store, absent from the Crystal list."
+  },
+  "offers": [
+    {
+      "category": "consumables.potions",
+      "title": "Great Health Potion",
+      "price": 18,
+      "item_key": "oteryn:item.tibia.i239",
+      "count": 100,
+      "source_line": 687
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Great Health Potion",
+      "price": 41,
+      "item_key": "oteryn:item.tibia.i239",
+      "count": 250,
+      "source_line": 696
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Great Mana Potion",
+      "price": 11,
+      "item_key": "oteryn:item.tibia.i238",
+      "count": 100,
+      "source_line": 705
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Great Mana Potion",
+      "price": 26,
+      "item_key": "oteryn:item.tibia.i238",
+      "count": 250,
+      "source_line": 714
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Great Spirit Potion",
+      "price": 18,
+      "item_key": "oteryn:item.tibia.i7642",
+      "count": 100,
+      "source_line": 723
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Great Spirit Potion",
+      "price": 41,
+      "item_key": "oteryn:item.tibia.i7642",
+      "count": 250,
+      "source_line": 732
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Health Potion",
+      "price": 6,
+      "item_key": "oteryn:item.tibia.i266",
+      "count": 125,
+      "source_line": 741
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Health Potion",
+      "price": 11,
+      "item_key": "oteryn:item.tibia.i266",
+      "count": 300,
+      "source_line": 750
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Mana Potion",
+      "price": 6,
+      "item_key": "oteryn:item.tibia.i268",
+      "count": 125,
+      "source_line": 759
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Mana Potion",
+      "price": 12,
+      "item_key": "oteryn:item.tibia.i268",
+      "count": 300,
+      "source_line": 768
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Strong Health Potion",
+      "price": 10,
+      "item_key": "oteryn:item.tibia.i236",
+      "count": 100,
+      "source_line": 777
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Strong Health Potion",
+      "price": 21,
+      "item_key": "oteryn:item.tibia.i236",
+      "count": 250,
+      "source_line": 786
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Strong Mana Potion",
+      "price": 7,
+      "item_key": "oteryn:item.tibia.i237",
+      "count": 100,
+      "source_line": 795
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Strong Mana Potion",
+      "price": 17,
+      "item_key": "oteryn:item.tibia.i237",
+      "count": 250,
+      "source_line": 804
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Supreme Health Potion",
+      "price": 47,
+      "item_key": "oteryn:item.tibia.i23375",
+      "count": 100,
+      "source_line": 813
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Supreme Health Potion",
+      "price": 113,
+      "item_key": "oteryn:item.tibia.i23375",
+      "count": 250,
+      "source_line": 822
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Ultimate Health Potion",
+      "price": 29,
+      "item_key": "oteryn:item.tibia.i7643",
+      "count": 100,
+      "source_line": 831
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Ultimate Health Potion",
+      "price": 68,
+      "item_key": "oteryn:item.tibia.i7643",
+      "count": 250,
+      "source_line": 840
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Ultimate Mana Potion",
+      "price": 33,
+      "item_key": "oteryn:item.tibia.i23373",
+      "count": 100,
+      "source_line": 849
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Ultimate Mana Potion",
+      "price": 79,
+      "item_key": "oteryn:item.tibia.i23373",
+      "count": 250,
+      "source_line": 858
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Ultimate Spirit Potion",
+      "price": 33,
+      "item_key": "oteryn:item.tibia.i23374",
+      "count": 100,
+      "source_line": 867
+    },
+    {
+      "category": "consumables.potions",
+      "title": "Ultimate Spirit Potion",
+      "price": 79,
+      "item_key": "oteryn:item.tibia.i23374",
+      "count": 250,
+      "source_line": 876
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Animate Dead Rune",
+      "price": 75,
+      "item_key": "oteryn:item.tibia.i3203",
+      "count": 250,
+      "source_line": 895
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Avalanche Rune",
+      "price": 12,
+      "item_key": "oteryn:item.tibia.i3161",
+      "count": 250,
+      "source_line": 904
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Chameleon Rune",
+      "price": 42,
+      "item_key": "oteryn:item.tibia.i3178",
+      "count": 250,
+      "source_line": 913
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Convince Creature Rune",
+      "price": 16,
+      "item_key": "oteryn:item.tibia.i3177",
+      "count": 250,
+      "source_line": 922
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Cure Poison Rune",
+      "price": 13,
+      "item_key": "oteryn:item.tibia.i3153",
+      "count": 250,
+      "source_line": 931
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Disintegrate Rune",
+      "price": 5,
+      "item_key": "oteryn:item.tibia.i3197",
+      "count": 250,
+      "source_line": 940
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Energy Bomb Rune",
+      "price": 40,
+      "item_key": "oteryn:item.tibia.i3149",
+      "count": 250,
+      "source_line": 949
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Energy Field Rune",
+      "price": 8,
+      "item_key": "oteryn:item.tibia.i3164",
+      "count": 250,
+      "source_line": 958
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Energy Wall Rune",
+      "price": 17,
+      "item_key": "oteryn:item.tibia.i3166",
+      "count": 250,
+      "source_line": 967
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Explosion Rune",
+      "price": 6,
+      "item_key": "oteryn:item.tibia.i3200",
+      "count": 250,
+      "source_line": 976
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Fireball Rune",
+      "price": 6,
+      "item_key": "oteryn:item.tibia.i3189",
+      "count": 250,
+      "source_line": 985
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Fire Bomb Rune",
+      "price": 29,
+      "item_key": "oteryn:item.tibia.i3192",
+      "count": 250,
+      "source_line": 994
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Fire Field Rune",
+      "price": 6,
+      "item_key": "oteryn:item.tibia.i3188",
+      "count": 250,
+      "source_line": 1003
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Fire Wall Rune",
+      "price": 12,
+      "item_key": "oteryn:item.tibia.i3190",
+      "count": 250,
+      "source_line": 1012
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Great Fireball Rune",
+      "price": 12,
+      "item_key": "oteryn:item.tibia.i3191",
+      "count": 250,
+      "source_line": 1021
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Icicle Rune",
+      "price": 6,
+      "item_key": "oteryn:item.tibia.i3158",
+      "count": 250,
+      "source_line": 1030
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Intense Healing Rune",
+      "price": 19,
+      "item_key": "oteryn:item.tibia.i3152",
+      "count": 250,
+      "source_line": 1039
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Magic Wall Rune",
+      "price": 23,
+      "item_key": "oteryn:item.tibia.i3180",
+      "count": 250,
+      "source_line": 1048
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Poison Bomb Rune",
+      "price": 17,
+      "item_key": "oteryn:item.tibia.i3173",
+      "count": 250,
+      "source_line": 1057
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Poison Wall Rune",
+      "price": 10,
+      "item_key": "oteryn:item.tibia.i3176",
+      "count": 250,
+      "source_line": 1066
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Soulfire Rune",
+      "price": 9,
+      "item_key": "oteryn:item.tibia.i3195",
+      "count": 250,
+      "source_line": 1075
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Stone Shower Rune",
+      "price": 7,
+      "item_key": "oteryn:item.tibia.i3175",
+      "count": 250,
+      "source_line": 1084
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Sudden Death Rune",
+      "price": 28,
+      "item_key": "oteryn:item.tibia.i3155",
+      "count": 250,
+      "source_line": 1093
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Thunderstorm Rune",
+      "price": 9,
+      "item_key": "oteryn:item.tibia.i3202",
+      "count": 250,
+      "source_line": 1102
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Ultimate Healing Rune",
+      "price": 35,
+      "item_key": "oteryn:item.tibia.i3160",
+      "count": 250,
+      "source_line": 1111
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Wild Growth Rune",
+      "price": 32,
+      "item_key": "oteryn:item.tibia.i3156",
+      "count": 250,
+      "source_line": 1120
+    },
+    {
+      "category": "consumables.runes",
+      "title": "Paralyse Rune",
+      "price": 140,
+      "item_key": "oteryn:item.tibia.i3165",
+      "count": 250,
+      "source_line": 0
+    }
+  ]
+}

@@ -1,7 +1,21 @@
 //! W19b seed USE stays on the ordinary craft / consume-transform path.
 use super::*;
 use crate::durability::consume_transform::ConsumeTransformRequest;
+use crate::durability::consume_transform::ConsumeTransformResult;
+use crate::foundation::{GameSessionId, MovementLocalPosition};
 use oteryn_gameplay_items::event_planting::{self as rules, SeedTrigger};
+use oteryn_gameplay_items::novelty_items::{NoveltyEffects, WATERING_CAN, is_flower_pot};
+
+/// Whether the seed or the can acts on this pot.
+fn acts_on(can: bool, pot: &str) -> bool {
+    if can {
+        return is_flower_pot(pot);
+    }
+    pot.strip_prefix("oteryn:item.tibia.i")
+        .and_then(|id| id.parse().ok())
+        .and_then(|id| rules::seed_action(rules::ICE_FLOWER_SEEDS, id, SeedTrigger::Use))
+        .is_some()
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_planting(
@@ -108,7 +122,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         let source_key = &source.definition.production_key;
-        if source_key != "oteryn:item.tibia.i13844" {
+        let can = source_key == WATERING_CAN;
+        if !can && source_key != "oteryn:item.tibia.i13844" {
             return Ok(None);
         }
         let Some(ItemKey::Instance(pot)) = target else {
@@ -118,19 +133,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         request.target = Some(seed);
         let Some(target) = entries.clone().find(|entry| entry.item_instance_id == pot) else {
             return self
-                .use_ground_planting(actor, command, &request, &permit)
+                .use_ground_planting(actor, command, &request, &permit, can)
                 .await;
         };
-        let target_id = target
-            .definition
-            .production_key
-            .strip_prefix("oteryn:item.tibia.i")
-            .and_then(|id| id.parse().ok());
-        let Some(_) = target_id
-            .and_then(|id| rules::seed_action(rules::ICE_FLOWER_SEEDS, id, SeedTrigger::Use))
-        else {
+        if !acts_on(can, &target.definition.production_key) {
             return Ok(outcome(UseDisposition::NothingToUse));
-        };
+        }
         if !self
             .states
             .player_trades
@@ -182,7 +190,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if result.is_none() && owns_receipt {
             self.mark_use_receipt(command, None);
         }
+        if let Some(result) = result.as_ref().filter(|_| can) {
+            self.show_watering(actor, command.game_session_id, result)
+                .await?;
+        }
         Ok(result.and_then(|result| outcome(result.disposition)))
+    }
+
+    /// The donor's text and effect. The text of a pot that needs no water has no receipt.
+    async fn show_watering(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        result: &ConsumeTransformResult,
+    ) -> Result<(), ()> {
+        if let Some(text) = result
+            .effects
+            .get("refusal")
+            .and_then(serde_json::Value::as_str)
+        {
+            self.states.chat.push_quest_feedback(session, text);
+        }
+        if !result.fresh || result.disposition != UseDisposition::Committed {
+            return Ok(());
+        }
+        let effects: NoveltyEffects =
+            serde_json::from_value(result.effects.clone()).map_err(|_| ())?;
+        let (runtime, mut states) = crate::gameplay_transport::lock_runtime_and_spell_states(
+            &self.runtime,
+            &self.states.spell_states,
+        )
+        .await;
+        if let Some(pot) = &effects.ground {
+            let at = MovementLocalPosition {
+                x: pot.x,
+                y: pot.y,
+                floor: pot.floor,
+            };
+            states.publish_novelty_visuals(&runtime, actor, at, &effects);
+        }
+        self.states
+            .chat
+            .publish_item_speech(&runtime, actor, session, &effects);
+        Ok(())
     }
 }
 
@@ -195,6 +245,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         request: &ConsumeTransformRequest,
         permit: &SpellLanePermit,
+        can: bool,
     ) -> Result<Option<UseOutcome>, ()> {
         use crate::durability::consume_transform::GroundActionContext;
         let outcome = |disposition| {
@@ -224,10 +275,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => return Ok(outcome(UseDisposition::StaleState)),
             Err(_) => return Ok(outcome(UseDisposition::Rejected)),
         };
-        if !matches!(
-            source.definition().production_key.as_str(),
-            "oteryn:item.tibia.i306" | "oteryn:item.tibia.i14029"
-        ) {
+        if !acts_on(can, &source.definition().production_key) {
             return Ok(outcome(UseDisposition::NothingToUse));
         }
         if !self
@@ -298,6 +346,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok_or(())?;
         if receipt.disposition == UseDisposition::Committed {
             self.states.loop_ground.invalidate();
+        }
+        if can {
+            self.show_watering(actor, command.game_session_id, &receipt)
+                .await?;
         }
         Ok(outcome(receipt.disposition))
     }

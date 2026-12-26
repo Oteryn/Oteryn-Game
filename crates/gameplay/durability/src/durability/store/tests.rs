@@ -58,6 +58,7 @@ fn plan(seed: u8) -> TestResult<DeliveryPlan> {
     use crate::foundation::{CommandId, CommandRef};
     Ok(DeliveryPlan {
         purchase_request_id: None,
+        furniture: None,
         account_id: id(40),
         character_id: id(harness::CHARACTER),
         world_id: id(harness::WORLD),

@@ -19,12 +19,17 @@ use super::super::spell_owner_commit::SpellLane;
 use super::*;
 use crate::domain::CharacterId;
 use std::sync::Arc;
+use std::time::Duration;
 
-/// So many corpses of one scope, unsaved ones included, are shown before their save. The rest of
-/// [`COMBAT01_CORPSES_PER_SCOPE_MAX`] is for the writers that commit by themselves meanwhile.
-const EARLY_CORPSES_PER_SCOPE: usize = 40;
+/// So many corpses of one scope, unsaved ones included, are shown before their save. The other
+/// 1,024 of [`COMBAT01_CORPSES_PER_SCOPE_MAX`] are for the writers that commit by themselves
+/// meanwhile: more than the kills of 500 players in some seconds.
+const EARLY_CORPSES_PER_SCOPE: usize =
+    crate::foundation::owner_timer::COMBAT01_CORPSES_PER_SCOPE - 1_024;
 /// As [`EARLY_CORPSES_PER_SCOPE`] for the items on one cell.
 const EARLY_CELL_ROOTS: usize = GROUND_CELL_ROOT_LIMIT / 2;
+/// The time of a corpse that no source names, as in migration 1357.
+const UNKNOWN_CORPSE_MS: i64 = 60_000;
 
 /// Makes one UUIDv7.
 pub type NewId = fn() -> Option<[u8; 16]>;
@@ -38,13 +43,23 @@ pub struct UnsavedRoots {
     pub on_cell: usize,
 }
 
+/// How a corpse looks for a part of its time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorpseStage {
+    pub definition: TypedDefinitionRef,
+    /// So long after the death it ends. With the last one the corpse is gone.
+    pub ends: Duration,
+}
+
 /// The stored Ground under a new corpse, as one read found it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct KillCorpseRoom {
     corpses: usize,
     on_cell: usize,
     occurred_at_unix_ms: i64,
     tuple: SelectedType2Tuple,
+    /// `None`: it does not decay by the time alone, so only the store may know it.
+    stages: Option<Arc<[CorpseStage]>>,
 }
 
 impl KillCorpseRoom {
@@ -54,10 +69,26 @@ impl KillCorpseRoom {
         self.corpses.saturating_add(unsaved.corpses) < EARLY_CORPSES_PER_SCOPE
             && self.on_cell.saturating_add(unsaved.on_cell) < EARLY_CELL_ROOTS
     }
+
+    /// The stages of the corpse when it may lie in memory alone until somebody touches it. It
+    /// takes its place in the scope only then, so only the cell is counted here. `on_cell` is
+    /// what lies there in memory.
+    #[must_use]
+    pub fn from_memory(&self, on_cell: usize) -> Option<Arc<[CorpseStage]>> {
+        self.stages
+            .clone()
+            .filter(|_| self.on_cell.saturating_add(on_cell) < EARLY_CELL_ROOTS)
+    }
+
+    /// The stored corpses of the scope, or a few more: the store counts them only now and then.
+    #[must_use]
+    pub const fn stored_corpses(&self) -> usize {
+        self.corpses
+    }
 }
 
 /// What the settle of one kill reads in one pass.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct KillCorpseFacts {
     /// The killer has a live Wealth Duplex.
     pub wealth_duplex: bool,
@@ -117,9 +148,11 @@ async fn corpse_room(
     let row = sqlx::query(
         "SELECT game_corpse_ground_admits(encode($1,'hex')::uuid, encode($2,'hex')::uuid, \
                   encode($3,'hex')::uuid, $4, $5) AS admits, \
-                game_corpse_ground_cap_recount(encode($1,'hex')::uuid, encode($2,'hex')::uuid, \
+                game_corpse_ground_taken(encode($1,'hex')::uuid, encode($2,'hex')::uuid, \
                   encode($3,'hex')::uuid) AS corpses, \
-                floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS occurred_at",
+                floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS occurred_at, \
+                game_summer_corpse_chain($5) AS chain, \
+                game_source_corpse_durations_v1($4) AS durations",
     )
     .bind(death.world_id.as_bytes().as_slice())
     .bind(death.channel_bytes())
@@ -163,7 +196,64 @@ async fn corpse_room(
         on_cell: lying,
         occurred_at_unix_ms: row.try_get("occurred_at")?,
         tuple: tx.tuple(),
+        stages: corpse_stages(
+            &request.item,
+            row.try_get::<Option<Vec<i32>>, _>("chain")?.as_deref(),
+            row.try_get::<Option<Vec<i64>>, _>("durations")?.as_deref(),
+        ),
     }))
+}
+
+/// The stages that the store would give the corpse: those of migration 0266 with the times of
+/// `game_corpse_retirement_deadline`. `None` for a corpse that never decays, or whose two sources
+/// do not belong together.
+fn corpse_stages(
+    item: &TypedDefinitionRef,
+    chain: Option<&[i32]>,
+    durations: Option<&[i64]>,
+) -> Option<Arc<[CorpseStage]>> {
+    let durations = match (durations, chain) {
+        (Some(durations), _) => durations,
+        (None, None) => &[UNKNOWN_CORPSE_MS],
+        (None, Some(_)) => return None,
+    };
+    if durations.last().is_none_or(|last| *last == 0) {
+        return None;
+    }
+    let mut ends = Duration::ZERO;
+    let mut times = Vec::with_capacity(durations.len());
+    for duration in durations {
+        ends = ends.checked_add(Duration::from_millis(u64::try_from(*duration).ok()?))?;
+        times.push(ends);
+    }
+    let Some(chain) = chain else {
+        // Without a chain it looks the same until its whole time is over.
+        return Some(Arc::new([CorpseStage {
+            definition: item.clone(),
+            ends,
+        }]));
+    };
+    let first = chain.first()?;
+    if chain.len() != times.len() || item.production_key != source_item_key(*first) {
+        return None;
+    }
+    Some(
+        chain
+            .iter()
+            .zip(times)
+            .map(|(stage, ends)| CorpseStage {
+                definition: TypedDefinitionRef {
+                    production_key: source_item_key(*stage),
+                    ..item.clone()
+                },
+                ends,
+            })
+            .collect(),
+    )
+}
+
+fn source_item_key(item: i32) -> String {
+    format!("oteryn:item.tibia.i{item}")
 }
 
 /// A corpse and everything in it with their final ids. Nothing of it is stored yet.
@@ -175,6 +265,7 @@ pub struct PlannedKillCorpse {
     new_id: NewId,
     corpse: ItemMintCandidate,
     entries: Vec<ItemMintCandidate>,
+    shown_from_memory: bool,
 }
 
 impl PlannedKillCorpse {
@@ -198,7 +289,16 @@ impl PlannedKillCorpse {
             tuple,
             new_id,
             entries: Vec::new(),
+            shown_from_memory: false,
         })
+    }
+
+    /// The corpse lies in memory from its death on and may be saved long after it. Its time runs
+    /// from the death.
+    #[must_use]
+    pub const fn shown_from_memory(mut self) -> Self {
+        self.shown_from_memory = true;
+        self
     }
 
     /// Put one item into the corpse, or into an item that is in it already. Answers its id.
@@ -374,6 +474,7 @@ impl QueuedKillCorpse {
             owner,
             corpse,
             entries,
+            shown_from_memory,
             ..
         } = &self.0;
         let permit = context.lane.as_deref().ok_or(QueuedItemError::Refused)?;
@@ -389,7 +490,8 @@ impl QueuedKillCorpse {
                 reserve(tx, &context.node, mint).await?;
             }
         }
-        let (frozen, children) = frozen_corpse(corpse, entries).map_err(refused)?;
+        let (mut frozen, children) = frozen_corpse(corpse, entries).map_err(refused)?;
+        frozen.shown_from_memory = *shown_from_memory;
         let batch = CorpseBatch {
             corpse: frozen,
             children,

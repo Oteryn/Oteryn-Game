@@ -280,7 +280,9 @@ fn scenario(timeout_tie: bool) -> TestResult {
         .rows_affected();
         assert_eq!(changed, 1);
 
-        let (lost, committed) = crate::durability::with_stalled_commit_response(
+        // The first commit ends the look for due wars; the second is the settlement.
+        let (lost, committed) = crate::durability::with_single_stalled_commit_response(
+            1,
             h.root.finish_due_guild_wars(&authority, &h.node, world),
         )
         .await;

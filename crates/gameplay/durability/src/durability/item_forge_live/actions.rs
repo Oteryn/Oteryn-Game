@@ -140,7 +140,7 @@ pub(super) async fn plan(
                 target: a,
                 source: b,
             }) {
-                Ok(quote) => quote,
+                Ok(quote) => quote.under_event(reserved.forge_chance),
                 Err(error) => return Ok(Err(pair_rejection(error))),
             };
             // The established fee owner performs the authoritative carried-coin/bank quote.

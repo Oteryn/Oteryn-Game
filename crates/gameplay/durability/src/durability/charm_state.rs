@@ -12,11 +12,12 @@
 //! [`CharmFacts`] inside the command's transaction. Earned currency only grows, and every writer
 //! of the unlocks takes the same root lock and revision, so a double spend is impossible.
 
+use super::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
-    state_matches_root, uuid_text, valid_revision,
+    observe_gameplay_fence, state_matches_root, uuid_text, valid_revision,
 };
 use super::db::{
     begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
@@ -532,14 +533,9 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharmStateError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    let root = match assert_gameplay_fence(&mut tx, &fence, &node).await? {
+                    let root = match observe_gameplay_fence(tx, &fence, &node).await? {
                         Ok(root) => root,
                         Err(error) => return Ok(Err(fence_error(error))),
                     };
@@ -549,7 +545,7 @@ impl DurabilityRoot {
                           WHERE character_id = encode($1,'hex')::uuid",
                     )
                     .bind(fence.character_id.as_bytes().as_slice())
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(&mut **tx)
                     .await?;
                     let Some(row) = row else {
                         return Ok(Err(CharmStateError::MissingProgressionState));
@@ -564,14 +560,13 @@ impl DurabilityRoot {
                         return Ok(Err(CharmStateError::CharmContextMismatch));
                     }
                     let result = load_progression_snapshot(
-                        &mut tx,
+                        tx,
                         fence.character_id,
                         fence.expected_character_revision,
                         &request,
                         &facts,
                     )
                     .await?;
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(result))
                 })
             })
@@ -597,7 +592,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharmStateError::AuthorityRejected)?;
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

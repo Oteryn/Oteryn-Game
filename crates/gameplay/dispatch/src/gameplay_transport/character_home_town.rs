@@ -97,6 +97,9 @@ const PREMIUM_EXPIRED_TEXT: &str = "Your premium time has expired!";
 const PREMIUM_TILE_EXPIRED_TEXT: &str =
     "Your premium has expired. You are being teleported to a free town.";
 
+/// Crystal gamestore/init.lua `processTempleTeleportPurchase`.
+const STORE_TELEPORT_TEXT: &str = "You have been teleported to your hometown.";
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Crystal 201189f8, `data/XML/specialtiles.xml`: one tile and an inclusive rectangle.
     /// Interpret them only in the saved row's admitted World.
@@ -206,6 +209,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 AdmissionPosition::Arrival(pending, _, _) => Some(pending.occurrence),
                 _ => None,
             },
+            temple_teleport: None,
         };
         let town = self
             .commit_home_town(
@@ -226,6 +230,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             PREMIUM_EXPIRED_TEXT
         };
         self.states.chat.stage_relocation_notice(session, text);
+        Ok(())
+    }
+
+    /// The temple a waiting Store Temple Teleport enters at, with the unchanged home town.
+    /// Only a login that would return to its saved cell uses one; a respawn or an arrival
+    /// already decides the cell and leaves the purchase for the next login.
+    pub(super) async fn store_teleport_temple(
+        &self,
+        session: GameSessionId,
+        decided: &last_position::AdmissionPosition,
+    ) -> Option<(u32, MovementLocalPosition)> {
+        if !matches!(decided, last_position::AdmissionPosition::Stored(row)
+            if row.record.world_id == self.world_id)
+        {
+            return None;
+        }
+        self.bundle_map()?.overlay.base().subareas.default_town?;
+        let town = self.home_town(session, None).await?;
+        let temple = self.home_temple_in_world(session, self).await?;
+        Some((town, temple))
+    }
+
+    /// Save the temple as the position and burn the purchase that led there.
+    pub(super) async fn commit_store_teleport(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+        placed: crate::durability::character_last_position::FinalLastPosition,
+        town: u32,
+        purchase: [u8; 16],
+    ) -> Result<(), String> {
+        let relocation = crate::durability::character_home_town::HomeTownRelocation {
+            placed,
+            respawn: None,
+            arrival: None,
+            temple_teleport: Some(purchase),
+        };
+        self.commit_home_town(session, Some(actor), Some(town), Some(relocation), self)
+            .await
+            .map_err(|failure| failure.cause)?;
+        self.states
+            .chat
+            .stage_relocation_notice(session, STORE_TELEPORT_TEXT);
         Ok(())
     }
 

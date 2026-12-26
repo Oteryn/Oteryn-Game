@@ -19,7 +19,7 @@ mod prepare_reward;
 mod rotten;
 mod soul_war;
 mod uncredited;
-pub(super) use death_scripts::DeathScripts;
+pub(super) use death_scripts::{DeathScripts, ScriptBirth};
 pub(super) use soul_war::SoulWarAction;
 pub(super) use uncredited::PendingSourceCorpse;
 

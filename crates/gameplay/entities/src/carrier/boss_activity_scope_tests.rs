@@ -250,7 +250,7 @@ fn boss_activity_carrier_isolates_slots_positions_and_damage_by_typed_scope() {
                 assert_eq!(key.runtime_scope(), actor.runtime_scope);
                 assert_eq!(key.channel_id(), None);
                 assert!(carrier.corpse_projections.is_empty());
-                assert!(carrier.death_reward_occurrences.is_empty());
+                assert_eq!(carrier.corpse_projections.reward_count(), 0);
             }
         }
     }

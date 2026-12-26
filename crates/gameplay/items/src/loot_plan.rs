@@ -540,6 +540,7 @@ fn plan_daily_boosted(
     // Preserve previously admitted small tables' durable boosted MINT ordinals.
     let stride = validate_tree(&table.entries, 0)?.max(16) as u32;
     for roll in 1..=extra_rolls {
+        end_gut_before(&mut ordinary.entries, roll);
         let extra = plan_roll(death_key, table_ref, &ordinary, roll)?;
         let mut remapped = vec![None; extra.entries.len()];
         // W13: each extra roll is its own donor `generateLootRoll` call, whose unique set starts
@@ -579,6 +580,16 @@ fn plan_daily_boosted(
         return Err(LootPlanError::TooManyPlanItems);
     }
     Ok(plan)
+}
+
+/// Takes the Gut Charm from the entries whose last roll with it was before the extra roll `roll`.
+fn end_gut_before(entries: &mut [LootTableEntry], roll: u8) {
+    for entry in entries {
+        if entry.details.gut_extra_rolls < roll {
+            entry.details.gut_bonus_hundredths = 0;
+        }
+        end_gut_before(&mut entry.details.children, roll);
+    }
 }
 
 fn is_surprise_bag(entry: &LootTableEntry) -> bool {
@@ -2296,6 +2307,43 @@ mod w22b_tests {
             widened |= boosted > base;
         }
         assert!(widened);
+        Ok(())
+    }
+
+    /// Crystal `ondroploot__base.lua:18-21` rolls with Gut and `ondroploot_boosted.lua:27`
+    /// without; the rolls a doubled loot rate adds to the base roll keep it.
+    #[test]
+    fn a_boosted_roll_has_no_gut_and_a_doubled_base_roll_has() -> Result<(), LootPlanError> {
+        let reference = super::tests::table_ref("oteryn:loot.gut.boosted");
+        let mut plain =
+            super::tests::one_entry_table("oteryn:item.gut.product", 1, 1, Some(500_000));
+        plain.algorithm = LootSelectionAlgorithm::DailyBoosted {
+            extra_rolls: 2,
+            boosted_entries: 1,
+        };
+        for kept in 0..=2_u8 {
+            let mut gut = plain.clone();
+            gut.entries[0].details.gut_bonus_hundredths = 1_200;
+            gut.entries[0].details.gut_extra_rolls = kept;
+            let mut widened = [false; 3];
+            for actor in 0..2_048_u32 {
+                let death = LootPlanDeathKey::new([5; 16], [6; 16], 1, actor, 1);
+                let rolls = |table| -> Result<Vec<u32>, LootPlanError> {
+                    Ok(plan_creature_loot(death, &reference, table)?
+                        .entries
+                        .iter()
+                        .map(|entry| entry.draw_ordinal / 16)
+                        .collect())
+                };
+                let before = rolls(&plain)?;
+                for roll in rolls(&gut)? {
+                    if !before.contains(&roll) {
+                        widened[roll as usize] = true;
+                    }
+                }
+            }
+            assert_eq!(widened, [true, kept >= 1, kept >= 2]);
+        }
         Ok(())
     }
 }

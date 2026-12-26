@@ -91,6 +91,41 @@ pub fn decay_steps(item: u32) -> &'static [DecayStep] {
     }
 }
 
+const WITHER_MS: i64 = 72_000_000;
+/// The thirsty second stage of the four older plants.
+const LATE_WITHER_MS: i64 = 259_200_000;
+
+/// The next form of a flower pot without water, data/items/items.xml of the source.
+/// Target 0 removes the pot: the source gives a withered plant `decayTo` 0.
+fn pot_decay(item: u32) -> Option<DecayStep> {
+    let (target, after_ms) = match item {
+        316 => (324, WITHER_MS),
+        321 => (329, WITHER_MS),
+        324 => (330, WITHER_MS),
+        329 | 330 | 14_032 => (306, WITHER_MS),
+        325..=328 | 9071 | 9072 => (0, WITHER_MS),
+        331 | 333 | 335 | 337 | 339 | 341 | 343 | 345 | 9069 | 9073 | 9075 | 9077 | 14_030
+        | 14_031 => (item + 1, WITHER_MS),
+        332 => (325, WITHER_MS),
+        334 => (326, WITHER_MS),
+        336 => (327, WITHER_MS),
+        338 => (328, WITHER_MS),
+        340 => (325, LATE_WITHER_MS),
+        342 => (326, LATE_WITHER_MS),
+        344 => (327, LATE_WITHER_MS),
+        346 => (328, LATE_WITHER_MS),
+        9070 | 9078 => (9071, WITHER_MS),
+        9074 | 9076 => (9072, WITHER_MS),
+        _ => return None,
+    };
+    Some(DecayStep { target, after_ms })
+}
+
+/// Every later form of a flower pot that nobody waters. Empty for a pot that lasts.
+pub fn pot_decays(item: u32) -> Vec<DecayStep> {
+    std::iter::successors(pot_decay(item), |step| pot_decay(step.target)).collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeedTrigger {
     Use,
@@ -175,6 +210,52 @@ pub struct MapHarvest {
     pub yield_item: Option<(u16, u16)>,
     pub source_ground: bool,
     pub decay: Option<(u32, i64)>,
+    /// Account progress of a yield.
+    pub achievement: (&'static str, u32),
+    /// Set for an object that also acts on its user.
+    pub opening: Option<HarvestOpening>,
+}
+
+/// What opening a map object does to its user besides the yield.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HarvestOpening {
+    pub text: &'static str,
+    /// Exact life that the user loses.
+    pub damage: u32,
+    pub effect: u16,
+    /// The same Character opens no second one within this time and reads this instead.
+    pub rest: (i64, &'static str),
+}
+
+/// The empty form of the large seashell 197.
+pub const OPENED_SEASHELL: u16 = 198;
+const SEASHELL_REST_MS: i64 = 72_000_000;
+
+/// data/scripts/actions/objects/large_seashell.lua: 16 percent pinch the fingers and 48 percent
+/// hold one of two pearls, which falls on the tile of the player.
+fn seashell(roll: u32) -> MapHarvest {
+    let (text, damage, yield_item) = match roll {
+        ..=16_000 => ("Ouch! You squeezed your fingers.", 200, None),
+        16_001..=64_000 => {
+            let pearl = if roll.is_multiple_of(2) { 281 } else { 282 };
+            ("You found a beautiful pearl.", 0, Some((pearl, 1)))
+        }
+        _ => ("Nothing is inside.", 0, None),
+    };
+    MapHarvest {
+        after: OPENED_SEASHELL,
+        yield_item,
+        source_ground: false,
+        decay: Some((197, SEASHELL_REST_MS)),
+        achievement: ("oteryn:achievement/shell_seeker", 100),
+        opening: Some(HarvestOpening {
+            text,
+            damage,
+            // CONST_ME_BUBBLES
+            effect: 26,
+            rest: (SEASHELL_REST_MS, "You have already opened a shell today."),
+        }),
+    }
 }
 
 /// Crystal201189f actions/items/blueberry_bush.lua:4-7, ice_flower.lua:4-13.
@@ -188,7 +269,10 @@ pub fn map_harvest(source: u16, roll: u32) -> Option<MapHarvest> {
             yield_item: Some((3588, 3)),
             source_ground: true,
             decay: Some((3699, 300_000)),
+            achievement: ("oteryn:achievement/bluebarian", 500),
+            opening: None,
         },
+        197 => seashell(roll),
         13842 => MapHarvest {
             after: 13843,
             yield_item: (roll <= 25_000).then_some((13844, 1)),
@@ -196,6 +280,8 @@ pub fn map_harvest(source: u16, roll: u32) -> Option<MapHarvest> {
             // The pinned items.xml defines harvested ice flower as 14,400s -> 13842.
             source_ground: false,
             decay: Some((13842, 14_400_000)),
+            achievement: ("oteryn:achievement/ice_harvester", 10),
+            opening: None,
         },
         _ => return None,
     })
@@ -348,8 +434,34 @@ mod tests {
                 yield_item: Some((3588, 3)),
                 source_ground: true,
                 decay: Some((3699, 300_000)),
+                achievement: ("oteryn:achievement/bluebarian", 500),
+                opening: None,
             })
         );
+    }
+
+    #[test]
+    fn a_large_seashell_pinches_or_holds_a_pearl_or_is_empty() {
+        let (mut pinched, mut pearls, mut empty) = (0, [0, 0], 0);
+        for shell in (1..=100_000).filter_map(|roll| map_harvest(197, roll)) {
+            assert_eq!((shell.after, shell.decay), (198, Some((197, 72_000_000))));
+            assert!(!shell.source_ground);
+            let opening = shell.opening.map(|opening| (opening.text, opening.damage));
+            match shell.yield_item {
+                Some((pearl, 1)) => {
+                    assert_eq!(opening, Some(("You found a beautiful pearl.", 0)));
+                    pearls[usize::from(pearl - 281)] += 1;
+                }
+                Some(other) => assert_eq!(other, (281, 1)),
+                None if opening == Some(("Ouch! You squeezed your fingers.", 200)) => pinched += 1,
+                None => {
+                    assert_eq!(opening, Some(("Nothing is inside.", 0)));
+                    empty += 1;
+                }
+            }
+        }
+        assert_eq!((pinched, pearls, empty), (16_000, [24_000, 24_000], 36_000));
+        assert_eq!(map_harvest(198, 1), None);
     }
 
     #[test]
@@ -383,6 +495,34 @@ mod tests {
         );
         assert!(decay_steps(306).is_empty());
         assert!(decay_steps(14_029).is_empty());
+    }
+
+    #[test]
+    fn a_dry_pot_passes_every_form_until_it_is_empty_or_gone() {
+        let forms = |item| {
+            pot_decays(item)
+                .iter()
+                .map(|step| step.target)
+                .collect::<Vec<_>>()
+        };
+        for item in [324, 330, 14_031, 14_032] {
+            assert_eq!(pot_decays(item), decay_steps(item));
+        }
+        assert_eq!(forms(316), [324, 330, 306]);
+        assert_eq!(forms(321), [329, 306]);
+        assert_eq!(forms(14_030), [14_031, 14_032, 306]);
+        assert_eq!(forms(331), [332, 325, 0]);
+        assert_eq!(forms(9073), [9074, 9072, 0]);
+        assert_eq!(
+            pot_decays(345)
+                .iter()
+                .map(|step| step.after_ms)
+                .collect::<Vec<_>>(),
+            [WITHER_MS, LATE_WITHER_MS, WITHER_MS]
+        );
+        for lasting in [306, 14_029, 14_033, 14_038] {
+            assert!(pot_decays(lasting).is_empty());
+        }
     }
 
     #[test]

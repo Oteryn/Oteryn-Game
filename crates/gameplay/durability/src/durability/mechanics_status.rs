@@ -1,10 +1,5 @@
 //! CL6 read-only projections; existing durable owners and admission remain authoritative.
-use super::character_authority::{
-    CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
-};
-use super::db::{
-    begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
-};
+use super::character_authority::{CharacterAuthorityError, ReconciledCharacterAuthority};
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
@@ -29,16 +24,13 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let root = self.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if super::character_progression::assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if super::character_progression::observe_item_only_fence(tx, &fence, &node).await?.is_err() {
                 return Ok(Err(CharacterAuthorityError::Rejected));
             }
-            let dust = super::character_forge_dust::read_forge_dust(&mut tx, fence.character_id).await?;
+            let dust = super::character_forge_dust::read_forge_dust(tx, fence.character_id).await?;
             let rows = sqlx::query("SELECT committed_at AS at, blessings_before, blessings_after FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid ORDER BY committed_at DESC,death_occurrence_id DESC LIMIT 5")
-                .bind(fence.character_id.as_bytes().as_slice()).fetch_all(&mut *tx).await?;
+                .bind(fence.character_id.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
             let mut deaths = Vec::with_capacity(rows.len());
             for row in rows {
                 let before: Vec<String> = row.try_get("blessings_before")?;
@@ -54,26 +46,24 @@ impl DurabilityRoot {
             let remaining: i64 = sqlx::query_scalar("WITH instant AS (SELECT public.game_daily_effect_now() AS at), latest AS (SELECT character_id,started_at FROM game_character_concoction_effects,instant WHERE character_id=encode($1,'hex')::uuid AND concoction='wealth_duplex' AND started_at<=instant.at ORDER BY started_at DESC LIMIT 1) SELECT COALESCE((SELECT (greatest(0,$2::bigint-public.game_character_online_us(latest.character_id,latest.started_at,instant.at))+999)/1000 FROM latest,instant),0)::bigint")
                 .bind(fence.character_id.as_bytes().as_slice())
                 .bind(super::item_use::concoction::WEALTH_DUPLEX_ONLINE_MICROS)
-                .fetch_one(&mut *tx).await?;
+                .fetch_one(&mut **tx).await?;
             let timers = if remaining > 0 { vec![EffectTimer { key: "wealth_duplex".into(), remaining_ms: u64::try_from(remaining).map_err(|_| DurabilityError::InvalidStoredState)?, online_only: true }] } else { vec![] };
             let world = fence.runtime_scope.world_id();
-            let world_hex = world.as_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>();
-            sqlx::query("SELECT pg_advisory_xact_lock(45,hashtext($1))").bind(world_hex).execute(&mut *tx).await?;
-            let party = super::world_party::observe_world_party(&mut tx, *world.as_bytes(), *fence.character_id.as_bytes()).await.map_err(|_| DurabilityError::Unavailable)?;
+            let party = super::world_party::look_at_world_party(tx, *world.as_bytes(), *fence.character_id.as_bytes()).await.map_err(|_| DurabilityError::Unavailable)?;
             let mut members = Vec::with_capacity(party.members.len());
             let mut live_members = Vec::with_capacity(party.members.len());
             let sessions = super::fresh_admission::FreshAdmissionStore::from_root(root);
             for member in party.members {
                 let name: String = sqlx::query_scalar("SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid")
-                    .bind(member.character.as_slice()).bind(world.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+                    .bind(member.character.as_slice()).bind(world.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
                 let colocated = member.presence == PartyPresence::Channel && matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { channel_id, .. } if member.channel == Some(*channel_id.as_bytes()));
                 let held: Option<Vec<u8>> = if colocated {
                     sqlx::query_scalar("SELECT uuid_send(holder_game_session_id) FROM game_durability_admission_character_guards WHERE character_id=encode($1,'hex')::uuid AND eligible AND holder_game_session_id IS NOT NULL")
-                        .bind(member.character.as_slice()).fetch_optional(&mut *tx).await?
+                        .bind(member.character.as_slice()).fetch_optional(&mut **tx).await?
                 } else { None };
                 let live = if let Some(held) = held {
                     let session = GameSessionId::decode(&held).map_err(|_| DurabilityError::InvalidStoredState)?;
-                    let current = sessions.current_session_in_transaction(&mut tx, session).await?;
+                    let current = sessions.current_session_in_transaction(tx, session).await?;
                     if current.session_state() == GameSessionState::Active
                         && current.current_control_loss_epoch().is_none()
                         && current.current_transport().is_some()
@@ -85,10 +75,9 @@ impl DurabilityRoot {
                 members.push(MemberEffects { bonuses: [0; 5], character: member.character, name, conditions: None, party_spell_remaining_ms: [0;5] });
                 live_members.push(live);
             }
-            let observed_unix_ms = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint").fetch_one(&mut *tx).await?;
+            let observed_unix_ms = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint").fetch_one(&mut **tx).await?;
             let status = MechanicsStatus { observed_unix_ms, dust: u32::from(dust.balance()), dust_limit: u32::from(dust.limit().get()), deaths, timers, members };
             status.encode().ok_or(DurabilityError::InvalidStoredState)?;
-            commit_semantic_read(tx, deadline).await?;
             Ok(Ok(MechanicsObservation { status, live_members }))
         })).await?
     }

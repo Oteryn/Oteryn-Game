@@ -889,7 +889,10 @@ async fn readmit_target(
     use oteryn_protocol_oteryn::logout::LogoutResult;
 
     let store = FreshAdmissionStore::from_root(harness.root.clone());
-    let current = store.current_session(session).await?;
+    // The caster can still be serving and using the holder during this read too.
+    let current = AdmissionRetryBudget::for_root(&session, owner.root)
+        .retry_durability("target_session", || store.try_current_session(session))
+        .await?;
     let fence = owner
         .current_quest_fence(session)
         .await

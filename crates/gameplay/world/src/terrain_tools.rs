@@ -131,6 +131,58 @@ pub fn dispatch<'a>(
     })
 }
 
+/// Desert sand, the only ground a shovel searches.
+pub const SAND: u32 = 231;
+/// The coin that lies under it.
+pub const SCARAB_COIN: u32 = 3042;
+/// The tile action of the marked digging places.
+pub const MARKED_SAND_ACTION: u16 = 100;
+
+/// What one shovel use on sand finds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandDig {
+    /// A marked place opens to the hole of the ordinary shovel binding.
+    Hole,
+    Coin,
+    Scarab,
+    Nothing,
+}
+
+/// Crystal 201189f8 data-global/scripts/lib/register_actions.lua:425-436. One roll of 1..=100
+/// is tested in this order, so a marked place never yields the coin.
+pub fn dig_sand(roll: u32, target_action: Option<u16>) -> SandDig {
+    match roll {
+        1..=20 if target_action == Some(MARKED_SAND_ACTION) => SandDig::Hole,
+        1 => SandDig::Coin,
+        96..=100 => SandDig::Scarab,
+        _ => SandDig::Nothing,
+    }
+}
+
+/// The sand itself stays as it is when the coin is found.
+pub fn sand_coin_binding() -> TerrainToolBinding {
+    TerrainToolBinding {
+        tool: TerrainTool::Shovel,
+        target: SAND,
+        required_action: None,
+        transformed: SAND,
+        yield_item: Some(SCARAB_COIN),
+        decay: Vec::new(),
+    }
+}
+
+/// Every carried item that Crystal routes through `onUseShovel`.
+pub fn is_shovel(tool_key: &str) -> bool {
+    matches!(
+        tool_key,
+        "oteryn:item.tibia.i3457"
+            | "oteryn:item.tibia.i5710"
+            | "oteryn:item.tibia.i9594"
+            | "oteryn:item.tibia.i9596"
+            | "oteryn:item.tibia.i9598"
+    )
+}
+
 /// Bounded mappings. Digging and jungle grass are backed by Canary register_actions.lua at
 /// 47dfd51f and the pinned items.xml. Harvest plans are staged: the runtime must refuse them
 /// until their yield has an audited mint owner. The sickle plan is Crystal 201189f8
@@ -324,6 +376,20 @@ pub fn crystal_core_bindings() -> Vec<TerrainToolBinding> {
             },
         }),
     );
+    // Crystal register_actions.lua:425-429; items.xml closes the open hole 615
+    // after 300 s with the loose stone pile 606, not with sand.
+    // `dig_sand` decides whether a use of a marked place reaches this binding.
+    bindings.push(TerrainToolBinding {
+        tool: TerrainTool::Shovel,
+        target: SAND,
+        required_action: Some(MARKED_SAND_ACTION),
+        transformed: 615,
+        yield_item: None,
+        decay: vec![DecayStep {
+            state: 606,
+            after: Duration::from_secs(300),
+        }],
+    });
     // Crystal register_actions.lua:441-447 opens Zirella's tutorial pile to 594.
     bindings.push(TerrainToolBinding {
         tool: TerrainTool::Shovel,
@@ -441,6 +507,33 @@ pub fn voice_mage(draw: u64) -> VoiceSpawn {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sand_uses_one_roll_in_the_donor_order() {
+        for roll in 1..=100 {
+            let marked = dig_sand(roll, Some(MARKED_SAND_ACTION));
+            let plain = dig_sand(roll, None);
+            assert_eq!(marked == SandDig::Hole, roll <= 20);
+            assert_ne!(marked, SandDig::Coin);
+            assert_ne!(plain, SandDig::Hole);
+            assert_eq!(plain == SandDig::Coin, roll == 1);
+            assert_eq!(plain == SandDig::Scarab, roll > 95);
+            assert_eq!(marked == SandDig::Scarab, roll > 95);
+            assert_eq!(dig_sand(roll, Some(4668)), plain);
+        }
+        let catalogue = crystal_core_bindings();
+        for tool in [3457, 5710, 9594, 9596, 9598] {
+            let tool = format!("oteryn:item.tibia.i{tool}");
+            assert!(is_shovel(&tool));
+            let hole = dispatch(&catalogue, &tool, SAND, Some(MARKED_SAND_ACTION), 0)
+                .expect("marked sand");
+            assert_eq!(hole.binding.transformed, 615);
+            assert_eq!(hole.first_deadline_unix_ms, Some(300_000));
+            assert_eq!(hole.binding.decay[0].state, 606);
+            assert!(dispatch(&catalogue, &tool, SAND, None, 0).is_none());
+        }
+        assert!(!is_shovel("oteryn:item.tibia.i3456"));
+    }
 
     #[test]
     fn zirella_shovel_opens_the_tutorial_pile_for_thirty_seconds() -> Result<(), String> {

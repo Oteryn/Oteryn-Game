@@ -152,8 +152,12 @@ test them with a real force-push or deletion.
 - **Lane PRs go into `staging`.** Each lane works on its own short branch and
   opens its PR with base `staging`. Such a PR runs the light `game-gate`
   (`merge-gate.yml` accepts base `main` and `staging`, about 12 minutes) and
-  `codex-review-gate`. The PostgreSQL harness, `heavy-gate` and the PR node
-  boot shards stay main-only, so they never run here. Before pushing a
+  `codex-review-gate`. `heavy-gate` stays main-only. The heavy tests run here only by label
+  (owner 2026-12-25): `test-pg` runs the PostgreSQL harness (saves, items,
+  database), `test-node` runs node boot and Server Seam (login, combat, map,
+  server start). They run on every push while the label is set, so label a
+  finished head. `game-gate` does not wait for them: a labelled PR merges only
+  when they are green too. Before pushing a
   game-server change, run its PostgreSQL partitions on the PC's staging
   checkout (`STG pg`). Squash-merge once `game-gate` is green on the head and
   the Codex review is in (*Merge conditions*, 4). Archive the task record in

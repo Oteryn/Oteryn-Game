@@ -246,6 +246,12 @@ impl DurabilityRoot {
                         &mut tx, fence.character_id, rule.key, rule.total, "oteryn:terrain-tool", &event,
                     ).await?;
                 }
+                if let Some(rule) = oteryn_gameplay_progression::achievement_granters::stone_pile(&mutation.tool_key, mutation.before, mutation.after) {
+                    let event = [fence.game_session_id.as_bytes().as_slice(), &command.command_id().get().to_be_bytes()].concat();
+                    super::account_achievement::add_progress(
+                        &mut tx, fence.character_id, rule.key, rule.total, "oteryn:terrain-tool", &event,
+                    ).await?;
+                }
                 if let Some(shared_deadline) = voice_period {
                     // Preserve the original ground in the existing terrain deadline chain,
                     // but all extractions share the FIRST use's absolute one-hour timer.

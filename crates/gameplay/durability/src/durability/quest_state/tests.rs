@@ -413,6 +413,27 @@ fn srx3_rotten_area_source_think_cause_has_its_own_occurrence_namespace() {
 }
 
 #[test]
+fn a_nearby_use_credit_is_one_occurrence_per_use_and_row() -> Result<()> {
+    let used = SourceStepOccurrence::nearby_use(command(24, 7), "oteryn:quest-callback/pump-4");
+    let cause = QuestCause::NearbyUse(used);
+    let (id, ordinal) = cause.key();
+    assert_eq!((cause.kind(), ordinal), ("nearby_use", 0));
+    assert_eq!(QuestCause::stored("nearby_use", id, 0)?, cause);
+    assert!(QuestCause::stored("nearby_use", id, 1).is_err());
+    assert_eq!(
+        used,
+        SourceStepOccurrence::nearby_use(command(24, 7), "oteryn:quest-callback/pump-4")
+    );
+    for other in [
+        SourceStepOccurrence::nearby_use(command(24, 8), "oteryn:quest-callback/pump-4"),
+        SourceStepOccurrence::nearby_use(command(24, 7), "oteryn:quest-callback/pump-5"),
+    ] {
+        assert_ne!(used, other);
+    }
+    Ok(())
+}
+
+#[test]
 fn srx3_source_step_cause_is_server_owned_and_roundtrips_without_command_ref() {
     let occurrence = SourceStepOccurrence::from_binding_digest([42; 32]);
     let cause = QuestCause::SourceStep(occurrence);

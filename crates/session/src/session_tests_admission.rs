@@ -103,6 +103,19 @@ fn an_admission_refusal_frame_surfaces_its_code() -> Result<(), BoxError> {
     })?
 }
 
+/// A join the server cannot serve now keeps its retryable code.
+#[test]
+fn an_unavailable_join_keeps_its_code() -> Result<(), BoxError> {
+    block_on(async {
+        let result = refuse_admission(FoundationProtocolError::SessionJoinUnavailable).await?;
+        let Err(SessionError::ServerProtocolError { code, .. }) = result else {
+            return Err(format!("{:?}", result.err()).into());
+        };
+        assert_eq!(code, FoundationProtocolError::SessionJoinUnavailable.code());
+        Ok(())
+    })?
+}
+
 /// An unassigned code in the admission range is still a refusal; the client reads it as
 /// generic `TEMPORARILY_UNAVAILABLE` with no retry.
 #[test]

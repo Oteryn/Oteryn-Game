@@ -42,18 +42,34 @@ pub(super) fn run_two_players(
     + Send
     + 'static,
 ) -> TestResult {
+    run_two_players_with_reads(name, 0, exercise)
+}
+
+/// [`run_two_players`] on a root with `reads` read connections beside the write connection.
+pub(super) fn run_two_players_with_reads(
+    name: &'static str,
+    reads: u32,
+    exercise: impl for<'a, 'f, 's> AsyncFnOnce(
+        &ComposedFreshAdmission<'a, 'f, 's>,
+        &Harness,
+        [AdmittedSession; 2],
+    ) -> TestResult
+    + Send
+    + 'static,
+) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         name,
         super::kill_reward_e2e_fixtures::scenario_thread::LARGE_STACK_BYTES,
-        move || scenario(name, exercise),
+        move || scenario(name, reads, exercise),
     )
 }
 
 fn scenario(
     name: &'static str,
+    reads: u32,
     exercise: impl for<'a, 'f, 's> AsyncFnOnce(
         &ComposedFreshAdmission<'a, 'f, 's>,
         &Harness,
@@ -61,7 +77,10 @@ fn scenario(
     ) -> TestResult,
 ) -> TestResult {
     run(async move |admin| {
-        let harness = Harness::create_with_admission_seed(admin, name, true, false).await?;
+        let mut harness = Harness::create_with_admission_seed(admin, name, true, false).await?;
+        if reads > 0 {
+            harness.root = harness.root.clone().with_test_read_connections(reads);
+        }
         super::reset();
         prepare_current_session(&harness).await?;
         let now: i64 =

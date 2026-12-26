@@ -776,6 +776,7 @@ async fn wardrobe(
         inventory: vec![],
         give: None,
         weighted_rewards: Vec::new(),
+        uniform_rewards: false,
         weighted_exchange: None,
         outfit: Some(reward.clone()),
         mount: None,

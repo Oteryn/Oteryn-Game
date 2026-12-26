@@ -99,6 +99,7 @@ const fn room() -> KillCorpseRoom {
         on_cell: 0,
         occurred_at_unix_ms: NOW,
         tuple: SelectedType2Tuple::FOR_TEST,
+        stages: None,
     }
 }
 
@@ -142,6 +143,58 @@ fn a_corpse_is_shown_early_only_where_its_save_surely_has_room() {
     assert!(!of(usize::MAX, 0).fits(unsaved(1, 0)), "no overflow");
     let places = i64::try_from(most).expect("few");
     assert!(places < COMBAT01_CORPSES_PER_SCOPE_MAX && on_cell < GROUND_CELL_ROOT_LIMIT);
+    let registered = crate::foundation::owner_timer::COMBAT01_CORPSES_PER_SCOPE;
+    assert_eq!(
+        i64::try_from(registered).ok(),
+        Some(COMBAT01_CORPSES_PER_SCOPE_MAX)
+    );
+    let store = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../apps/game-server/migrations/5273_corpse_ground_room.sql"
+    ));
+    assert!(store.contains(&format!("SELECT {registered}::bigint")));
+}
+
+/// A corpse may lie in memory alone when its time is known, however full the scope is: it takes a
+/// place there only when somebody touches it.
+#[test]
+fn only_a_corpse_that_decays_by_time_lies_in_memory_alone() {
+    let item = definition("oteryn:item.tibia.i10");
+    let stages = |chain, durations| corpse_stages(&item, chain, durations);
+    let named = |key: &str, millis| CorpseStage {
+        definition: definition(key),
+        ends: Duration::from_millis(millis),
+    };
+    let one = |millis| vec![named("oteryn:item.tibia.i10", millis)];
+    assert_eq!(stages(None, None).as_deref(), Some(&*one(60_000)));
+    assert_eq!(stages(None, Some(&[5, 7])).as_deref(), Some(&*one(12)));
+    assert_eq!(
+        stages(Some(&[10, 11]), Some(&[5, 7])).as_deref(),
+        Some(
+            &[
+                named("oteryn:item.tibia.i10", 5),
+                named("oteryn:item.tibia.i11", 12)
+            ][..]
+        )
+    );
+    assert_eq!(stages(None, Some(&[5, 0])), None, "it never decays");
+    assert_eq!(stages(None, Some(&[])), None);
+    assert_eq!(stages(None, Some(&[-1, 5])), None);
+    assert_eq!(stages(Some(&[10]), None), None);
+    assert_eq!(stages(Some(&[10]), Some(&[5, 7])), None);
+    assert_eq!(stages(Some(&[11]), Some(&[5])), None, "another corpse");
+
+    let lying = |stages, on_cell| KillCorpseRoom {
+        corpses: usize::MAX,
+        on_cell,
+        stages,
+        ..room()
+    };
+    let known = stages(None, None);
+    assert_eq!(lying(None, 0).from_memory(0), None);
+    assert_eq!(lying(known.clone(), 0).from_memory(0), known);
+    assert_eq!(lying(known.clone(), EARLY_CELL_ROOTS).from_memory(0), None);
+    assert_eq!(lying(known, 0).from_memory(EARLY_CELL_ROOTS), None);
 }
 
 /// The entry names the corpse and every item in it, so everything that is done with one of them

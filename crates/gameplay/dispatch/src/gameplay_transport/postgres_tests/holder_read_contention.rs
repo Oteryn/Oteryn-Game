@@ -72,10 +72,11 @@ fn idle_equipment_and_promotion_reads_yield_to_foreground_postgres() -> TestResu
                 .map_err(debug)?
                 .ok_or("active gameplay fence")?;
 
-            // EXCLUSIVE admission locks conflict with this writer mode; the
-            // foreground Character read does not need the admission relations.
+            // The EXCLUSIVE admission locks of the equipment read and the ROW EXCLUSIVE
+            // ones of the promotion read both conflict with this mode; the foreground
+            // Character read does not need the admission relations.
             let mut gate = h.pool.begin().await?;
-            sqlx::query("LOCK TABLE game_durability_admission_account_guards IN ROW EXCLUSIVE MODE")
+            sqlx::query("LOCK TABLE game_durability_admission_account_guards IN SHARE MODE")
                 .execute(&mut *gate).await?;
             let equipment = h
                 .root

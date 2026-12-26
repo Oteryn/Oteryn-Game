@@ -1589,8 +1589,9 @@ async fn buy_catalogue_expansion(
     for (category, kind, prefix, picks, initial_total, archive_additions) in [
         // Global Store additions: Arctic Unicorn, Batcat and Jungle Tiger.
         ("cosmetics.mounts", 3, "mount", MOUNTS, 19, 143),
-        // Ceremonial Garb and Retro Citizen, Hunter, Knight and Mage.
-        ("cosmetics.outfits", 2, "outfit", OUTFITS, 63, 8),
+        // Ceremonial Garb and Retro Citizen, Hunter, Knight and Mage. Lion of War and
+        // Dragon Slayer are not for sale: they come from the Tibiadrome and their quest.
+        ("cosmetics.outfits", 2, "outfit", OUTFITS, 61, 8),
     ] {
         let total = initial_total + if has_archive_cohort { archive_additions } else { 0 };
         let mut query = Query {
@@ -1734,7 +1735,6 @@ const OUTFITS: &[(&str, u64, [u32; 2], u8)] = &[
     ("arena_champion", 870, [884, 885], 2),
     ("evoker", 840, [725, 724], 2),
     ("grove_keeper", 870, [908, 909], 2),
-    ("lion_of_war", 1750, [1206, 1207], 2),
     ("lupine_warden", 840, [899, 900], 2),
     ("pharaoh", 750, [955, 956], 2),
     ("philosopher", 750, [873, 874], 2),

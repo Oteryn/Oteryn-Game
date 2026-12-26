@@ -38,6 +38,23 @@ pub enum ItemFluidOutcome {
 /// Pools one Channel tick may move to their next stage or remove (migration 5225).
 const SPLASH_DECAY_BATCH: i64 = 64;
 
+/// Whether a pool of the Channel is overdue that no closed account holds.
+const SPLASH_OVERDUE: &str = "SELECT EXISTS(SELECT 1 FROM game_item_fluid_splashes AS pool
+    WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
+      AND expires_at<=statement_timestamp()
+      AND NOT EXISTS(SELECT 1 FROM (
+        SELECT s.character_id FROM game_item_container_slots s
+         WHERE s.item_instance_id=pool.item_instance_id
+        UNION ALL SELECT e.character_id FROM game_item_container_entries e
+         WHERE e.item_instance_id=pool.item_instance_id
+        UNION ALL SELECT q.character_id FROM game_character_equipment_slots q
+         WHERE q.item_instance_id=pool.item_instance_id
+        UNION ALL SELECT d.character_id FROM game_item_character_depot_locations d
+         WHERE d.item_instance_id=pool.item_instance_id
+        UNION ALL SELECT i.character_id FROM game_item_character_inbox_locations i
+         WHERE i.item_instance_id=pool.item_instance_id
+      ) holder WHERE game_account_closure_detached(holder.character_id)))";
+
 /// A donor splash (Crystal `fluids.lua:66-81`) placed on the selected map tile. It starts as
 /// item 2886 for 45 seconds; `expire_item_fluid_splashes` owns the later stages.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,6 +199,22 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
+        // A player's own second asks this. Without an overdue pool, which is nearly always, it
+        // must not wait for the write connection.
+        let is_overdue: bool = self
+            .run_look_in_turn(recovery.clone(), move |tx| {
+                Box::pin(async move {
+                    Ok(sqlx::query_scalar(SPLASH_OVERDUE)
+                        .bind(world.as_slice())
+                        .bind(channel.as_slice())
+                        .fetch_one(&mut **tx)
+                        .await?)
+                })
+            })
+            .await?;
+        if !is_overdue {
+            return Ok(0);
+        }
         self.issue_semantic_pass_in_turn()
             .await?
             .run(move |holder, deadline| {

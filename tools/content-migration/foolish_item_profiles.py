@@ -71,8 +71,17 @@ def admit(root, items, order):
         key = row["production_definition"]["production_key"]
         if key in existing:
             # A regenerated provider already carries this admission in its
-            # published form; any other difference is a foreign profile.
-            if published(row) != published(existing[key]):
+            # published form, with the Market fact that the consumer facts add;
+            # any other difference is a foreign profile.
+            admitted, present = published(row), published(existing[key])
+            if "trade_restrictions" not in admitted["semantics"]:
+                trade = present["semantics"].pop("trade_restrictions", {})
+                if any(
+                    name != "marketable" and value != {"state": "UNKNOWN"}
+                    for name, value in trade.get("value", {}).items()
+                ):
+                    raise ValueError("Conflicting existing item profile " + key)
+            if admitted != present:
                 raise ValueError("Conflicting existing item profile " + key)
             continue
         existing[key] = row

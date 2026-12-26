@@ -96,6 +96,23 @@ impl SourceStepOccurrence {
         &self.0
     }
 
+    /// The credit one bystander gets from another player's committed Use.
+    #[allow(
+        dead_code,
+        reason = "standalone durability suites path-load this module without the Use owner"
+    )]
+    pub fn nearby_use(command: CommandRef, transition: &str) -> Self {
+        Self::from_binding_digest(
+            Sha256::new()
+                .chain_update(b"oteryn:nearby-use-credit:v1")
+                .chain_update(command.game_session_id().as_bytes())
+                .chain_update(command.command_id().get().to_be_bytes())
+                .chain_update(transition.as_bytes())
+                .finalize()
+                .into(),
+        )
+    }
+
     fn from_binding_digest(digest: [u8; 32]) -> Self {
         let mut id = [0; 16];
         id.copy_from_slice(&digest[..16]);
@@ -130,6 +147,8 @@ pub enum QuestCause {
     SourceStep(SourceStepOccurrence),
     /// One exact creature translation, shared by all quest credit recipients.
     MonsterStep(SourceStepOccurrence),
+    /// Another player's committed Use, which credits every player near it.
+    NearbyUse(SourceStepOccurrence),
     /// The exact durable burn receipt of a committed Ground AddItem callback.
     GroundAdd([u8; 16]),
 }
@@ -147,6 +166,7 @@ impl QuestCause {
             Self::SourceThink(_) => "source_think",
             Self::SourceStep(_) => "source_step",
             Self::MonsterStep(_) => "monster_step",
+            Self::NearbyUse(_) => "nearby_use",
             Self::GroundAdd(_) => "ground_add",
         }
     }
@@ -166,7 +186,9 @@ impl QuestCause {
             Self::NativeHit(occurrence) => (*occurrence.as_bytes(), 0),
             Self::CreatureDeath(occurrence) => (*occurrence.as_bytes(), 0),
             Self::SourceThink(occurrence) => (*occurrence.as_bytes(), 0),
-            Self::SourceStep(occurrence) | Self::MonsterStep(occurrence) => (*occurrence.as_bytes(), 0),
+            Self::SourceStep(occurrence)
+            | Self::MonsterStep(occurrence)
+            | Self::NearbyUse(occurrence) => (*occurrence.as_bytes(), 0),
             Self::GroundAdd(transaction) => (transaction, 0),
         }
     }
@@ -192,6 +214,9 @@ impl QuestCause {
                 Self::CreatureDeath(ExperienceRewardOccurrence::from_bytes(id).map_err(invalid)?)
             }
             "monster_step" if ordinal == 0 => Self::MonsterStep(
+                SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
+            ),
+            "nearby_use" if ordinal == 0 => Self::NearbyUse(
                 SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
             ),
             "ground_add" if ordinal == 0 && super::spell_item_transaction::uuid_v7(&id) => Self::GroundAdd(id),
@@ -647,6 +672,9 @@ pub struct QuestAdmission {
     /// An obligation attempt failed without an outcome: request the pending obligations again
     /// after the backoff (at most once a minute, §5.4).
     pub retry: bool,
+    /// The database did not answer the load, which says nothing about the quest state: a copy
+    /// the session already has stays, and the load is due again soon.
+    pub unread: bool,
 }
 
 /// The admission step of fresh admission and resume: load the Character's tracks, quest states
@@ -684,19 +712,27 @@ pub async fn admit_character_quest_state_with<G: grizzly::GrizzlyPremiumGate>(
     premium: &G,
     makeshift_recovery: bool,
 ) -> QuestAdmission {
-    let Ok(mut copy) = root
+    let mut copy = match root
         .read_character_quest_state(authority, fence.character_id)
         .await
-    else {
-        return QuestAdmission {
-            copy: None,
-            retry: false,
-        };
+    {
+        Ok(copy) => copy,
+        Err(error) => {
+            return QuestAdmission {
+                copy: None,
+                retry: false,
+                unread: matches!(
+                    error,
+                    CharacterProgressionError::Unavailable(ref cause)
+                        if !matches!(cause, DurabilityError::InvalidStoredState)
+                ),
+            };
+        }
     };
     if let Some(catalogue) = catalogue
         && copy.read_tracks(catalogue).is_none()
     {
-        return QuestAdmission { copy: None, retry: false };
+        return QuestAdmission { copy: None, retry: false, unread: false };
     }
     match request_pending_obligations(
         sequencer,
@@ -714,10 +750,12 @@ pub async fn admit_character_quest_state_with<G: grizzly::GrizzlyPremiumGate>(
         Some(retry) => QuestAdmission {
             copy: Some(copy),
             retry,
+            unread: false,
         },
         None => QuestAdmission {
             copy: None,
             retry: false,
+            unread: false,
         },
     }
 }

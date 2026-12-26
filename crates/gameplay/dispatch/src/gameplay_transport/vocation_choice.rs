@@ -43,19 +43,21 @@ pub fn vocation_choice_request(
 
 // D1103 native owner composition in gameplay_transport.
 use crate::domain::CharacterId;
-use crate::durability::DurabilityRoot;
-use crate::durability::character_authority::ReconciledCharacterAuthority;
+use crate::durability::character_authority::{
+    CharacterAuthorityError, ReconciledCharacterAuthority,
+};
 use crate::durability::character_build::{BuildCommitOutcome, CommittedBuildChange, NO_VOCATION};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
+use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, GameSessionState};
 use crate::gameplay_transport::actor_spell::TrainingSave;
 use crate::gameplay_transport::chat_intent::ChatRuntime;
 use crate::gameplay_transport::npc_command::NpcTalkOutcome;
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
-use crate::gameplay_transport::{ComposedFreshAdmission, SecureIdentifiers};
+use crate::gameplay_transport::{AdmissionRetryBudget, ComposedFreshAdmission, SecureIdentifiers};
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
@@ -221,24 +223,75 @@ pub async fn commit_retained_npc_vocation(
     Ok(receipt)
 }
 
+/// The same words as every NPC request the database could not answer in time.
+const CHOICE_BUSY: &str = "I cannot check your request right now. Please try again.";
+
+/// A session read whose store found no current session says so with `Unavailable`; every other
+/// error is a read that could not be made.
+fn current_or_unavailable<T>(
+    read: Result<T, DurabilityError>,
+) -> Result<Option<T>, DurabilityError> {
+    match read {
+        Ok(current) => Ok(Some(current)),
+        Err(DurabilityError::Unavailable) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// One Character read of the choice within the command's budget. `Ok(None)` is a refusal of the
+/// store; an error is an unavailable database.
+async fn choice_read<T, F, Fut>(
+    budget: &AdmissionRetryBudget<'_>,
+    stage: &'static str,
+    mut read: F,
+) -> Result<Option<T>, DurabilityError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, CharacterProgressionError>>,
+{
+    budget
+        .retry_durability(stage, || {
+            let read = read();
+            async move {
+                match read.await {
+                    Ok(value) => Ok(Some(value)),
+                    Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                    Err(_) => Ok(None),
+                }
+            }
+        })
+        .await
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// The current fence of a talking session, in one try. `Ok(None)` is a session that is no
+    /// longer current; an error is a read that proved nothing about the session.
     pub(super) async fn npc_vocation_fence(
         &self,
         session: GameSessionId,
-    ) -> Option<CurrentCharacterGameplayFence> {
+    ) -> Result<Option<CurrentCharacterGameplayFence>, DurabilityError> {
         let store = FreshAdmissionStore::from_root(self.root.clone());
-        let (current, _) = store.current_session_at(session).await.ok()?;
+        let Some((current, _)) = current_or_unavailable(store.current_session_at(session).await)?
+        else {
+            return Ok(None);
+        };
         if current.session_state() != GameSessionState::Active {
-            return None;
+            return Ok(None);
         }
-        let character_id =
-            CharacterId::from_bytes(*current.commit().character_id().as_bytes()).ok()?;
-        let root = self
+        let Ok(character_id) = CharacterId::from_bytes(*current.commit().character_id().as_bytes())
+        else {
+            return Ok(None);
+        };
+        let root = match self
             .root
             .read_current_character(self.character, character_id)
             .await
-            .ok()?;
-        Some(CurrentCharacterGameplayFence {
+        {
+            Ok(root) => root,
+            Err(CharacterAuthorityError::Unavailable(error)) => return Err(error),
+            Err(_) => return Ok(None),
+        };
+        Ok(Some(CurrentCharacterGameplayFence {
             character_id,
             game_session_id: session,
             connection_generation: current.current_connection_generation(),
@@ -246,7 +299,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             runtime_scope: current.current_runtime_scope(),
             scope_ownership_generation: current.current_scope_generation(),
             expected_character_revision: root.revision,
-        })
+        }))
+    }
+
+    /// [`Self::npc_vocation_fence`], waiting for a busy holder within the command's budget.
+    pub(super) async fn npc_vocation_fence_within(
+        &self,
+        session: GameSessionId,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Result<Option<CurrentCharacterGameplayFence>, DurabilityError> {
+        budget
+            .retry_durability("npc_vocation_fence", || self.npc_vocation_fence(session))
+            .await
     }
 
     /// Runs only after native NPC admission and explicit confirmation. The CP caller hunk invokes
@@ -275,6 +339,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .cancel_dawnport_choice(session, choice.occurrence);
             reject(line)
         };
+        // Nothing was written and nothing was refused: a database that could not answer in time
+        // leaves the quoted vocation in place, so the next `yes` asks again. A retained request
+        // stays for its own retry.
+        let busy = |line: &str| {
+            self.states
+                .npc_conversations
+                .ask_dawnport_choice_again(session, choice.occurrence);
+            answer(choice.npc, D::RateLimited, line)
+        };
         if choice.actor != actor || choice.npc != intent.npc_actor {
             return cancel("The confirmed NPC is no longer current.");
         }
@@ -285,8 +358,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return cancel("Vocation conversion is temporarily unavailable.");
         };
-        let Some(initial_fence) = self.npc_vocation_fence(session).await else {
-            return cancel("Your session is no longer current.");
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let initial_fence = match self.npc_vocation_fence_within(session, &budget).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return cancel("Your session is no longer current."),
+            Err(_) => return busy(CHOICE_BUSY),
         };
         let (retained, _slot) = if let Some(retained) = choice.retained.clone() {
             let mut slot = self
@@ -312,43 +388,60 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             (retained, slot)
         } else {
-            match self.save_spell_training(actor, session, true).await {
-                TrainingSave::Saved | TrainingSave::NotApplicable => {}
-                TrainingSave::Unknown => {
-                    return cancel("Your training is still being saved. Please try again.");
+            match self
+                .save_spell_training_checked_with_budget(actor, session, true, &budget)
+                .await
+            {
+                Ok(TrainingSave::Saved | TrainingSave::NotApplicable) => {}
+                // The training owner keeps its own occurrence; the choice was not touched.
+                Ok(TrainingSave::Unknown) | Err(_) => {
+                    return busy("Your training is still being saved. Please try again.");
                 }
-                TrainingSave::FencedOut => return cancel("Your session is no longer current."),
+                Ok(TrainingSave::FencedOut) => return cancel("Your session is no longer current."),
             }
-            let Some(fence) = self.npc_vocation_fence(session).await else {
-                return cancel("Your session is no longer current.");
+            let fence = match self.npc_vocation_fence_within(session, &budget).await {
+                Ok(Some(fence)) => fence,
+                Ok(None) => return cancel("Your session is no longer current."),
+                Err(_) => return busy(CHOICE_BUSY),
             };
             if !same_authority(&initial_fence, &fence) {
                 return cancel("Your session changed while training was saved.");
             }
             let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-            let Ok(before) = self
-                .root
-                .read_character_build_state(self.character, fence.character_id)
-                .await
-            else {
-                return cancel("Your build is temporarily unavailable.");
+            let before = match choice_read(&budget, "npc_vocation_build", || {
+                self.root
+                    .read_character_build_state(self.character, fence.character_id)
+            })
+            .await
+            {
+                Ok(Some(before)) => before,
+                Ok(None) => return cancel("Your build is temporarily unavailable."),
+                Err(_) => return busy(CHOICE_BUSY),
             };
-            let Ok(_stance) = self
-                .root
-                .read_character_stance(self.character, fence.character_id)
-                .await
-            else {
-                return cancel("Your stance is temporarily unavailable.");
+            match choice_read(&budget, "npc_vocation_stance", || {
+                self.root
+                    .read_character_stance(self.character, fence.character_id)
+            })
+            .await
+            {
+                Ok(Some(_)) => {}
+                Ok(None) => return cancel("Your stance is temporarily unavailable."),
+                Err(_) => return busy(CHOICE_BUSY),
+            }
+            let progress = match choice_read(&budget, "npc_vocation_progress", || {
+                self.root
+                    .read_character_progression(self.character, fence.character_id)
+            })
+            .await
+            {
+                Ok(Some(Some(progress))) => progress,
+                Ok(_) => return cancel("Your progress is temporarily unavailable."),
+                Err(_) => return busy(CHOICE_BUSY),
             };
-            let Ok(Some(progress)) = self
-                .root
-                .read_character_progression(self.character, fence.character_id)
-                .await
-            else {
-                return cancel("Your progress is temporarily unavailable.");
-            };
-            let Some(current) = self.npc_vocation_fence(session).await else {
-                return cancel("Your session is no longer current.");
+            let current = match self.npc_vocation_fence_within(session, &budget).await {
+                Ok(Some(current)) => current,
+                Ok(None) => return cancel("Your session is no longer current."),
+                Err(_) => return busy(CHOICE_BUSY),
             };
             if !same_authority(&fence, &current)
                 || current.expected_character_revision != fence.expected_character_revision
@@ -443,8 +536,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return reject("Your committed stance is temporarily unavailable.");
         };
-        let Some(current) = self.npc_vocation_fence(session).await else {
-            return reject("The choice committed; your session is no longer current.");
+        // The request stays retained after its commit, so any later line repeats this readback.
+        let current = match self.npc_vocation_fence_within(session, &budget).await {
+            Ok(Some(current)) => current,
+            Ok(None) => return reject("The choice committed; your session is no longer current."),
+            Err(_) => return reject("The choice committed; please ask me again in a moment."),
         };
         if !same_authority(&retained.fence, &current)
             || current.expected_character_revision != character_revision

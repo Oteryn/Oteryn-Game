@@ -58,7 +58,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         matches!(
             self.capture_last_position(&track, session).await,
-            Captured::Held | Captured::Vocation(_)
+            Captured::Held(_) | Captured::Vocation(_)
         )
     }
 
@@ -84,16 +84,63 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         retained_capture_pause(RetainedCaptureBoundary::BeforeSlot).await;
         if character != retained.character {
-            return Captured::Held;
+            return Captured::Held("vocation");
         }
         let Some(_slot) = self.revision_sequencer.try_acquire(character) else {
-            return Captured::Held;
+            return Captured::Held("vocation");
         };
         self.capture_position(track, session, VocationCapture::Recheck(retained.occurrence)).await
     }
 
     async fn capture_last_position(&self, track: &Track, session: GameSessionId) -> Captured {
         self.capture_position(track, session, VocationCapture::Hold).await
+    }
+
+    /// The flow that alone can end its hold on the position of this session, by log token.
+    fn position_held_by_flow(&self, session: GameSessionId) -> Option<&'static str> {
+        if self.has_pending_paid_quest_callback(session) {
+            Some("paid_quest_callback")
+        } else if self.states.dawnport_departures.held(session)
+            || self
+                .states
+                .npc_conversations
+                .dawnport_choice(session)
+                .is_some_and(|choice| choice.retained.is_some())
+            || self
+                .states
+                .dawnport_trials
+                .lock()
+                .map_or(true, |held| held.contains(&session))
+        {
+            Some("dawnport")
+        } else if self.states.guild_stone_moves.held(session) {
+            Some("guild_stone")
+        } else {
+            None
+        }
+    }
+
+    /// Whether the last position of a clean end is hidden only by a commit that settles without
+    /// this end. A dead actor, an untracked session, a hold that another flow must end and a
+    /// retained familiar logout, which only the next actor end supersedes, are not worth a wait.
+    pub(super) async fn final_position_settles(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+    ) -> bool {
+        if self
+            .states
+            .last_positions
+            .tracked(session)
+            .is_none_or(|track| track.actor != actor)
+            || self.position_held_by_flow(session).is_some()
+        {
+            return false;
+        }
+        let states = self.states.spell_states.lock().await;
+        !states.is_dead(actor)
+            && !states.has_retained_familiar_logout(actor, session)
+            && states.has_pending_spell_commit_before_actor_end(actor, session)
     }
 
     async fn capture_position(
@@ -118,37 +165,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     occurrence: retained.request.occurrence,
                 }),
                 VocationCapture::Recheck(occurrence) if retained.request.occurrence == occurrence => Some(occurrence),
-                _ => return Captured::Held,
+                _ => return Captured::Held("vocation"),
             },
-            Err(()) => return Captured::Held,
+            Err(()) => return Captured::Held("vocation"),
         };
-        if self.has_pending_paid_quest_callback(session)
-            || self.states.dawnport_departures.held(session)
-            || self.states.guild_stone_moves.held(session)
-            || self
-                .states
-                .npc_conversations
-                .dawnport_choice(session)
-                .is_some_and(|choice| choice.retained.is_some())
-            || self
-                .states
-                .dawnport_trials
-                .lock()
-                .map_or(true, |held| held.contains(&session))
-        {
-            return Captured::Held;
+        if let Some(owner) = self.position_held_by_flow(session) {
+            return Captured::Held(owner);
         }
         let house = runtime.house_actor_state(actor, session).ok();
         let (vitals, rest) = {
             let states = self.states.spell_states.lock().await;
             if states.enchanting_pending.contains(&(actor, session)) {
-                return Captured::Held;
+                return Captured::Held("enchanting");
             }
             if states.is_dead(actor) {
                 return Captured::Dead;
             }
             if states.has_pending_spell_commit(actor, session) {
-                return Captured::Held;
+                return Captured::Held(
+                    states
+                        .pending_spell_commit_kind(actor, session)
+                        .unwrap_or("familiar_logout"),
+                );
             }
             // The native House owner above proves the actual actor/session/lease before
             // reading the same PlayerSpellState tuple. Generic Channel APIs remain closed.
@@ -292,13 +330,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// The release store of `session`: `store` carrying the final position of a tracked
-    /// session's fenced actor, or `store` itself.
+    /// session's fenced actor, or `store` itself with the reason why it carries none.
     pub(super) async fn final_position_store(
         &self,
         store: &FreshAdmissionStore,
         session: GameSessionId,
         actor: ExactActorRef,
-    ) -> FreshAdmissionStore {
+    ) -> (FreshAdmissionStore, Option<&'static str>) {
         let store = if self
             .runtime
             .lock()
@@ -315,12 +353,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .last_positions
             .tracked(session)
             .filter(|track| track.actor == actor);
+        let mut missing = None;
         let store = if let Some(track) = track {
             let capture = self
                 .capture_position(&track, session, VocationCapture::Final)
                 .await;
             match capture {
                 Captured::At(capture) => {
+                    operator_event(&format!(
+                        "event=session_rest_saved food_ms={:?} write_sequence={}",
+                        capture.record.rest.map(|rest| rest[1]),
+                        capture.write_sequence,
+                    ));
                     let position = FinalLastPosition {
                         record: capture.record,
                         write_sequence: capture.write_sequence,
@@ -335,7 +379,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         (None, None) => store.with_final_position(position),
                     }
                 }
-                Captured::Dead | Captured::Held | Captured::Vocation(_) | Captured::Gone => {
+                not_captured => {
+                    missing = Some(match not_captured {
+                        Captured::Held(owner) => owner,
+                        Captured::Dead => "dead",
+                        Captured::Vocation(_) => "vocation",
+                        _ => "gone",
+                    });
                     store.clone()
                 }
             }
@@ -347,7 +397,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        store
+        (store, missing)
+    }
+
+    /// One line for a session that ended while its last position kept an earlier state.
+    pub(super) fn report_missing_final_position(missing: Option<&'static str>) {
+        if let Some(reason) = missing {
+            operator_event(&format!("event=release_without_position reason={reason}"));
+        }
     }
 
     /// DEATH-2b with CHAR-POSITION-0 §3.3 step 1: the record the respawn consumption upserts for

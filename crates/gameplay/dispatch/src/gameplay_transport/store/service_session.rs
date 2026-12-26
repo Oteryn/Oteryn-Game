@@ -323,8 +323,11 @@ mod tests {
     fn a_service_catalogue_keeps_its_kind_and_sells_prey_once() -> Result<(), &'static str> {
         let revision = active_catalogue_revision();
         let document = PLATFORM_OFFERS.as_ref().ok_or("active catalogue")?;
-        // Orders under the catalogue before it stay COSMETIC.
-        let (cosmetic, _) = PLATFORM_PREDECESSORS.last().ok_or("predecessor")?;
+        // Orders under the last catalogue that sold them as COSMETIC stay COSMETIC.
+        let (cosmetic, _) = PLATFORM_PREDECESSORS
+            .iter()
+            .rfind(|(old, _)| platform_unit_kind(old, "store:prey-wildcards-5") == Some("COSMETIC"))
+            .ok_or("predecessor")?;
         for (key, service, prey) in [
             ("store:character-name-change", true, false),
             ("store:prey-wildcards-5", true, true),

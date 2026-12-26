@@ -21,7 +21,8 @@ use super::super::character_appearance::{QuestOutfitGrant, grant_quest_outfit};
 use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, FencedCharacterRoot,
-    assert_gameplay_fence, assert_item_only_fence, numeric_u64, state_matches_root,
+    assert_gameplay_fence, assert_item_only_fence, numeric_u64, observe_gameplay_fence,
+    state_matches_root,
 };
 use super::super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
@@ -83,19 +84,13 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    match assert_gameplay_fence(&mut tx, &fence, &node).await? {
+                    match observe_gameplay_fence(tx, &fence, &node).await? {
                         Ok(_) => {}
                         Err(error) => return Ok(Err(error)),
                     }
-                    let state = read_state(&mut tx, fence.character_id).await?;
-                    commit_semantic_read(tx, deadline).await?;
+                    let state = observe_state(tx, fence.character_id).await?;
                     Ok(Ok(state))
                 })
             })
@@ -567,9 +562,32 @@ pub(crate) async fn apply_rotten_blood_failed_final_in_transaction(
     Ok(())
 }
 
+macro_rules! state_sql {
+    () => {
+        "SELECT regular_taints,child_flags,final_taint,completed,last_cleanse_at \
+         FROM game_character_rotten_blood WHERE character_id=encode($1,'hex')::uuid"
+    };
+}
+
 pub(in crate::durability) async fn read_state(
     tx: &mut Transaction<'_, Postgres>,
     character: CharacterId,
+) -> StoredResult<RottenBloodState> {
+    stored_state(tx, character, concat!(state_sql!(), " FOR UPDATE")).await
+}
+
+/// [`read_state`] for a look: the same facts from its one snapshot.
+async fn observe_state(
+    tx: &mut Transaction<'_, Postgres>,
+    character: CharacterId,
+) -> StoredResult<RottenBloodState> {
+    stored_state(tx, character, state_sql!()).await
+}
+
+async fn stored_state(
+    tx: &mut Transaction<'_, Postgres>,
+    character: CharacterId,
+    statement: &'static str,
 ) -> StoredResult<RottenBloodState> {
     let access: i64 = sqlx::query_scalar(
         "SELECT coalesce((SELECT value FROM game_character_quest_tracks \
@@ -579,10 +597,7 @@ pub(in crate::durability) async fn read_state(
     .bind(ACCESS_TRACK)
     .fetch_one(&mut **tx)
     .await?;
-    let row = sqlx::query(
-        "SELECT regular_taints,child_flags,final_taint,completed,last_cleanse_at \
-         FROM game_character_rotten_blood WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
-    )
+    let row = sqlx::query(statement)
     .bind(character.as_bytes().as_slice())
     .fetch_optional(&mut **tx)
     .await?;
@@ -837,11 +852,11 @@ async fn write_transition(
 }
 
 /// Read-only status projection. Caller holds the admitted Character root fence.
-pub(crate) async fn read_taints_in_transaction(
+pub(crate) async fn observe_taints(
     tx: &mut Transaction<'_, Postgres>,
     character: CharacterId,
 ) -> StoredResult<(u8, u8, bool)> {
-    let state = read_state(tx, character).await?;
+    let state = observe_state(tx, character).await?;
     Ok((
         state.regular_taints(),
         state.child_flags(),

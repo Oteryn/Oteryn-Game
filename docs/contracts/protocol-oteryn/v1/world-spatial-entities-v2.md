@@ -24,6 +24,8 @@ limit plus 1,024 bytes.
 | 502 only | 179 | 46848 |
 | 286 and 502 | 245 | 63744 |
 
+Capability 803 (hidden creature health) adds 3 bytes to the entry limit of each row.
+
 The server reads player Character names through the existing admitted chat-name
 cache or durable Character name reader, monster names from the runtime creature
 policy's display name, static NPC names from the installed NPC catalogue, and
@@ -80,3 +82,20 @@ counts beside the actor name (or alone when the name is absent). This is a
 presentation difference: it displays authoritative native icon IDs/counts
 without inventing an official icon sprite identity. Both RedCross entries are
 shown, including count0; a full update without icons clears their labels.
+
+## Hidden creature health (capability 803)
+
+Capability 803 `CREATURE_HEALTH_HIDDEN_V1` requires capability 6 and extends the entity entry with
+field 17 `health_hidden`, a varint whose only value is 1. It stands at most once, on creatures only,
+and marks a creature whose name and health bar the source hides. Another value, a repeated field or
+the field on another kind fails closed. Without 803 the field is rejected and encoders omit it. There
+is no new command or domain.
+
+The server never sends the real health of such a creature: `health_percent` is 100 while it lives,
+with or without 803, and 0 only from its death until its corpse replaces it. Field 13 still carries
+its name under capability 286, because that field is never blank; a client that selected 803 draws
+neither the name nor the bar over the creature.
+
+Source: Crystal `201189f8 src/server/network/protocol/protocolgame.cpp:7883-7894` and
+`:9204-9229` (hidden type, empty name, health byte 0). The mark follows the creature type's
+`healthHidden` flag. Scripts that switch the flag on a living creature are not modelled.

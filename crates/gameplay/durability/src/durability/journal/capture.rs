@@ -59,7 +59,9 @@ pub(in crate::durability) async fn capture(
         return Ok(Capture::Unavailable);
     };
     let stream = ReadGameJournalCursorV1::decode(key).map_err(invalid)?;
-    if stream.world_id != world || !super::ownership::approved_cut(tx, &stream).await? {
+    if stream.world_id != world
+        || !super::ownership::approved_cut(tx, &stream, super::ownership::CutPass::Write).await?
+    {
         return Ok(Capture::Unavailable);
     }
     let first: String = sqlx::query_scalar("SELECT game_journal_lock_stream($1)")

@@ -350,11 +350,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
         } else {
             seeded
         };
-        if source != seeded
-            || matches!(case, Case::Hat | Case::EquippedLantern)
-            || case.ground()
-            || case.nested()
-        {
+        if source != seeded || case.slot().is_some() || case.ground() || case.nested() {
             let mut tx = harness.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role=replica")
                 .execute(&mut *tx)
@@ -363,9 +359,9 @@ pub(super) fn scenario(case: Case) -> TestResult {
                 sqlx::query("UPDATE game_item_instances SET item_instance_id=encode($1,'hex')::uuid WHERE item_instance_id=encode($2,'hex')::uuid").bind(source.as_slice()).bind(seeded.as_slice()).execute(&mut *tx).await?;
                 sqlx::query("UPDATE game_item_container_entries SET item_instance_id=encode($1,'hex')::uuid WHERE item_instance_id=encode($2,'hex')::uuid").bind(source.as_slice()).bind(seeded.as_slice()).execute(&mut *tx).await?;
             }
-            if matches!(case, Case::Hat | Case::EquippedLantern) {
+            if let Some(slot) = case.slot() {
                 sqlx::query("DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid").bind(source.as_slice()).execute(&mut *tx).await?;
-                sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,$5,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)").bind(fence.character_id.as_bytes().as_slice()).bind(source.as_slice()).bind(id(42).as_slice()).bind(id(79).as_slice()).bind(if case == Case::Hat { 1i16 } else { 10 }).execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,$5,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)").bind(fence.character_id.as_bytes().as_slice()).bind(source.as_slice()).bind(id(42).as_slice()).bind(id(79).as_slice()).bind(slot).execute(&mut *tx).await?;
             }
             if case.nested() {
                 sqlx::query("DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid").bind(source.as_slice()).execute(&mut *tx).await?;
@@ -395,7 +391,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
             }
             tx.commit().await?;
         }
-        let expected = if case.feroxa() {
+        let mut expected = if case.feroxa() {
             let output = &native.item_policy_for_source_id(22059).ok_or("open trap policy")?.record().production_definition;
             novelty_items::NoveltyPlan {
                 recipe: "oteryn:feroxa-silvered-trap.v1".into(),
@@ -448,7 +444,19 @@ pub(super) fn scenario(case: Case) -> TestResult {
             )
             .ok_or("novelty source admitted")?
         };
-        let effects: NoveltyEffects = serde_json::from_value(expected.effects.clone())?;
+        let mut effects: NoveltyEffects = serde_json::from_value(expected.effects.clone())?;
+        if case == Case::CharmHeld {
+            effects = effects.blessing_already_held().ok_or("charm effects")?;
+            expected.effects = serde_json::to_value(&effects)?;
+            expected.consume_source = false;
+            let mut tx = harness.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("INSERT INTO game_character_blessings(character_id,blessing_key,provenance) VALUES(encode($1,'hex')::uuid,'oteryn:blessing.the_wisdom_of_solitude','fixture')")
+                .bind(fence.character_id.as_bytes().as_slice()).execute(&mut *tx).await?;
+            tx.commit().await?;
+        }
         let before_vitals = {
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
@@ -794,6 +802,8 @@ pub(super) fn scenario(case: Case) -> TestResult {
 
         if case == Case::Rocket {
             assert_eq!(vitals.health, before_vitals.health - 10);
+        } else if matches!(case, Case::Blackjack | Case::Amulet) {
+            assert!(vitals.health >= before_vitals.health && vitals.mana >= before_vitals.mana);
         } else {
             assert_eq!(vitals.health, before_vitals.health);
         }
@@ -860,6 +870,74 @@ pub(super) fn scenario(case: Case) -> TestResult {
                 .fetch_one(&harness.pool)
                 .await?,
                 1
+            );
+        }
+        if matches!(case, Case::Amulet) {
+            // The receipt of the first use is the wait of the second one.
+            owner
+                .states
+                .chat
+                .admit(fence.game_session_id, "Item user", owner.owner_now());
+            let again = owner
+                .use_event_item(
+                    deps.actor,
+                    UseCommand {
+                        game_session_id: fence.game_session_id,
+                        command_id: command_id + 1,
+                        item_fence: Some(fence),
+                    },
+                    intent.clone(),
+                    Some(ItemKey::Instance(source)),
+                    true,
+                )
+                .await
+                .map_err(|_| "tired USE")?
+                .ok_or("tired outcome")?;
+            assert_eq!(again.disposition, UseDisposition::Exhausted);
+            let lines = owner.states.chat.drain(fence.game_session_id);
+            assert_eq!(
+                lines.iter().any(|line| matches!(
+                    line,
+                    oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. }
+                    if text == "You are tired of the last use of the amulet, you must wait for the recharge."
+                )),
+                case == Case::Amulet,
+                "{lines:?}"
+            );
+            assert!(
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .pending_item_effects
+                    .is_empty()
+            );
+            let (receipts, held): (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_item_consume_transform_records),
+                        (SELECT count(*) FROM game_character_equipment_slots e
+                          WHERE e.item_instance_id=encode($1,'hex')::uuid AND e.slot=$2)",
+            )
+            .bind(source.as_slice())
+            .bind(case.slot())
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!((receipts, held), (1, 1));
+        }
+        if matches!(case, Case::Charm | Case::CharmHeld | Case::GroundCharm) {
+            let held: Vec<(String, bool)> = sqlx::query_as(
+                "SELECT b.blessing_key, EXISTS(SELECT 1 FROM game_item_consume_transform_records r WHERE r.event_id::text=b.provenance)
+                 FROM game_character_blessings b WHERE b.character_id=encode($1,'hex')::uuid",
+            )
+            .bind(fence.character_id.as_bytes().as_slice())
+            .fetch_all(&harness.pool)
+            .await?;
+            assert_eq!(
+                held,
+                [(
+                    "oteryn:blessing.the_wisdom_of_solitude".to_owned(),
+                    case != Case::CharmHeld
+                )]
             );
         }
         if case.trumpet() {

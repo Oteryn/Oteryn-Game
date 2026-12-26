@@ -61,14 +61,17 @@ impl RottenMassiveSource {
         let snapshot = runtime
             .companion_snapshot_including_dead(actor)
             .map_err(|_| AttackError::StaleIssuer)?;
-        if !native.creature_profiles().records.iter().any(|record| {
-            record.profile.target.key == snapshot.state.policy.definition_key
-                && record.profile.target.revision == snapshot.state.policy.definition_revision
-        }) || !native
-            .policies()
-            .policies()
-            .iter()
-            .any(|policy| policy == &snapshot.state.policy)
+        if native
+            .creature_record_at(
+                &snapshot.state.policy.definition_key,
+                &snapshot.state.policy.definition_revision,
+            )
+            .is_none()
+            || !native
+                .policies()
+                .policies()
+                .iter()
+                .any(|policy| policy == &snapshot.state.policy)
         {
             return Err(AttackError::InvalidPlan);
         }

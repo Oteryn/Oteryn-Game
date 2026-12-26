@@ -222,6 +222,31 @@ fn forge_reference_success_protection_and_failure_costs() -> Result<(), ForgeRul
 }
 
 #[test]
+fn a_forge_event_moves_the_base_chance_of_a_fusion_only() -> Result<(), ForgeRuleError> {
+    let item = definition("forge:a");
+    for (boost, event, chance) in [
+        (false, 100, 50),
+        (false, 120, 70),
+        (true, 120, 85),
+        (false, 80, 30),
+        (true, 150, 100),
+        (false, 0, 1),
+        (true, 0, 15),
+        (false, u32::MAX, 100),
+    ] {
+        let fusion = ForgeOperation::Fusion {
+            boost,
+            protect: false,
+        };
+        let quote = ForgeQuote::try_from(request(&item, 4, 1, fusion)?)?;
+        assert_eq!(quote.under_event(event).preview().1, chance);
+    }
+    let sure = ForgeQuote::try_from(request(&item, 4, 1, ForgeOperation::ConvergenceFusion)?)?;
+    assert_eq!(sure.under_event(20), sure);
+    Ok(())
+}
+
+#[test]
 fn forge_missing_resources_invalid_draws_and_transfer_prerequisites() -> Result<(), ForgeRuleError>
 {
     let item = definition("forge:a");

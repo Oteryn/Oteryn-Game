@@ -207,12 +207,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
                     // The primary key is Character: the Demon task can earn this only once.
                     let row = sqlx::query(
                         "SELECT transition_key,item_source_id,claim_key,content_revision \
@@ -220,7 +216,7 @@ impl DurabilityRoot {
                          WHERE character_id=encode($1,'hex')::uuid AND state='PENDING'",
                     )
                     .bind(character.as_bytes().as_slice())
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(&mut **tx)
                     .await?;
                     let reward = row
                         .map(|row| -> StoredResult<PendingGrizzlyReward> {
@@ -235,7 +231,6 @@ impl DurabilityRoot {
                             })
                         })
                         .transpose()?;
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(reward))
                 })
             })

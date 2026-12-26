@@ -1,0 +1,13 @@
+{
+  "id": 803,
+  "name": "CREATURE_HEALTH_HIDDEN_V1",
+  "owner_decision": "Owner, 2026-12-25: monsters whose health the source hides",
+  "owner": "current physical creature owner; native creature policy flag health_hidden",
+  "requires": [
+    6
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES offers this optional mark with capability 6. Entity field 17 is absent unless 803 is selected; legacy bytes remain unchanged."
+}

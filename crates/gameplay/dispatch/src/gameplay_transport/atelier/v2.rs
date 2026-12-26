@@ -313,18 +313,16 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             })
             .flatten();
         loop {
-            let result = self
-                .root
-                .read_wheel_presentation(
-                    self.character,
-                    self.holder,
-                    fence,
-                    std::sync::Arc::clone(rules),
-                    premium,
-                )
-                .await;
+            let read = self.root.read_wheel_presentation(
+                self.character,
+                self.holder,
+                fence,
+                std::sync::Arc::clone(rules),
+                premium,
+            );
             #[cfg(test)]
-            super::checkout_probe::release(checkout.take()).await;
+            let read = super::checkout_probe::beside(checkout.take(), read);
+            let result = read.await;
             if matches!(
                 &result,
                 Err(CharacterProgressionError::Unavailable(error)) if error.is_holder_unavailable()

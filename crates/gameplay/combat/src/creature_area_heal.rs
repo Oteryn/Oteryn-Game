@@ -202,9 +202,7 @@ impl AreaHealSource {
             return Err(AreaHealError::InvalidSource);
         }
         let mut records = native
-            .creature_profiles()
-            .records
-            .iter()
+            .creature_records(&caster.key)
             .filter(|record| record.profile.target == *caster);
         let record = records.next().ok_or(AreaHealError::InvalidSource)?;
         if records.next().is_some() {

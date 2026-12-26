@@ -36,6 +36,47 @@ def known(value):
     return {"state": "KNOWN", "value": value}
 
 
+TRANSFORMS = (
+    "ROTATE",
+    "WRAP",
+    "USE",
+    "EQUIP",
+    "DEEQUIP",
+    "MALE",
+    "FEMALE",
+    "DESTROY",
+    "DECAY",
+    "WRITE_ONCE",
+)
+
+
+def spent_transforms(overlay):
+    """Map each charged weapon to the plain weapon enchanting.lua made it from."""
+    return {
+        f"oteryn:item.tibia.i{output}": known(
+            {
+                "targets": [
+                    {
+                        "kind": kind,
+                        "target": known(
+                            {
+                                "key": f"oteryn:item.tibia.i{plain}",
+                                "revision": "definition-r1",
+                            }
+                        )
+                        if kind == "DECAY"
+                        else {"state": "UNKNOWN"},
+                    }
+                    for kind in TRANSFORMS
+                ]
+            }
+        )
+        for plain, outputs in overlay["rules"]["weapons"]
+        for output in outputs
+        if output in WEAPONS
+    }
+
+
 def apply_admissions(definitions):
     found = set()
     for definition in definitions:
@@ -121,6 +162,9 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
                 raise ValueError(f"ENCHANTING_PROFILE_CONFLICT:{key}")
         else:
             document["records"].append(record)
+            existing[key] = record
+    for key, transform in spent_transforms(overlay).items():
+        existing[key]["semantics"]["use_transform"] = transform
     document["records"].sort(key=order)
     raw = encode_native_profile(document)
     generated[profile_path] = raw

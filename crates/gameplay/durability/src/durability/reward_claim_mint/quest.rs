@@ -738,7 +738,10 @@ pub(crate) async fn apply(
     } else if callback.weighted_rewards.is_empty() {
         (callback.give.as_ref().filter(|_| refund_eligible), None)
     } else {
-        let draw: i16 = sqlx::query_scalar("SELECT floor(random() * 100)::smallint")
+        let draws = i32::try_from(callback.reward_draws())
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let draw: i16 = sqlx::query_scalar("SELECT floor(random() * $1::int4)::smallint")
+            .bind(draws)
             .fetch_one(&mut **tx)
             .await?;
         let percentile = u8::try_from(draw).map_err(|_| DurabilityError::InvalidStoredState)?;

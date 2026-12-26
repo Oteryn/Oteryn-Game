@@ -147,7 +147,7 @@ impl CreatureAiTable {
             .filter_map(|(actor, at)| {
                 let key = self.key(actor)?;
                 let entry = self.entries.get(&key)?;
-                (entry.state.actor() == actor && entry.due_us.is_none())
+                (entry.state.actor() == actor && entry.is_idle())
                     .then_some((at.floor, at.x, at.y, key))
             })
             .collect();
@@ -171,7 +171,7 @@ impl CreatureAiTable {
         let idle = self
             .entries
             .iter()
-            .filter(|(_, entry)| entry.due_us.is_none())
+            .filter(|(_, entry)| entry.is_idle())
             .filter_map(|(identity, entry)| {
                 let position = position_of(entry.state.actor())?;
                 Some((position.floor, position.x, position.y, *identity))

@@ -233,15 +233,12 @@ impl TypingRuntime {
         {
             return false;
         }
+        let places = runtime.positioned_players_by_session().unwrap_or_default();
         for (recipient, entry) in sessions.iter_mut() {
             if !entry.selected {
                 continue;
             }
-            let Some((_, position)) = runtime
-                .positioned_player_for_session(*recipient)
-                .ok()
-                .flatten()
-            else {
+            let Some(position) = places.get(recipient) else {
                 continue;
             };
             let position = position.position();

@@ -540,6 +540,14 @@ mod login_checkout_tests {
     }
 
     #[test]
+    fn a_login_reads_again_when_premium_was_confirmed_between_its_two_reads() {
+        let login = FamiliarLoginError::premium_differs(true);
+        assert!(login.retryable() && login.unavailable());
+        let cast = FamiliarLoginError::premium_differs(false);
+        assert!(!cast.retryable() && !cast.unavailable());
+    }
+
+    #[test]
     fn familiar_login_retries_busy_preparation_checkout() -> Result<(), Box<dyn std::error::Error>>
     {
         tokio::runtime::Builder::new_current_thread()
@@ -2413,6 +2421,16 @@ impl FamiliarLoginError {
         }
     }
 
+    /// The Premium of the cast facts and that of the settings differ. A login reads the two one
+    /// after the other, and Premium can be confirmed in between: a retry reads both again.
+    fn premium_differs(restoring: bool) -> Self {
+        if restoring {
+            Self::Preparation("premium", DurabilityError::Unavailable)
+        } else {
+            Self::Refused("premium")
+        }
+    }
+
     pub(in crate::gameplay_transport) fn retryable(&self) -> bool {
         matches!(
             self,
@@ -2638,7 +2656,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     None
                 }
                 FamiliarBenefitUse::NotApplicableEnd if is_end => None,
-                _ => return Err(FamiliarLoginError::Refused("premium")),
+                _ => return Err(FamiliarLoginError::premium_differs(restoring)),
             };
             let equipment_speed = speed?;
             let vocation =

@@ -429,36 +429,39 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
         // Retained native custody/balance prefixes are fixture setup only. Every
         // mutation under test below executes with all production guards enabled.
         let index = native.item_index().ok_or("item index")?;
-        let mut ware = None;
-        for reference in 1..=100_000 {
-            let Some((key, revision)) =
-                index.definition_at(std::num::NonZeroU32::new(reference).ok_or("reference")?)
-            else {
-                break;
-            };
-            let Some(policy) = native.item_policy(key, revision) else {
-                continue;
-            };
-            if matches!(&policy.record().semantics.trade_restrictions,crate::content::ReferenceItemField::Known(trade) if trade.marketable==crate::content::ReferenceItemField::Known(true))
-                && policy.record().admission.stack_class
-                    == crate::content::native_gameplay::NativeItemStackClass::StackCapable
-            {
-                ware = Some((key.to_owned(), revision.to_owned(), reference));
-                break;
-            }
-        }
+        // The orc tooth: a stackable ware by its own Item profile.
+        let ware_key = "oteryn:item.tibia.i10196";
+        let ware_revision = "definition-r1";
+        let policy = native
+            .item_policy(ware_key, ware_revision)
+            .ok_or("fixture ware policy")?;
+        assert!(
+            matches!(&policy.record().semantics.trade_restrictions,crate::content::ReferenceItemField::Known(trade) if trade.marketable==crate::content::ReferenceItemField::Known(true))
+        );
+        assert_eq!(
+            policy.record().admission.stack_class,
+            crate::content::native_gameplay::NativeItemStackClass::StackCapable
+        );
+        let reference = index
+            .definition_ref("Item", ware_key, ware_revision)
+            .ok_or("fixture ware Item reference")?;
+        let mut ware = (
+            ware_key.to_owned(),
+            ware_revision.to_owned(),
+            reference.get(),
+        );
         if population {
-            // The tail of the Keeper is still admitted by the Crystal Market catalogue alone.
+            // The tail of the Keeper belongs to the Crystal Market catalogue and has its own profile.
             let key = "oteryn:item.tibia.i11367";
             let revision = "definition-r1";
-            assert!(native.item_policy(key, revision).is_none());
+            assert!(native.item_policy(key, revision).is_some());
             assert!(native.marketable_definition(key, revision));
             let reference = index
                 .definition_ref("Item", key, revision)
                 .ok_or("the tail of the Keeper Item reference")?;
-            ware = Some((key.into(), revision.into(), reference.get()));
+            ware = (key.into(), revision.into(), reference.get());
         }
-        let (key, revision, reference) = ware.ok_or("marketable native ware")?;
+        let (key, revision, reference) = ware;
         let buyer_character = crate::durability::guild_chat_fixture::sid(90, 1);
         let buyer_account = crate::durability::guild_chat_fixture::sid(90, 2);
         crate::durability::guild_chat_fixture::historical_character(
@@ -707,6 +710,32 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
             assert!(
                 found,
                 "{key} omitted from market catalogue"
+            );
+            // The Crystal catalogue alone admits the Tibia Coin: it is the last ware no Item profile states.
+            let unprofiled = ("oteryn:item.tibia.i22118", "definition-r1");
+            assert!(native.item_policy(unprofiled.0, unprofiled.1).is_none());
+            assert!(native.marketable_definition(unprofiled.0, unprofiled.1));
+            let unprofiled = index
+                .definition_ref("Item", unprofiled.0, unprofiled.1)
+                .ok_or("unprofiled ware Item reference")?
+                .get();
+            let earlier = (1..unprofiled)
+                .filter_map(|number| index.definition_at(std::num::NonZeroU32::new(number)?))
+                .filter(|(key, revision)| native.marketable_definition(key, revision))
+                .count();
+            let payload = encode_request(MarketRequest {
+                page: u32::try_from(earlier / 32)?,
+                ..empty
+            })
+            .map_err(debug)?;
+            let reply = owner
+                .market_command(admitted, 908, &payload)
+                .await
+                .ok_or("unprofiled catalogue reply")?;
+            let reply = decode_reply(&reply).map_err(debug)?;
+            assert!(
+                reply.rows.iter().any(|row| row.definition == unprofiled),
+                "ware without a profile omitted from market catalogue"
             );
             // Crystal item.cpp:3504 rejects imbuements even on a marketable type.
             let mut retained = harness.pool.begin().await?;

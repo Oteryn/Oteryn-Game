@@ -5,6 +5,7 @@ use crate::durability::terrain_tool::{MapMutation, TerrainScope};
 use crate::gameplay_transport::session_ingress::UseReceipt;
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_items::event_planting as fishing;
+use oteryn_gameplay_quests::quest::world_callbacks::HarmElement;
 use oteryn_protocol_oteryn::world_object::{WorldObjectTarget, encode_item_use_intent};
 
 enum Target<'a> {
@@ -166,7 +167,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
-        let (operand, actor_position) = {
+        let (operand, actor_position, opened_at) = {
             let (runtime, states) = crate::gameplay_transport::lock_runtime_and_spell_states(
                 &self.runtime,
                 &self.states.spell_states,
@@ -326,7 +327,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor_position: spatial(actor_pos),
                 source_position: spatial(pos),
             };
-            (operand, actor_position)
+            (operand, actor_position, pos)
         };
         let permit = match self.spell_lane_permit().await {
             Ok(permit) => permit,
@@ -387,6 +388,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if result.disposition == UseDisposition::Committed {
             self.states.loop_ground.invalidate();
             self.refresh_terrain_tools().await;
+        }
+        if let Some(text) = result.refusal {
+            self.states
+                .chat
+                .push_quest_feedback(command.game_session_id, text);
+        }
+        if let Some(opening) = result.plan.and_then(|plan| plan.opening) {
+            map.facts.emit_movement_effect(opened_at, opening.effect);
+            self.states
+                .chat
+                .push_quest_feedback(command.game_session_id, opening.text);
+            if opening.damage > 0 {
+                let (runtime, mut states) =
+                    crate::gameplay_transport::lock_runtime_and_spell_states(
+                        &self.runtime,
+                        &self.states.spell_states,
+                    )
+                    .await;
+                crate::gameplay_transport::quest_callbacks::vitals::take_life(
+                    &mut states,
+                    &runtime,
+                    (actor, command.game_session_id),
+                    HarmElement::Physical,
+                    opening.damage,
+                    self.owner_now().get(),
+                );
+            }
         }
         Ok(Some(outcome(result.disposition)))
     }

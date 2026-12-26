@@ -588,6 +588,7 @@ fn classified_admission_refusal_writes_one_protocol_error() -> Result<(), Box<dy
             E::AdmissionGrantReplayed,
             E::AdmissionAttemptReconciliationRequired,
             E::AdmissionGrantSecurityStateRevoked,
+            E::AdmissionCharacterNameLocked,
             E::AdmissionGrantSecurityEvidenceStale,
             E::AdmissionGrantRouteStale,
             E::AdmissionGrantRuntimeGenerationStale,

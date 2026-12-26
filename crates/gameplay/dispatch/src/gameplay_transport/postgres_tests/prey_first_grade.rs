@@ -1,4 +1,5 @@
 //! The first Prey bonus can commit at the grade-one SQL boundary.
+use super::house_transfer_fixtures::hold_holder;
 use super::prey_fixtures::exchange;
 use super::*;
 use crate::durability::character_build::{BuildOccurrence, DurableBuildState};
@@ -20,6 +21,49 @@ fn prey_first_grade_one_bonus_commits_through_sql_checks() -> TestResult {
         .join()
         .map_err(|_| "prey first grade scenario panicked")??;
     eprintln!("PREY_FIRST_GRADE POSTGRES_CASE_COMPLETED");
+    Ok(())
+}
+
+/// MP01: a database that stays busy defers Prey, it does not refuse the login. Until the slots
+/// are loaded a Prey command answers busy and never shows an empty Prey.
+async fn busy_entry_defers_prey(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::guild_intent::GuildReply;
+    use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+    let hold = Duration::from_millis(1_500);
+    let session = admitted.game_session_id;
+    let deferred = async || {
+        let states = owner.states.spell_states.lock().await;
+        states.prey_is_deferred(session)
+    };
+
+    let held = hold_holder(&h.root, hold)?;
+    assert!(owner.admit_prey_or_defer(admitted).await.is_ok());
+    held.await?.map_err(debug)?;
+    assert!(deferred().await, "the entry left the load to a later pass");
+
+    let query = wire::encode_request(&wire::Request::Query).map_err(debug)?;
+    let held = hold_holder(&h.root, hold)?;
+    let reply = owner.prey_wire_detailed(admitted, 900, &query).await;
+    held.await?.map_err(debug)?;
+    assert!(matches!(reply, Err(RefusalDetail::Busy)));
+
+    let reply = owner.prey_wire_detailed(admitted, 901, &query).await;
+    let Ok(GuildReply::Payload(payload)) = reply else {
+        return Err("the Prey command did not finish the load".into());
+    };
+    let state = wire::decode_reply(&payload).map_err(debug)?;
+    assert_eq!(state.slots.len(), 3);
+    assert_eq!(state.slots[0].creatures.len(), 9);
+    assert!(!deferred().await);
+
+    // The periodic pass finishes it as well, without a command of the player.
+    owner.states.spell_states.lock().await.defer_prey(admitted);
+    owner.run_deferred_prey_load().await;
+    assert!(!deferred().await);
     Ok(())
 }
 
@@ -93,7 +137,7 @@ fn scenario() -> TestResult {
         let offered = prey::offered(PRODUCTION_OFFERED_CAPABILITIES, true);
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(&offered, &[1, 6, 140]).ok_or("prey capability")?;
-        assert!(owner.admit_prey(admitted).await);
+        busy_entry_defers_prey(&h, &owner, admitted).await?;
 
         let command_id = admitted.continuity.next_command_id;
         let occurrence =

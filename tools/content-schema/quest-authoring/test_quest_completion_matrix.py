@@ -227,6 +227,8 @@ class QuestCompletionMatrixTest(unittest.TestCase):
         self.assertEqual(
             {
                 "Beggar Outfits Quest",
+                "Demon Helmet Quest",
+                "Ferumbras' Ascension Quest",
                 "Knight Outfits Quest",
                 "Mad Mage Room Quest",
                 "Newhaven Legion Helmet Quest",

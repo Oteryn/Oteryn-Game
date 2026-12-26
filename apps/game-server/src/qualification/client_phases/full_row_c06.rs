@@ -8,12 +8,16 @@
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
+use oteryn_protocol_oteryn::item_view::EquipmentSlot;
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
 const DAMAGE_RUNE_ID: u32 = 3174;
 const HEAL_RUNE_ID: u32 = 3152;
 const BLANK_RUNE_ID: u32 = 3147;
+/// Wand of inferno: 56 to 74 fire damage a shot, level 33. The way out of the cave is 56 steps long
+/// and a creature stands on it every few tiles; 8 to 18 damage a shot cannot clear it in the budget.
+const WAND_ID: u32 = 3071;
 const STARTER_CONJURE: &str = "adori dis min vis";
 const ORDINARY_CONJURE: &str = "adori min vis";
 const CONJURED_CHARGES: u64 = 10;
@@ -57,7 +61,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(full_row_c02::PLATFORM_ADMISSION_GAP.into());
     }
     // Both rune legs need level 15 and the healing rune needs magic level.
-    character_prep::declare_seeded("C06", "level-100-sorcerer-magic-level-4-500-gold", "use both runes");
+    // The gold is 4 platinum of the build's own gear and the 5 granted below.
+    character_prep::declare_seeded("C06", "level-100-sorcerer-magic-level-4-900-gold-wand-of-inferno",
+        "use both runes and clear the cave way back");
     character_prep::prepare_build(clients, 1, 100, "c16c-sorcerer").await?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
@@ -72,7 +78,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let damage = provisioning::item_reference(&index, DAMAGE_RUNE_ID)?;
     let healing = provisioning::item_reference(&index, HEAL_RUNE_ID)?;
     let blank = provisioning::item_reference(&index, BLANK_RUNE_ID)?;
-    let mut client = character_prep::connect_world_with_items(clients, 0xc6, &[(3035, 5)]).await?;
+    let mut client = character_prep::connect_world_with_items(clients, 0xc6, &[(3035, 5), (WAND_ID, 1)]).await?;
+    // Bare hands need up to a minute for each creature that blocks the way out of the cave.
+    let wand = provisioning::item_reference(&index, WAND_ID)?;
+    full_row_c02::equip(&mut client, wand, EquipmentSlot::RightHand)
+        .await
+        .map_err(|error| format!("step=1 item={WAND_ID} {error}"))?;
     // Xodet's pinned price is ten gold per blank rune. The second blank
     // makes the immediate repeat test cooldown rather than reagent absence.
     acquire(&mut client, world, &metadata.npcs, blank, BLANK_RUNE_ID, 2)
@@ -249,6 +260,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut peer = super::full_e2ef4::keep_alive(
         &mut client, connect_character(clients, 0xc8, 0),
     ).await?;
+    note(started, "step=5 peer-admitted");
     let peer_position = tile(peer.world_spatial().actor_position)?;
     let peer_identity = *peer.world_entities().ok_or("step=5 missing peer spatial view")?.own_identity();
     let path = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
@@ -256,7 +268,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             && at.x.abs_diff(peer_position.x).max(at.y.abs_diff(peer_position.y)) <= 1
             && world.base().tile(at.x, at.y, at.floor).is_some_and(|cell| cell.protection_zone())
     }).ok_or("step=5 no protection tile next to passive target")?;
+    // Creatures in the way of this walk cost most of the row's time, so both ends are recorded.
+    note(started, &format!("step=5 walk-to-protection-tile actions={}", path.len()));
     super::full_e2ef4::keep_alive(&mut peer, walk_town_actions(&mut client, world, &path)).await?;
+    note(started, "step=5 walk-done");
     if let Some(remaining) = cooldown_until.checked_duration_since(tokio::time::Instant::now()) {
         if remaining > Duration::from_secs(5) {
             return Err(format!("step=5 unexpected remaining rune cooldown {remaining:?}").into());
@@ -411,6 +426,13 @@ fn creature_adjacent(client: &DevClientSession) -> bool {
 fn check(started: std::time::Instant, step: usize, sequence: u64) {
     evidence(&format!(
         "C06_CHECK step={step} PASS server_sequence={sequence} elapsed_ms={}",
+        started.elapsed().as_millis()
+    ));
+}
+
+fn note(started: std::time::Instant, what: &str) {
+    evidence(&format!(
+        "C06_TIME {what} elapsed_ms={}",
         started.elapsed().as_millis()
     ));
 }
@@ -585,7 +607,6 @@ async fn use_rune(
     entity: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
 ) -> TestResult<(oteryn_protocol_oteryn::world_object::UseDisposition, u64)> {
     use oteryn_protocol_oteryn::world_object as wire;
-    let carried = quantity(client, reference)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let (reply, disposition) = loop {
         let payload = wire::encode_item_use_intent(&wire::UseIntent {
@@ -596,21 +617,22 @@ async fn use_rune(
         })
         .map_err(|e| format!("rune encode: {e:?}"))?;
         let reply = client.session_mut().world_context_use(&payload).await?;
+        // A busy server refuses the USE without spending the rune: press it again, as a player
+        // does. Any other refusal is returned as it came.
+        if character_prep::is_busy_refusal(reply.status, &reply.payload) {
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!("rune USE still busy after 10 s: {reply:?}").into());
+            }
+            evidence("C06_RUNE busy use repeated");
+            client.service_liveness(Duration::from_millis(500)).await?;
+            continue;
+        }
         let (payload, _) =
             oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
                 .map_err(|e| format!("rune refusal: {e:?}"))?;
         let disposition =
             wire::decode_use_result(payload).map_err(|e| format!("rune result: {e:?}"))?;
-        // A busy server refuses the USE without spending the rune: press it again, as a player
-        // does. A refusal that has another cause still fails when the time is up.
-        if disposition != wire::UseDisposition::Rejected
-            || quantity(client, reference)? != carried
-            || tokio::time::Instant::now() >= deadline
-        {
-            break (reply, disposition);
-        }
-        evidence("C06_RUNE refused use repeated");
-        client.service_liveness(Duration::from_millis(500)).await?;
+        break (reply, disposition);
     };
     if reply.status != CommandStatus::Accepted {
         return Err(format!(

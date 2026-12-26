@@ -85,6 +85,17 @@ fn store_reward_access_keeps_the_token_when_the_player_is_dead() -> TestResult {
 }
 
 #[test]
+fn store_temple_teleport_waits_for_the_next_login_and_is_sold_once_until_then() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-temple-teleport", || {
+        scenario(Scenario::Teleport)
+    })
+}
+
+#[test]
 fn store_premium_time_registers_exact_platform_days_and_replays_without_regranting() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -126,6 +137,7 @@ enum Scenario {
     Weekly,
     RewardAccess { dead: bool },
     Premium,
+    Teleport,
 }
 
 fn scenario(scenario: Scenario) -> TestResult {
@@ -241,11 +253,11 @@ fn scenario(scenario: Scenario) -> TestResult {
         let debits = match scenario {
             Scenario::Wildcards => {
                 wildcards(&h, &owner, admitted).await?;
-                vec![100, 100, 25, 25]
+                vec![200, 200, 50, 50]
             }
             Scenario::UnboundHold { old_quote } => {
                 unbound_hold(&h, &owner, admitted, &ledger, old_quote).await?;
-                vec![25]
+                vec![50]
             }
             Scenario::XpBoost => {
                 xp_boost(&h, &owner, admitted).await?;
@@ -265,7 +277,11 @@ fn scenario(scenario: Scenario) -> TestResult {
             }
             Scenario::RewardAccess { dead } => {
                 reward_access(&h, &owner, admitted, dead).await?;
-                vec![100]
+                vec![100; if dead { 1 } else { 4 }]
+            }
+            Scenario::Teleport => {
+                teleport(&h, &owner, admitted).await?;
+                vec![15]
             }
             Scenario::Premium => {
                 premium(&h, &owner, admitted).await?;
@@ -284,6 +300,8 @@ const PACK_FIVE: &str = "store:prey-wildcards-5";
 const PACK_TWENTY: &str = "store:prey-wildcards-20";
 const PREMIUM: &str = "store:premium-30d";
 const ACCESS: &str = "store:instant-reward-access";
+const ACCESS_PACK: &str = "store:instant-reward-access-30";
+const TELEPORT: &str = "store:temple-teleport";
 const WEEKLY: &str = "store:permanent-weekly-task-expansion";
 const ALL_BLESSINGS: &str = "store:all-blessings-5";
 
@@ -303,6 +321,14 @@ fn catalogue() -> TestResult<RuntimeCatalogue> {
             "key":ACCESS, "category":"extras.useful-things", "title":"Instant Reward Access",
             "price":100, "currency":"TIBIA_COIN", "source_line":6546,
             "service":{"kind":"instant_reward_access"}
+        }, {
+            "key":ACCESS_PACK, "category":"extras.useful-things", "title":"Instant Reward Access",
+            "price":100, "currency":"TIBIA_COIN", "source_line":6546,
+            "service":{"kind":"instant_reward_access","count":30}
+        }, {
+            "key":TELEPORT, "category":"extras.useful-things", "title":"Temple Teleport",
+            "price":15, "currency":"TIBIA_COIN", "source_line":6614,
+            "service":{"kind":"temple_teleport"}
         }, {
             "key":PREMIUM, "category":"premium-time", "title":"30 Days of Premium Time",
             "price":250, "currency":"TIBIA_COIN", "source_line":65,
@@ -354,17 +380,17 @@ async fn wildcards(
     admitted: AdmittedSession,
 ) -> TestResult {
     for (index, (seed, pack, price, expected)) in [
-        (60, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
-        (60, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
-        (61, PACK_TWENTY, 100, wire::StorePurchaseCode::Accepted),
+        (60, PACK_TWENTY, 200, wire::StorePurchaseCode::Accepted),
+        (60, PACK_TWENTY, 200, wire::StorePurchaseCode::Accepted),
+        (61, PACK_TWENTY, 200, wire::StorePurchaseCode::Accepted),
         (
             62,
             PACK_TWENTY,
-            100,
+            200,
             wire::StorePurchaseCode::OfferUnavailable,
         ),
-        (63, PACK_FIVE, 25, wire::StorePurchaseCode::Accepted),
-        (64, PACK_FIVE, 25, wire::StorePurchaseCode::Accepted),
+        (63, PACK_FIVE, 50, wire::StorePurchaseCode::Accepted),
+        (64, PACK_FIVE, 50, wire::StorePurchaseCode::Accepted),
     ]
     .into_iter()
     .enumerate()
@@ -416,7 +442,7 @@ async fn unbound_hold(
         purchase_request_id: id(70),
         offer_key: PACK_FIVE.into(),
         catalog_revision: active_catalogue_revision().into(),
-        price: 25,
+        price: 50,
         currency: "TIBIA_COIN".into(),
     })
     .map_err(debug)?;
@@ -436,7 +462,7 @@ async fn unbound_hold(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(hold, (true, 0, 0), "the paid hold stays unbound and uncredited");
-    assert_eq!(ledger.lock().map_err(|_| "ledger poisoned")?.debits, vec![25]);
+    assert_eq!(ledger.lock().map_err(|_| "ledger poisoned")?.debits, vec![50]);
 
     let (status, bytes) = if old_quote {
         execute_with_catalogue(owner, admitted, 2, &payload, |_| None).await
@@ -771,6 +797,69 @@ async fn reward_access(
         .fetch_one(&h.pool)
         .await?;
     assert_eq!(uses, 1);
+    // A pack fills up to ninety owned accesses; one more pack is refused before debit.
+    for (command, seed, code) in [
+        (3, 61, wire::StorePurchaseCode::Accepted),
+        (4, 62, wire::StorePurchaseCode::Accepted),
+        (5, 63, wire::StorePurchaseCode::Accepted),
+        (6, 64, wire::StorePurchaseCode::OfferUnavailable),
+    ] {
+        let pack = buy(owner, admitted, &catalogue, command, seed, (ACCESS_PACK, 100)).await?;
+        assert_eq!(pack.code, code, "pack {seed}");
+    }
+    // Two later days each burn their own access of the same pack.
+    for day in 2_i64..=3 {
+        sqlx::query(
+            "INSERT INTO game_world_reset_history(world_id,reset_epoch,reset_day,reset_at_unix_ms,committed_at_unix_ms)
+             SELECT world_id,$1,$1,$2,$2 FROM game_character_roots",
+        )
+        .bind(day)
+        .bind(118_800_000 + (day - 1) * 86_400_000)
+        .execute(&h.pool)
+        .await?;
+        let command = crate::gameplay_transport::connection::UseCommand {
+            command_id: 10 + u64::try_from(day)?,
+            ..command
+        };
+        let claim = owner
+            .daily_command(actor, command, daily::COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM, &[])
+            .await
+            .ok_or("claim from a pack")?;
+        assert!(claim.starts_with(&[8, 1]), "day {day}: {claim:?}");
+    }
+    let burned: Vec<(i64, i16)> = sqlx::query_as(
+        "SELECT count(*),max(u.ordinal) FROM game_store_reward_access_uses u
+         JOIN game_store_service_purchases p USING(purchase_id)
+         GROUP BY p.purchase_id ORDER BY 1",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(burned, [(1, 1), (2, 2)]);
+    Ok(())
+}
+
+async fn teleport(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    let catalogue = catalogue()?;
+    let purchase = buy(owner, admitted, &catalogue, 1, 60, (TELEPORT, 15)).await?;
+    assert_eq!(purchase.code, wire::StorePurchaseCode::Accepted);
+    assert_eq!(
+        buy(owner, admitted, &catalogue, 2, 61, (TELEPORT, 15))
+            .await?
+            .code,
+        wire::StorePurchaseCode::OfferUnavailable
+    );
+    let waiting: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_store_service_purchases
+                  WHERE kind='TEMPLE_TELEPORT' AND operation_id IS NOT NULL),
+                (SELECT count(*) FROM game_store_temple_teleport_uses)",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(waiting, (1, 0), "the buyer stays put until the next login");
     Ok(())
 }
 

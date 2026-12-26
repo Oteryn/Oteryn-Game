@@ -44,7 +44,7 @@ pub(super) async fn apply(
               WHERE s.character_id=$1 AND s.world_id=$2 AND i.world_id=$2
                 AND i.item_instance_id=ANY($3) AND i.lifecycle=1 AND i.quantity=1 AND i.definition_family='Item'
                 AND NOT EXISTS(SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id)
-                AND NOT EXISTS(SELECT 1 FROM game_item_timed_states t WHERE t.item_instance_id=i.item_instance_id)
+                AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states t WHERE t.item_instance_id=i.item_instance_id)
                 AND NOT EXISTS(SELECT 1 FROM game_item_texts t WHERE t.item_instance_id=i.item_instance_id)
                 AND NOT EXISTS(SELECT 1 FROM game_item_imbuements b WHERE b.item_instance_id=i.item_instance_id)
                 AND NOT EXISTS(SELECT 1 FROM game_item_container_entries c WHERE c.parent_item_instance_id=i.item_instance_id)

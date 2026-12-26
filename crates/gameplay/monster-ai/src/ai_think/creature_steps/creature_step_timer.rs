@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use crate::ai_think::near_players::NearPlayers;
 use crate::ai_think::targeting::TargetCandidate;
 
-use crate::movement::monster_map::{MonsterMap, MonsterPushStep};
+use crate::movement::monster_map::{MonsterMap, MonsterPass, MonsterPushStep};
 use crate::movement::pacing::PacingTime;
 
 #[derive(Clone, Copy)]
@@ -144,6 +144,7 @@ impl CreatureAiTable {
             let Some(entry) = self.entry_mut(actor) else {
                 continue;
             };
+            let pass = entry.state.pass();
             let motion = &mut entry.motion;
             motion.due = None;
             let Some((step, next, beside)) = motion.prepared.take() else {
@@ -155,7 +156,18 @@ impl CreatureAiTable {
             };
             if !step_is_current(runtime, motion, actor, snapshot)
                 || current.and_then(|map| map.resolved) == Some((actor, false))
-                || !admits(cells, blocking, current_map, next)
+                || !current_map.map_or_else(
+                    || admits(cells, blocking, None, next),
+                    |map| {
+                        map.admits_monster(
+                            next,
+                            MonsterPass {
+                                push_items: false,
+                                ..pass
+                            },
+                        )
+                    },
+                )
             {
                 motion.stop();
                 continue;
@@ -200,7 +212,7 @@ impl CreatureAiTable {
                 content_scope: cells.scope(),
             };
             let moved = match current_map {
-                Some(map) => map.step(runtime, cells, actor, snapshot, step),
+                Some(map) => map.step_with(runtime, cells, actor, snapshot, step, pass),
                 None => step_cardinal(
                     &mut runtime.borrow_movement_position(),
                     actor,
@@ -267,6 +279,10 @@ impl CreatureAiTable {
                 motion.stop();
                 continue;
             }
+            if !motion.keep_following(runtime, at, now) {
+                motion.stop();
+                continue;
+            }
             if let Some((target, _)) = motion.goal.target() {
                 let Ok(position) = runtime.read_actor_position(target) else {
                     motion.stop();
@@ -303,8 +319,9 @@ impl CreatureAiTable {
                 continue;
             }
             let movement = &entry.state.profile.behavior().movement;
+            let pass = entry.state.pass();
             let near = motion.near.evaluate(at, motion.goal);
-            let goal_target = motion.goal.target();
+            let goal_target = motion.goal.dance().unwrap_or(motion.goal).target();
             let Some(step) = motion.choose_step(
                 actor,
                 at,
@@ -316,7 +333,7 @@ impl CreatureAiTable {
                 root,
                 |next| {
                     let terrain_admits = match current {
-                        Some(map) => map.view.admits_monster_items(next, movement.push_items),
+                        Some(map) => map.view.admits_monster(next, pass),
                         None => admits(cells, blocking, None, next),
                     };
                     terrain_admits

@@ -1,7 +1,7 @@
-//! Private, bounded Guild reads under the native recovery/session/root/Guild lock order.
+//! Private, bounded Guild reads from one snapshot under the native recovery and session facts.
 use super::*;
-use crate::durability::db::commit_semantic_read;
-use crate::durability::house_hireling::fence::active_house_session_account;
+use crate::durability::character_progression::observe_session_fence;
+use crate::durability::house_hireling::fence::observe_house_session_account;
 use oteryn_protocol_oteryn::guild::{
     GuildInvitation, GuildMember, GuildQuery, GuildQueryResult, GuildRosterCursor, GuildSummary,
     MAX_GUILD_PAGE_ENTRIES,
@@ -29,7 +29,7 @@ impl DurabilityRoot {
         .await
     }
 
-    async fn with_guild_query<T: Send>(
+    async fn with_guild_query<T: Send + 'static>(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
@@ -45,46 +45,30 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let result = async {
-                        // Validates/locks the root even when it finds no membership. A membership
-                        // read also holds its Guild lock before projecting any private fields.
-                        assert_recovery_fence(&mut tx, &recovery).await?;
-                        lock_admission_relations(&mut tx).await?;
-                        let account =
-                            match active_house_session_account(&mut tx, &node, &fence).await? {
-                                Some(account) => account,
-                                None => assert_session_fence(&mut tx, &fence, &node)
-                                    .await?
-                                    .map_err(|_| GuildError::NotCurrent)?,
-                            };
-                        let member = super::chat_membership::read_guild_membership(
-                            &mut tx, &fence, None, &account,
-                        )
-                        .await?;
-                        read(&mut tx, member).await
-                    }
-                    .await;
-                    match result {
-                        Ok(data) => {
-                            commit_semantic_read(tx, deadline).await?;
-                            Ok(Ok(data))
-                        }
-                        Err(GuildError::Unavailable(error)) => {
-                            tx.rollback().await?;
-                            Err(error)
-                        }
-                        Err(error) => {
-                            tx.rollback().await?;
-                            Ok(Err(error))
-                        }
-                    }
-                })
+        self.run_look_once(recovery, move |tx| {
+            Box::pin(async move {
+                let result = async {
+                    // One snapshot proves the root, the membership and every private field.
+                    let account = match observe_house_session_account(tx, &node, &fence).await? {
+                        Some(account) => account,
+                        None => observe_session_fence(tx, &fence, &node)
+                            .await?
+                            .map_err(|_| GuildError::NotCurrent)?,
+                    };
+                    let member = super::chat_membership::read_guild_membership(
+                        tx, &fence, None, &account, false,
+                    )
+                    .await?;
+                    read(tx, member).await
+                }
+                .await;
+                match result {
+                    Err(GuildError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
             })
-            .await?
+        })
+        .await?
     }
 }
 

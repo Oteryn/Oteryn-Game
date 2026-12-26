@@ -1023,7 +1023,7 @@ impl ChannelRuntimeV1 {
     ) -> Result<Option<(ExactActorRef, MovementPositionSnapshot)>, CarrierError> {
         self.carrier.validate_current_continuity(&self.continuity)?;
         let mut result = None;
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.player_slots() {
             let Slot::Occupied {
                 generation,
                 game_session_id: Some(current),
@@ -1057,6 +1057,53 @@ impl ChannelRuntimeV1 {
             result = Some((actor, position));
         }
         Ok(result)
+    }
+    /// What [`Self::positioned_player_for_session`] finds for each session that has a player here,
+    /// read in one pass over the players. A session it refuses is left out.
+    pub fn positioned_players_by_session(
+        &self,
+    ) -> Result<std::collections::HashMap<GameSessionId, MovementPositionSnapshot>, CarrierError>
+    {
+        self.carrier.validate_current_continuity(&self.continuity)?;
+        let context = self.pinned_movement_context();
+        let mut found = std::collections::HashMap::new();
+        for (index, slot) in self.carrier.slots.player_slots() {
+            let Slot::Occupied {
+                generation,
+                game_session_id: Some(session),
+                committed: true,
+                lifecycle,
+                position: Some(_),
+                ..
+            } = slot
+            else {
+                continue;
+            };
+            if lifecycle.control_loss.is_some() {
+                continue;
+            }
+            let actor = ExactActorRef(ActorRef::from_scoped_owner_parts(
+                self.binding.runtime_scope,
+                self.binding.scope_generation,
+                ActorLocalId(
+                    u32::try_from(index + 1)
+                        .map_err(|_| CarrierError::CapacityArithmeticOverflow)?,
+                ),
+                ActorLocalGeneration(*generation),
+            ));
+            let position = self
+                .read_actor_position(actor)
+                .ok()
+                .filter(|position| position.context() == context);
+            found
+                .entry(*session)
+                .and_modify(|held| *held = None)
+                .or_insert(position);
+        }
+        Ok(found
+            .into_iter()
+            .filter_map(|(session, position)| Some((session, position?)))
+            .collect())
     }
     /// The compact position context of this runtime's fixed Content pin.
     pub(super) fn pinned_position_context(&self) -> PreProductionPositionContext {

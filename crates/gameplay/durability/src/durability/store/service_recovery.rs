@@ -2,7 +2,7 @@
 //! lost, or the unit was refunded in a time that this store no longer remembers.
 use super::super::{
     DurabilityError, DurabilityRoot,
-    character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
+    character_authority::ReconciledCharacterAuthority,
     db::{begin_semantic_transaction, commit_semantic_read},
 };
 use super::character_services::StoreCharacterService;
@@ -101,11 +101,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.issue_semantic_pass_in_turn().await?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
                     let rows = sqlx::query(
                         "WITH reserved AS (
                              SELECT purchase_id AS id,NULL::bytea AS action,false AS customized,
@@ -149,7 +146,7 @@ impl DurabilityRoot {
                          ORDER BY p.purchase_request_id LIMIT 16",
                     )
                     .bind(Uuid::from_bytes(after))
-                    .fetch_all(&mut *tx)
+                    .fetch_all(&mut **tx)
                     .await?;
                     let mut open = Vec::with_capacity(rows.len());
                     for row in rows {
@@ -184,7 +181,6 @@ impl DurabilityRoot {
                             state,
                         });
                     }
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(open)
                 })
             })

@@ -101,7 +101,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let actor = admitted.runtime_actor?;
         let session = admitted.game_session_id;
-        let initial = self.npc_vocation_fence(session).await?;
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let initial = match self.npc_vocation_fence_within(session, &budget).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return None,
+            // This request has written nothing: the player may ask again.
+            Err(_) => return Some(oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec()),
+        };
         if initial.connection_generation.get() != admitted.continuity.connection_generation
             || admitted.item_fence?.character_id != initial.character_id
         {
@@ -178,7 +184,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
         }
-        let fence = self.npc_vocation_fence(session).await?;
+        let fence = match self.npc_vocation_fence_within(session, &budget).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return None,
+            // This request has written nothing: the player may ask again.
+            Err(_) => return Some(oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec()),
+        };
         if !same_authority(&initial, &fence) {
             return None;
         }
@@ -333,7 +344,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok()?;
         let _permit = self.optional_spell_lane_permit().await?;
         let _slot = self.revision_sequencer.acquire(fence.character_id).await;
-        let current = self.npc_vocation_fence(session).await?;
+        let current = self.npc_vocation_fence(session).await.ok()??;
         if !same_authority(&retained.fence, &current)
             || current.expected_character_revision != character_revision
             || build != retained.request.after

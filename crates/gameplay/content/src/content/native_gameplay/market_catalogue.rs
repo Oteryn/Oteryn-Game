@@ -66,6 +66,36 @@ impl MarketCatalogue {
             .parse::<u32>()
             .is_ok_and(|id| self.ids.binary_search(&id).is_ok())
     }
+
+    /// The donor captures of rewards and loot carry no trade data. Completion
+    /// states only that a type of this packet is its own ware, so the record is
+    /// compared with its donor source without exactly that fact. Any other
+    /// trade fact stays in the comparison and is refused there.
+    pub(super) fn without_ware_fact<'a>(
+        &self,
+        record: &'a super::ItemProfileRecord,
+        source: &super::ItemProfileRecord,
+    ) -> std::borrow::Cow<'a, super::ItemProfileRecord> {
+        use super::super::ReferenceItemField::{Known, Unknown};
+        use std::borrow::Cow;
+        let listed = record
+            .production_binding
+            .external_id
+            .parse::<u32>()
+            .is_ok_and(|id| self.ids.binary_search(&id).is_ok());
+        let ware = matches!(&record.semantics.trade_restrictions, Known(trade)
+            if trade.marketable == Known(true)
+                && trade.tradeable == Unknown
+                && trade.vocations == Unknown
+                && trade.account_binding_policy == Unknown
+                && trade.character_binding_policy == Unknown);
+        if !listed || !ware || source.semantics.trade_restrictions != Unknown {
+            return Cow::Borrowed(record);
+        }
+        let mut compared = record.clone();
+        compared.semantics.trade_restrictions = Unknown;
+        Cow::Owned(compared)
+    }
 }
 
 /// Numeric navigation facts only. They never participate in type admission or activation.
@@ -200,6 +230,47 @@ mod tests {
         assert!(!catalogue.admits(&index, "candidate:item/10219", "definition-r1"));
         assert!(!catalogue.admits(&index, "oteryn:item.tibia.i010219", "definition-r1"));
         assert!(!catalogue.admits(&index, "oteryn:item.tibia.i3031", "definition-r1"));
+    }
+
+    #[test]
+    fn donor_loot_comparison_ignores_only_the_ware_fact_of_a_listed_type() {
+        use super::super::super::ReferenceItemField::{Known, Unknown};
+        use super::super::super::ReferenceItemTradeRestrictions;
+        let catalogue = MarketCatalogue::load(SOURCE_SHA256).unwrap();
+        let sources = super::super::galthen_loot::qualified_records().unwrap();
+        let of = |id: &str| {
+            sources
+                .iter()
+                .find(|row| row.production_binding.external_id == id)
+                .unwrap()
+        };
+        let with = |id: &str, marketable: bool| {
+            let mut row = of(id).clone();
+            row.semantics.trade_restrictions = Known(ReferenceItemTradeRestrictions {
+                tradeable: Unknown,
+                marketable: Known(marketable),
+                vocations: Unknown,
+                account_binding_policy: Unknown,
+                character_binding_policy: Unknown,
+            });
+            row
+        };
+        let source = of("44619");
+        let ware = with("44619", true);
+        assert_eq!(catalogue.without_ware_fact(&ware, source).as_ref(), source);
+        // A record issued before the completion still compares as it is.
+        assert_eq!(catalogue.without_ware_fact(source, source).as_ref(), source);
+        let refused = with("44619", false);
+        assert_ne!(
+            catalogue.without_ware_fact(&refused, source).as_ref(),
+            source
+        );
+        // Crystal does not list the living idol of Tukh on the Market.
+        let unlisted = with("40578", true);
+        assert_ne!(
+            catalogue.without_ware_fact(&unlisted, of("40578")).as_ref(),
+            of("40578")
+        );
     }
 
     #[test]

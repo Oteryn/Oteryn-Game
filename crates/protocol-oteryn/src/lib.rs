@@ -262,6 +262,9 @@ pub enum FoundationProtocolError {
     AdmissionPremiumRequired = 1126,
     /// Fresh admission could not acquire the ready durability holder before any session write.
     AdmissionRootUnavailable = 1127,
+    /// The authenticated Character carries an active name lock. It enters again once it has a new
+    /// name or the lock is lifted.
+    AdmissionCharacterNameLocked = 1128,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -312,7 +315,8 @@ impl FoundationProtocolError {
             | Self::AdmissionCapacityExceeded
             | Self::AdmissionCapabilityRequired
             | Self::AdmissionPremiumRequired
-            | Self::AdmissionRootUnavailable => ProtocolDisposition::TransportFatal,
+            | Self::AdmissionRootUnavailable
+            | Self::AdmissionCharacterNameLocked => ProtocolDisposition::TransportFatal,
             Self::UnknownMessageType
             | Self::ProtocolMajorMismatch
             | Self::TransportProfileMismatch
@@ -390,6 +394,7 @@ impl Display for FoundationProtocolError {
             Self::ReconnectCapabilityRequired => "a required reconnect capability is missing",
             Self::RecoveryCapabilityRequired => "a required recovery capability is missing",
             Self::AdmissionRootUnavailable => "admission is temporarily unavailable",
+            Self::AdmissionCharacterNameLocked => "the character's name is locked",
             Self::ReconnectProofInvalid => "reconnect proof authentication failed",
             Self::ReconnectPreparedExpired => "prepared reconnect candidate expired",
             Self::ReconnectHealthyBindingPresent => {
@@ -408,9 +413,8 @@ impl Display for FoundationProtocolError {
 impl Error for FoundationProtocolError {}
 
 /// The codes FND-04A §11 fresh-admission refusals use (ARCH-LOGIN-FIRST-PACKETS-V1 §1.2), and
-/// the ADMIT0 §5 reconnect (1117) and recovery (1118) rows and root readiness refusal (1127);
-/// 1128..1199 are reserved for later
-/// admission rows and never reused.
+/// the ADMIT0 §5 reconnect (1117) and recovery (1118) rows the root readiness refusal (1127)
+/// and the name lock (1128); 1129..1199 are reserved for later admission rows and never reused.
 pub const ADMISSION_REFUSAL_CODES: std::ops::RangeInclusive<u32> = 1100..=1199;
 
 /// FND-04A §11 progression of one admission refusal: what the client may do next on its own.
@@ -441,7 +445,7 @@ const ADMISSION_REFUSAL_ROWS: [(
     FoundationProtocolError,
     AdmissionProgression,
     AdmissionPublicClass,
-); 28] = {
+); 29] = {
     use AdmissionProgression::{Retryable, SecurityTerminal, Terminal};
     use AdmissionPublicClass::{
         AuthenticationRequired, CharacterAlreadyActive, ClientUpdateRequired, PremiumRequired,
@@ -556,6 +560,11 @@ const ADMISSION_REFUSAL_ROWS: [(
             E::AdmissionRootUnavailable,
             Retryable,
             TemporarilyUnavailable,
+        ),
+        (
+            E::AdmissionCharacterNameLocked,
+            Terminal,
+            SessionUnavailable,
         ),
     ]
 };

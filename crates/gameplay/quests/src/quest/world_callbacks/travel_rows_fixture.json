@@ -1,0 +1,405 @@
+{
+ "schema": 1,
+ "callbacks": [
+  {
+   "key": "oteryn:quest-callback/travel/ore-wagon-50136",
+   "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+   "trigger": "use",
+   "selector": {
+    "action": 50136
+   },
+   "teleport": {
+    "x": 32618,
+    "y": 31899,
+    "floor": -9
+   },
+   "storage": [
+    {
+     "track": "oteryn:quest-progress/travel/rollercoaster",
+     "minimum": 0,
+     "maximum": 2147483646,
+     "set": 1,
+     "increment": true
+    }
+   ],
+   "track_initials": {
+    "oteryn:quest-progress/travel/rollercoaster": 0
+   },
+   "state_ops": [
+    {
+     "track": "oteryn:quest-progress/travel/wagon-ticket",
+     "from": {
+      "kind": "elapsed_less_than",
+      "seconds": 604800
+     },
+     "effect": {
+      "kind": "add",
+      "value": 0
+     }
+    }
+   ],
+   "requires_world_admission": true,
+   "return_on_failure": false,
+   "failure_message": "Purchase a weekly ticket from Gewen, Lokur in the post office, The Lukosch brothers or from Brodrosch on the steamboat.",
+   "effects": {
+    "teleport_effect": 11,
+    "teleport_departure_effect": true,
+    "achievement_at": {
+     "track": "oteryn:quest-progress/travel/rollercoaster",
+     "minimum": 100,
+     "maximum": 100
+    }
+   },
+   "achievements": [
+    "oteryn:achievement/rollercoaster"
+   ],
+   "reversible": false,
+   "passages": [],
+   "offerings": [],
+   "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:3"
+   ]
+  },
+  {
+   "key": "oteryn:quest-callback/travel/ore-wagon-50245",
+   "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+   "trigger": "use",
+   "selector": {
+    "action": 50245
+   },
+   "teleport": {
+    "x": 32526,
+    "y": 31840,
+    "floor": -9
+   },
+   "storage": [
+    {
+     "track": "oteryn:quest-progress/travel/rollercoaster",
+     "minimum": 0,
+     "maximum": 2147483646,
+     "set": 1,
+     "increment": true
+    }
+   ],
+   "track_initials": {
+    "oteryn:quest-progress/travel/rollercoaster": 0
+   },
+   "requires_world_admission": true,
+   "return_on_failure": false,
+   "effects": {
+    "teleport_effect": 11,
+    "teleport_departure_effect": true,
+    "achievement_at": {
+     "track": "oteryn:quest-progress/travel/rollercoaster",
+     "minimum": 100,
+     "maximum": 100
+    }
+   },
+   "achievements": [
+    "oteryn:achievement/rollercoaster"
+   ],
+   "reversible": false,
+   "passages": [],
+   "offerings": [],
+   "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/kazordoon/ore_wagons.lua:34"
+   ]
+  },
+  {
+   "key": "oteryn:quest-callback/travel/vengoth-50220",
+   "quest": "oteryn:quest.authored.world_passages",
+   "trigger": "step_in",
+   "selector": {
+    "action": 50220
+   },
+   "teleport": {
+    "x": 32943,
+    "y": 31553,
+    "floor": -1
+   },
+   "storage": [],
+   "return_on_failure": true,
+   "effects": {
+    "magic": {
+     "position": {
+      "x": 32943,
+      "y": 31553,
+      "floor": -1
+     },
+     "effect": 48
+    }
+   },
+   "reversible": false,
+   "passages": [],
+   "offerings": [],
+   "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/vengoth_teleport.lua:2"
+   ]
+  },
+  {
+   "key": "oteryn:quest-callback/travel/wz789-32600-in",
+   "quest": "oteryn:quest.authored.world_passages",
+   "trigger": "step_in",
+   "selector": {
+    "position": {
+     "x": 32600,
+     "y": 31866,
+     "floor": -9
+    },
+    "ordinal": 0
+   },
+   "teleport": {
+    "x": 32600,
+    "y": 31863,
+    "floor": -9
+   },
+   "minimum_level": 250,
+   "storage": [],
+   "return_on_failure": true,
+   "failure_message": "You need level 250 to enter.",
+   "effects": {
+    "teleport_effect": 11
+   },
+   "reversible": false,
+   "passages": [],
+   "offerings": [],
+   "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/object/wz789_entrance.lua:2"
+   ]
+  },
+  {
+   "key": "oteryn:quest-callback/travel/shrine-ice-carlin",
+   "quest": "oteryn:quest.elemental_spheres_quest",
+   "trigger": "step_in",
+   "selector": {
+    "position": {
+     "x": 32356,
+     "y": 31780,
+     "floor": -9
+    }
+   },
+   "teleport": {
+    "x": 32192,
+    "y": 31419,
+    "floor": -2
+   },
+   "minimum_level": 30,
+   "storage": [
+    {
+     "track": "oteryn:quest-progress/travel/shrine-entrance",
+     "minimum": 0,
+     "maximum": 13,
+     "set": 1
+    }
+   ],
+   "track_initials": {
+    "oteryn:quest-progress/travel/shrine-entrance": 0
+   },
+   "requires_world_admission": true,
+   "return_on_failure": true,
+   "failure_message": "Only players of level 30 or higher may enter this portal.",
+   "effects": {
+    "failure_teleport_effect": 11
+   },
+   "reversible": false,
+   "passages": [],
+   "offerings": [],
+   "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/shrine_entrance.lua:3"
+   ]
+  },
+  {
+   "key": "oteryn:quest-callback/travel/shrine-exit-ice-west-carlin",
+   "quest": "oteryn:quest.elemental_spheres_quest",
+   "trigger": "step_in",
+   "selector": {
+    "native": {
+     "position": {
+      "x": 32191,
+      "y": 31419,
+      "floor": -2
+     },
+     "ordinal": 1,
+     "appearance": 1949
+    }
+   },
+   "teleport": {
+    "x": 32360,
+    "y": 31781,
+    "floor": -9
+   },
+   "storage": [
+    {
+     "track": "oteryn:quest-progress/travel/shrine-entrance",
+     "minimum": 1,
+     "maximum": 1,
+     "set": 1,
+     "read_only": true
+    }
+   ],
+   "return_on_failure": true,
+   "effects": {
+    "teleport_effect": 11
+   },
+   "reversible": false,
+   "passages": [],
+   "offerings": [],
+   "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/shrine_exit.lua:2"
+   ],
+   "track_initials": {
+    "oteryn:quest-progress/travel/shrine-entrance": 0
+   }
+  },
+  {
+   "key": "oteryn:quest-callback/travel/shrine-exit-ice-west-home",
+   "quest": "oteryn:quest.elemental_spheres_quest",
+   "trigger": "step_in",
+   "selector": {
+    "native": {
+     "position": {
+      "x": 32191,
+      "y": 31419,
+      "floor": -2
+     },
+     "ordinal": 1,
+     "appearance": 1949
+    }
+   },
+   "storage": [
+    {
+     "track": "oteryn:quest-progress/travel/shrine-entrance",
+     "minimum": 0,
+     "maximum": 0,
+     "set": 0,
+     "read_only": true
+    }
+   ],
+   "return_on_failure": true,
+   "effects": {
+    "return_home": true,
+    "teleport_effect": 11
+   },
+   "reversible": false,
+   "passages": [],
+   "offerings": [],
+   "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/shrine_exit.lua:44-46"
+   ],
+   "track_initials": {
+    "oteryn:quest-progress/travel/shrine-entrance": 0
+   }
+  },
+  {
+   "key": "oteryn:quest-callback/travel/feyrist-exit-24999",
+   "quest": "oteryn:quest.authored.world_passages",
+   "trigger": "use",
+   "selector": {
+    "action": 24999
+   },
+   "teleport": {
+    "x": 32972,
+    "y": 32227,
+    "floor": -7
+   },
+   "storage": [],
+   "return_on_failure": false,
+   "effects": {
+    "teleport_effect": 46
+   },
+   "reversible": false,
+   "passages": [],
+   "offerings": [],
+   "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/shrines/feyrist_exit.lua:2"
+   ]
+  },
+  {
+   "key": "oteryn:quest-callback/travel/oramond-36489",
+   "quest": "oteryn:quest.authored.world_passages",
+   "trigger": "step_in",
+   "selector": {
+    "action": 36489
+   },
+   "teleport": {
+    "x": 33559,
+    "y": 31970,
+    "floor": -12
+   },
+   "storage": [],
+   "return_on_failure": true,
+   "effects": {
+    "teleport_effect": 9,
+    "teleport_departure_effect": true,
+    "player_speech": "Slrrp!"
+   },
+   "reversible": false,
+   "passages": [],
+   "offerings": [],
+   "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/oramond/oramond_teleport.lua:2"
+   ]
+  },
+  {
+   "key": "oteryn:quest-callback/travel/seacrest-1110",
+   "quest": "oteryn:quest.authored.world_passages",
+   "trigger": "step_in",
+   "selector": {
+    "unique": 1110
+   },
+   "teleport": {
+    "x": 33552,
+    "y": 31775,
+    "floor": -13
+   },
+   "storage": [],
+   "character_requirements": {
+    "equipped_head_any_of": [
+     5460,
+     11585,
+     13995
+    ]
+   },
+   "return_on_failure": true,
+   "failure_teleport": {
+    "x": 33544,
+    "y": 31861,
+    "floor": -7
+   },
+   "failure_message": "You must wear an underwater exploration helmet in order to dive.",
+   "success_message": "You enter the seacrest ground.",
+   "effects": {},
+   "reversible": false,
+   "passages": [],
+   "offerings": [],
+   "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/oramond/seacrest.lua:3-22"
+   ]
+  },
+  {
+   "key": "oteryn:quest-callback/travel/cobra-bastion-down",
+   "quest": "oteryn:quest.authored.world_passages",
+   "trigger": "use",
+   "selector": {
+    "position": {
+     "x": 33395,
+     "y": 32651,
+     "floor": -1
+    }
+   },
+   "teleport": {
+    "x": 33394,
+    "y": 32650,
+    "floor": -2
+   },
+   "storage": [],
+   "return_on_failure": false,
+   "reversible": false,
+   "passages": [],
+   "offerings": [],
+   "sources": [
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/object/rope_down.lua:3-11"
+   ]
+  }
+ ]
+}

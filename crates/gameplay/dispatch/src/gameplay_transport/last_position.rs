@@ -373,8 +373,8 @@ enum Captured {
     Dead,
     /// A retained vocation commit awaits live installation.
     Vocation(RetainedPosition),
-    /// Another gameplay owner is still settling this actor.
-    Held,
+    /// Another gameplay owner is still settling this actor: the fixed log token of that owner.
+    Held(&'static str),
     /// The actor has no current position in the pinned context.
     Gone,
 }

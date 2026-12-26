@@ -1,7 +1,11 @@
+use super::db::pass_locks::PassKeys;
 use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use crate::durability::character_progression::{assert_session_fence, uuid_text};
+use crate::durability::character_progression::{
+    assert_session_fence, observe_session_fence, uuid_text,
+};
 use crate::durability::db::{
-    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+    lock_admission_relations,
 };
 use crate::durability::guild::GuildError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -84,31 +88,36 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
-                return Ok(Err(GuildError::NotCurrent));
-            }
-            let character = fence.character_id.as_bytes();
-            let world = fence.runtime_scope.world_id();
-            let world = world.as_bytes();
-            if let Some(notice) = written {
+        if let Some(notice) = written {
+            // The cursor belongs to this Character alone.
+            let keys = PassKeys::of_character(fence.character_id);
+            return self.issue_owned_pass_in_turn(keys).await?.run(move |holder, deadline| Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                if assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+                    return Ok(Err(GuildError::NotCurrent));
+                }
                 sqlx::query(concat!(notice_recipients!(), "
                     INSERT INTO game_guild_war_notice_cursors(character_id,guild_id,notice_id)
                     SELECT encode($1,'hex')::uuid,guild_id,notice_id FROM eligible WHERE notice_id=$3
                     ON CONFLICT (character_id,guild_id) DO UPDATE SET notice_id=excluded.notice_id
                     WHERE game_guild_war_notice_cursors.notice_id<excluded.notice_id"))
-                    .bind(character.as_slice()).bind(world.as_slice()).bind(notice)
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(notice)
                     .execute(&mut *tx).await?;
                 commit_semantic_transaction(tx, deadline).await?;
-                return Ok(Ok(None));
+                Ok(Ok(None))
+            })).await?;
+        }
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if observe_session_fence(tx, &fence, &node).await?.is_err() {
+                return Ok(Err(GuildError::NotCurrent));
             }
             let row: Option<(i64, String, String, bool)> = sqlx::query_as(concat!(notice_recipients!(), " SELECT notice_id,guild_id::text,message,guild_room_visible FROM eligible"))
-                .bind(character.as_slice()).bind(world.as_slice())
-                .fetch_optional(&mut *tx).await?;
-            commit_semantic_read(tx, deadline).await?;
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                .fetch_optional(&mut **tx).await?;
             Ok(Ok(row.map(|(id, guild, message, guild_room_visible)| {
                 Ok::<_, DurabilityError>(GuildWarNotice { id, guild: uuid_text(&guild)?, message, guild_room_visible })
             }).transpose()?))
@@ -288,16 +297,13 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            super::guild::assert_guild_job_world(&mut tx, &node, world)
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            super::guild::observe_guild_job_world(tx, &node, world)
                 .await
                 .map_err(job_world_error)?;
             let wars = sqlx::query_scalar(concat!(
                 "WITH reset AS MATERIALIZED (
-                   SELECT reset_epoch FROM game_world_reset_read_locked(encode($1,'hex')::uuid)
+                   SELECT reset_epoch FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid
                  ), pending AS (
                    SELECT w.war_id FROM game_guild_wars w
                    JOIN game_guilds d ON d.guild_id=w.declaring_guild
@@ -311,9 +317,8 @@ impl DurabilityRoot {
                  )
                  SELECT wars.war_id::text FROM (SELECT war_id FROM pending UNION SELECT war_id FROM due) AS wars
                  ORDER BY wars.war_id"))
-                .bind(world.as_bytes().as_slice()).bind(GUILD_WAR_PASS_MAX).fetch_all(&mut *tx).await?;
+                .bind(world.as_bytes().as_slice()).bind(GUILD_WAR_PASS_MAX).fetch_all(&mut **tx).await?;
             // Nothing was written; the wars' own transactions carry the commits of this pass.
-            tx.rollback().await?;
             Ok(wars)
         })).await.map_err(GuildError::from)
     }

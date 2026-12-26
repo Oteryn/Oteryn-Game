@@ -160,26 +160,23 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;
-            assert_recovery_fence(&mut tx,&recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if !crate::durability::character_progression::assert_runtime_scope_fence(&mut tx,scope,generation,&node).await? {return Err(DurabilityError::InvalidStoredState);}
+        self.run_look_in_turn(recovery, move |tx|Box::pin(async move {
+            if !crate::durability::character_progression::observe_runtime_scope_fence(tx,scope,generation,&node).await? {return Err(DurabilityError::InvalidStoredState);}
             let mut out=Vec::with_capacity(participants.len());
             for character in participants {
                 let state:Option<Value>=sqlx::query_scalar("SELECT o.state_after FROM game_character_boss_slot_operations o JOIN game_character_roots r USING(character_id) WHERE o.character_id=encode($1,'hex')::uuid AND r.world_id=encode($2,'hex')::uuid AND o.occurred_at_ms<=$3::text::numeric AND NOT EXISTS(SELECT 1 FROM game_world_daily_boosts b JOIN game_world_reset_epochs e USING(world_id,reset_epoch) WHERE b.world_id=r.world_id AND b.boss_key=$4 AND b.reset_epoch>(o.state_after->>'epoch')::numeric AND e.activated_at<=to_timestamp($3::numeric/1000)) ORDER BY o.ordinal DESC LIMIT 1")
-                    .bind(character.as_slice()).bind(scope.world_id().as_bytes().as_slice()).bind(died_at_ms.to_string()).bind(&boss.key).fetch_optional(&mut *tx).await?;
+                    .bind(character.as_slice()).bind(scope.world_id().as_bytes().as_slice()).bind(died_at_ms.to_string()).bind(&boss.key).fetch_optional(&mut **tx).await?;
                 let assigned=!boosted && state.as_ref().is_some_and(|s|s["bosses"].as_array().is_some_and(|a|a.iter().any(|v|v.as_str()==Some(boss.key.as_str()))));
                 // Crystal config.lua.dist:243: boosted boss has +250% equipment loot.
                 let bonus=if boosted {250} else if assigned {
                     let (points,kills):(i64,i64)=sqlx::query_as("SELECT COALESCE(sum(boss_points),0)::bigint,COALESCE(max(kill_count) FILTER(WHERE boss_key=$2),0)::bigint FROM game_character_bosstiary_progress WHERE character_id=encode($1,'hex')::uuid")
-                        .bind(character.as_slice()).bind(&boss.key).fetch_one(&mut *tx).await?;
+                        .bind(character.as_slice()).bind(&boss.key).fetch_one(&mut **tx).await?;
                     let mastered=progress(&boss.category,u64::try_from(kills).map_err(|_|DurabilityError::InvalidStoredState)?).is_some_and(|p|p.stage==3);
                     loot_bonus_percent(u32::try_from(points).map_err(|_|DurabilityError::InvalidStoredState)?,mastered)
                 } else {0};
                 out.push((character,bonus));
             }
-            commit_semantic_read(tx,deadline).await?;Ok(out)
+            Ok(out)
         })).await
     }
 }

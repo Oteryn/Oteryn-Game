@@ -598,6 +598,15 @@ impl NativeCallbacks {
         owner.bind_current(runtime, room, native)?;
         owner.death_items.prepare(runtime, room, native, action)
     }
+    /// What the copied creature scripts brought since the last call. A busy owner keeps it.
+    pub(in crate::gameplay_transport) fn take_script_births(
+        &self,
+    ) -> Vec<crate::gameplay_transport::source_death::ScriptBirth> {
+        self.owner.try_lock().map_or_else(
+            |_| Vec::new(),
+            |mut owner| owner.death_scripts.take_births(),
+        )
+    }
     /// Run a copied death script that only adds creatures; `false` while the owner is busy.
     pub(in crate::gameplay_transport) fn run_death_script(
         &self,

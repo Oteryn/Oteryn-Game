@@ -339,6 +339,7 @@ pub(super) async fn use_essence(
     }
 
     if let Some(pending) = pending {
+        super::super::use_admission::forget_use_inventory();
         match Box::pin(settle_prepared(owner, &pending)).await {
             Ok(result) if pending.input.item.command_id == command.command_id => {
                 return Some(if binding(source) == Some(pending.wire) {
@@ -350,6 +351,14 @@ pub(super) async fn use_essence(
             Ok(_) => {}
             Err(error) => return Some(Err(error)),
         }
+    }
+    if let UseSource::Handle(item) = source
+        && super::super::use_admission::rules_out(command, Some(*item), |definition| {
+            oteryn_gameplay_quests::quest::rotten_blood::essence(&definition.production_key)
+                .is_some()
+        })
+    {
+        return None;
     }
     let active = owner.active_generation?;
     let native = active.native_gameplay()?;

@@ -123,6 +123,13 @@ pub(super) async fn use_gourmet(
     if !pending::resolve(owner, actor, command.game_session_id).await {
         return Some(Err(UseDisposition::Rejected));
     }
+    if let UseSource::Handle(item) = source
+        && super::super::use_admission::rules_out(command, Some(*item), |definition| {
+            is_gourmet_key(&definition.production_key)
+        })
+    {
+        return None;
+    }
     let wire = binding(source)?;
     match owner
         .root

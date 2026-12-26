@@ -31,7 +31,7 @@ fn the_shield_defends_over_the_weapon_and_bare_hands_with_the_fist() -> TestResu
     let read = |items: &[(&str, u8)]| equipped_defence(&held(&content, items), &content);
     assert_eq!(read(&[(FEET, 4)]), defence(DefenceSource::Fist, 7, 0));
     assert_eq!(read(&[(SHIELD, 6)]), defence(DefenceSource::Shield, 19, 5));
-    assert_eq!(read(&[(SWORD, 5)]), defence(DefenceSource::Weapon, 12, 2));
+    assert_eq!(read(&[(SWORD, 5)]), defence(DefenceSource::Weapon, 13, 2));
     assert_eq!(
         read(&[(SWORD, 5), (SHIELD, 6)]),
         defence(DefenceSource::Shield, 20, 5),
@@ -209,5 +209,67 @@ fn unknown_weapon_facts_defend_with_nothing_and_another_digest_refuses() -> Test
     let mut equipment = held(&content, &[(SHIELD, 6)]);
     equipment.content_digest = [9; 32];
     assert_eq!(equipped_defence(&equipment, &content), None);
+    Ok(())
+}
+
+/// Crystal player.cpp:655,667: the selected defence perks of the held weapon count when it
+/// blocks, and only its shield perk when a shield does. The other cases add none.
+#[test]
+fn proficiency_defence_perks_reach_the_block_of_a_bite() -> TestResult {
+    use crate::ability::creature_bite::CreatureBiteVitals;
+    use crate::foundation::owner_timer::SemanticTimeMicros;
+    use crate::gameplay_transport::actor_spell::{ChannelSpellStates, tests as fixture};
+    use crate::gameplay_transport::attack::{ChannelAttackStates, player_block::PlayerBiteVitals};
+
+    const DEFENCE_PERK: i32 = 40;
+    const SHIELD_PERK: i32 = 20;
+    let content = native(&super::input()?)?;
+    let (runtime, actor, session) = fixture::runtime_with_player(180);
+    let now = SemanticTimeMicros::from_micros(0);
+    let bounds = |items: &[(&str, u8)], perks: (i32, i32), more: u32| {
+        let equipment = held(&content, items);
+        let mut states = ChannelSpellStates::default();
+        states
+            .initialize(
+                &runtime,
+                actor,
+                session,
+                fixture::FACTS,
+                (0, 0),
+                oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now.get()),
+            )
+            .ok_or("actor initialization")?;
+        let mut hand = equipped_defence(&equipment, &content)
+            .flatten()
+            .ok_or("equipment qualification")?;
+        hand.value += more;
+        let state = states
+            .get_mut(&runtime, actor, session)
+            .ok_or("actor state")?;
+        state.install_equipped_defence(Some(hand));
+        state.install_wheel_equipment(equipped_wheel_hands(&equipment, &content));
+        state.install_wheel_proficiency(Some(SWORD), perks.0, perks.1);
+        let mut vitals = PlayerBiteVitals {
+            quest_sessions: None,
+            charm: None,
+            conditions: None,
+            states: &mut states,
+            attack: &mut ChannelAttackStates::default(),
+            formula: None,
+            trained: &mut Vec::new(),
+        };
+        vitals
+            .target_defence(&runtime, actor, session, now)
+            .ok_or("a block")
+    };
+    let perks = (DEFENCE_PERK, SHIELD_PERK);
+    for (items, more) in [
+        (vec![(SWORD, 5)], DEFENCE_PERK + SHIELD_PERK),
+        (vec![(SWORD, 5), (SHIELD, 6)], SHIELD_PERK),
+    ] {
+        let more = u32::try_from(more)?;
+        assert_eq!(bounds(&items, perks, 0)?, bounds(&items, (0, 0), more)?);
+        assert_ne!(bounds(&items, perks, 0)?, bounds(&items, (0, 0), 0)?);
+    }
     Ok(())
 }

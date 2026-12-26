@@ -93,7 +93,7 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/item_transfer.rs", "apply_transfer"),
     ("crates/gameplay/durability/src/durability/map_item_mint.rs", "apply_mint"),
     ("crates/gameplay/durability/src/durability/native_map_items.rs", "adopt_current_ground"),
-    ("crates/gameplay/durability/src/durability/native_map_items.rs", "initialize_in_transaction"),
+    ("crates/gameplay/durability/src/durability/native_map_items.rs", "initialize_placements"),
     ("crates/gameplay/durability/src/durability/native_map_items/elemental_energy.rs", "adopt"),
     ("crates/gameplay/durability/src/durability/player_death_items.rs", "write"),
     ("crates/gameplay/durability/src/durability/quest_world_callback.rs", "apply_input_in_scope"),
@@ -146,7 +146,7 @@ const LANE_PROOFS: [&str; 6] = [
 const DELEGATED: [(&str, &str, &str); 1] = [(
     "crates/gameplay/durability/src/durability/native_map_items.rs",
     "adopt_current_ground",
-    "initialize_in_transaction",
+    "initialize_placements",
 )];
 
 /// Returning an authority does not prove that the caller held one. Only inputs

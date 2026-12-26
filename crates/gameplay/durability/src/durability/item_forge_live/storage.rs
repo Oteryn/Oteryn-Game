@@ -35,6 +35,8 @@ pub(super) struct Reservation {
     pub expected_dust_upgrade_count: Option<u16>,
     pub rolls: [u16; 3],
     pub exhausted: bool,
+    /// The forge chance of the event schedule when the operation was reserved, 100 neutral.
+    pub forge_chance: u32,
 }
 
 pub(super) async fn lock(
@@ -222,7 +224,7 @@ pub(super) async fn load(
     character: CharacterId,
     occurrence: [u8; 16],
 ) -> NativeResult<Option<Reservation>> {
-    let row = sqlx::query("SELECT transaction_id::text,event_id::text,entry_id::text,world_id::text,channel_id::text,occurred_at,content_digest,simulation_revision,ruleset_revision,intent,first_item_instance_id::text,second_item_instance_id::text,expected_dust_upgrade_count,success_roll,protection_roll,bonus_roll,exhausted FROM game_forge_reservations WHERE character_id=encode($1,'hex')::uuid AND occurrence_id=encode($2,'hex')::uuid FOR UPDATE")
+    let row = sqlx::query("SELECT transaction_id::text,event_id::text,entry_id::text,world_id::text,channel_id::text,occurred_at,content_digest,simulation_revision,ruleset_revision,intent,first_item_instance_id::text,second_item_instance_id::text,expected_dust_upgrade_count,success_roll,protection_roll,bonus_roll,exhausted,forge_chance FROM game_forge_reservations WHERE character_id=encode($1,'hex')::uuid AND occurrence_id=encode($2,'hex')::uuid FOR UPDATE")
         .bind(character.as_bytes().as_slice()).bind(occurrence.as_slice()).fetch_optional(&mut **tx).await?;
     row.map(|row| {
         Ok(Reservation {
@@ -267,10 +269,15 @@ pub(super) async fn load(
                     .map_err(|_| DurabilityError::InvalidStoredState)?,
             ],
             exhausted: row.try_get("exhausted")?,
+            forge_chance: u32::try_from(row.try_get::<i32, _>("forge_chance")?)
+                .map_err(|_| DurabilityError::InvalidStoredState)?,
         })
     })
     .transpose()
 }
+
+/// The largest forge chance a reservation stores; 150 already makes every fusion succeed.
+const FORGE_CHANCE_MAX: u32 = 10_000;
 
 pub(super) async fn insert(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -344,13 +351,18 @@ pub(super) async fn insert(
         resolved_items,
         expected_dust_upgrade_count,
         exhausted,
+        forge_chance: oteryn_gameplay_foundation::scheduled_events::rates_at(
+            occurred_at.div_euclid(1_000),
+        )
+        .forge_chance
+        .min(FORGE_CHANCE_MAX),
         ruleset: legacy_ruleset.unwrap_or_else(|| ruleset(request.operation).into()),
         simulation_revision: oteryn_simulation_determinism::active_profile()
             .revision()
             .get(),
         rolls: [draw(0, 100)?, draw(1, 100)?, draw(2, 10_001)?],
     };
-    sqlx::query("INSERT INTO game_forge_reservations(character_id,occurrence_id,transaction_id,event_id,entry_id,world_id,channel_id,intent,content_digest,ruleset_revision,simulation_revision,success_roll,protection_roll,bonus_roll,occurred_at,exhausted,first_item_instance_id,second_item_instance_id,expected_dust_upgrade_count) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,encode($7,'hex')::uuid,$8,$9,$10,$11,$12,$13,$14,$15,$16,encode($17,'hex')::uuid,encode($18,'hex')::uuid,$19)")
+    sqlx::query("INSERT INTO game_forge_reservations(character_id,occurrence_id,transaction_id,event_id,entry_id,world_id,channel_id,intent,content_digest,ruleset_revision,simulation_revision,success_roll,protection_roll,bonus_roll,occurred_at,exhausted,first_item_instance_id,second_item_instance_id,expected_dust_upgrade_count,forge_chance) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,encode($7,'hex')::uuid,$8,$9,$10,$11,$12,$13,$14,$15,$16,encode($17,'hex')::uuid,encode($18,'hex')::uuid,$19,$20)")
         .bind(reserved.character.as_bytes().as_slice()).bind(reserved.occurrence.as_slice())
         .bind(reserved.transaction.as_slice()).bind(reserved.event.as_slice()).bind(reserved.entry.as_slice())
         .bind(reserved.world.as_slice()).bind(reserved.channel.as_slice())
@@ -362,6 +374,7 @@ pub(super) async fn insert(
         .bind(reserved.resolved_items.as_ref().map(|items|items.first.as_slice()))
         .bind(reserved.resolved_items.as_ref().map(|items|items.second.as_slice()))
         .bind(reserved.expected_dust_upgrade_count.map(i16::try_from).transpose().map_err(|_| DurabilityError::InvalidStoredState)?)
+        .bind(i32::try_from(reserved.forge_chance).map_err(|_| DurabilityError::InvalidStoredState)?)
         .execute(&mut **tx).await?;
     Ok(reserved)
 }

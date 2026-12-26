@@ -99,6 +99,11 @@ const INVENTORY: &[Entry] = &[
                 "gameplay_transport/postgres_tests/support/player_trade_fixtures.rs",
                 1,
             ),
+            // A cleave on players reads the attack-target room of its swing.
+            (
+                "gameplay_transport/postgres_tests/melee_cleave_players.rs",
+                1,
+            ),
             (
                 "gameplay_transport/postgres_tests/f_m01_cases/f_m01_parity.rs",
                 1,

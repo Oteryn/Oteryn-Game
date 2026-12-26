@@ -41,6 +41,7 @@ async fn world_period(owner: &ComposedFreshAdmission<'_, '_, '_>, minute: u64) -
             &stop,
             |_, _| Ok(()),
             owner.bundle_map(),
+            None,
         )
         .await,
         crate::monster_owner_cycle::respawn_job::RespawnExit::Shutdown

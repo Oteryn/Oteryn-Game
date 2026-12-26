@@ -251,7 +251,7 @@ fn parent_administrative_remove_retires_child_without_corpse_and_generation_reus
     assert!(!r.contains_live_creature(a));
     assert!(r.carrier.native_summons.is_empty());
     assert!(r.carrier.corpse_projections.is_empty());
-    assert!(r.carrier.death_reward_occurrences.is_empty());
+    assert_eq!(r.carrier.corpse_projections.reward_count(), 0);
     let replacement = parent(&mut r);
     assert_ne!(replacement, p);
     assert_eq!(r.native_summon_master(replacement), None);

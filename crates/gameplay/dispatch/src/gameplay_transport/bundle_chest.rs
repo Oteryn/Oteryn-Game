@@ -123,6 +123,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(result) = self.use_falcon_chest(actor, command, map, target).await {
             return Some(result);
         }
+        if let Some(result) = self
+            .use_arena_prize_chest(actor, command, map, target)
+            .await
+        {
+            return Some(result);
+        }
         #[cfg(test)]
         if let Some(shards) = self.states.quest_callbacks.reward_claims_fixture.get() {
             return self

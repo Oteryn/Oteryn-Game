@@ -629,15 +629,21 @@ fn scenario(busy_candidate: bool, rollback: bool) -> TestResult {
         assert_eq!(quantity(&harness, 76).await?, 1);
         assert_eq!(receipt_count(&harness).await?, 6);
 
-        // ANSWER6542983549 keeps unbound source identities in the835-entry draw. This
-        // command selects pirate gunner53143, which must refuse without redrawing or debit.
+        // ANSWER6542983549 keeps every source identity in the835-entry draw. This command
+        // selects pirate gunner53143. All835 cores have a native profile, so the draw commits:
+        // one debit of each input and, with a full bag, one core on the ground.
         replace_fixture_item(&harness, 77, 111, orc, 2).await?;
         let (next, result, _) =
             exchange(&owner, next, 12, &placeholder, Some(refs(orc, merge_core)?)).await?;
-        assert_eq!(result, UseDisposition::NothingToUse);
-        assert_eq!(quantity(&harness, 111).await?, 2);
-        assert_eq!(quantity(&harness, 76).await?, 1);
-        assert_eq!(receipt_count(&harness).await?, 6);
+        assert_eq!(result, UseDisposition::Committed);
+        let gunner = receipt(&harness, 12).await?;
+        assert_eq!(gunner.2[0]["key"], "oteryn:item.tibia.i53143");
+        assert_eq!(gunner.1["delivery"]["kind"], "ground");
+        assert_eq!(quantity(&harness, 111).await?, 1);
+        assert_eq!(quantity(&harness, 76).await?, 0);
+        assert_eq!(receipt_count(&harness).await?, 7);
+        // The spent core freed its slot; keep the bag full for the next command.
+        fill_backpack(&harness).await?;
 
         // The source's2% ominous branch preserves the target core while consuming the prism.
         // The seeded command13 roll is2; its ordinary selected core exists before this draw.
@@ -666,7 +672,7 @@ fn scenario(busy_candidate: bool, rollback: bool) -> TestResult {
         assert_eq!(result, UseDisposition::Committed);
         assert_eq!(quantity(&harness, 74).await?, 0);
         assert_eq!(quantity(&harness, 211).await?, 1);
-        assert_eq!(receipt_count(&harness).await?, 7);
+        assert_eq!(receipt_count(&harness).await?, 8);
 
         // ANSWER6543406061 preserves every source Bestiary candidate before Item admission.
         // Exalted on Rat(stars1) follows the donor's numeric-key fallback to stars0. This
@@ -680,18 +686,18 @@ fn scenario(busy_candidate: bool, rollback: bool) -> TestResult {
             .fetch_one(&harness.pool)
             .await?;
         // The full backpack sent command13's Ominous result to the ground as well as
-        // command9's earlier result. Refusal must preserve both, without a third mint.
+        // command9's and command12's earlier results. Refusal must preserve all three.
         let ground_count: i64 =
             sqlx::query_scalar("SELECT count(*) FROM game_item_ground_locations")
                 .fetch_one(&harness.pool)
                 .await?;
-        assert_eq!(ground_count, 2);
+        assert_eq!(ground_count, 3);
         let (after, result, missing_core_payload) =
             exchange(&owner, next, 14, &placeholder, Some(refs(exalted, rat)?)).await?;
         assert_eq!(result, UseDisposition::NothingToUse);
         assert_eq!(quantity(&harness, 75).await?, 1);
         assert_eq!(quantity(&harness, 215).await?, 1);
-        assert_eq!(receipt_count(&harness).await?, 7);
+        assert_eq!(receipt_count(&harness).await?, 8);
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_instances")
                 .fetch_one(&harness.pool)
@@ -708,7 +714,7 @@ fn scenario(busy_candidate: bool, rollback: bool) -> TestResult {
         assert_eq!(result, UseDisposition::NothingToUse);
         assert_eq!(quantity(&harness, 75).await?, 1);
         assert_eq!(quantity(&harness, 215).await?, 1);
-        assert_eq!(receipt_count(&harness).await?, 7);
+        assert_eq!(receipt_count(&harness).await?, 8);
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_ground_locations")
                 .fetch_one(&harness.pool)

@@ -109,6 +109,10 @@ pub struct DatabaseConfig {
     /// So long after a background save has its locks it starts no other item action.
     #[serde(default = "default_save_group_time_ms")]
     pub save_group_time_ms: u32,
+    /// Whether the audit events of finished items are deleted when their 90 days are over. They
+    /// do not come back.
+    #[serde(default)]
+    pub item_audit_cleanup: bool,
 }
 
 impl DatabaseConfig {
@@ -1765,6 +1769,19 @@ s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
         for value in ["0", "\"off\"", "\"\""] {
             assert!(parse(&format!("background_save = {value}")).is_err());
         }
+    }
+
+    /// Nothing is deleted without the setting.
+    #[test]
+    fn the_item_audit_cleanup_is_off_unless_it_is_turned_on() {
+        let parse = |line: &str| {
+            let node = NODE.replace("holder_slot = 0", &format!("holder_slot = 0\n{line}"));
+            NodeConfig::parse(node.as_bytes()).map(|config| config.database.item_audit_cleanup)
+        };
+        assert_eq!(parse(""), Ok(false));
+        assert_eq!(parse("item_audit_cleanup = true"), Ok(true));
+        assert_eq!(parse("item_audit_cleanup = false"), Ok(false));
+        assert!(parse("item_audit_cleanup = 1").is_err());
     }
 
     #[test]

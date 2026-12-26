@@ -243,7 +243,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn logout_session(&self, admitted: AdmittedSession) -> LogoutReply {
         self.logout_session_as(admitted, false)
             .await
-            .unwrap_or(LogoutReply::Result(LogoutResult::Busy))
+            .unwrap_or_else(|_| {
+                operator_event("event=logout_busy stage=switch_lock");
+                LogoutReply::Result(LogoutResult::Busy)
+            })
     }
 
     /// `channel_switch`: the release is the safe exit of a voluntary Channel switch (chsw) and
@@ -312,6 +315,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(LogoutReply::Result(LogoutResult::Busy));
         };
         if zones.no_logout {
+            operator_event("event=logout_busy stage=no_logout_zone");
             return Err(LogoutReply::NoLogout);
         }
         if self.states.newhaven_travel.held(session) {
@@ -348,6 +352,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(LogoutReply::Result(LogoutResult::Busy));
         };
         if zones.no_logout {
+            operator_event("event=logout_busy stage=no_logout_zone");
             return Err(LogoutReply::NoLogout);
         }
         if let Some(retry_after_ms) = self
@@ -486,6 +491,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let release = TerminalRelease::Logout(controller.transport);
         enter_logout_stage("paid_quest_callbacks");
         if !self.settle_paid_quest_callbacks(session).await {
+            operator_event("event=logout_busy stage=paid_quest_callbacks");
             return Ok(LogoutReply::Result(LogoutResult::Busy));
         }
         let started = tokio::time::Instant::now();
@@ -498,6 +504,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .unwrap_or(deadline);
         let mut budget = AdmissionRetryBudget::for_command(self.root);
         budget.deadline = budget.deadline.min(release_deadline);
+        // The waits for the last position leave the second half of the budget to the release.
+        let mut position_wait =
+            super::PositionWait::until(Some(started + super::COMMAND_HOLDER_WINDOW / 2));
         let mut attempts = 0;
         let mut settled_death = None;
         let mut retry_stage = None;
@@ -510,6 +519,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     break;
                 }
                 if self.has_pending_paid_quest_callback(session) {
+                    operator_event("event=logout_busy stage=paid_quest_pending");
                     return Ok(LogoutReply::Result(LogoutResult::Busy));
                 }
                 if channel_switch
@@ -529,6 +539,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 finished: false,
             };
             acknowledgement.hold.channel_switch = channel_switch;
+            acknowledgement.hold.position_wait = position_wait;
             let mut kills = None;
             attempts += 1;
             #[cfg(test)]
@@ -547,6 +558,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::durability::with_holder_deadline(release_deadline, attempt),
             )
             .await;
+            position_wait = acknowledgement.hold.position_wait;
             let reply = match step {
                 ReleaseAttempt::Done(GraceExpiryResult::Released) => {
                     LogoutReply::Result(LogoutResult::Accepted)

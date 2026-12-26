@@ -30,6 +30,56 @@ async fn publish(runtime: &PgPool, stream: Uuid, batch: Value) -> TestResult {
     Ok(())
 }
 
+/// The counts of `minute` reach the sums of the day once, also when their events come again.
+async fn minute_counts_are_summed_once(
+    producer: &PgPool,
+    inspector: &PgPool,
+    worker: &Worker,
+    (stream, minute): (Uuid, i64),
+) -> TestResult {
+    let count = |event_id: u8, kind: &str, payload: Value| {
+        json!({
+            "version": 1,
+            "event_id": uuid(event_id),
+            "occurred_at_ms": minute,
+            "kind": kind,
+            "actor": null,
+            "session": null,
+            "payload": payload
+        })
+    };
+    let rat = "oteryn:creature.rat";
+    let gold = "oteryn:item.tibia.i3031";
+    let kills = |id, n: i64| {
+        count(
+            id,
+            "CREATURE_KILL_AGG",
+            json!({"creature_key": rat, "count": n}),
+        )
+    };
+    let drops = |id, n: i64| {
+        let payload = json!({"creature_key": rat, "item_key": gold, "count": n});
+        count(id, "LOOT_DROP_AGG", payload)
+    };
+    let batch = json!([kills(17, 2), drops(18, 7), drops(19, 5)]);
+    for _ in 0..2 {
+        publish(producer, stream, batch.clone()).await?;
+        worker.poll(None).await.map_err(|err| format!("{err:?}"))?;
+    }
+    let sums: (String, String, bool) = sqlx::query_as(
+        "SELECT k.kills::text, d.units::text, k.day_ms = $2 / 86400000 * 86400000 AND d.day_ms = k.day_ms
+           FROM analytics_rollup.creature_kills k JOIN analytics_rollup.loot_drops d USING (world_id, creature_key)
+          WHERE world_id = $1 AND creature_key = 'oteryn:creature.rat'
+            AND d.item_key = 'oteryn:item.tibia.i3031'",
+    )
+    .bind(uuid(3))
+    .bind(minute)
+    .fetch_one(inspector)
+    .await?;
+    assert_eq!(sums, ("2".into(), "12".into(), true));
+    Ok(())
+}
+
 async fn custody_and_market_fixture(game: &PgPool, world: Uuid, at_ms: i64) -> TestResult {
     let mut tx = game.begin().await?;
     // Isolated retained source fixture. Keep the actual projection triggers
@@ -271,6 +321,7 @@ async fn scenario(game: &Database, analytics: &Database) -> TestResult {
         .fetch_one(&source)
         .await?;
     assert_eq!((deaths, pending), (1, 0));
+    minute_counts_are_summed_once(&producer, &inspector, &worker, (stream, minute)).await?;
     let nested = (0..130).fold(Value::Null, |inner, _| Value::Array(vec![inner]));
     let invalid = event(15, 2, "PLAYER_DIED", nested);
     let mut unsupported = event(16, 2, "PLAYER_DIED", Value::Null);
@@ -417,6 +468,7 @@ fn spool_rollups_preserve_generation_and_acknowledge_only_committed_evidence() -
                             include_str!("../../../../../crates/admin/analytics-worker/migrations/telemetry_partitions.sql"),
                             include_str!("../../../../../crates/admin/analytics-worker/migrations/activity.sql"),
                             include_str!("../../../../../crates/admin/analytics-worker/migrations/retention.sql"),
+                            include_str!("../../../../../crates/admin/analytics-worker/migrations/loot.sql"),
                         ] {
                             sqlx::raw_sql(ddl).execute(&mut *install).await?;
                         }

@@ -1,6 +1,7 @@
 //! Origin-owner recovery after the native Instance process has disappeared.
 //! Discovery is inert. Every mutation repeats the existing departed-source,
 //! current origin, Character claim and immutable activity lineage checks.
+use crate::durability::runtime_scope_assignment::observe_current_incarnation;
 use crate::durability::db::commit_semantic_read;
 use super::*;
 use crate::foundation::{ConnectionGeneration, GameSessionState};
@@ -73,6 +74,23 @@ impl ActivityHandoffOwner {
             .map_err(|_| DurabilityError::Unavailable)?;
         let root = self.root.clone();
         let node = node.clone();
+        // Most pages are empty, and an empty page grants nothing.
+        let asking = node.clone();
+        let found = self.root.run_look_in_turn(recovery.clone(), move |tx| Box::pin(async move {
+            if !observe_current_incarnation(tx, &asking).await? { return Err(DurabilityError::Unavailable); }
+            Ok(sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM game_activity_handoff_participants p JOIN game_activity_handoff_groups g USING(handoff_id) \
+                    JOIN game_durability_reconnect_sessions s ON s.game_session_id=p.destination_game_session_id \
+                    LEFT JOIN game_activity_runtime_returns r ON (r.handoff_id,r.character_id)=(p.handoff_id,p.character_id) \
+                    WHERE p.world_id=encode($1,'hex')::uuid AND p.origin_channel_id=encode($2,'hex')::uuid AND g.state=2 \
+                      AND ((r.return_id IS NULL AND s.session_state IN(1,2)) OR (r.reason IN(4,5) AND r.destination_transport_ref IS NULL)) \
+                      AND ($3::bytea IS NULL OR (p.handoff_id,p.character_id)>(encode($3,'hex')::uuid,encode($4,'hex')::uuid)))")
+                .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice())
+                .bind(after.map(|cursor| cursor.handoff.to_vec())).bind(after.map(|cursor| cursor.character.to_vec()))
+                .fetch_one(&mut **tx).await?)
+        })).await?;
+        if !found {
+            return Ok(DepartedActivityPage { activities: Vec::new(), next_after: None });
+        }
         self.root.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;

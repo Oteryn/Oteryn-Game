@@ -83,7 +83,8 @@ pub(super) fn source_world_positions_with_door(
     native: Option<&crate::content::native_gameplay::NativeGameplayState>,
 ) -> TestResult<crate::map::boot::BundleWorld> {
     let rows: Vec<_> = choices.iter().map(|(_, y, _)| (*y, appearance)).collect();
-    source_world_rectangle_positions(chest, choices, appearance, 1, 2, &[], &rows, native)
+    // A player walks round a chest, not over it, so an open row lies south of the chests.
+    source_world_rectangle_positions(chest, choices, appearance, 2, 2, &[], &rows, native)
 }
 
 pub(super) fn source_world_rectangle(

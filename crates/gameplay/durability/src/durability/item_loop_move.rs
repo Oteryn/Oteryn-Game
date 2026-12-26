@@ -287,6 +287,17 @@ pub(super) async fn rotated_drawer_capacity(
         .map_err(|_| DurabilityError::InvalidStoredState)
 }
 
+/// Which connection reads the Ground rows of a scope, and whether it waits for a writer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GroundRows {
+    /// On the write holder.
+    Settled,
+    /// On the write holder, after a sculpture transaction has ended.
+    AfterSculpture,
+    /// On a read connection.
+    Observed,
+}
+
 /// One live loop drop or map-MINT Ground item with its persisted append ordinal, for the overlay.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoopGroundItem {
@@ -3415,7 +3426,17 @@ impl DurabilityRoot {
         &self,
         scope: RuntimeScopeRefV1,
     ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
-        self.read_item_loop_ground_for_scope_inner(scope, false)
+        self.read_item_loop_ground_for_scope_inner(scope, GroundRows::Settled)
+            .await
+    }
+
+    /// [`Self::read_item_loop_ground_for_scope`] for a picture: on a read connection. It takes
+    /// no lock and decides no write.
+    pub async fn observe_item_loop_ground_for_scope(
+        &self,
+        scope: RuntimeScopeRefV1,
+    ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
+        self.read_item_loop_ground_for_scope_inner(scope, GroundRows::Observed)
             .await
     }
 
@@ -3424,21 +3445,20 @@ impl DurabilityRoot {
         &self,
         scope: RuntimeScopeRefV1,
     ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
-        self.read_item_loop_ground_for_scope_inner(scope, true)
+        self.read_item_loop_ground_for_scope_inner(scope, GroundRows::AfterSculpture)
             .await
     }
 
     async fn read_item_loop_ground_for_scope_inner(
         &self,
         scope: RuntimeScopeRefV1,
-        synchronize_sculpture: bool,
+        read: GroundRows,
     ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
         let world = scope.world_id();
         let (scope_kind, channel, instance) = ground_scope_columns(scope);
-        self.issue_semantic_pass_in_turn().await?
-            .run(move |holder, deadline| {
+        self.run_read_in_turn(read == GroundRows::Observed, &mut (), move |holder, deadline, _| {
                 Box::pin(async move {
-                    let mut tx = if synchronize_sculpture {
+                    let mut tx = if read == GroundRows::AfterSculpture {
                         let mut tx = super::db::begin_sculpture_observation(holder, deadline)
                             .await?;
                         #[cfg(test)]
@@ -3454,8 +3474,8 @@ impl DurabilityRoot {
                     // A committed corpse retains its MINT provenance when
                     // an exact subsequent drop supplies its Ground custody.
                     // The combined cap covers ordinary drops, fields, and all live corpses.
-                    // Migration 3332 also reserves up to 20,000 permanent butterfly remains.
-                    let bound = 20_000 + ITEM_LOOP_CHANNEL_DROPS_MAX + super::field_removal::CHANNEL_FIELDS_MAX + super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX + super::item_mint::KOSHEI_REMAINS_HEADROOM;
+                    // Migration 3332 also reserves room for permanent butterfly remains.
+                    let bound = super::item_mint::PERMANENT_REMAINS_MAX + ITEM_LOOP_CHANNEL_DROPS_MAX + super::field_removal::CHANNEL_FIELDS_MAX + super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX + super::item_mint::KOSHEI_REMAINS_HEADROOM;
                     let rows = sqlx::query(
                             "SELECT i.item_instance_id::text, i.world_id::text, g.channel_id::text, g.scope_kind, g.instance_id::text, \
                                     i.definition_family, i.definition_production_key, \

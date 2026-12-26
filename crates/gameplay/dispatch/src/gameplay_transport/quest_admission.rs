@@ -1,6 +1,9 @@
 //! Quest admission/refresh orchestration; existing durability owners serialize every write.
 
-use super::{ComposedFreshAdmission, GameSessionId, QUEST_OBLIGATION_RETRY, operator_event};
+use super::{
+    ComposedFreshAdmission, GameSessionId, QUEST_OBLIGATION_RETRY, QUEST_UNREAD_RETRY,
+    operator_event,
+};
 
 /// One admitted session's quest state (QUEST-STATE-0 §5.4, §7).
 #[derive(Debug)]
@@ -80,8 +83,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Reload the quest copy of `session` from the store and request its pending obligations
-    /// again. A failed load or an attempt without an outcome is tried again after
-    /// [`QUEST_OBLIGATION_RETRY`] on the owner cadence. `insert` is false for a refresh of a
+    /// again. An attempt without an outcome is tried again after [`QUEST_OBLIGATION_RETRY`] on the
+    /// owner cadence, a load that a busy database did not answer after [`QUEST_UNREAD_RETRY`]: the
+    /// copy of the session stays meanwhile. `insert` is false for a refresh of a
     /// session that may have ended meanwhile: it then updates only a session still present.
     pub(super) async fn refresh_quest_session(&self, session: GameSessionId, insert: bool) {
         self.refresh_quest_session_with(session, insert, insert)
@@ -102,6 +106,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         makeshift_recovery: bool,
     ) {
         let mut deferred = false;
+        let mut unread = false;
         // Every durable step below proves the fence again under its own locks.
         let fence = self.observed_quest_fence(session).await.map_err(|_| ());
         #[cfg(test)]
@@ -125,6 +130,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await;
                 let mut retry = admission.retry || admission.copy.is_none();
+                unread = admission.unread;
                 if let Some(copy) = admission.copy.as_mut() {
                     if let Some(binding) = self.progression_binding(session) {
                         let attempted_experience = !copy.xp_obligations().is_empty();
@@ -175,19 +181,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // A rejected fence proves this session is no longer current
                     // (replaced or ended); the current session reads its own marks.
                     Err(crate::durability::character_progression::CharacterProgressionError::AuthorityRejected) => {}
-                    Err(_) => {
-                        map_marks = Some(Vec::new());
-                        retry = true;
-                    }
+                    // The marks already shown stay until a read replaces them.
+                    Err(_) => retry = true,
                 }
-                (Some(admission.copy), retry)
+                ((!unread).then_some(admission.copy), retry)
             }
             // A proven terminal session: no quest action and nothing to retry.
             Ok(None) => (Some(None), false),
             // A failed read proves nothing: keep the current copy and try again.
-            Err(()) => (None, true),
+            Err(()) => {
+                unread = true;
+                (None, true)
+            }
         };
-        let retry_at = retry.then(|| std::time::Instant::now() + QUEST_OBLIGATION_RETRY);
+        let backoff = if unread {
+            QUEST_UNREAD_RETRY
+        } else {
+            QUEST_OBLIGATION_RETRY
+        };
+        let retry_at = retry.then(|| std::time::Instant::now() + backoff);
         let mut log_deferred = false;
         if let Ok(mut sessions) = self.states.quest_sessions.lock()
             && (insert || sessions.contains_key(&session))

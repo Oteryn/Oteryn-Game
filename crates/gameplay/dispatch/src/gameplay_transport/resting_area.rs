@@ -32,6 +32,10 @@ pub(super) fn soul_interval(vocation: crate::spell::Vocation, premium: bool) -> 
 /// spell owner caps a Free account at tier 3).
 pub(super) const RESTING_TIER: u32 = 7;
 
+/// The most seconds that one pass credits. A pass comes every second, and later when the server
+/// is busy; a longer gap is not a busy server.
+const MAX_CREDITED_SECONDS: u64 = 60;
+
 #[derive(Debug, Clone, Copy)]
 struct Projection {
     actor: ExactActorRef,
@@ -39,6 +43,8 @@ struct Projection {
     stamina_seconds: u16,
     soul_seconds: u16,
     last_second: Option<u64>,
+    /// The last pass found the actor inside.
+    was_inside: bool,
 }
 
 #[derive(Default)]
@@ -60,6 +66,7 @@ impl RestingAreaSessions {
                             stamina_seconds: 0,
                             soul_seconds: 0,
                             last_second: None,
+                            was_inside: false,
                         },
                     );
                 }
@@ -136,6 +143,7 @@ impl RestingAreaSessions {
                     stamina_seconds: 0,
                     soul_seconds: 0,
                     last_second: None,
+                    was_inside: false,
                 },
             );
         }
@@ -203,13 +211,21 @@ impl RestingAreaSessions {
             p.stamina_seconds = 0;
             p.soul_seconds = 0;
         }
-        // The retained actor owns each elapsed second across transport replacement.
+        // The retained actor owns each elapsed second across transport replacement. A pass that
+        // came late credits all of its seconds, or a busy server would cost the player stamina.
+        let mut elapsed = 1_u16;
         if let Some(second) = now.map(|now| now.get() / 1_000_000) {
-            if p.last_second.is_some_and(|last| last >= second) {
-                return (false, false);
+            if let Some(last) = p.last_second {
+                if last >= second {
+                    return (false, false);
+                }
+                if p.was_inside {
+                    elapsed = u16::try_from((second - last).min(MAX_CREDITED_SECONDS)).unwrap_or(1);
+                }
             }
             p.last_second = Some(second);
         }
+        p.was_inside = inside;
         if !inside {
             return (false, false);
         }
@@ -217,11 +233,11 @@ impl RestingAreaSessions {
         // inside, whatever its streak. Premium is read per second so an expiry
         // immediately closes these cadences.
         let stamina_due = if premium && stamina < 2520 {
-            p.stamina_seconds = p.stamina_seconds.saturating_add(1);
+            p.stamina_seconds = p.stamina_seconds.saturating_add(elapsed);
             // Match characters::stamina: the top three hours start at minute 2340.
             let interval = if stamina >= 2340 { 360 } else { 180 };
             if p.stamina_seconds >= interval {
-                p.stamina_seconds = 0;
+                p.stamina_seconds -= interval;
                 true
             } else {
                 false
@@ -230,9 +246,10 @@ impl RestingAreaSessions {
             false
         };
         let soul_due = if premium {
-            p.soul_seconds = p.soul_seconds.saturating_add(1);
+            p.soul_seconds = p.soul_seconds.saturating_add(elapsed);
+            // What is left of several due points follows with the next passes.
             if p.soul_seconds >= soul_interval {
-                p.soul_seconds = 0;
+                p.soul_seconds -= soul_interval;
                 true
             } else {
                 false
@@ -364,6 +381,40 @@ mod tests {
             owner.cadence(session(), actor(), true, true, 1000, 120);
         }
         assert!(owner.cadence(session(), actor(), true, true, 1000, 120).0);
+    }
+
+    #[test]
+    fn a_late_pass_credits_the_seconds_since_the_last_one() {
+        let owner = RestingAreaSessions::default();
+        owner.install(session(), actor(), 7);
+        let pass = |second: u64, inside| {
+            owner.cadence_at(
+                session(),
+                actor(),
+                RestingTick {
+                    now: Some(SemanticTimeMicros::from_micros(second * 1_000_000)),
+                    inside,
+                    premium: true,
+                    stamina: 2_400,
+                    soul_interval: 15,
+                },
+            )
+        };
+        // 360 seconds inside with a pass every fourth second: one minute and 24 points of soul.
+        let mut gains = (0, 0);
+        pass(0, true);
+        for second in (4..=360).step_by(4) {
+            let (stamina, soul) = pass(second, true);
+            gains.0 += u32::from(stamina);
+            gains.1 += u32::from(soul);
+        }
+        assert_eq!(gains, (1, 24));
+        assert_eq!(pass(360, true), (false, false), "a second counts once");
+        // The way back into the area is not time inside.
+        assert_eq!(pass(361, false), (false, false));
+        assert_eq!(pass(400, true), (false, false));
+        assert_eq!(pass(413, true), (false, false));
+        assert_eq!(pass(414, true), (false, true));
     }
 
     #[test]

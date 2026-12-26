@@ -12,7 +12,10 @@ use super::{
 };
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::durability::character_authority::observe_recovery_fence;
+use crate::durability::character_progression::observe_runtime_scope_fence;
+use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::durability::{DurabilityError, HolderBusy};
+use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use sqlx::pool::PoolConnection;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -241,9 +244,33 @@ impl DurabilityRoot {
             + Send
             + 'r,
     {
+        self.run_read_in_turn(true, context, operation)
+    }
+
+    /// [`Self::run_pooled_read_in_turn`], or the same read in turn on the write holder when
+    /// `pooled` is false: for one statement that both a writer and a look read.
+    #[track_caller]
+    pub(in crate::durability) fn run_read_in_turn<'r, T, C, F>(
+        &'r self,
+        pooled: bool,
+        context: &'r mut C,
+        operation: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + 'r
+    where
+        T: Send + 'r,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send
+            + 'r,
+    {
         let caller = std::panic::Location::caller();
         async move {
-            if self.has_read_connections() {
+            if pooled && self.has_read_connections() {
                 return self.run_read_at(caller, true, context, operation).await;
             }
             self.issue_in_turn_at(caller, None)
@@ -404,6 +431,66 @@ impl DurabilityRoot {
         )
     }
 
+    /// [`Self::run_unfenced_look`] for a poll that repeats itself: without read connections it
+    /// makes one attempt at the write holder.
+    #[track_caller]
+    pub(in crate::durability) fn run_unfenced_look_once<T, F>(
+        &self,
+        look: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + '_
+    where
+        T: Send + 'static,
+        F: for<'t> FnOnce(
+                &'t mut Transaction<'_, Postgres>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+            + Send
+            + 'static,
+    {
+        self.run_look_at(std::panic::Location::caller(), HolderTurn::Once, None, look)
+    }
+
+    /// Whether a periodic job has something to write: `question` is one row with one BOOLEAN,
+    /// asked where a look reads. A tick without work leaves the write connection alone, and the
+    /// write that follows a yes proves its own facts again.
+    #[track_caller]
+    pub(in crate::durability) fn finds_work(
+        &self,
+        recovery: CharacterRecoveryFenceV1,
+        question: &'static str,
+    ) -> impl Future<Output = Result<bool, DurabilityError>> + Send + '_ {
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move { Ok(sqlx::query_scalar(question).fetch_one(&mut **tx).await?) })
+        })
+    }
+
+    /// [`Self::finds_work`] for a job of one Channel or Instance scope, whose World is `$1` of the
+    /// question. A holder that lost the scope is refused, as the write itself refuses it.
+    #[track_caller]
+    pub(in crate::durability) fn finds_scope_work(
+        &self,
+        recovery: CharacterRecoveryFenceV1,
+        node: &NodeIncarnationProof,
+        scope: RuntimeScopeRefV1,
+        generation: u64,
+        question: &'static str,
+    ) -> impl Future<Output = Result<bool, DurabilityError>> + Send + '_ {
+        let node = node.clone();
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                let generation = ScopeOwnershipGeneration::new(generation)
+                    .map_err(|_| DurabilityError::Unavailable)?;
+                if !observe_runtime_scope_fence(tx, scope, generation, &node).await? {
+                    return Err(DurabilityError::Unavailable);
+                }
+                Ok(sqlx::query_scalar(question)
+                    .bind(scope.world_id().as_bytes().as_slice())
+                    .fetch_one(&mut **tx)
+                    .await?)
+            })
+        })
+    }
+
     async fn run_look_at<T, F>(
         &self,
         caller: Site,
@@ -484,7 +571,7 @@ impl DurabilityRoot {
     }
 }
 
-async fn answer_look<T, F>(
+pub(super) async fn answer_look<T, F>(
     connection: &mut PoolConnection<Postgres>,
     deadline: TokioInstant,
     recovery: Option<CharacterRecoveryFenceV1>,

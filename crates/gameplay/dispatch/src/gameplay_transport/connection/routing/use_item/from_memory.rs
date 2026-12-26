@@ -97,8 +97,9 @@ pub(super) async fn answer<A: FreshAdmissionAuthority>(
     match super::super::receipt::replay(authority, admitted, command, deadline).await {
         Ok(transport::ReceiptOutcome::Committed(dispatch)) => Ok(Some(dispatch)),
         // A command that is stored keeps its answer, however late the save is.
+        // Any other one ran nothing yet, so it is repeated once the save is through.
         Ok(transport::ReceiptOutcome::NotIssued) if behind => {
-            Ok(Some(Dispatch::Use(UseOutcome::rejected())))
+            Ok(Some(Dispatch::Retry(transport::HolderBusy::deadline())))
         }
         Ok(transport::ReceiptOutcome::NotIssued) => Ok(None),
         Ok(transport::ReceiptOutcome::ReceiptReadFailed(failure)) => {

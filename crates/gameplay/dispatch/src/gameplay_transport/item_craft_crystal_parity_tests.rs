@@ -230,10 +230,10 @@ fn i11_output_without_materializable_admission_is_not_minted() {
         .active()
         .and_then(|active| active.native_gameplay())
         .expect("native gameplay");
-    // ITEMCAP holds the watering can until its Crystal action has a qualified owner.
+    // ITEMCAP still holds this Item; the watering can 650 became a Market ware (owner, 2026-12-25).
     let unadmitted = crate::content::ProjectV2DefinitionRef {
         family: crate::content::ProjectV2Family::Item,
-        key: "oteryn:item.tibia.i650".into(),
+        key: "oteryn:item.tibia.i11542".into(),
         revision: "definition-r1".into(),
     };
     let itemcap: serde_json::Value = serde_json::from_str(include_str!(concat!(
@@ -243,7 +243,7 @@ fn i11_output_without_materializable_admission_is_not_minted() {
     .expect("ITEMCAP outcomes");
     assert_eq!(
         itemcap["outcomes"][unadmitted.key.as_str()].as_str(),
-        Some("external_action_owner")
+        Some("temporal_or_transform_owner")
     );
     let index = state.item_index().expect("Item key index");
     assert!(
@@ -251,7 +251,7 @@ fn i11_output_without_materializable_admission_is_not_minted() {
             .definition_ref("Item", &unadmitted.key, &unadmitted.revision)
             .is_some()
     );
-    assert!(state.item_policy_for_source_id(650).is_none());
+    assert!(state.item_policy_for_source_id(11542).is_none());
     assert!(oteryn_gameplay_items::item_craft::output_definition(state, &unadmitted).is_none());
 }
 

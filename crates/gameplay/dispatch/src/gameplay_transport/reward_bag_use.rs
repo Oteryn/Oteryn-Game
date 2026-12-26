@@ -33,16 +33,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command.game_session_id,
             CommandId::new(command.command_id).map_err(|_| ())?,
         );
+        if super::use_admission::rules_out(command, source, |definition| {
+            let key = &definition.production_key;
+            legacy_conversion_rule(key).is_some()
+                || key == RED_CHRISTMAS_BUNDLE
+                || key == BLUE_PRESENT
+        }) {
+            return Ok(None);
+        }
         let encoded = encode_item_use_intent(intent).map_err(|_| ())?;
-        let historical = match self
-            .root
-            .read_event_container_command_source(self.character, fence, command_ref)
-            .await
-        {
-            Ok(historical) => historical,
-            Err(error) => {
-                super::command_write::record_prewrite_read_error(&error);
-                return Ok(Some(UseOutcome::rejected()));
+        let historical = if super::use_admission::is_fresh(command) {
+            None
+        } else {
+            match self
+                .root
+                .read_event_container_command_source(self.character, fence, command_ref)
+                .await
+            {
+                Ok(historical) => historical,
+                Err(error) => {
+                    super::command_write::record_prewrite_read_error(&error);
+                    return Ok(Some(UseOutcome::rejected()));
+                }
             }
         };
         if let Some(EventContainerReplaySource::LegacyBluePresent(id)) = historical {
@@ -79,11 +91,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(ItemKey::Instance(id)) = source else {
                 return Ok(None);
             };
-            let inventory = match self
-                .root
-                .read_item_use_inventory(self.character, self.holder, fence)
-                .await
-            {
+            let inventory = match self.use_inventory(fence).await {
                 Ok(inventory) => inventory,
                 Err(ItemUseError::Unavailable(error)) => {
                     super::command_write::record_prewrite_read_error(&error);
@@ -162,6 +170,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<Option<UseOutcome>> {
         let native = self.active_generation?.native_gameplay()?;
         let fence = command.item_fence?;
+        if super::use_admission::rules_out(command, Some(ItemKey::Instance(id)), |definition| {
+            is_reward_bag(&definition.production_key)
+        }) {
+            return None;
+        }
         let outcome = |disposition| {
             Some(Some(UseOutcome {
                 disposition,
@@ -210,11 +223,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return outcome(UseDisposition::Rejected);
             }
         }
-        let inventory = match self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-        {
+        let inventory = match self.use_inventory(fence).await {
             Ok(inventory) => inventory,
             Err(ItemUseError::Unavailable(error)) => {
                 super::command_write::record_prewrite_read_error(&error);

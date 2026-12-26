@@ -224,6 +224,7 @@ fn kept_party_world(
         .party_views(runtime, &[(caster, session)])
         .and_then(|views| views.into_iter().next())
         .map(|(_, view)| view)
+        .filter(|view| !facts.party_is_old(runtime, view))
         .ok_or(SpellItemError::Rejected("party is not in memory"))?;
     let mut characters = Vec::new();
     for (actor, member_session) in possible_members(&source, runtime, caster)? {

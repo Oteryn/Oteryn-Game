@@ -5,6 +5,11 @@
 //! final id, puts them into the list and binds the corpse at once. Their MINT is saved in the
 //! background. Whatever this route is not sure about keeps the route of today, where the settle
 //! commits the MINT itself.
+//!
+//! A corpse that decays by its time alone does not even enter the list. It lies in memory, and its
+//! MINT is recorded when somebody first touches it: takes from it, throws into it, moves or skins
+//! it, or opens a bag in it. That MINT saves the whole corpse, atomically before what is taken.
+//! One that nobody touches ends in memory and was never written. Rare loot is saved at once.
 use super::super::channel_journal::ChannelJournal;
 use super::{
     CreatureDeathBestiaryInput, CreatureRewardRow, DurabilityError, DurableKillSettle,
@@ -12,7 +17,9 @@ use super::{
 };
 use crate::combat::{KillCorpse, LootDefinitionRef, LootTableDefinition, RecordedCorpseLoot};
 use crate::durability::item_mint::ItemMintError;
-use crate::durability::item_mint::queued::{KillCorpseFacts, KillCorpseRoom, UnsavedRoots};
+use crate::durability::item_mint::queued::{
+    KillCorpseFacts, KillCorpseRoom, PlannedKillCorpse, UnsavedRoots,
+};
 
 /// Loot with at most this chance asks for the early save. One in a hundred.
 const RARE_LOOT_PPM: u32 = 10_000;
@@ -57,6 +64,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             })?;
         if let Some(room) = &facts.room {
             let unsaved = unsaved_roots(journal, &request.ground.spatial_position);
+            if room.from_memory(unsaved.on_cell).is_some() {
+                return Ok(CorpseRoute::List(facts));
+            }
             if !room.fits(unsaved) && unsaved.corpses > 0 {
                 // A MINT now would take the room that the unsaved ones were promised.
                 journal.save_early();
@@ -137,15 +147,33 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         let (room, kill, table) = (room?, kill?, table?);
         let journal = self.early_journal(entry)?;
         let new_id = || crate::operator_files::uuid_v7().ok();
-        let (planned, recorded) = kill.plan(table, inflight_before, room, new_id).ok()?;
-        let item = planned
-            .into_queued(&self.fence.item_fence(), self.admission.spell_lane.clone())
+        let (planned, recorded) = kill
+            .plan(table, inflight_before, room.clone(), new_id)
             .ok()?;
-        journal.record_kill_corpse(item).ok()?;
+        let unsaved = unsaved_roots(journal, &kill.request().ok()?.ground.spatial_position);
+        let is_rare = has_rare_loot(table.1, &recorded);
+        let stages = room.from_memory(unsaved.on_cell).filter(|_| !is_rare);
+        let queued = |planned: PlannedKillCorpse| {
+            planned
+                .into_queued(&self.fence.item_fence(), self.admission.spell_lane.clone())
+                .ok()
+        };
+        let is_held = stages.is_some();
+        match stages {
+            Some(stages) => journal
+                .hold_kill_corpse(
+                    queued(planned.shown_from_memory())?,
+                    stages,
+                    room.stored_corpses(),
+                )
+                .ok()?,
+            None if room.fits(unsaved) => journal.record_kill_corpse(queued(planned)?).ok()?,
+            None => return None,
+        }
         // No await between the record and this, so a cancelled settle cannot forget it.
         let _ = entry.recorded_corpse.set(recorded.clone());
         // The others may loot it a while after its save, so a shared kill is saved early.
-        if entry.damage_shares.len() > 1 || has_rare_loot(table.1, &recorded) {
+        if !is_held && (entry.damage_shares.len() > 1 || is_rare) {
             journal.save_early();
         }
         // The end of the settle binds it again and reports what may be wrong.
@@ -197,7 +225,9 @@ fn unsaved_roots(journal: &ChannelJournal, cell: &[u8]) -> UnsavedRoots {
     let drops = journal.unsaved_drops();
     UnsavedRoots {
         corpses: corpses.len(),
+        // One that lies in memory alone takes no place of the scope, but one on its cell.
         on_cell: corpses.iter().filter(|corpse| corpse.cell == cell).count()
+            + journal.held_on_cell(cell)
             + drops
                 .iter()
                 .filter(|drop| drop.item.ground.spatial_position == cell)

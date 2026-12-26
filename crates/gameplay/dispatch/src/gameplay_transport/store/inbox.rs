@@ -2,6 +2,8 @@
 use super::{ComposedFreshAdmission, gameplay_fence, uuid_bytes, wire};
 use crate::gameplay_transport::connection::AdmittedSession;
 
+const GOLD_POUCH_KEY: &str = "oteryn:item.tibia.i23721";
+
 pub(super) async fn project(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
@@ -65,6 +67,10 @@ pub(super) async fn project(
     for (_, entitlement, definition) in rows.into_iter().take(wire::MAX_INBOX_ENTRIES) {
         if definition == lamp_key {
             has_lamp = true;
+            continue;
+        }
+        // The Gold Pouch never leaves the Store Inbox, so it is no claim.
+        if definition == GOLD_POUCH_KEY {
             continue;
         }
         if let (Some(fulfilment_unit_id), Some(item_id)) = (

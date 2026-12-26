@@ -5,6 +5,32 @@ use super::{ComposedFreshAdmission, connection::UseCommand, item_view::ItemKey};
 use crate::foundation::ExactActorRef;
 use oteryn_protocol_oteryn::timed_item::*;
 use sha2::{Digest, Sha256};
+/// The transaction under which a timed-item USE of `command` is stored.
+pub(super) fn standard_use_transaction(command: UseCommand) -> [u8; 16] {
+    super::npc_trade_command::derived(
+        b"oteryn:timed-command:v1",
+        command.game_session_id,
+        command.command_id,
+    )
+}
+
+/// An ordinary USE of `definition` spends a charge of its timed state.
+fn timed_by_use(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    definition: &crate::durability::item_mint::TypedDefinitionRef,
+) -> bool {
+    let Some(tibia_id) = definition
+        .production_key
+        .strip_prefix("oteryn:item.tibia.i")
+        .and_then(|id| id.parse().ok())
+    else {
+        return false;
+    };
+    definition.production_key != crate::durability::item_craft::CRUSHER_KEY
+        && !oteryn_gameplay_items::remaining_consumables::is_dispenser(tibia_id)
+        && facts(native, definition).is_some_and(|(facts, _)| facts.full.charges().is_some())
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_timed_item(
         &self,
@@ -17,11 +43,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let native = self.active_generation?.native_gameplay()?;
         let fence = command.item_fence?;
-        let transaction = super::npc_trade_command::derived(
-            b"oteryn:timed-command:v1",
-            command.game_session_id,
-            command.command_id,
-        );
+        let takes = |definition: &crate::durability::item_mint::TypedDefinitionRef| {
+            timed_by_use(native, definition)
+        };
+        if super::use_admission::rules_out(command, Some(item), takes) {
+            return None;
+        }
+        let transaction = standard_use_transaction(command);
         let binding = Sha256::new()
             .chain_update(b"oteryn:timed-standard-use:v1")
             .chain_update(id)
@@ -43,11 +71,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(Some(super::connection::UseOutcome::rejected()));
         }
         if !matches!(replay, Ok(Some(_))) {
-            let inventory = self
-                .root
-                .read_item_use_inventory(self.character, self.holder, fence)
-                .await
-                .ok()?;
+            let inventory = self.use_inventory(fence).await.ok()?;
             let definition = &inventory
                 .backpack
                 .iter()
@@ -56,17 +80,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .find(|entry| entry.item.item_instance_id == id)?
                 .item
                 .definition;
-            let tibia_id = definition
-                .production_key
-                .strip_prefix("oteryn:item.tibia.i")?
-                .parse()
-                .ok()?;
-            if definition.production_key == crate::durability::item_craft::CRUSHER_KEY
-                || oteryn_gameplay_items::remaining_consumables::is_dispenser(tibia_id)
-            {
+            if !timed_by_use(native, definition) {
                 return None;
             }
-            facts(native, definition)?.0.full.charges()?;
         }
         let intent = TimedItemIntent {
             action: TimedAction::Use,

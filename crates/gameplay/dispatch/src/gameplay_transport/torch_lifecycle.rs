@@ -149,7 +149,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(None);
         }
-        if !self.torches_are_complete() {
+        if !self.torches_are_complete() || super::use_admission::rules_out_torch(command) {
             return Ok(None);
         }
         let item = match source {

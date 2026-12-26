@@ -868,9 +868,13 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
         // Its operation budget must outlast the wait for background eligibility.
         let ticket = tokio::spawn({
             let root = root.clone();
-            async move { root.holder_waiter_by(deadline + super::ROOT_RECOVERY_WINDOW) }
+            async move {
+                let waiter = root.holder_waiter_by(deadline + super::ROOT_RECOVERY_WINDOW);
+                (super::holder_queue::current_owner(), waiter)
+            }
         });
-        let ticket = ticket.await?.ok_or("waiting owner's ticket")?;
+        let (ticket_owner, ticket) = ticket.await?;
+        let ticket = ticket.ok_or("waiting owner's ticket")?;
         assert!(root.pool.num_idle() > 0);
         let ordinary_turn = || -> Result<super::Turn, Box<dyn Error>> {
             let now = tokio::time::Instant::now();
@@ -927,6 +931,12 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
             ),
             "one background pass renews foreground preference"
         );
+        // The owner looks at the holder again, so the returns above do not count as offers that it
+        // left unanswered. How many of them are counted by now depends on the returning tasks.
+        root.holder_queue
+            .lock()
+            .map_err(|_| "holder queue")?
+            .attending(ticket_owner);
         assert_eq!(
             ordinary_turn()?,
             super::Turn::Kept,
@@ -1581,4 +1591,58 @@ fn a_refused_attempt_repeats_only_after_completed_reads() {
     assert!(!used(2, 2, 1).only_read());
     // One pass committed a read and then a write.
     assert!(!used(1, 2, 1).only_read());
+}
+
+/// A command of several passes whose first one wrote is not repeated, so its next pass waits like
+/// a payment. A command that only read is repeated by its owner and keeps the short turn.
+#[test]
+fn a_command_that_wrote_waits_longer_for_its_next_pass() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_turn_after_write").await?;
+        let root = ready_root(&url).await?;
+        let busy = std::time::Duration::from_millis(600);
+        for wrote in [true, false] {
+            let next = super::track_holder_use(async {
+                root.issue_semantic_pass_in_turn()
+                    .await?
+                    .run(move |holder, deadline| {
+                        Box::pin(async move {
+                            let tx = super::begin_semantic_transaction(holder, deadline).await?;
+                            if wrote {
+                                super::commit_semantic_transaction(tx, deadline).await
+                            } else {
+                                super::commit_semantic_read(tx, deadline).await
+                            }
+                        })
+                    })
+                    .await?;
+                // Another owner takes the holder between the two passes of this command.
+                let other = tokio::spawn({
+                    let root = root.clone();
+                    async move { hold_holder(&root, busy).await }
+                });
+                while !root.holder_contended() && !other.is_finished() {
+                    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                }
+                let next = root.issue_semantic_pass_in_turn().await.map(drop);
+                other
+                    .await
+                    .map_err(|_| crate::durability::DurabilityError::RootTaskFailed)??;
+                Ok::<_, crate::durability::DurabilityError>(next)
+            })
+            .await?;
+            if wrote {
+                assert!(next.is_ok(), "the second pass was refused: {next:?}");
+            } else {
+                assert!(
+                    next.is_err_and(|error| error.is_holder_unavailable()),
+                    "an owner that only read is refused after its short turn"
+                );
+            }
+            // Dropping an issued pass can retire its connection.
+            assert!(root.maintain_ready_once().await?);
+        }
+        root.close_test_pools().await;
+        database.cleanup(&root.pool).await
+    })
 }

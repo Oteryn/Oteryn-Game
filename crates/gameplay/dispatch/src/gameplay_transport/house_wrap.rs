@@ -119,6 +119,14 @@ fn native_wrap_eligible(id: u32) -> bool {
         .is_some_and(|source| source.wrap_eligible.binary_search(&id).is_ok())
 }
 
+/// Whether the decoration kit of a Store purchase may hold this item.
+pub(super) fn wrappable_furniture(production_key: &str) -> bool {
+    production_key
+        .strip_prefix("oteryn:item.tibia.i")
+        .and_then(|id| id.parse::<u32>().ok())
+        .is_some_and(|id| id != DECORATION_KIT_ITEM_ID && native_wrap_eligible(id))
+}
+
 fn draft(
     request: wire::Request,
     definition: &str,
@@ -276,8 +284,11 @@ pub(super) async fn execute(
         .await
     {
         Ok(target) => target,
-        Err(_) => {
-            super::command_write::record_read_failed();
+        Err(error) => {
+            // The route tells a recorded failed read as busy.
+            if super::database_unreadable(&error) {
+                super::command_write::record_read_failed();
+            }
             return refuse(wire::Refusal::Stale);
         }
     };
@@ -461,6 +472,9 @@ pub(super) async fn execute(
             | DurabilityError::Database(_)
             | DurabilityError::InvalidStoredState => {
                 record_failure(stage, "refused", &error);
+                if super::database_unreadable(&error) {
+                    super::command_write::record_read_failed();
+                }
                 refuse(wire::Refusal::Stale)
             }
             _ => {

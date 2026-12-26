@@ -3310,7 +3310,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         {
             return NativeCastDispatch::NotApplicable;
         }
-        let rejected = || NativeCastDispatch::Outcome(super::SpellCastOutcome::rejected());
         let animate = native_companion_item_cast::applicable(spell);
         let caller = if reconcile_only {
             CastCaller::Reconcile
@@ -3318,6 +3317,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             CastCaller::Rune
         } else {
             CastCaller::Foreground
+        };
+        let rejected = move |reason: &'static str| {
+            if caller != CastCaller::Reconcile {
+                crate::gameplay_transport::command_refused(command_id, reason);
+            }
+            NativeCastDispatch::Outcome(super::SpellCastOutcome::rejected())
         };
         let retry_read = || {
             if legacy.is_some() && !reconcile_only {
@@ -3328,6 +3333,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 caller.keep_pending("live_read", "owner_moved")
             }
         };
+        // One that lies on the tile in memory alone is saved first.
+        if animate
+            && let SpellTarget::Position(at) = &intent.target
+            && self.states.journal.get().is_some_and(|journal| {
+                // The codec of `spell_items_abi::decode_ground_cell`.
+                let (x, y) = (at.x.to_be_bytes(), at.y.to_be_bytes());
+                journal.store_corpses_on(&[&x[..], &y[..], &at.floor.to_be_bytes()].concat())
+            })
+        {
+            return retry_read();
+        }
         // Animate Dead takes a corpse with what is in it, and finds it in its transaction. The
         // caller may hold the lane, so it is retried after loot is saved.
         let corpse_write = animate.then(|| self.states.corpse_write(Corpses::Any));
@@ -3342,14 +3358,14 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 || !(super::parameter_cast::named_player_spell(spell)
                     || native_companion_item_cast::direct_applicable(spell))
         }) {
-            return rejected();
+            return rejected("cast_parameter");
         }
         let needs_revision =
             animate && legacy.is_some() && rune.is_some_and(|r| r.expected_state_revision == 0);
         if rune.as_ref().is_some_and(|r| {
             (!needs_revision && oteryn_protocol_oteryn::actor_spell_item_v2::encode_item_spell_cast_intent(r).is_err())
                 || (r.target_item.is_some() && !matches!(&spell.execution,Execution::NativeProfile(p) if p.spell()["execution"]["native_behavior"]["key"]=="tile_item_operation" && p.spell()["execution"]["native_behavior"]["parameters"]["operation"]=="mimic_item"))
-        }) {return rejected();}
+        }) {return rejected("cast_rune_target");}
         match (&spell.carrier, rune.as_ref()) {
             (crate::spell::Carrier::Rune { .. }, None) => {
                 return NativeCastDispatch::Outcome(super::SpellCastOutcome {
@@ -3358,32 +3374,32 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     vitals: None,
                 });
             }
-            (crate::spell::Carrier::Instant { .. }, Some(_)) => return rejected(),
+            (crate::spell::Carrier::Instant { .. }, Some(_)) => return rejected("cast_carrier"),
             (_, Some(r))
                 if r.intent != *intent
                     || (r.expected_state_revision == 0 && !needs_revision)
                     || r.rune_item_instance[6] >> 4 != 7
                     || r.rune_item_instance[8] >> 6 != 2 =>
             {
-                return rejected();
+                return rejected("cast_rune_request");
             }
             _ => {}
         }
 
         if !active_spell || command_id == 0 {
-            return rejected();
+            return rejected("cast_inactive_spell");
         }
         let Some(active) = self.active_generation else {
-            return rejected();
+            return rejected("cast_generation");
         };
         let Some(native) = active.native_gameplay() else {
-            return rejected();
+            return rejected("cast_content");
         };
         let Some(room) = self.rooms().gate_native_combat_cast() else {
-            return rejected();
+            return rejected("cast_room");
         };
         let Ok(command) = CommandId::new(command_id).map(|id| CommandRef::new(session, id)) else {
-            return rejected();
+            return rejected("cast_command_id");
         };
         // What this cast reads about its caster serves the next one, if it writes no more than
         // its receipt.
@@ -3399,7 +3415,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let waits = caller == CastCaller::Foreground && lane.is_none();
         let fence = match self.read_cast_fence_in_turn(session, waits).await {
             Ok(Some(fence)) => fence,
-            Ok(None) => return rejected(),
+            Ok(None) => return rejected("cast_no_fence"),
             Err(error) => {
                 return self
                     .settle_unreached_cast(caller, "fence_read", &error, actor, command, native)
@@ -3417,7 +3433,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let Some(snapshot) = native_animate_read::AnimateSnapshot::capture(
                 &runtime, &states, actor, session, room, &objects, native, spell, intent,
             ) else {
-                return rejected();
+                return rejected("cast_animate_target");
             };
             Some(snapshot)
         } else {
@@ -3445,13 +3461,13 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 rune,
                 staged_items.as_ref().and_then(|items| items.rune_revision),
             ) else {
-                return rejected();
+                return rejected("cast_rune_revision");
             };
             rune.expected_state_revision = revision;
             if oteryn_protocol_oteryn::actor_spell_item_v2::encode_item_spell_cast_intent(&rune)
                 .is_err()
             {
-                return rejected();
+                return rejected("cast_rune_request");
             }
             Some(rune)
         } else {
@@ -3511,10 +3527,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             || runtime.owner_fence().is_err()
             || runtime.content_pin().server_artifact_digest() != native.source_digest()
         {
-            return rejected();
+            return rejected("cast_authority");
         }
         let Ok(attacker) = CharacterId::decode(fence.character_id.as_bytes()) else {
-            return rejected();
+            return rejected("cast_caster");
         };
         match replay_with_rune(
             &mut runtime,
@@ -3541,7 +3557,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 });
             }
             Ok(None) => {}
-            Err(_) => return rejected(),
+            Err(_) => return rejected("cast_replay"),
         }
         // Known replay above needs no new spectator/name read. An unresolved
         // original attempt likewise keeps its original numeric observation.
@@ -3655,7 +3671,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                             scope_ownership_generation: fence.scope_ownership_generation,
                         }
                 }) {
-                    return rejected();
+                    return rejected("cast_rune_fence");
                 }
                 if let Some(legacy) = legacy.as_ref()
                     && let Err(disposition) =
@@ -3667,7 +3683,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     || states.retained_casts_full(states.pending_native.len())
                     || states.pending_native.try_reserve(1).is_err()
                 {
-                    return rejected();
+                    return rejected("cast_pending_full");
                 }
                 states.pending_native.push(super::PendingSpellMarker {
                     actor,
@@ -3728,7 +3744,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     && unstarted
                     && still_owns_cast(&runtime, &states, actor, session, attacker, &fence)
                 {
-                    return rejected();
+                    return rejected("cast_checkout");
                 }
                 return caller.keep_pending("checkout", "original_unsettled");
             }
@@ -3969,7 +3985,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         return Ok(if legacy.is_some() {
                             NativeCastDispatch::RuneRefused(oteryn_protocol_oteryn::world_object::UseDisposition::Rejected)
                         } else {
-                            NativeCastDispatch::Outcome(super::SpellCastOutcome::rejected())
+                            rejected("cast_black_skull")
                         });
                     }
                     let promoted=animate_read.as_ref().map(|read|read.promoted).or(detached_promotion)

@@ -1,0 +1,347 @@
+//! A carried item used on a creature or an object of a boss fight. The fight checks its row's
+//! rules and keeps the place of the use; the item is then taken by the durable owner with no
+//! runtime lock held, and only a taken item runs the rules. An item that the player keeps
+//! runs them at once.
+use super::*;
+use crate::durability::{
+    DurabilityError,
+    consume_transform::{ConsumeTransformFences, ConsumeTransformRequest, ENCOUNTER_ITEM_RECIPE},
+};
+use crate::foundation::MovementLocalPosition;
+use crate::gameplay_transport::encounter_phases::{
+    Aim, ItemAnswer, ItemOffer, OpenStart, Registry, base_vocation, open_room,
+};
+use crate::gameplay_transport::world_map::{
+    MapHandleTarget, MapViewSource, resolve_map_handle, resolve_map_target,
+};
+use crate::gameplay_transport::{item_ref_admission::NativeItemWeights, item_view::ItemKey};
+use crate::map::view::{self, MapEntryKey};
+use oteryn_gameplay_quests::quest::world_callbacks::{
+    Position,
+    boss_room::{BossBegin, BossWhen, interned},
+};
+use oteryn_protocol_oteryn::world_object::{
+    MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
+};
+
+/// What the player points at, and the items that a fight takes there.
+struct Pointed<'a> {
+    aim: Aim,
+    wanted: Vec<&'static str>,
+    /// The open fight that the first such item starts.
+    start: Option<&'a Callback>,
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn use_fight_item(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        (selected, target): (Option<ItemKey>, Option<ItemKey>),
+    ) -> Result<Option<UseOutcome>, ()> {
+        let (Some(item_fence), Some(native)) = (
+            command.item_fence,
+            self.active_generation
+                .and_then(|active| active.native_gameplay()),
+        ) else {
+            return Ok(None);
+        };
+        let player = (actor, command.game_session_id);
+        // Most uses end here, after one look into memory.
+        let pointed = match (intent.use_with, &intent.use_with_map_item) {
+            (Some(creature), _) => {
+                let runtime = self.runtime.lock().await;
+                let states = self.states.spell_states.lock().await;
+                states
+                    .encounter_phases
+                    .wanted_items(&runtime, player, creature)
+                    .map(|(creature, wanted)| Pointed {
+                        aim: Aim::Creature(creature),
+                        wanted,
+                        start: None,
+                    })
+            }
+            (None, Some(object)) => {
+                let mut runtime = self.runtime.lock().await;
+                self.object_aim(&mut runtime, actor, object, target)
+                    .and_then(|(at, object)| self.object_rules(at, object))
+            }
+            (None, None) => None,
+        };
+        let Some(Pointed { aim, wanted, start }) = pointed else {
+            return Ok(None);
+        };
+        let index = native.item_index().ok_or(())?;
+        // A use by definition names a kind; one that no rule wants is an ordinary use.
+        let wanted: Vec<_> = match intent.target {
+            UseTarget::ItemByDefinition(kind) => wanted
+                .into_iter()
+                .filter(|item| index.definition_ref("Item", item, "definition-r1") == Some(kind))
+                .collect(),
+            UseTarget::Item(_) => wanted,
+            _ => return Ok(None),
+        };
+        if wanted.is_empty() {
+            return Ok(None);
+        }
+        let wire = encode_item_use_intent(intent).map_err(|_| ())?;
+        let cause = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).map_err(|_| ())?,
+        );
+        let answer = |disposition| {
+            Ok(Some(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            }))
+        };
+        let Some(permit) = self.optional_spell_lane_permit().await else {
+            return answer(UseDisposition::Rejected);
+        };
+        let inventory = self
+            .root
+            .read_item_use_inventory(self.character, self.holder, item_fence)
+            .await
+            .map_err(|_| ())?;
+        let source = inventory
+            .backpack
+            .iter()
+            .flat_map(|container| &container.entries)
+            .chain(inventory.nested.iter().map(|(_, entry)| entry))
+            .map(|entry| &entry.item)
+            .find_map(|item| {
+                let instance = item.item_instance_id;
+                if matches!(intent.target, UseTarget::Item(_))
+                    && selected != Some(ItemKey::Instance(instance))
+                {
+                    return None;
+                }
+                wanted
+                    .iter()
+                    .copied()
+                    .find(|key| *key == item.definition.production_key)
+                    .map(|key| (instance, key))
+            });
+        let Some((source, item)) = source else {
+            // A repeated command whose item is already spent settles from its receipt.
+            let receipt = self
+                .root
+                .read_consume_transform_receipt(self.character, item_fence, cause, wire)
+                .await
+                .map_err(|_| ())?;
+            return match receipt {
+                Some(receipt) if receipt.recipe.as_deref() == Some(ENCOUNTER_ITEM_RECIPE) => {
+                    self.settle_fight_item(cause, true).await;
+                    answer(UseDisposition::Committed)
+                }
+                _ => Ok(None),
+            };
+        };
+        if !self
+            .states
+            .player_trades
+            .physical(command.game_session_id, Some(source))
+        {
+            return answer(UseDisposition::Rejected);
+        }
+        let offered = {
+            let mut runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            let to = match aim {
+                Aim::Creature(creature) => runtime
+                    .read_actor_position(creature)
+                    .ok()
+                    .map(|at| at.position()),
+                Aim::Object(at, _) => Some(MovementLocalPosition {
+                    x: i32::from(at.x),
+                    y: i32::from(at.y),
+                    floor: -i16::from(at.floor),
+                }),
+            };
+            let (Ok(from), Some(to)) = (runtime.read_actor_position(actor), to) else {
+                return answer(UseDisposition::NoTarget);
+            };
+            let from = from.position();
+            if states.is_dead(actor) {
+                return answer(UseDisposition::Rejected);
+            }
+            if from.floor != to.floor || from.x.abs_diff(to.x) > 1 || from.y.abs_diff(to.y) > 1 {
+                return answer(UseDisposition::TooFar);
+            }
+            let vocation = states
+                .get(&runtime, actor, command.game_session_id)
+                .and_then(|state| base_vocation(state.character_facts().vocation));
+            let now_us = self.owner_now().get();
+            let offer = ItemOffer {
+                player,
+                aim,
+                item,
+                vocation,
+                command: cause,
+                now_us,
+            };
+            match (Registry::offer_item(&states, &runtime, &offer), start) {
+                (None, Some(callback)) => {
+                    let start = OpenStart {
+                        callback,
+                        starter: Some(player),
+                        death: None,
+                        at: None,
+                        now_us,
+                    };
+                    if self
+                        .start_open_fight(&mut runtime, &states, self.movement_cells(), &start)
+                        .is_err()
+                    {
+                        return answer(UseDisposition::Rejected);
+                    }
+                    Registry::offer_item(&states, &runtime, &offer)
+                }
+                (offered, _) => offered,
+            }
+        };
+        match offered {
+            None => return Ok(None),
+            Some(ItemAnswer::Refused(text)) => {
+                if let Some(text) = text {
+                    self.states
+                        .chat
+                        .push_quest_feedback(command.game_session_id, text);
+                }
+                return answer(UseDisposition::Rejected);
+            }
+            Some(ItemAnswer::Kept) => return answer(UseDisposition::Committed),
+            Some(ItemAnswer::Claimed) => {}
+        }
+        let taken = self
+            .root
+            .use_encounter_item(
+                ConsumeTransformFences {
+                    permit: &permit,
+                    recovery: self.character,
+                    node: self.holder,
+                    item: item_fence,
+                },
+                ConsumeTransformRequest {
+                    command: cause,
+                    source,
+                    target: None,
+                    intent: wire,
+                },
+                item,
+                native,
+                &NativeItemWeights(native).for_admission(self),
+            )
+            .await;
+        match taken {
+            Ok(Some(result)) => {
+                let committed = result.disposition == UseDisposition::Committed;
+                self.settle_fight_item(cause, committed).await;
+                answer(result.disposition)
+            }
+            // The claim stays: the repeated command finds out whether the item is gone.
+            Err(DurabilityError::CommitOutcomeUnknown) => Err(()),
+            Ok(None) => {
+                self.settle_fight_item(cause, false).await;
+                answer(UseDisposition::Rejected)
+            }
+            Err(_) => {
+                self.settle_fight_item(cause, false).await;
+                Err(())
+            }
+        }
+    }
+
+    /// The tile and the present look of a map object that this player points at.
+    fn object_aim(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+        object: &MapUseTarget,
+        target: Option<ItemKey>,
+    ) -> Option<(Position, u16)> {
+        let at = crate::gameplay_transport::bundle_map_position(
+            runtime,
+            self.effective_movement_cells(),
+            actor,
+        )?;
+        let facts = at.map.facts.pinned();
+        let map = MapViewSource {
+            overlay: &at.map.overlay,
+            facts: &facts,
+            content_generation: at.content_generation,
+            reset_epoch: self.reset_epoch,
+        };
+        let (place, placement) = match object {
+            MapUseTarget::Object(object) => {
+                let found = resolve_map_target(&map, object, |_| None::<()>).ok()?;
+                (found.pos, found.placement_key)
+            }
+            MapUseTarget::Item(_) => match resolve_map_handle(&map, target?).ok()? {
+                MapHandleTarget::Base {
+                    pos, placement_key, ..
+                } => (pos, placement_key),
+                _ => return None,
+            },
+        };
+        let tile = view::compose_tile(&at.map.overlay, &facts, place).ok()??;
+        let entry = tile
+            .entries
+            .iter()
+            .find(|entry| entry.source.key() == MapEntryKey::Base(placement))?;
+        let at = Position {
+            x: place.x,
+            y: place.y,
+            floor: place.floor,
+        };
+        Some((at, entry.facts.appearance_id))
+    }
+
+    /// The rows whose rules wait for an item on this object.
+    fn object_rules(&self, at: Position, object: u16) -> Option<Pointed<'_>> {
+        let mut pointed = Pointed {
+            aim: Aim::Object(at, object),
+            wanted: Vec::new(),
+            start: None,
+        };
+        for callback in self.callback_content() {
+            let Some(world_callbacks::Encounter {
+                phase: Some(world_callbacks::EncounterPhase::BossRoom(room)),
+                ..
+            }) = &callback.effects.encounter
+            else {
+                continue;
+            };
+            let Some(fight) = room.current() else {
+                continue;
+            };
+            for rule in &fight.rules {
+                if let BossWhen::UsedAt {
+                    positions,
+                    object: wanted,
+                    item,
+                    ..
+                } = &rule.when
+                    && *wanted == object
+                    && positions.contains(&at)
+                {
+                    pointed.wanted.push(interned(item));
+                    if open_room(callback).is_some_and(|(_, room)| room.begins == BossBegin::Tool) {
+                        pointed.start = Some(callback);
+                    }
+                }
+            }
+        }
+        (!pointed.wanted.is_empty()).then_some(pointed)
+    }
+
+    async fn settle_fight_item(&self, command: CommandRef, taken: bool) {
+        self.states
+            .spell_states
+            .lock()
+            .await
+            .encounter_phases
+            .settle_item(command, taken);
+    }
+}
