@@ -1,13 +1,13 @@
-use super::chat_intent::host::{AdmittedSession, ComposedFreshAdmission};
 use super::guild_intent::GuildReply;
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::host::{AdmittedSession, SocialHost, SocialOwner};
 use oteryn_protocol_oteryn::guild_war::{self as wire, GuildWarIntent};
 use sha2::{Digest, Sha256};
 
-pub(super) fn offer_stakes(
-    offers: &[super::chat_intent::host::OfferedCapability],
+pub fn offer_stakes(
+    offers: &[crate::gameplay_transport::host::OfferedCapability],
     available: bool,
-) -> Vec<super::chat_intent::host::OfferedCapability> {
+) -> Vec<crate::gameplay_transport::host::OfferedCapability> {
     offers
         .iter()
         .copied()
@@ -15,11 +15,11 @@ pub(super) fn offer_stakes(
         .collect()
 }
 
-pub(super) fn owns(kind: u32) -> bool {
+pub fn owns(kind: u32) -> bool {
     kind == wire::COMMAND_TYPE_GUILD_WAR_INTENT
 }
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn guild_war_wire(
+impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
+    pub async fn guild_war_wire(
         &self,
         admitted: AdmittedSession,
         id: u64,
@@ -76,8 +76,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return GuildReply::Rejected;
         };
         let command = CommandRef::new(admitted.game_session_id, command_id);
-        let derive =
-            |tag: &[u8]| super::chat_intent::host::derived(tag, admitted.game_session_id, id);
+        let derive = |tag: &[u8]| {
+            crate::gameplay_transport::host::derived(tag, admitted.game_session_id, id)
+        };
         let war = match intent {
             GuildWarIntent::Declare { .. }
             | GuildWarIntent::DeclareStaked { .. }
@@ -94,10 +95,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return GuildReply::Unavailable;
         };
         let digest = Sha256::digest(canonical).into();
-        self.retain_house_guild_command(
+        self.host.retain_house_guild_command(
             command,
             fence,
-            super::chat_intent::host::HouseGuildCommandReceipt::War { digest, two_stakes },
+            crate::gameplay_transport::host::HouseGuildCommandReceipt::War { digest, two_stakes },
         );
         match self
             .root
@@ -124,7 +125,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // A busy holder may have prevented a replay from seeing its receipt.
             Err(crate::durability::guild::GuildError::Unavailable(error)) => {
                 if error.is_holder_unavailable() {
-                    super::chat_intent::host::record_prewrite_read_error(&error);
+                    crate::gameplay_transport::host::record_prewrite_read_error(&error);
                 }
                 GuildReply::Unavailable
             }

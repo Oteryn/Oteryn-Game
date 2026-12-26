@@ -1,8 +1,4 @@
 //! GUILD-BANK-1: admitted wire -> native fenced writer. No Account/World comes from the payload.
-use super::chat_intent::host::AdmittedSession;
-use super::chat_intent::host::ComposedFreshAdmission;
-use super::chat_intent::host::HouseGuildCommandReceipt;
-use super::chat_intent::host::UseReceipt;
 use super::guild_intent::GuildReply;
 use crate::domain::guild::GuildId;
 use crate::durability::guild::{
@@ -11,13 +7,17 @@ use crate::durability::guild::{
 };
 use crate::durability::guild_bank::GuildBankRequest;
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::host::AdmittedSession;
+use crate::gameplay_transport::host::HouseGuildCommandReceipt;
+use crate::gameplay_transport::host::UseReceipt;
+use crate::gameplay_transport::host::{SocialHost, SocialOwner};
 use oteryn_protocol_oteryn::guild_bank::{self as wire, GuildBankAction, GuildBankReply};
 use sha2::{Digest, Sha256};
 
-pub(super) fn offer_entry_source(
-    offers: &[super::chat_intent::host::OfferedCapability],
+pub fn offer_entry_source(
+    offers: &[crate::gameplay_transport::host::OfferedCapability],
     available: bool,
-) -> Vec<super::chat_intent::host::OfferedCapability> {
+) -> Vec<crate::gameplay_transport::host::OfferedCapability> {
     offers
         .iter()
         .copied()
@@ -25,7 +25,7 @@ pub(super) fn offer_entry_source(
         .collect()
 }
 
-pub(super) fn owns(kind: u32) -> bool {
+pub fn owns(kind: u32) -> bool {
     matches!(
         kind,
         wire::COMMAND_TYPE_GUILD_BANK_INTENT | wire::COMMAND_TYPE_GUILD_BANK_QUERY
@@ -34,8 +34,8 @@ pub(super) fn owns(kind: u32) -> bool {
 /// Payout, members, invitations and the leader: a step removes at most 100 rows.
 const DISBAND_STEPS_PER_COMMAND: usize = 8;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn guild_bank_wire(
+impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
+    pub async fn guild_bank_wire(
         &self,
         admitted: AdmittedSession,
         id: u64,
@@ -105,8 +105,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return GuildReply::Rejected;
         };
         let command = CommandRef::new(admitted.game_session_id, command_id);
-        let derive =
-            |tag: &[u8]| super::chat_intent::host::derived(tag, admitted.game_session_id, id);
+        let derive = |tag: &[u8]| {
+            crate::gameplay_transport::host::derived(tag, admitted.game_session_id, id)
+        };
         let Some(now) = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .ok()
@@ -151,7 +152,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(request) = GuildDisbandRequest::new(common, confirmation) else {
                 return GuildReply::Rejected;
             };
-            let _ = self.states.command_ingress.bind_use_receipt(
+            let _ = self.host.bind_use_receipt(
                 command,
                 payload,
                 UseReceipt::HouseGuildCommand(
@@ -202,7 +203,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             wire_digest: Sha256::digest(payload).into(),
             intent,
         };
-        let _ = self.states.command_ingress.bind_use_receipt(
+        let _ = self.host.bind_use_receipt(
             command,
             payload,
             UseReceipt::HouseGuildCommand(
@@ -218,7 +219,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-pub(super) fn disband_reply(result: GuildResult) -> GuildBankReply {
+pub fn disband_reply(result: GuildResult) -> GuildBankReply {
     let code = match result {
         GuildResult::Ok => 1,
         GuildResult::GuildDisbanding => 3,
@@ -247,7 +248,7 @@ fn reply(result: Result<GuildBankReply, GuildError>) -> GuildReply {
 fn failure(error: GuildError) -> GuildReply {
     match error {
         GuildError::Unavailable(error) if error.is_holder_unavailable() => {
-            super::chat_intent::host::record_prewrite_read_error(&error);
+            crate::gameplay_transport::host::record_prewrite_read_error(&error);
             GuildReply::Unavailable
         }
         GuildError::InvalidInput | GuildError::NotCurrent | GuildError::ConflictingOccurrence => {

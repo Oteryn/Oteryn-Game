@@ -8,6 +8,7 @@ members = [
     "crates/gameplay/dispatch-mail",
     "crates/gameplay/dispatch-market",
     "crates/gameplay/dispatch-progression",
+    "crates/gameplay/dispatch-social",
     "crates/gameplay/dispatch-store",
     "crates/gameplay/dispatch-trade",
     "crates/gameplay/npc",
