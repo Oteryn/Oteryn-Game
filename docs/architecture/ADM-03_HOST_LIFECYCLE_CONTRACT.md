@@ -9,6 +9,11 @@ policy, not open questions. The remaining candidate and executor gates below
 still apply.
 Owner, 2026-12-07 ("tak, akceptuje 1 2 3"): this contract is accepted for test/staging
 only; production stays refused until a separate owner decision.
+Amendment 2026-12 (owner decision relayed by Platform; it replaces the four-eyes
+rule of 2026-12-06 for `stop` and `restart` only): one admin stops or restarts a
+node, without an approval by another admin. Step-up, node-id confirmation, the
+current preview digest and `drain_receipt` stay required. Deploy, provisioning,
+reconciliation and a delegated `start` keep their approval rules.
 
 No verb is advertised or enabled by this contract's publication. Production
 activation requires separate owner acceptance and rollout authorization.
@@ -56,15 +61,17 @@ the complete canonical unsigned envelope. All return the signed receipt of
 §6. `D` below means supported dry-run; `P` means a fresh mandatory preview
 for real execution, plus step-up and typed node-id confirmation. Four eyes
 means requester plus **one distinct authenticated approving admin**, not two
-clicks by one person. Approvals are bound by the ops signature to the whole
+clicks by one person. Stop and restart need one admin only (see the amendment
+in the header): `approvals` stays present and must be an empty list, and a
+non-empty list is refused with `invalid-params`, in a dry-run too. Approvals are bound by the ops signature to the whole
 command and preview; approver identity cannot come from an editable form.
 
 | Verb | Typed arguments | Risk | Four eyes | Dry-run/preview | Safe points | Receipt evidence |
 |---|---|---|---|---|---|---|
 | status | empty object | R2 | no | D | before-effect | observed state, no transition |
 | start | empty object | R2 | no | D | before-effect | running or failed; existing running state is no-op |
-| stop | drain_receipt SHA-256 | R4 | yes | D/P | before-effect, after-drain, after-save | stopped only after process exit |
-| restart | drain_receipt SHA-256 | R4 | yes | D/P | before-effect, after-drain, after-save, after-switch | running only after old process exit and new readiness |
+| stop | drain_receipt SHA-256 | R4 | no | D/P | before-effect, after-drain, after-save | stopped only after process exit |
+| restart | drain_receipt SHA-256 | R4 | no | D/P | before-effect, after-drain, after-save, after-switch | running only after old process exit and new readiness |
 | deploy | signed release, forward/rollback, drain_receipt (null only for a rollback of a stopped unit) | R3 test / R4 production | production | D; P production | before-effect, after-drain, after-save, after-switch | pinned release switch and readiness recorded |
 | apply-nodespec | nodespec_digest, expected_revision | R3 | no | D | before-effect, after-switch | revision installed atomically |
 | provision-node | profile_id, nodespec_digest | R4 | yes | D/P | before-effect, reconciled | configured local node root; real provisioning out of scope |
@@ -80,7 +87,7 @@ closed local profiles, not cloud API requests, executable templates or scripts.
 Reconciliation never erases a high-water mark, audit record or failed effect.
 
 A dry run has no host effect, uses its own command id/seq, and can be performed
-before collecting the second approval. R3/R4 still require step-up. For a
+before collecting any second approval. R3/R4 still require step-up. For a
 restart, the preview that binds the exact action (including `drain_receipt`)
 is obtained after the runtime drain/save receipt exists; an earlier planning
 preview cannot authorize execution. For R4
@@ -348,10 +355,12 @@ context, even when the wire field is absent. It cannot downgrade a delegated
 request to a direct host operation. Direct operations use null delegation and
 must enter through independently authorized host-action ingress. A delegated
 command, including `start`, has an R4 floor: step-up and, for execution, a
-distinct approver, current preview digest and target confirmation. Only an
+distinct approver (`start` only), current preview digest and target
+confirmation. Only an
 independently authorized direct `start` without delegation retains R2.
 Parent approval is additional
-scope evidence, not a substitute for the second host-action approval.
+scope evidence, not a substitute for the host-action controls. The ADM-01
+`world.restart` or `node.drain` request keeps its own approval.
 
 Consumption is durable and atomic with acceptance of the fresh host command,
 its request binding and seq. Competing fresh commands cannot consume the same

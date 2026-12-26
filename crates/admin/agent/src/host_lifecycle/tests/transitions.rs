@@ -260,6 +260,11 @@ pub(super) struct Bench {
     pub world: HostId,
 }
 
+/// The approval by another admin that an R4 command of two admins carries.
+fn second_admin(approved_at: u64) -> serde_json::Value {
+    json!([{ "admin_id": "second-admin", "approval_id": "approval-1", "approved_at": approved_at }])
+}
+
 impl Bench {
     pub fn new() -> Result<Self, WireError> {
         Ok(Self {
@@ -306,9 +311,10 @@ impl Bench {
         value["action"]["arguments"] = arguments;
         value["controls"]["step_up_at"] = json!(now - 1);
         if !dry_run {
-            value["controls"]["approvals"] = json!([{
-                "admin_id": "second-admin", "approval_id": "approval-1", "approved_at": now - 1
-            }]);
+            // One admin stops or restarts a node; such a command carries no approval.
+            if !matches!(verb, "stop" | "restart") {
+                value["controls"]["approvals"] = second_admin(now - 1);
+            }
             value["controls"]["target_confirmation"] = json!(self.authority.node_id);
         }
         Ok(value)
@@ -525,13 +531,11 @@ async fn transitions_require_every_r4_control_before_a_host_read() -> Result<(),
         let good = parse_json(&good)?;
         let entries = state.journal.entries.len();
         let reads = host.reads.get();
-        let requester = good["controls"]["requester"].clone();
         for (pointer, value, error) in [
-            ("/controls/approvals", json!([]), HostError::ControlMissing),
             (
-                "/controls/approvals/0/admin_id",
-                requester,
-                HostError::ControlMissing,
+                "/controls/approvals",
+                second_admin(unix_now()? - 1),
+                HostError::InvalidParams,
             ),
             (
                 "/controls/step_up_at",

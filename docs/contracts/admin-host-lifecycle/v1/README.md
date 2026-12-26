@@ -25,7 +25,9 @@ Five schemas cover commands, receipts, impact previews, audit records and Game
 releases. Nine valid vectors cover every verb, and one covers a rollback of a
 stopped unit without a drain receipt; invalid vectors cover TTL,
 expiry, ordering, admission-key confusion, unknown fields/verbs, approvals,
-target binding, preview binding and step-up. Delegation vectors bind ADM-01
+target binding, preview binding and step-up. Stop and restart carry an empty
+`approvals` list; `stop-with-approval` and `restart-with-approval` show the refusal
+of any approval there, and the approval vectors use `provision-node`. Delegation vectors bind ADM-01
 world.restart/node.drain to a parent request, approved world, owning node and exact approved host verb,
 and reject missing, expired or consumed approval and changed parent bindings.
 Delegated start vectors require each R4 execution control; verb-mismatch vectors

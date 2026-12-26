@@ -225,6 +225,12 @@ impl HostAction {
             | Self::ClearReconciliation(_) => HostRisk::R4,
         }
     }
+
+    /// Stop and restart are R4 transitions that one admin may run alone. Every
+    /// other R4 command needs an approval by another admin.
+    fn one_admin(&self) -> bool {
+        matches!(self, Self::Stop(_) | Self::Restart(_))
+    }
 }
 closed!(HostApproval {
     admin_id: HostId,
@@ -450,15 +456,20 @@ pub fn verify_host_command(e: &HostEnvelope, c: &HostVerification<'_>) -> Result
     {
         return Err(HostError::ControlMissing);
     }
+    let one_admin = e.action.one_admin();
+    // An approval that no rule reads must not look like one that was checked.
+    if one_admin && !controls.approvals.0.is_empty() {
+        return Err(HostError::InvalidParams);
+    }
     if risk == HostRisk::R4 && !e.dry_run {
-        if controls.approvals.0.len() != 1
-            || !controls.approvals.0.iter().all(|a| {
-                a.admin_id != controls.requester
-                    && a.approved_at.0 <= e.not_before.0
-                    && e.not_before.0 - a.approved_at.0 <= 1800
-            })
-            || controls.target_confirmation.as_ref() != Some(&e.node_id)
-        {
+        let approved = one_admin
+            || (controls.approvals.0.len() == 1
+                && controls.approvals.0.iter().all(|a| {
+                    a.admin_id != controls.requester
+                        && a.approved_at.0 <= e.not_before.0
+                        && e.not_before.0 - a.approved_at.0 <= 1800
+                }));
+        if !approved || controls.target_confirmation.as_ref() != Some(&e.node_id) {
             return Err(HostError::ControlMissing);
         }
         if c.preview_digest.is_none() || controls.preview_digest.as_ref() != c.preview_digest {

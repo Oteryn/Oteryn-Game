@@ -6,9 +6,12 @@ in the installed production environment with `ADM_FORBIDDEN`.
 
 `HostExecutor` is the single entry point for all nine signed verbs. The caller
 must supply authenticated local host inventory and an in-window, unrevoked,
-purpose-bound ops key. Each verb keeps its ADM-03 risk class: `stop`,
-`restart`, `provision-node`, `clear-reconciliation` and any delegated command
-need a distinct approver, step-up, target confirmation and a fresh preview.
+purpose-bound ops key. Each verb keeps its ADM-03 risk class. `stop` and
+`restart` need one admin: step-up at most 300 seconds old, the node id as
+target confirmation, the digest of a fresh preview and a drain receipt. Their
+`approvals` field is an empty list, and a command that carries an approval is
+refused with `invalid-params`. `provision-node`, `clear-reconciliation` and a
+delegated `start` need a distinct approver besides those controls.
 The ADM-03 dry-run receipt carries the signed impact. The ADM-01 result
 envelope is unchanged.
 

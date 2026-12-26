@@ -11,10 +11,10 @@
     "last_consumed_seq": 7,
     "node_id": "node-test",
     "recorded_at": 1700000001,
-    "request_digest": "2d2dc887b3fd7f36d05918671d79d636561ee2b3215440a5441e228bdeb3588a",
+    "request_digest": "630b436f248080a7726de2da7b9da57a807b376293a124168b7d7e66740c11f2",
     "safe_point": "before-effect",
     "seq": 7,
-    "signature": "urHk0HvOqubrVbzilu81sEWjm7L9mil2xu1pqgaHjzGhtKt37jcTPMl0jKXxp1drvvLW25czoHOqlNM6JRR-Cg",
+    "signature": "QDGNR16Xet0vIKi1azEnB4Y6R2k9LwwWB0Jtu3baXi1Fw1SlMlFQNKDGGzRgU2FiaRwejCdnYxB6-FwIb_5LCg",
     "signer_key_id": "test-receipt",
     "state": "unknown",
     "status": "rejected"

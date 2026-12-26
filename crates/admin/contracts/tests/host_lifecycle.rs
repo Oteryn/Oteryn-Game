@@ -29,7 +29,15 @@ fn signed(mut v: Value, seed: u8) -> Result<Value, WireError> {
     v["signature"] = json!(sign(&v, &key(seed))?);
     Ok(v)
 }
+fn approval() -> Value {
+    json!([{"admin_id":"admin-b","approval_id":"approval-test","approved_at":1699999999}])
+}
 fn fixture(verb: &str, args: Value) -> Result<Value, WireError> {
+    let approvals = if matches!(verb, "stop" | "restart") {
+        json!([])
+    } else {
+        approval()
+    };
     signed(
         json!({
             "contract": HOST_CONTRACT, "command_id": format!("test-{verb}"),
@@ -38,7 +46,7 @@ fn fixture(verb: &str, args: Value) -> Result<Value, WireError> {
             "not_before": 1700000000, "expires_at": 1700000120, "dry_run": false,
             "controls": {"requester":"admin-a", "reason":"test-only fixture",
                 "step_up_at":1699999999,
-                "approvals":[{"admin_id":"admin-b","approval_id":"approval-test","approved_at":1699999999}],
+                "approvals":approvals,
                 "preview_digest":"a".repeat(64),"target_confirmation":"node-test"},
             "signer_key_id":"test-ops", "signature":""
         }),
@@ -101,6 +109,20 @@ fn vectors() -> Result<BTreeMap<String, String>, WireError> {
         );
     }
     let base = fixture("stop", json!({"drain_receipt":h}))?;
+    let approved = fixture(
+        "provision-node",
+        json!({"profile_id":"test-profile","nodespec_digest":h}),
+    )?;
+    for verb in ["stop", "restart"] {
+        let mut e = fixture(verb, json!({"drain_receipt":h}))?;
+        e["controls"]["approvals"] = approval();
+        out.insert(
+            format!("vectors/{verb}-with-approval-invalid.json"),
+            pretty(&json!({
+                "expected":"invalid-params","now":1700000000,"last_seq":7,"envelope":signed(e,31)?
+            }))?,
+        );
+    }
     for (name, pointer, value, expected) in [
         ("expired", "/expires_at", json!(1700000000), "expired"),
         (
@@ -168,7 +190,12 @@ fn vectors() -> Result<BTreeMap<String, String>, WireError> {
         ),
         ("zero-seq", "/seq", json!(0), "replay"),
     ] {
-        let mut e = base.clone();
+        // Stop and restart carry no approval, so another R4 verb shows its rules.
+        let mut e = if pointer.starts_with("/controls/approvals") {
+            approved.clone()
+        } else {
+            base.clone()
+        };
         if pointer == "/unexpected" {
             e["unexpected"] = value;
         } else {
@@ -412,6 +439,7 @@ fn delegation_vectors() -> Result<BTreeMap<String, String>, WireError> {
     start["envelope"]["delegation"]["approved_verb"] = json!("start");
     start["delegation_authorization"]["binding"]["approved_verb"] = json!("start");
     start["envelope"]["action"] = json!({"verb":"start", "arguments":{}});
+    start["envelope"]["controls"]["approvals"] = approval();
     start["envelope"] = signed(start["envelope"].clone(), 31)?;
     out.insert(
         "vectors/delegation-start-valid.json".into(),
@@ -872,7 +900,7 @@ fn every_verb_enforces_its_policy_floor() -> Result<(), WireError> {
         v["envelope"] = signed(v["envelope"].clone(), 31)?;
         assert_eq!(
             verify(&v),
-            if risk == HostRisk::R4 {
+            if risk == HostRisk::R4 && !matches!(verb, "stop" | "restart") {
                 Err(HostError::ControlMissing)
             } else {
                 Ok(())
@@ -952,6 +980,42 @@ fn one_approval_from_requester_is_rejected_independently_of_count() -> Result<()
     distinct["envelope"]["controls"]["approvals"][0]["admin_id"] = json!("admin-b");
     distinct["envelope"] = signed(distinct["envelope"].clone(), 31)?;
     assert_eq!(verify(&distinct), Ok(()));
+    Ok(())
+}
+
+#[test]
+fn one_admin_stops_or_restarts_and_an_approval_is_refused() -> Result<(), WireError> {
+    let all = vectors()?;
+    for verb in ["stop", "restart"] {
+        let bytes = all
+            .get(&format!("vectors/{verb}-valid.json"))
+            .ok_or("missing verb")?;
+        let alone: Value = serde_json::from_str(bytes)?;
+        assert_eq!(alone["envelope"]["controls"]["approvals"], json!([]));
+        assert_eq!(verify(&alone), Ok(()), "{verb}");
+        for dry_run in [false, true] {
+            let mut v = alone.clone();
+            v["envelope"]["dry_run"] = json!(dry_run);
+            v["envelope"]["controls"]["approvals"] = approval();
+            v["envelope"] = signed(v["envelope"].clone(), 31)?;
+            assert_eq!(verify(&v), Err(HostError::InvalidParams), "{verb}");
+        }
+        // The remaining R4 controls are all still required.
+        for (field, value, error) in [
+            ("step_up_at", json!(1699999699), HostError::ControlMissing),
+            (
+                "target_confirmation",
+                json!("other-node"),
+                HostError::ControlMissing,
+            ),
+            ("preview_digest", Value::Null, HostError::PreviewStale),
+        ] {
+            let mut v = alone.clone();
+            v["envelope"]["controls"][field] = value;
+            v["envelope"] = signed(v["envelope"].clone(), 31)?;
+            assert_eq!(verify(&v), Err(error), "{verb} {field}");
+        }
+    }
     Ok(())
 }
 
