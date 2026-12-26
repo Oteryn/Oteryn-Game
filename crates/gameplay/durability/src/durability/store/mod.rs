@@ -11,6 +11,7 @@ mod hireling_capacity;
 mod hireling_delivery;
 mod hireling_model;
 mod hireling_reservation;
+mod item_revocation;
 pub(in crate::durability) mod main_character;
 mod outbox;
 pub use outbox::StoreClaimSource;
@@ -48,6 +49,7 @@ pub use hireling_model::{
     canonical_hireling_name,
 };
 pub use hireling_reservation::HirelingStoreTargets;
+pub use item_revocation::{StoreItemRevocation, StoreItemRevocationDecision};
 pub(crate) use prey_expansion::write_prey_store_receipt;
 pub use prey_purchase::PreyStoreProduct;
 pub use purchase_history::{StorePurchaseHistoryEntry, StorePurchaseHistoryRow};

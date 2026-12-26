@@ -69,6 +69,8 @@ mod drinks;
 mod hireling;
 #[path = "store/inbox.rs"]
 mod inbox;
+#[path = "store/item_refund.rs"]
+mod item_refund;
 pub(super) use catalogue::RuntimeCatalogue;
 use catalogue::currency_text;
 
@@ -1634,6 +1636,7 @@ async fn deliver(
             intent.grant_key.as_deref() == Some(unit.key.as_str()) && unit.count == quantity
         }),
     }?;
+    let copies = catalogue.item_units(&binding.offer_key).iter().filter(|listed| *listed == unit).count();
     let (definition, furniture) = unit.delivered(&binding.offer_key);
     let native = owner.active_generation?.native_gameplay()?;
     let item = if matches!(purchase.map(|p| &p.action),Some(HirelingStoreAction::Hire {..})) {
@@ -1651,6 +1654,7 @@ async fn deliver(
         purchase_request_id: Some(*binding.purchase_request_id.as_bytes()),
         command,
         furniture,
+        listed_copies: u16::try_from(copies).ok()?,
         mint: RewardClaimInboxMintRequest {
             claim: TypedDefinitionRef {
                 family: "StoreOffer".into(),

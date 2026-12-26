@@ -487,6 +487,7 @@ async fn write_delivery(
             if !authorized {
                 return Err(StoreDurabilityError::AuthorityRejected);
             }
+            assert_unit_open(tx, request, operation_id, plan).await?;
             let kept: bool = sqlx::query_scalar(
                 "WITH answered AS (
                      SELECT COALESCE(game_store_open_operations(answer),1)>1 AS further
@@ -536,6 +537,32 @@ async fn write_delivery(
         },
     )
     .await
+}
+
+/// Two operations of one purchase may name the same unit of its offer. Deliver no more
+/// copies than the offer lists. The caller holds the character lock.
+async fn assert_unit_open(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    request: [u8; 16],
+    operation_id: [u8; 16],
+    plan: &DeliveryPlan,
+) -> Result<(), StoreDurabilityError> {
+    for output in &plan.mint.outputs {
+        let delivered: i64 = sqlx::query_scalar(
+            "SELECT game_store_unit_deliveries(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5)",
+        )
+        .bind(request.as_slice())
+        .bind(operation_id.as_slice())
+        .bind(&output.item.definition.production_key)
+        .bind(i64::from(output.quantity))
+        .bind(&plan.furniture)
+        .fetch_one(&mut **tx)
+        .await?;
+        if delivered >= i64::from(plan.listed_copies) {
+            return Err(StoreDurabilityError::ConflictingOperation);
+        }
+    }
+    Ok(())
 }
 
 #[derive(Default)]

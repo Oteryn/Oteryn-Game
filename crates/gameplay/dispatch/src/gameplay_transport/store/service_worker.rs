@@ -540,7 +540,9 @@ impl Worker {
             .await
         {
             Ok(StoreOperation::Service(intent)) => refund(root, authority, client, &intent).await,
-            Ok(StoreOperation::Other(_)) => Ok(()),
+            Ok(StoreOperation::Other(intent)) => {
+                super::item_refund::revoke(root, client, &intent).await
+            }
             Err(ProtocolError::Refunded) => {
                 close(root, authority, StoreServiceOperation::Refund, id).await
             }
