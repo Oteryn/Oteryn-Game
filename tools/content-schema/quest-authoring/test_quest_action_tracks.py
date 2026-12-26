@@ -74,3 +74,48 @@ class ActionTracks(unittest.TestCase):
             if npc == "zizzle":
                 self.assertEqual(steps["boss_status"]["set"], 1)
                 self.assertEqual(steps["inner_sanctum"]["set"], 1)
+
+    def test_emperor_confirmations_follow_the_donor_topics_and_leave_repair_to_the_action(
+        self,
+    ):
+        path = authoring.ROOT / "content/quests/npc-callbacks/wrath-city.json"
+        callbacks = json.loads(path.read_bytes())["callbacks"]
+        prefix = "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/"
+        line = prefix + "questline"
+
+        def matches(npc, word, topic, stage):
+            return [
+                row
+                for row in callbacks
+                if row["npc"] == "oteryn:npc." + npc
+                and row["topic"] == topic
+                and word in row["keywords"]
+                and any(
+                    s["track"] == line and s["minimum"] <= stage <= s["maximum"]
+                    for s in row["storage"]
+                )
+            ]
+
+        # Crystal 201189f8 chartan.lua:56-101, zalamon.lua:175-183,392-400,
+        # a_sleeping_dragon.lua:200-222.
+        for npc, stage, topic, answer in (
+            ("chartan", 2, 1, "zalamon"),
+            ("chartan", 3, 2, "yes"),
+            ("chartan", 5, 3, "yes"),
+            ("zalamon", 6, 19, "yes"),
+            ("a_sleeping_dragon", 28, 41, "yes"),
+        ):
+            with self.subTest(npc=npc, stage=stage):
+                (offer,) = matches(npc, "mission", 0, stage)
+                self.assertEqual(offer["next_topic"], topic)
+                self.assertIsNone(offer["give"])
+                self.assertTrue(all(s["preserve"] for s in offer["storage"]))
+                (confirm,) = matches(npc, answer, topic, stage)
+                self.assertEqual(confirm["next_topic"], 0)
+                steps = {s["track"]: s for s in confirm["storage"]}
+                self.assertEqual(steps[line]["set"], stage + 1)
+                self.assertFalse(steps[line].get("preserve", False))
+
+        # actions_mission02_firstcontact_repair_teleport.lua:40-45 owns 4 -> 5.
+        self.assertEqual(matches("chartan", "mission", 0, 4), [])
+        self.assertEqual(matches("chartan", "yes", 3, 4), [])
