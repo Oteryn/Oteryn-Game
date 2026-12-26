@@ -43,5 +43,9 @@
     17239,
     19220,
     23364
+  ],
+  "tools": [
+    "oteryn:item.tibia.i3003",
+    "oteryn:item.tibia.i646"
   ]
 }

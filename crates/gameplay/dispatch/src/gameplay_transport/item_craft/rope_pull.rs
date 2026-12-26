@@ -304,6 +304,8 @@ pub(super) fn pull(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PullContent {
+    #[serde(borrow)]
+    tools: Vec<&'static str>,
     holes: Vec<u16>,
 }
 
@@ -320,5 +322,9 @@ static PULL: std::sync::LazyLock<PullContent> = std::sync::LazyLock::new(|| {
 
 #[test]
 fn load_pull_content() {
-    assert!(!PULL.holes.is_empty());
+    assert!(!PULL.holes.is_empty() && !PULL.tools.is_empty());
+}
+
+pub(super) fn ordinary_rope(key: &str) -> bool {
+    PULL.tools.contains(&key)
 }
