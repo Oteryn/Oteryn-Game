@@ -19,7 +19,7 @@ use super::channel_journal::ChannelJournal;
 use super::owner_copy::Part;
 use super::timed_item_clock::ClockCheckpointError;
 use super::timed_item_content::facts;
-use super::{ComposedFreshAdmission, channel_journal::Unsaved};
+use super::{AdmissionRefusal, ComposedFreshAdmission, channel_journal::Unsaved};
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceItemField, ReferenceWeaponType};
 use crate::durability::character_equipment::{EquipmentSnapshot, EquippedItem};
@@ -588,15 +588,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return false;
             }
         }
-        let Ok(Some(fence)) = self.current_quest_fence(session).await else {
+        // The saver may hold the write connection right now. The command waits for it in turn.
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let Ok(Some(fence)) = self.current_quest_fence_within(&budget, session).await else {
             return false;
         };
         for (item, marks) in unread {
-            let Ok(row) = self
-                .root
-                .read_timed_row(self.character, self.holder, fence, item)
-                .await
-            else {
+            let row = budget
+                .retry_unavailable(async || {
+                    self.root
+                        .read_timed_row(self.character, self.holder, fence, item)
+                        .await
+                        .map_err(|error| match error {
+                            TimedWriteError::Unavailable(_) => AdmissionRefusal::Unavailable,
+                            _ => AdmissionRefusal::Rejected,
+                        })
+                })
+                .await;
+            let Ok(row) = row else {
                 return false;
             };
             charges.with(session, item, |lane| {
