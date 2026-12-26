@@ -431,6 +431,71 @@
     },
     {
       "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/carlin_vortex_decaying",
+      "on": {
+        "step": {
+          "area": {
+            "from": {
+              "x": 32256,
+              "y": 31488,
+              "floor": -10
+            },
+            "to": {
+              "x": 32511,
+              "y": 31743,
+              "floor": -8
+            }
+          },
+          "appearance": 32415
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/decaying",
+              "minimum": 0,
+              "maximum": 9
+            }
+          },
+          "message": "The power of these souls is now within you. You cannot absorb any more souls."
+        }
+      ],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "effect": {
+                "effect": 178
+              }
+            },
+            {
+              "remove": {
+                "appearance": 32415
+              }
+            },
+            {
+              "say": {
+                "text": "You absorb the energetic remains of this decaying soul. Its power is very fragile and fleeting"
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/carlin_vortex_decaying"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_task_teleport.lua:1-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_carlin_vortex_spawn.lua:1-11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:146"
+      ]
+    },
+    {
+      "kind": "quest_script",
       "key": "oteryn:quest-script/cults_of_tibia/carlin_vortex_spawn",
       "on": {
         "death": {
@@ -493,6 +558,71 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/cult_believer.lua:17",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/cult_enforcer.lua:17",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/cult_scholar.lua:17"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/carlin_vortex_vaporized",
+      "on": {
+        "step": {
+          "area": {
+            "from": {
+              "x": 32256,
+              "y": 31488,
+              "floor": -10
+            },
+            "to": {
+              "x": 32511,
+              "y": 31743,
+              "floor": -8
+            }
+          },
+          "appearance": 32414
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/vaporized",
+              "minimum": 0,
+              "maximum": 9
+            }
+          },
+          "message": "The power of these souls is now within you. You cannot absorb any more souls."
+        }
+      ],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "effect": {
+                "effect": 176
+              }
+            },
+            {
+              "remove": {
+                "appearance": 32414
+              }
+            },
+            {
+              "say": {
+                "text": "You absorb the energetic remains of this whitering soul. Its power is very fragile and fleeting."
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/carlin_vortex_vaporized"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_task_teleport.lua:1-53",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_carlin_vortex_spawn.lua:1-11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:144"
       ]
     },
     {
@@ -1100,6 +1230,68 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/misguided_thief.lua:1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/humans/vicious_squire.lua:1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/humans/vile_grandmaster.lua:1"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/misguided_charge",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.misguided_bully",
+            "oteryn:creature.misguided_thief"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/misguided_charge",
+                "killers": "top_party",
+                "wearing": [
+                  "oteryn:item.tibia.i25296"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_glowing_rubbish_amulet.lua:3-35",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/misguided_bully.lua:49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/cults_of_tibia/misguided_thief.lua:49"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/cults_of_tibia/misguided_equip",
+      "on": {
+        "worn": {
+          "items": [
+            "oteryn:item.tibia.i25296",
+            "oteryn:item.tibia.i25297"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/cults_of_tibia/misguided_equip"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_begin_task.lua:23-45"
       ]
     },
     {
