@@ -1704,6 +1704,30 @@
       "note": "NBEOF-2: closed-schema stage and failure kind after holder retry exhaustion or a non-retryable durability failure."
     },
     {
+      "event": "session_rest_restored",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "entry",
+        "created",
+        "stored_food_ms",
+        "food_ms"
+      ],
+      "codes": [],
+      "note": "A Character entered: the food time its last position held and the food time it plays with, in ms."
+    },
+    {
+      "event": "session_rest_saved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "food_ms",
+        "write_sequence"
+      ],
+      "codes": [],
+      "note": "The final position of a session was captured with this food time in ms. Pairs with session_rest_restored of the next entry."
+    },
+    {
       "event": "skinning_projection_failed",
       "level": "warn",
       "span": false,

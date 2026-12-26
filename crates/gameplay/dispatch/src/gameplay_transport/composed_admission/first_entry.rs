@@ -765,6 +765,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, destination),
             );
         }
+        if let Some(state) =
+            self.states
+                .spell_states
+                .lock()
+                .await
+                .get(&runtime, actor, game_session_id)
+        {
+            operator_event(&format!(
+                "event=session_rest_restored entry={outcome:?} created={gourmet_created} stored_food_ms={:?} food_ms={}",
+                admitted_rest.map(|rest| rest[1]),
+                state.bed_rest_snapshot(self.owner_now().get())[1],
+            ));
+        }
         let relocation = if temple.is_some() {
             let Ok(position) = runtime.read_actor_position(actor) else {
                 return phase.channel_refused("channel_relocation");
