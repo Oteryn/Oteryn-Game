@@ -108,6 +108,8 @@ def capture_fandom(database):
                     )
                     if values.get(k)
                 }
+                if values.get("currency") == "[[Tibiadrome|Drome Points]]":
+                    acquisition["currency"] = values["currency"]
                 notes = values.get("notes", "")
                 if "Invite New Players" in notes and "[[Store]]" in notes:
                     acquisition["commerce"] = "invitee Store purchases"
@@ -201,6 +203,10 @@ def acquisition_routes(document):
     store = read(STORE)
     for offer in store["offers"]:
         key = offer["unlock_key"]
+        # The owner excluded these two donor offers. The server catalogue
+        # is maintained independently of this acquisition report.
+        if key in {"oteryn:outfit.dragon_slayer", "oteryn:outfit.lion_of_war"}:
+            continue
         preview = offer["preview"]
         if preview["key"] != key or offer["price"] <= 0:
             continue
@@ -412,9 +418,10 @@ def generate():
             )
         elif (
             method
+            or acquisition.get("currency") == "[[Tibiadrome|Drome Points]]"
             or acquisition.get("event")
             or acquisition.get("status") == "event"
-            or "see [[" in acquisition.get("addons" if part else "outfit", "")
+            or "see [[" in acquisition.get("addons" if part else "outfit", "").lower()
         ):
             status = "UNIMPLEMENTED"
         else:
