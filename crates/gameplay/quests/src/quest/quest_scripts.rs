@@ -25,6 +25,8 @@ const MAX_SIDE: u16 = 256;
 /// The latest delayed step, and the longest lock.
 const MAX_DELAY_MS: u32 = 3_600_000;
 const MAX_LOCK_MS: u32 = 86_400_000;
+/// The longest retry time of a boss: 30 days, as the ledger allows.
+const MAX_COOLDOWN_S: u32 = 2_592_000;
 
 /// `{"kind": "message", "text": ..}` is another way to write `{"message": {"text": ..}}`.
 fn by_name(value: Value) -> Value {
@@ -339,6 +341,18 @@ pub enum Action {
         /// Only players who wear one of these items.
         #[serde(default)]
         wearing: Vec<String>,
+    },
+    /// The player, every player in the area or the killers may fight this boss again only after
+    /// this time. It takes the place of an earlier time and stays over a restart.
+    Cooldown {
+        boss: String,
+        /// The boss as a creature, for the boosted boss of the day.
+        creature: String,
+        for_s: u32,
+        #[serde(default)]
+        area: Option<Area>,
+        #[serde(default)]
+        killers: Option<Killers>,
     },
     /// Takes the player, or every player in the area, to another tile on any floor.
     Move {
@@ -877,6 +891,19 @@ impl Action {
                         <= 1
                     && item_names(wearing)
             }
+            Self::Cooldown {
+                boss,
+                creature,
+                for_s,
+                area,
+                killers,
+            } => {
+                name(boss, "oteryn:boss.")
+                    && name(creature, "oteryn:creature.")
+                    && (1..=MAX_COOLDOWN_S).contains(for_s)
+                    && area_or_none(area)
+                    && (area.is_none() || killers.is_none())
+            }
             Self::Move { to, area, effect } => to.valid() && area_or_none(area) && magic(*effect),
             Self::SendBack { effect } => magic(*effect),
             Self::Become {
@@ -946,6 +973,7 @@ impl Action {
                 killers,
                 ..
             } => area.is_none() && !behind && killers.is_none(),
+            Self::Cooldown { area, killers, .. } => area.is_none() && killers.is_none(),
             Self::Lock { scope, .. } => *scope == LockScope::Player,
             Self::FeignDeath { .. } => true,
             _ => false,
@@ -1128,6 +1156,9 @@ impl Script {
             matches!(
                 action,
                 Action::Credit {
+                    killers: Some(_),
+                    ..
+                } | Action::Cooldown {
                     killers: Some(_),
                     ..
                 }

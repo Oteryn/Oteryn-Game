@@ -509,3 +509,27 @@ fn a_used_or_paid_row_starts_a_script_that_knows_its_player() {
     let death = json!({"death": {"creatures": ["oteryn:creature.snake"]}});
     assert!(with(death, wears).is_err());
 }
+
+#[test]
+fn a_retry_time_reaches_a_player_an_area_or_the_killers() {
+    let with = |on: Value, field: &str, value: Value| {
+        let mut row = row();
+        row["on"] = on;
+        row["require"] = json!([]);
+        row["then"] = json!([{"do": [{"cooldown": {
+            "boss": "oteryn:boss.lloyd", "creature": "oteryn:creature.lloyd", "for_s": 72_000
+        }}]}]);
+        row["then"][0]["do"][0]["cooldown"][field] = value;
+        read(row)
+    };
+    let death = json!({"death": {"creatures": ["oteryn:creature.lloyd"]}});
+    let lever = json!({"callback": "oteryn:quest-callback/test/lever"});
+    let area = json!({"from": at(1000), "to": at(1001)});
+    let paid = with(death.clone(), "killers", json!("all"));
+    assert!(paid.is_ok_and(|script| script.asks_killers()));
+    assert!(with(death.clone(), "for_s", json!(1)).is_err(), "no player");
+    assert!(with(lever.clone(), "area", area).is_ok());
+    assert!(with(lever.clone(), "killers", json!("all")).is_err());
+    assert!(with(lever.clone(), "for_s", json!(0)).is_err());
+    assert!(with(lever, "for_s", json!(2_592_001)).is_err());
+}

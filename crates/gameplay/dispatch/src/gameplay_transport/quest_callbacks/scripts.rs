@@ -11,10 +11,12 @@ use super::*;
 use crate::content::{LogicalCell, QualifiedNativeEntryRoom};
 use crate::durability::quest_state::SourceStepOccurrence;
 use crate::gameplay_transport::attack::in_protection_zone_rule;
+use crate::gameplay_transport::encounter_phases::KillCharge;
 use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
 use oteryn_gameplay_quests::quest::quest_scripts::{
     self, Action, Area, Check, Condition, Killers, LockScope, Otherwise, Script,
 };
+use oteryn_gameplay_quests::quest::world_callbacks::boss_room::interned;
 use oteryn_protocol_oteryn::world_object::UseIntent;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -565,6 +567,9 @@ fn remove(map: &BundleMap, position: Position, appearance: u16) {
     }
 }
 
+/// A player and the keys of what the player wears, when that is known.
+type Paid = (ExactActorRef, GameSessionId, Option<Arc<[String]>>);
+
 pub(super) type Guards<'a, 'b> = (&'a mut ChannelRuntimeV1, &'b mut ChannelSpellStates);
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -916,6 +921,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    /// The players of one payment, each with what the player wore at the death, or wears now.
+    fn paid(
+        &self,
+        (runtime, states): (&ChannelRuntimeV1, &ChannelSpellStates),
+        turn: &Turn,
+        killers: Option<Killers>,
+        area: Option<&Area>,
+    ) -> Vec<Paid> {
+        let Some(who) = killers else {
+            return reached(runtime, states, turn, area)
+                .into_iter()
+                .map(|(actor, session)| (actor, session, self.worn_now(session)))
+                .collect();
+        };
+        // A killer who died in the same fight counts as well.
+        turn.killers
+            .iter()
+            .filter(|killer| match who {
+                Killers::All => killer.hurt,
+                Killers::Top => killer.top,
+                Killers::TopParty => killer.top || killer.party,
+            })
+            .map(|killer| (killer.actor, killer.session, killer.worn.clone()))
+            .collect()
+    }
+
     fn act(
         &self,
         (runtime, states): Guards<'_, '_>,
@@ -1091,24 +1122,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .from
                     .filter(|_| *behind)
                     .map(|at| Area { from: at, to: at });
-                // What the player wore at the death, or wears now.
-                let players: Vec<_> = match killers {
-                    // A killer who died in the same fight keeps the credit.
-                    Some(who) => turn
-                        .killers
-                        .iter()
-                        .filter(|killer| match who {
-                            Killers::All => killer.hurt,
-                            Killers::Top => killer.top,
-                            Killers::TopParty => killer.top || killer.party,
-                        })
-                        .map(|killer| (killer.actor, killer.session, killer.worn.clone()))
-                        .collect(),
-                    None => reached(runtime, states, turn, left.as_ref().or(area.as_ref()))
-                        .into_iter()
-                        .map(|(actor, session)| (actor, session, self.worn_now(session)))
-                        .collect(),
-                };
+                let players = self.paid(
+                    (&*runtime, &*states),
+                    turn,
+                    *killers,
+                    left.as_ref().or(area.as_ref()),
+                );
                 let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() else {
                     return;
                 };
@@ -1136,6 +1155,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if !kept {
                         super::super::operator_event("event=quest_script_credit_lost reason=full");
                     }
+                }
+                states.owner_wake.notify_one();
+            }
+            Action::Cooldown {
+                boss,
+                creature,
+                for_s,
+                area,
+                killers,
+            } => {
+                // The ledger of the bosses that died: the player's own turn writes it, and a
+                // player who leaves does not leave before that.
+                for (_, session, _) in
+                    self.paid((&*runtime, &*states), turn, *killers, area.as_ref())
+                {
+                    states.encounter_phases.keep_kill_charge(KillCharge {
+                        session,
+                        boss: interned(boss),
+                        creature: interned(creature),
+                        cooldown_s: *for_s,
+                        replaces: true,
+                        death: turn.id.get(),
+                    });
                 }
                 states.owner_wake.notify_one();
             }
