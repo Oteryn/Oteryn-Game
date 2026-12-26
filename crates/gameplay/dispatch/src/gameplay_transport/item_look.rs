@@ -213,34 +213,37 @@ pub const ITEM_LOOK_COMMANDS_PER_SECOND: usize = 10;
 struct ItemLookContent {
     #[serde(rename = "source")]
     _source: &'static str,
+    inscribed_items: [&'static str; 3],
+    arena_goblets: [(&'static str, &'static str); 3],
     spellbook_item_ids: [u16; 19],
 }
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static SPELLBOOK_ITEM_IDS_CONTENT: std::sync::LazyLock<ItemLookContent> =
-    std::sync::LazyLock::new(|| {
-        serde_json::from_str(include_str!("../../../../../content/items/spellbooks.json"))
-            .expect("invalid item look content")
-    });
+static LOOK_ITEMS: std::sync::LazyLock<ItemLookContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/items/spellbooks.json"))
+        .expect("invalid item look content")
+});
 
 #[test]
 fn item_look_content_invariants() {
-    assert_eq!(SPELLBOOK_ITEM_IDS_CONTENT.spellbook_item_ids.len(), 19);
+    assert_eq!(LOOK_ITEMS.arena_goblets.len(), 3);
+    assert!(LOOK_ITEMS.arena_goblets.windows(2).all(|w| w[0].0 < w[1].0));
+    assert_eq!(LOOK_ITEMS.inscribed_items.len(), 3);
+    assert!(LOOK_ITEMS.inscribed_items.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(LOOK_ITEMS.spellbook_item_ids.len(), 19);
     assert!(
-        SPELLBOOK_ITEM_IDS_CONTENT
+        LOOK_ITEMS
             .spellbook_item_ids
             .iter()
             .enumerate()
-            .all(
-                |(i, row)| !SPELLBOOK_ITEM_IDS_CONTENT.spellbook_item_ids[..i]
-                    .iter()
-                    .any(|prior| prior == row)
-            )
+            .all(|(i, row)| !LOOK_ITEMS.spellbook_item_ids[..i]
+                .iter()
+                .any(|prior| prior == row))
     );
 }
 
 static SPELLBOOK_ITEM_IDS: std::sync::LazyLock<&[u16]> =
-    std::sync::LazyLock::new(|| &SPELLBOOK_ITEM_IDS_CONTENT.spellbook_item_ids);
+    std::sync::LazyLock::new(|| &LOOK_ITEMS.spellbook_item_ids);
 
 pub(super) fn is_spellbook(production_key: &str) -> bool {
     production_key
@@ -707,20 +710,16 @@ async fn observe_look_item(
         ))));
     }
     // Crystal svargrond_arena.lua:175-190 and item.cpp:3265-3269.
-    let arena_difficulty = match definition.production_key.as_str() {
-        "oteryn:item.tibia.i5805" => Some("warlord"),
-        "oteryn:item.tibia.i5806" => Some("scrapper"),
-        "oteryn:item.tibia.i5807" => Some("greenhorn"),
-        _ => None,
-    };
+    let arena_difficulty = LOOK_ITEMS
+        .arena_goblets
+        .iter()
+        .find(|row| row.0 == definition.production_key)
+        .map(|row| row.1);
     if let ItemKey::Instance(instance) = key
         && (arena_difficulty.is_some()
-            || matches!(
-                definition.production_key.as_str(),
-                "oteryn:item.tibia.i10427"
-                    | "oteryn:item.tibia.i10428"
-                    | "oteryn:item.tibia.i10429"
-            ))
+            || LOOK_ITEMS
+                .inscribed_items
+                .contains(&definition.production_key.as_str()))
     {
         let item_fence = fence
             .filter(|fence| owner_is_current(&runtime, *fence))

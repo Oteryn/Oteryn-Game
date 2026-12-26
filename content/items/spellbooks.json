@@ -1,5 +1,5 @@
 {
-  "source": "Crystal spellbook.lua:54",
+  "source": "Crystal spellbook.lua:54, Crystal svargrond_arena.lua:175-190 and item.cpp:3265-3269",
   "spellbook_item_ids": [
     3059,
     6120,
@@ -20,5 +20,11 @@
     20089,
     20090,
     34153
-  ]
+  ],
+  "arena_goblets": [
+    ["oteryn:item.tibia.i5805", "warlord"],
+    ["oteryn:item.tibia.i5806", "scrapper"],
+    ["oteryn:item.tibia.i5807", "greenhorn"]
+  ],
+  "inscribed_items": ["oteryn:item.tibia.i10427", "oteryn:item.tibia.i10428", "oteryn:item.tibia.i10429"]
 }

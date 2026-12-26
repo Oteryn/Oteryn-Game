@@ -90,29 +90,32 @@ pub(super) fn admits_forgemaster_claim(
             claim.placements.iter().any(|placement| {
                 matches(placement, *uid)
                     && matches!(placement.placement.items.as_slice(), [reward]
-                        if reward.item.key().as_str() == item.give.as_ref().map_or("",|give|give.item.as_str()) && reward.count == 1)
+                        if item.give.as_ref().is_some_and(|give| reward.item.key().as_str() == give.item)
+                            && reward.count == 1)
                     && placement.contents.is_empty()
                     && placement.reward_callback.is_some()
             })
         })
         && callback(catalogue, claim, bound).is_some_and(|reward| {
             // Crystal's key dialogue sets both tracks after the hard-win threshold.
-            selected.requires.len()==2 && selected.requires.iter().all(|target| {
+            selected.requires.len() == 2
+                && selected.requires.iter().all(|target| {
                     reward.requires.iter().any(|requirement| {
                         requirement.track == target.track
                             && requirement.minimum == target.minimum
-                            && requirement.maximum == target.minimum
+                            && requirement.maximum == target.maximum
                     })
                 })
                 && reward.storage.iter().any(|state| {
-                    selected.storage.first().is_some_and(|target|state.track == target.track)
-                        && state.maximum == 0
-                        && state.set == 1
-                        && !state.preserve
-                        && !state.read_only
+                    selected.storage.first().is_some_and(|target| {
+                        state.track == target.track
+                            && state.maximum == target.maximum
+                            && state.set == target.set
+                    }) && !state.preserve && !state.read_only
                 })
                 && reward.give.is_some_and(|give| {
-                    selected.give.as_ref().is_some_and(|target|give.item == target.item) && give.backpack_outputs.is_empty()
+                    selected.give.as_ref().is_some_and(|target| give.item == target.item)
+                        && give.backpack_outputs.is_empty()
                 })
         })
 }

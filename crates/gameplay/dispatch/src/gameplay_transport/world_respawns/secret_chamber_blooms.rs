@@ -32,22 +32,23 @@ static FLOWERS: std::sync::LazyLock<SecretChamberBloomsContent> = std::sync::Laz
 // Reuse the authored selectors. Only the display timing is local to this projection.
 #[allow(clippy::expect_used)]
 static BLOOMS: std::sync::LazyLock<[Bloom; 3]> = std::sync::LazyLock::new(|| {
-    let journey: serde_json::Value = serde_json::from_str(include_str!(
+    use oteryn_gameplay_quests::quest::authored_bindings::{Bindings, Trigger};
+    let journey: Bindings = serde_json::from_str(include_str!(
         "../../../../../../content/quests/authored-bindings/within_the_tides_journey.json"
     ))
     .expect("invalid journey");
-    let stages = journey["quests"][0]["stages"]
-        .as_array()
-        .expect("journey stages");
     FLOWERS.stages.map(|(key, fleeting)| {
-        let stage = stages
+        let callback = journey
+            .quests
             .iter()
-            .find(|row| row["key"] == key)
+            .flat_map(|q| &q.stages)
+            .find_map(|stage| match &stage.trigger {
+                Trigger::MapUse { callback } if stage.key == key => Some(callback),
+                _ => None,
+            })
             .expect("missing bloom stage");
-        let callback: Callback =
-            serde_json::from_value(stage["trigger"]["callback"].clone()).expect("invalid bloom");
         Bloom {
-            callback: callback.key,
+            callback: callback.key.clone(),
             pos: callback.selector.position.expect("bloom position"),
             appearance: callback.selector.appearance.expect("bloom appearance"),
             fleeting,

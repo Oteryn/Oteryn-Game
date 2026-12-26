@@ -395,25 +395,27 @@ mod tests {
 struct HouseFurnishingContent {
     #[serde(rename = "source")]
     _source: &'static str,
+    remains: [(u32, u32, u32, u32); 3],
     destroy_weapons: Vec<u32>,
 }
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static DESTROY_WEAPONS_CONTENT: std::sync::LazyLock<HouseFurnishingContent> =
-    std::sync::LazyLock::new(|| {
-        serde_json::from_str(include_str!(
-            "../../../../../content/houses/destroy-weapons.json"
-        ))
-        .expect("invalid house furnishing content")
-    });
+static DESTRUCTION: std::sync::LazyLock<HouseFurnishingContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/houses/destroy-weapons.json"
+    ))
+    .expect("invalid house furnishing content")
+});
 
 #[test]
 fn house_furnishing_content_invariants() {
-    assert_eq!(DESTROY_WEAPONS.len(), 249);
+    assert_eq!(DESTRUCTION.remains.len(), 3);
+    assert!(DESTRUCTION.remains.windows(2).all(|w| w[0].0 < w[1].0));
+    assert!(DESTRUCTION.remains.iter().all(|r| r.0 == r.2 && r.3 > 0));
 }
 
 static DESTROY_WEAPONS: std::sync::LazyLock<&[u32]> =
-    std::sync::LazyLock::new(|| &DESTROY_WEAPONS_CONTENT.destroy_weapons);
+    std::sync::LazyLock::new(|| &DESTRUCTION.destroy_weapons);
 
 pub(super) fn is_destroy_weapon(item_id: u32) -> bool {
     DESTROY_WEAPONS.binary_search(&item_id).is_ok()
@@ -437,12 +439,11 @@ impl DestroyRemains {
     }
 }
 pub(super) fn destroy_remains(item_id: u32) -> Option<DestroyRemains> {
-    match item_id {
-        2295 => Some(DestroyRemains::new(3145, 2295, 120_000)),
-        2296 => Some(DestroyRemains::new(3146, 2296, 120_000)),
-        4995 => Some(DestroyRemains::new(4996, 4995, 300_000)),
-        _ => None,
-    }
+    DESTRUCTION
+        .remains
+        .iter()
+        .find(|r| r.0 == item_id)
+        .map(|&(_, item, target, duration)| DestroyRemains::new(item, target, duration))
 }
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod destroy_tests {

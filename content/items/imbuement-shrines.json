@@ -1,5 +1,5 @@
 {
-  "source": "Canary data/items/items.xml imbuement_shrine",
+  "source": "Canary data/items/items.xml imbuement_shrine, imbuement.rs:906-908",
   "shrine_keys": [
     "oteryn:item.tibia.i24964",
     "oteryn:item.tibia.i25060",
@@ -11,5 +11,6 @@
     "oteryn:item.tibia.i25182",
     "oteryn:item.tibia.i25183",
     "oteryn:item.tibia.i25202"
-  ]
+  ],
+  "coins": ["oteryn:item.tibia.i3031", "oteryn:item.tibia.i3035", "oteryn:item.tibia.i3043"]
 }

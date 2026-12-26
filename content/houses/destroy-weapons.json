@@ -1,5 +1,5 @@
 {
-  "source": "Crystal 201189f8 data-crystal/scripts/actions/other/destroy.lua:1-251",
+  "source": "Crystal 201189f8 data-crystal/scripts/actions/other/destroy.lua:1-251, house_furnishing.rs:436-439",
   "destroy_weapons": [
     860,
     3264,
@@ -250,5 +250,6 @@
     50164,
     50165,
     50168
-  ]
+  ],
+  "remains": [[2295, 3145, 2295, 120000], [2296, 3146, 2296, 120000], [4995, 4996, 4995, 300000]]
 }

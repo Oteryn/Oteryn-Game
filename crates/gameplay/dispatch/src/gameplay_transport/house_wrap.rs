@@ -28,6 +28,19 @@ const FURNITURE: &str = "oteryn:item.tibia.i6355";
 #[cfg(test)]
 const KIT: &str = "oteryn:item.tibia.i6371";
 
+#[test]
+fn oven_keys_follow_the_reversible_catalogue_pair() {
+    assert!(
+        OVEN_KEYS
+            .as_ref()
+            .is_some_and(|(oven, kit)| oven == FURNITURE && kit == KIT)
+    );
+    assert_eq!(
+        furniture_catalog::wrapped_to(OVEN).and_then(furniture_catalog::construction_kit_to),
+        Some(OVEN)
+    );
+}
+
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
     let mut out: Vec<_> = base
         .iter()
