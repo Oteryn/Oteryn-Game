@@ -1,0 +1,11 @@
+{
+  "container_keys": ["oteryn:item.tibia.i2970", "oteryn:item.tibia.i2971", "oteryn:item.tibia.i2972"],
+  "binding": "crystalserver:door-key/3002",
+  "unique_id": 6093,
+  "item": "oteryn:item.tibia.i2969",
+  "position": {
+    "x": 32802,
+    "y": 31576,
+    "z": 7
+  }
+}

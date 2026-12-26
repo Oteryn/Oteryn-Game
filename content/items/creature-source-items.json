@@ -1,0 +1,31 @@
+{
+  "herald": "oteryn:creature.herald_of_fire",
+  "gaz": "oteryn:creature.minion_of_gaz_haragoth",
+  "soul": "oteryn:creature.corrupted_soul",
+  "rotten": ["oteryn:creature.vemiath", "oteryn:creature.chagorz", "oteryn:creature.bakragore"],
+  "portal": ["oteryn:item.tibia.i37000"],
+  "footprint_create": ["oteryn:item.tibia.i43589", "oteryn:item.tibia.i43294"],
+  "footprint_transform": ["oteryn:item.tibia.i43590", "oteryn:item.tibia.i43297", "oteryn:item.tibia.i43625", "oteryn:item.tibia.i43295"],
+  "footprint_remove": ["oteryn:item.tibia.i43297", "oteryn:item.tibia.i43625"],
+  "minion": ["oteryn:item.tibia.i20121"],
+  "soul_create": ["oteryn:item.tibia.i23726"],
+  "soul_transform": ["oteryn:item.tibia.i23727", "oteryn:item.tibia.i23728"],
+  "soul_expire": ["oteryn:item.tibia.i23726", "oteryn:item.tibia.i23727", "oteryn:item.tibia.i23728"],
+  "drome": [
+    "oteryn:item.tibia.i2128",
+    "oteryn:item.tibia.i2129",
+    "oteryn:item.tibia.i2130",
+    "oteryn:item.tibia.i10181",
+    "oteryn:item.tibia.i10182"
+  ],
+  "anomaly": ["oteryn:item.tibia.i2130", "oteryn:item.tibia.i2129"],
+  "destroy": ["oteryn:item.tibia.i10181", "oteryn:item.tibia.i2128", "oteryn:item.tibia.i10182", "oteryn:item.tibia.i2130"],
+  "transforms": {
+    "oteryn:item.tibia.i43589": ["oteryn:item.tibia.i43590"],
+    "oteryn:item.tibia.i43590": ["oteryn:item.tibia.i43297", "oteryn:item.tibia.i43625"],
+    "oteryn:item.tibia.i43294": ["oteryn:item.tibia.i43295"],
+    "oteryn:item.tibia.i23726": ["oteryn:item.tibia.i23727"],
+    "oteryn:item.tibia.i23727": ["oteryn:item.tibia.i23728"]
+  },
+  "timed_transform": ["oteryn:item.tibia.i43590", "oteryn:item.tibia.i43297"]
+}
