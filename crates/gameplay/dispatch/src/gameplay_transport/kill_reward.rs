@@ -60,6 +60,7 @@ use {
 };
 
 use super::attack::ChannelAttackStates;
+use super::creature_death::SUBSCRIBERS;
 use super::{ComposedFreshAdmission, operator_event};
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -77,6 +78,9 @@ pub(super) mod loot_notice;
 mod orc_sam_backpack;
 pub(super) use boss_reward_settlement::personal_death_id;
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::creature_death::{
+    DeathFlow, DeathScene, LethalHit, ProjectedDeath, RecognisedDeath,
+};
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::{
     AppendOutcome, DrainOutcome, KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX, KillReleaseMark,
     KillSettlementQueue, PendingKillSettlement, ReleaseEnd, ReleasePhase, Seal, SettleReport,
@@ -239,6 +243,17 @@ pub struct KillSink<'a> {
     pub charms: Option<&'a crate::content::charm_source::CanonicalCharmCatalogue>,
 }
 
+impl KillSink<'_> {
+    /// The scene of one subscriber call; `runtime` is lent for that call only.
+    fn scene<'r>(&'r self, runtime: &'r mut ChannelRuntimeV1) -> DeathScene<'r> {
+        DeathScene {
+            runtime,
+            queue: self.queue,
+            states: self.prey,
+        }
+    }
+}
+
 /// The real lethal callback freezes the same contributors, equipment and party
 /// dependencies as ordinary XP. Only the source stack-40 non-summon is admitted.
 ///
@@ -319,35 +334,20 @@ fn record_quest_encounter_kill(
             .statistics()
             .source_gap(super::npc_trade_command::unix_ms_now());
     }
-    if let Some(states) = sink.prey {
-        super::quest_callbacks::maior::note_guardian_death(states, runtime, target, lethal);
-        if let Some(observed) = observed_at {
-            super::quest_callbacks::phosphorus::note_death(
-                states,
-                runtime,
-                target,
-                lethal,
-                observed.get(),
-            );
-            super::quest_callbacks::timira::note_death(
-                states,
-                runtime,
-                target,
-                lethal,
-                observed.get(),
-            );
+    let hit = LethalHit {
+        target,
+        lethal,
+        now_ms,
+        observed_at,
+    };
+    for subscriber in SUBSCRIBERS.lethal {
+        match subscriber(&mut sink.scene(runtime), &hit) {
+            DeathFlow::Next => {}
+            DeathFlow::Linked(peer) => {
+                record_quest_encounter_kill(runtime, sink, peer, lethal, now_ms, observed_at, true);
+            }
+            DeathFlow::Handled => return,
         }
-        states
-            .soul_war_callbacks
-            .record_committed_death(runtime, target, now_ms);
-        states.encounter_phases.note_death(
-            runtime,
-            target,
-            observed_at.map_or(now_ms.saturating_mul(1000), |at| at.get()),
-        );
-    }
-    if super::raid_live::continue_feroxa_death(runtime, target) {
-        return;
     }
     let tibiadrome = runtime.is_tibiadrome(target);
     if tibiadrome || soulpit.is_some() {
@@ -414,48 +414,32 @@ fn record_quest_encounter_kill(
     {
         return;
     }
-    if first_projection && let Some(states) = sink.prey {
-        super::quest_callbacks::script_actors::note_death(states, runtime, target);
+    let projected = ProjectedDeath {
+        hit,
+        first: first_projection,
+        defeated: defeated.as_deref(),
+    };
+    for subscriber in SUBSCRIBERS.projected {
+        match subscriber(&mut sink.scene(runtime), &projected) {
+            DeathFlow::Next => {}
+            DeathFlow::Linked(peer) => {
+                record_quest_encounter_kill(runtime, sink, peer, lethal, now_ms, observed_at, true);
+            }
+            DeathFlow::Handled => return,
+        }
     }
-    if let Some(boss) = defeated {
-        sink.queue
-            .publish_boss_defeat(runtime, target, lethal, boss);
-    }
-    if let Some(states) = sink.prey
-        && let Some(peer) = states.encounter_phases.note_projected_death(
-            runtime,
-            target,
-            observed_at.map_or(now_ms.saturating_mul(1000), |at| at.get()),
-        )
-    {
-        record_quest_encounter_kill(runtime, sink, peer, lethal, now_ms, observed_at, true);
-    }
-    super::grizzly_kills::note_guardian_death(sink.queue, runtime, target);
     let Ok(creature) = creature else {
         refuse("no_loot_binding", "unknown");
         return;
     };
-    if wild && let Some(states) = sink.prey {
-        states.encounter_phases.shared_deaths.note_death(
-            runtime,
-            target,
-            &creature,
-            now_ms.saturating_mul(1000),
-        );
-    }
-    if wild
-        && first_projection
-        && let Some(followup) = super::death_followups::after_death(runtime, target, &creature)
-    {
-        sink.queue.state().death_followups.push(followup);
-    }
-    if wild
-        && first_projection
-        && let Some(states) = sink.prey
-    {
-        states
-            .quest_combat_gates
-            .record(runtime, target, &creature, now_ms);
+    let recognised = RecognisedDeath {
+        hit,
+        first: first_projection,
+        wild,
+        creature: &creature,
+    };
+    for subscriber in SUBSCRIBERS.recognised {
+        subscriber(&mut sink.scene(runtime), &recognised);
     }
     // Retain room victory independently of loot admission. If a personal reward
     // plan is admitted, its existing atomic settlement consumes the room death;
@@ -558,7 +542,7 @@ fn record_quest_encounter_kill(
     if wild
         && first_projection
         && !personal_rewards
-        && let Some(drop) = super::hazard::death_drop(
+        && let Some(drop) = (SUBSCRIBERS.contributions.hazard_drop)(
             runtime,
             target,
             facts.occurrence,
@@ -760,8 +744,15 @@ fn record_quest_encounter_kill(
             observed_at.map_or(now_ms.saturating_mul(1000), |at| at.get()),
         )
     });
-    let portal_draw =
-        || super::echo_warden::draw(runtime, facts.occurrence, "ECHO_WARDEN_PORTAL", 1, 200_000);
+    let portal_draw = || {
+        (SUBSCRIBERS.contributions.echo_draw)(
+            runtime,
+            facts.occurrence,
+            "ECHO_WARDEN_PORTAL",
+            1,
+            200_000,
+        )
+    };
     #[cfg(any(test, feature = "qualification-clock"))]
     let forced = sink.queue.state().qualification_echo_portal == QualificationEchoPortal::Armed;
     #[cfg(not(any(test, feature = "qualification-clock")))]
@@ -788,7 +779,7 @@ fn record_quest_encounter_kill(
     let echo = (echo_effect
         == Some(crate::domain::echo_warden::EchoDeathEffect::FirstSpeciesReward))
     .then(|| {
-        super::echo_warden::rewards::capture_recipients(
+        (SUBSCRIBERS.contributions.echo_recipients)(
             runtime,
             source
                 .and_then(|source| source.bestiary_stars)
@@ -812,8 +803,7 @@ fn record_quest_encounter_kill(
                 && boss_achievements.is_none()
                 && boss.is_none()
                 && (top.present().is_none()
-                    || !super::grizzly_kills::tracks_creature(&creature)
-                        && !super::grizzly_kills::tracks_native_creature(sink.queue, &creature)
+                    || !(SUBSCRIBERS.contributions.quest_tracks)(sink.queue, &creature)
                         && !tracks_native_progression(&creature)
                         && !sink.prey.is_some_and(|states| {
                             states.encounter_phases.has_terminal(runtime, target)
@@ -954,7 +944,7 @@ fn record_quest_encounter_kill(
                 } else {
                     amount
                 };
-                let Ok(activity) = super::party_xp::capture_activity_at_death(
+                let Ok(activity) = (SUBSCRIBERS.contributions.party_activity)(
                     runtime,
                     principal.character,
                     &damage_shares,
@@ -1094,9 +1084,12 @@ fn record_quest_encounter_kill(
     );
     // The hazard and Prey rolls below come after these entries.
     let base_entries = row.loot_table.entries.len();
-    if let Some(effects) =
-        super::hazard::effects(runtime, principal.actor, principal.session, target)
-    {
+    if let Some(effects) = (SUBSCRIBERS.contributions.hazard_effects)(
+        runtime,
+        principal.actor,
+        principal.session,
+        target,
+    ) {
         let Ok(base) = u64::try_from(row.xp_amount.get()) else {
             return;
         };
@@ -1158,7 +1151,7 @@ fn record_quest_encounter_kill(
             );
         }
     }
-    let activity_at_death = match super::party_xp::capture_activity_at_death(
+    let activity_at_death = match (SUBSCRIBERS.contributions.party_activity)(
         runtime,
         principal.character,
         &damage_shares,
@@ -1209,7 +1202,7 @@ fn record_quest_encounter_kill(
     // roll. Crystal `ondroploot__base.lua:18-21` alone passes it; the Prey, hazard, boost and
     // Wealth Duplex rolls have `gut = false`.
     let gut = sink.prey.zip(sink.charms).map_or(0, |(states, charms)| {
-        super::attack::charm_combat::gut_bonus_hundredths(
+        (SUBSCRIBERS.contributions.gut_bonus)(
             states,
             runtime,
             charms,
@@ -1234,14 +1227,14 @@ fn record_quest_encounter_kill(
     if row.corpse_item.is_some() && !top.is_gone() {
         if echo.is_some() {
             if let Some(scroll) =
-                super::echo_warden::drops::warden_scroll(runtime, sink.rewards, facts.occurrence)
+                (SUBSCRIBERS.contributions.echo_scroll)(runtime, sink.rewards, facts.occurrence)
             {
                 callback_loot.push(scroll);
             } else {
                 refuse("echo_warden_scroll_inadmissible", &creature);
             }
             if let Some(catalyst) =
-                super::echo_warden::drops::warden_catalyst(runtime, sink.rewards, facts.occurrence)
+                (SUBSCRIBERS.contributions.echo_catalyst)(runtime, sink.rewards, facts.occurrence)
             {
                 callback_loot.push(catalyst);
             } else {
@@ -1256,17 +1249,17 @@ fn record_quest_encounter_kill(
             && personal_reward_row.is_none()
             && row.corpse_item.is_some()
             && let Some((kind, _)) = forge_kind
-            && let Some(gems) = super::gem_atelier_drops::roll(
+            && let Some(gems) = (SUBSCRIBERS.contributions.atelier_gems)(
                 sink.rewards,
                 runtime.content_pin().server_artifact_digest(),
                 boss_reward_settlement::personal_death_id(facts.death),
                 *principal.character.as_bytes(),
-                kind.into(),
+                kind,
             )
         {
             corpse_gems = gems;
         }
-        if let Some(items) = super::echo_warden::drops::soul_core_drops(
+        if let Some(items) = (SUBSCRIBERS.contributions.soul_cores)(
             runtime,
             sink.rewards,
             &creature,
@@ -1482,54 +1475,16 @@ fn accept_encounter_kill(
             return AppendOutcome::Full;
         }
     };
-    if entry.soulpit_experience.is_none() {
-        let room_source = states.and_then(|states| {
-            states
-                .encounter_phases
-                .room_source(runtime, entry.facts.death)
-        });
-        super::grizzly_kills::capture(
-            runtime,
-            queue,
+    for subscriber in SUBSCRIBERS.entry {
+        subscriber(
+            &mut DeathScene {
+                runtime,
+                queue,
+                states,
+            },
             &mut entry,
             lethal_unix_micros,
-            room_source.as_deref(),
         );
-        super::quest_kill_objectives::capture(runtime, queue, states, &mut entry);
-    }
-    if matches!(
-        entry.creature.as_str(),
-        "oteryn:creature.ghulosh"
-            | "oteryn:creature.gorzindel"
-            | "oteryn:creature.lokathmor"
-            | "oteryn:creature.mazzinor"
-            | "oteryn:creature.the_scourge_of_oblivion"
-            | "oteryn:creature.grand_master_oberon"
-    ) {
-        let roster = states.and_then(|states| {
-            states
-                .encounter_phases
-                .library_terminal_roster(runtime, entry.target)
-        });
-        super::grizzly_kills::retain_library_room_credit(
-            &mut entry,
-            roster.as_deref().unwrap_or_default(),
-        );
-    }
-    if let Some(outfit) = death_outfit_key(&entry.creature) {
-        let recipients = capture_present_damagers(runtime, entry.target);
-        if !recipients.is_empty() {
-            entry.death_outfit = Some(Arc::new(DeathOutfit { outfit, recipients }));
-        }
-    }
-    super::quest_death_loot::capture(&mut entry);
-    if entry.creature == "oteryn:creature.the_corruptor" {
-        entry.tutorial_loot = queue.freeze_tutorial_loot(runtime, entry.target);
-    }
-    if let Some(states) = states {
-        states
-            .encounter_phases
-            .capture_terminal(runtime, states, &mut entry);
     }
 
     let target = entry.target;
@@ -2565,6 +2520,20 @@ fn death_outfit_key(creature: &str) -> Option<&'static str> {
         // Crystal 201189f and Canary 47dfd51, creaturescripts_magma_bubble_death.lua:12-20.
         "oteryn:creature.magma_bubble" => Some("oteryn:outfit.fire_fighter"),
         _ => None,
+    }
+}
+
+/// The outfit a death gives every damager present, frozen with the entry.
+pub(super) fn freeze_death_outfit(
+    scene: &mut DeathScene<'_>,
+    entry: &mut PendingKillSettlement,
+    _: Option<i64>,
+) {
+    if let Some(outfit) = death_outfit_key(&entry.creature) {
+        let recipients = capture_present_damagers(scene.runtime, entry.target);
+        if !recipients.is_empty() {
+            entry.death_outfit = Some(Arc::new(DeathOutfit { outfit, recipients }));
+        }
     }
 }
 

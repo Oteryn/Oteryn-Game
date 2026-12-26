@@ -66,6 +66,7 @@ mod control_loss;
 mod control_loss_reconciliation;
 mod corpse_decay;
 mod cosmetic_item_use;
+mod creature_death;
 mod creature_field;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod crystal_map_traversal_tests;

@@ -23,6 +23,7 @@ pub mod connection;
 pub mod container_sort;
 pub mod container_view;
 pub mod cosmetic_item_use;
+pub mod creature_death;
 pub mod death_followups;
 pub mod death_protection;
 pub mod depot;

@@ -3,6 +3,7 @@
 //! selects it using the notice's actual committed enqueue owner clock.
 use super::actor_spell;
 use super::attack;
+use super::creature_death::SUBSCRIBERS;
 use super::monster_profile_cycle::native_callbacks::NativeCallbacksSettlement as _;
 use super::soul_war_callbacks::megalomania::phases::CopiedDeath as MegalomaniaDeath;
 use super::soul_war_callbacks::megalomania::phases::CopiedDeathSettlement as _;
@@ -10,12 +11,13 @@ use super::soul_war_malice;
 use super::*;
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::movement::monster_map::CurrentMonsterMap;
+use oteryn_gameplay_dispatch_core::gameplay_transport::creature_death::CopiedDeathEvent;
 use oteryn_gameplay_entities::carrier::native_source_death::{
     SourceCreatureDeathCompletion, SourceCreatureDeathSeal,
 };
 
 mod creature_step;
-mod death_scripts;
+pub(super) mod death_scripts;
 mod heart;
 mod prepare_reward;
 mod rotten;
@@ -838,36 +840,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Retain the chosen values in the same canonical event state before
             // any async side effect; replay must never resample them.
             let mut unported = false;
-            let handled = if event.name() == "SoulCageDeath" {
-                soul_war_malice::consume_cage_death(
-                    runtime, states, room, native, &begin, event, action_now,
-                )?
-            } else if matches!(event.name(), "GreedMonsterDeath" | "SoulSphereDeath") {
-                super::soul_war_callbacks::greed::consume_death(
-                    runtime, states, room, native, &begin, event, action_now,
-                )?
-            } else if death_scripts::is_death_script(event.name()) {
+            let handled = if let Some(subscriber) = SUBSCRIBERS
+                .copied
+                .iter()
+                .find(|subscriber| (subscriber.handles)(event.name()))
+            {
                 // Outside its qualified room a fixed donor tile has no place on this map.
-                let fixed = death_scripts::donor_positions(begin.definition_key())
-                    .and_then(|(source, tiles)| {
-                        let context = self.active_generation?.qualify_callback_source_context(
-                            room,
-                            runtime.content_pin(),
-                            source,
-                        )?;
-                        tiles
-                            .iter()
-                            .map(|&tile| {
-                                let (x, y, floor) =
-                                    context.source_frame().physical_position(tile)?;
-                                Some(crate::foundation::MovementLocalPosition { x, y, floor })
-                            })
-                            .collect::<Option<Vec<_>>>()
-                    })
-                    .unwrap_or_default();
-                states
-                    .native_callbacks
-                    .run_death_script(runtime, room, native, &begin, &fixed, now)?
+                let fixed_tiles = |runtime: &ChannelRuntimeV1| {
+                    death_scripts::donor_positions(begin.definition_key())
+                        .and_then(|(source, tiles)| {
+                            let context = self.active_generation?.qualify_callback_source_context(
+                                room,
+                                runtime.content_pin(),
+                                source,
+                            )?;
+                            tiles
+                                .iter()
+                                .map(|&tile| {
+                                    let (x, y, floor) =
+                                        context.source_frame().physical_position(tile)?;
+                                    Some(crate::foundation::MovementLocalPosition { x, y, floor })
+                                })
+                                .collect::<Option<Vec<_>>>()
+                        })
+                        .unwrap_or_default()
+                };
+                (subscriber.run)(
+                    runtime,
+                    states,
+                    &CopiedDeathEvent {
+                        room,
+                        native,
+                        begin: &begin,
+                        event,
+                        action_now_us: action_now,
+                        now_us: now,
+                        fixed_tiles: &fixed_tiles,
+                    },
+                )?
             } else {
                 let callbacks = states.native_callbacks.clone();
                 let action = states.source_death_action.as_ref().ok_or(())?;
