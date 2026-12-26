@@ -1,5 +1,5 @@
 //! Christmas present requests use the permanent source flag and normal MINT owner.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::ItemStackClass;
@@ -129,7 +129,7 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(fence.character_id)
         .await;
-    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let current = match super::read_npc_quest_fence(admission, command, &budget).await {
         Ok(fence) => fence,
         Err(error) => return error.reply(&intent, command, "seasonal_fence"),
@@ -174,9 +174,7 @@ pub(super) async fn apply(
         ) else {
             return rejected();
         };
-        let Some(index) =
-            super::super::item_ref_admission::pinned_index(&runtime, admission.active_generation)
-        else {
+        let Some(index) = super::host::pinned_index(&runtime, admission.active_generation) else {
             return rejected();
         };
         let mut definitions = Vec::new();
@@ -210,7 +208,7 @@ pub(super) async fn apply(
             return rejected();
         };
         let facts = |definition: &TypedDefinitionRef| {
-            super::super::item_ref_admission::generation_item_facts(native, definition)
+            super::host::generation_item_facts(native, definition)
         };
         let (Ok(item), Ok(backpack)) =
             (facts(&definitions[0]), facts(&current.backpack.definition))
@@ -297,8 +295,7 @@ pub(super) async fn apply(
             return rejected();
         }
     }
-    let weights =
-        super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
+    let weights = super::host::NativeItemWeights(native).for_admission(admission);
     let request = SantaPresentRequest {
         command: reference,
         reset_epoch: admission.reset_epoch,

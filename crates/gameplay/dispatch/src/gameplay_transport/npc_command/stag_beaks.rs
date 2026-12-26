@@ -3,9 +3,9 @@ use super::*;
 use crate::durability::stag_beaks::{HARTFORD, STAGE, StagBeakPreview};
 
 pub(super) async fn preview(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: &NpcTalkIntent,
 ) -> Result<Option<StagBeakPreview>, crate::durability::DurabilityError> {
     let active = admission
@@ -39,7 +39,7 @@ pub(super) async fn preview(
     if !hartford {
         return Ok(None);
     }
-    super::super::AdmissionRetryBudget::for_command(admission.root)
+    super::host::AdmissionRetryBudget::for_command(admission.root)
         .retry_command_guard(async || {
             admission
                 .root

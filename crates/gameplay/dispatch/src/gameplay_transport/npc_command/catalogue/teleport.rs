@@ -29,7 +29,7 @@ fn landing_admissible(
         y: destination.y,
         floor: destination.floor,
     };
-    super::super::super::respawn_cell_admissible(
+    super::super::host::respawn_cell_admissible(
         admission.movement_cells().index(),
         admission.movement_cells().scope(),
         admission.world_id,
@@ -192,8 +192,7 @@ pub(in crate::gameplay_transport) async fn commit(
             fence,
             proof.request,
             proof.catalogue,
-            &super::super::super::item_ref_admission::NativeItemWeights(native)
-                .for_admission(admission),
+            &super::super::host::NativeItemWeights(native).for_admission(admission),
             &admission.premium_coordinator,
             NpcTeleportAdmission { arrival },
         )
@@ -228,7 +227,7 @@ async fn read_arrival(
 > {
     use crate::durability::npc_travel::TravelStoreError;
 
-    let budget = super::super::super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::super::host::AdmissionRetryBudget::for_command(admission.root);
     let result = budget
         .retry_command_guard(async || {
             super::npc_read_attempt(
@@ -250,7 +249,7 @@ async fn read_arrival(
         Ok(pending) => pending,
         Err(error) => {
             // The quest transaction already ran. Keep its arrival parked.
-            super::super::super::operator_event(&format!(
+            super::super::host::operator_event(&format!(
                 "event=session_durability_failed stage=quest_travel_arrival kind={}",
                 super::super::travel_failure_kind(&error)
             ));

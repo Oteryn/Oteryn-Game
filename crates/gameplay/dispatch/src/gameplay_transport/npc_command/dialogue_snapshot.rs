@@ -8,7 +8,7 @@ use super::*;
 #[derive(Default)]
 pub(in crate::gameplay_transport) struct DialogueSnapshot {
     healing_command: Option<u64>,
-    vocation: Option<super::super::vocation_choice::NpcVocationConversation>,
+    vocation: Option<super::host::NpcVocationConversation>,
     guild_bank: Option<guild_bank::Pending>,
     bank_amount: Option<bank_dialogue::AmountPrompt>,
     exchange: Option<coin_exchange::Pending>,
@@ -112,11 +112,11 @@ impl NpcConversations {
     pub(in crate::gameplay_transport) fn refuse_unissued_talk(
         &self,
         dialogue: DialogueSnapshot,
-        command: super::super::connection::UseCommand,
+        command: super::host::UseCommand,
         intent: &NpcTalkIntent,
         outcome: NpcTalkOutcome,
     ) -> NpcTalkOutcome {
-        if !outcome.unknown || !super::super::command_write::current_write().is_not_issued() {
+        if !outcome.unknown || !super::host::current_write().is_not_issued() {
             return outcome;
         }
         let Some(busy) = crate::durability::checkout_refusal_ended_attempt(false) else {

@@ -42,7 +42,7 @@ pub(super) enum TalkStep {
 }
 
 pub(super) fn prepare(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     at: Conversation<'_>,
 ) -> Option<TalkStep> {
     let state = &admission.states.npc_conversations;
@@ -138,7 +138,7 @@ fn recipient(text: &str) -> Option<&str> {
 }
 
 pub(super) async fn commit(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     at: Conversation<'_>,
     amount: u64,
     recipient: String,
@@ -150,7 +150,7 @@ pub(super) async fn commit(
     let Some(occurred_at) = occurred_at else {
         return held_bank_outcome();
     };
-    use super::super::session_ingress::{UseReceipt, WriteState};
+    use super::host::{UseReceipt, WriteState};
     use crate::durability::{DurabilityError, guild::GuildError};
 
     let transfer = GuildBankTransfer {
@@ -162,7 +162,7 @@ pub(super) async fn commit(
     };
     let ingress = &admission.states.command_ingress;
     ingress.set_use_receipt(at.command, Some(UseReceipt::BankTalk));
-    let retry = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let retry = super::host::AdmissionRetryBudget::for_command(admission.root);
     // Only a refused holder checkout proves that an attempt sent nothing.
     let mut maybe_sent = false;
     loop {
@@ -194,13 +194,13 @@ pub(super) async fn commit(
             Err(GuildError::Unavailable(error)) if holder_refused(&error) => {
                 maybe_sent |= !error.is_holder_unavailable();
                 if !retry
-                    .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
+                    .retries_unavailable(super::host::AdmissionRefusal::Unavailable)
                     .await
                 {
                     if maybe_sent {
                         return held_bank_outcome();
                     }
-                    let command = super::super::connection::UseCommand {
+                    let command = super::host::UseCommand {
                         game_session_id: at.command.game_session_id(),
                         command_id: at.command.command_id().get(),
                         item_fence: Some(at.fence),
@@ -219,7 +219,7 @@ pub(super) async fn commit(
 }
 
 pub(super) async fn resume(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
     original_npc: Option<EntityRef>,

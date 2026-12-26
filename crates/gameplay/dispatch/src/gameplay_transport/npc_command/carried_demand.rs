@@ -1,4 +1,4 @@
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use crate::durability::consume_transform::{
     ConsumeTransformRequest,
@@ -148,8 +148,7 @@ pub(super) async fn apply(
     }
     let command = CommandRef::new(session, id);
     let profile = &DEMONS_LULLABY;
-    let weights = super::super::item_ref_admission::NativeItemWeights(native)
-        .with_wheel(admission.premium_coordinator);
+    let weights = super::host::NativeItemWeights(native).with_wheel(admission.premium_coordinator);
     let committed = if returning {
         let Ok(bytes) = oteryn_protocol_oteryn::npc_service::encode_npc_talk_intent(&intent) else {
             return rejected();

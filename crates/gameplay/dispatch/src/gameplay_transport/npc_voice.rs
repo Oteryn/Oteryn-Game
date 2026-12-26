@@ -58,7 +58,7 @@ impl NpcVoiceCycle {
     }
 }
 
-impl super::ComposedFreshAdmission<'_, '_, '_> {
+impl super::npc_command::host::ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn emit_npc_voices(&self, cycle: &mut NpcVoiceCycle, now_us: u64) {
         let schedule_now = crate::world_clock::now_utc_ms()
             .and_then(|now| i64::try_from(now).ok())

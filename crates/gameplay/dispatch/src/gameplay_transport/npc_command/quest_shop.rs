@@ -1,10 +1,10 @@
 //! Display snapshots are advisory; the ordinary trade writer rechecks every source predicate.
+use super::host::ComposedFreshAdmission;
 use super::*;
 use crate::content::npc_catalogue::quest_shops;
 use crate::content::{
     ProjectV2DefinitionRef, ProjectV2ServiceOffer, ProjectV2ServiceOfferDirection,
 };
-use crate::gameplay_transport::ComposedFreshAdmission;
 use std::collections::BTreeSet;
 
 type Visible = BTreeSet<(String, String, ProjectV2ServiceOfferDirection)>;
@@ -33,7 +33,7 @@ pub(super) fn protected_offer_id(
 pub(super) async fn blank_scroll_available(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: &NpcTalkIntent,
 ) -> bool {
     let (Some(fence), Ok(text)) = (command.item_fence, ChatText::parse(&intent.text)) else {
@@ -145,15 +145,13 @@ pub(super) fn eligible_items(
                 production_key: offer.item.key.clone(),
                 revision_ref: offer.item.revision.clone(),
             };
-            if super::super::item_ref_admission::generation_item_facts(native, &item).is_ok_and(
-                |facts| {
-                    facts.weight.is_some()
-                        && !matches!(
-                            facts.stack,
-                            crate::durability::item_transfer::ItemStackClass::Unknown
-                        )
-                },
-            ) {
+            if super::host::generation_item_facts(native, &item).is_ok_and(|facts| {
+                facts.weight.is_some()
+                    && !matches!(
+                        facts.stack,
+                        crate::durability::item_transfer::ItemStackClass::Unknown
+                    )
+            }) {
                 visible.insert((
                     shop.npc.clone(),
                     protected_offer_id(&offer.item, offer.unit_price, offer.count.unwrap_or(1)),

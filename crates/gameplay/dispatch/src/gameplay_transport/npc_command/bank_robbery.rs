@@ -52,7 +52,7 @@ const PAID: &str =
     "Good job tracking down the thieves. Please take this reward. The bank can reopen now.";
 
 fn take(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     session: GameSessionId,
 ) -> Option<RecognizedBag> {
     admission
@@ -67,15 +67,15 @@ fn take(
 }
 
 pub(super) fn clear(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     session: GameSessionId,
 ) {
     take(admission, session);
 }
 
 pub(super) async fn talk(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
-    command: super::super::connection::UseCommand,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
+    command: super::host::UseCommand,
     intent: &NpcTalkIntent,
     context: (u64, u64, String),
     permit: Option<&crate::durability::spell_owner_commit::SpellLanePermit>,
@@ -104,8 +104,7 @@ pub(super) async fn talk(
         let (Some(native), Some(permit)) = (native, permit) else {
             return reply("Sorry, not possible.");
         };
-        let weights =
-            super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
+        let weights = super::host::NativeItemWeights(native).for_admission(admission);
         let result = admission
             .root
             .return_bank_robbery_bag(
@@ -214,9 +213,9 @@ fn completion(intent: &NpcTalkIntent) -> NpcTalkOutcome {
 }
 
 pub(super) async fn replay(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::super::connection::UseCommand,
+    command: super::host::UseCommand,
     intent: Option<&NpcTalkIntent>,
 ) -> Option<NpcTalkOutcome> {
     // Fresh talk can only match a committed confirmation. The reconnect caller
@@ -238,7 +237,7 @@ pub(super) async fn replay(
         }
     }
     let (fence, reference) = retained_bank_key(&command).ok().flatten()?;
-    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let refusal = |error: crate::durability::DurabilityError| {
         if let Some(input) = intent
             && (error.is_holder_unavailable()
@@ -253,9 +252,9 @@ pub(super) async fn replay(
                 "bank_robbery_receipt",
             );
         }
-        super::super::operator_event(&format!(
+        super::host::operator_event(&format!(
             "event=session_durability_failed stage=bank_robbery_receipt kind={}",
-            super::super::logout::durability_failure_kind(&error)
+            super::host::durability_failure_kind(&error)
         ));
         held_bank_outcome()
     };

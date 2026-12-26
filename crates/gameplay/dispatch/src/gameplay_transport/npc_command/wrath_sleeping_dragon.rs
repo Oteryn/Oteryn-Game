@@ -1,5 +1,5 @@
 //! Live Sleeping Dragon dialogue, including the recoverable atomic finale.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use oteryn_gameplay_quests::quest::wrath_sleeping_dragon as quest;
 

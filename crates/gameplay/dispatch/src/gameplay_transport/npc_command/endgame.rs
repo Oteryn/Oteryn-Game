@@ -1,6 +1,6 @@
 //! W11 uses the existing NPC conversation and command 7. The wire carries text and
 //! an exact visible NPC reference; it never carries a boss death, taint value or reward.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
@@ -416,7 +416,7 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let holder_budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let holder_budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let fence = match super::read_npc_quest_fence(admission, command, &holder_budget).await {
         Ok(fence) => fence,
         Err(error) => return refused(error, "endgame_fence"),

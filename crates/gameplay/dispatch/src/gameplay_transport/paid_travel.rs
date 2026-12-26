@@ -632,7 +632,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // A busy holder at the confirmation fence keeps the quote for a retry
         // instead of refusing a still-current paid passage.
-        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
+        let budget = super::super::npc_command::host::AdmissionRetryBudget::for_command(self.root);
         let current = match budget
             .retry_command_guard(async || self.current_quest_fence_durable(session).await)
             .await
@@ -816,7 +816,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             y: destination.y,
             floor: destination.floor,
         };
-        if !super::super::respawn_cell_admissible(
+        if !super::super::npc_command::host::respawn_cell_admissible(
             self.movement_cells().index(),
             self.movement_cells().scope(),
             self.world_id,
@@ -835,7 +835,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let (gold, platinum, crystal) = npc_command::bank_coin_definitions(self, &runtime)?;
         let index =
-            super::super::item_ref_admission::pinned_index(&runtime, self.active_generation)?;
+            super::super::npc_command::host::pinned_index(&runtime, self.active_generation)?;
         let backpack = crate::durability::item_mint::TypedDefinitionRef {
             family: "Item".into(),
             production_key: "oteryn:item.tibia.i2854".into(),
@@ -848,7 +848,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_character_backpack(self.character, character_id)
             .await
             .ok()?;
-        let backpack = super::super::item_ref_admission::generation_item_facts(
+        let backpack = super::super::npc_command::host::generation_item_facts(
             native,
             stored
                 .as_ref()

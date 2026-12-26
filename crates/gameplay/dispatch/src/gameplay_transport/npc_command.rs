@@ -26,12 +26,12 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 use super::bank_npc::{
     BankConfirmation, BankDialogueContext, BankNpcOperation, BankNpcOperationDurability,
 };
-use super::chat_intent::ChatRuntime;
 use super::npc_talk::{TalkNpc, asks_to_trade, talk};
 use crate::chat::{ChatPosition, ChatText};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::bank::BankCoinFacts;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
+use host::ChatRuntime;
 
 pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpdate};
 
@@ -40,9 +40,9 @@ pub(super) fn travel_failure_kind(
 ) -> &'static str {
     use crate::durability::npc_travel::TravelStoreError;
     match error {
-        TravelStoreError::Storage(error) => super::logout::durability_failure_kind(error),
+        TravelStoreError::Storage(error) => host::durability_failure_kind(error),
         TravelStoreError::Fence(error) => progression_read_error(error)
-            .map(super::logout::durability_failure_kind)
+            .map(host::durability_failure_kind)
             .unwrap_or("authority"),
         TravelStoreError::AuthorityRejected => "authority",
         _ => "invalid_state",
@@ -86,14 +86,14 @@ impl NpcReadRefusal {
     pub(super) fn reply(
         self,
         intent: &NpcTalkIntent,
-        _command: super::connection::UseCommand,
+        _command: host::UseCommand,
         stage: &'static str,
     ) -> NpcTalkOutcome {
         use crate::durability::DurabilityError;
         if let Self::Durability(ref error) = self {
-            super::operator_event(&format!(
+            host::operator_event(&format!(
                 "event=session_durability_failed stage={stage} kind={}",
-                super::logout::durability_failure_kind(error)
+                host::durability_failure_kind(error)
             ));
         }
         let (disposition, line) = match self {
@@ -125,8 +125,8 @@ impl NpcReadRefusal {
 /// The holder was refused, so this talk sent nothing. `restore` puts back what the attempt
 /// took from the conversation, and the player may say the same word again.
 fn busy(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
-    command: super::connection::UseCommand,
+    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
+    command: host::UseCommand,
     intent: &NpcTalkIntent,
     error: crate::durability::DurabilityError,
     stage: &'static str,
@@ -144,9 +144,9 @@ fn busy(
 /// holder when the root has read connections. They decide nothing: a purchase or a hand-in proves
 /// the session, the revision and the backpack again under its own locks.
 pub(super) async fn read_npc_quest_fence(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
-    command: super::connection::UseCommand,
-    budget: &super::AdmissionRetryBudget<'_>,
+    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
+    command: host::UseCommand,
+    budget: &host::AdmissionRetryBudget<'_>,
 ) -> Result<crate::durability::character_progression::CurrentCharacterGameplayFence, NpcReadRefusal>
 {
     budget
@@ -161,9 +161,9 @@ pub(super) async fn read_npc_quest_fence(
 }
 
 pub(super) async fn observe_npc_backpack(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
     character: crate::domain::CharacterId,
-    budget: &super::AdmissionRetryBudget<'_>,
+    budget: &host::AdmissionRetryBudget<'_>,
 ) -> Result<Option<crate::durability::item_transfer::CharacterBackpack>, NpcReadRefusal> {
     npc_backpack(budget, async || {
         admission
@@ -175,7 +175,7 @@ pub(super) async fn observe_npc_backpack(
 }
 
 async fn npc_backpack(
-    budget: &super::AdmissionRetryBudget<'_>,
+    budget: &host::AdmissionRetryBudget<'_>,
     read: impl AsyncFn() -> Result<
         Option<crate::durability::item_transfer::CharacterBackpack>,
         crate::durability::item_transfer::ItemTransferError,
@@ -204,9 +204,9 @@ async fn npc_backpack(
 }
 
 pub(super) async fn read_npc_progression(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
     character: crate::domain::CharacterId,
-    budget: &super::AdmissionRetryBudget<'_>,
+    budget: &host::AdmissionRetryBudget<'_>,
 ) -> Result<crate::durability::character_progression::CharacterProgressionState, NpcReadRefusal> {
     budget.retry_command_guard(async || {
         npc_read_attempt(admission.root.read_character_progression(admission.character, character).await,
@@ -265,6 +265,8 @@ mod hero_of_bounac;
 #[path = "hireling_services.rs"]
 pub(super) mod hireling_services;
 mod hive_shared;
+#[path = "npc_command/host.rs"]
+pub(super) mod host;
 mod isle_of_evil;
 pub(super) mod jimmy;
 mod liquid_black;
@@ -334,7 +336,7 @@ struct SessionNpc {
         crate::content::ProjectV2ServiceOfferDirection,
     )>,
     // D1103: confirmation and retained receipt intent use this existing session owner.
-    vocation: Option<super::vocation_choice::NpcVocationConversation>,
+    vocation: Option<host::NpcVocationConversation>,
     bank: Option<PendingBank>,
     guild_bank: Option<guild_bank::Pending>,
     bank_amount: Option<bank_dialogue::AmountPrompt>,
@@ -413,10 +415,7 @@ impl NpcConversations {
         dead_code,
         reason = "D1220: A2 NPC caller must retrieve the retained confirmed choice; preserve this authored port until D1173 integration."
     )]
-    pub fn dawnport_choice(
-        &self,
-        session: GameSessionId,
-    ) -> Option<super::vocation_choice::ConfirmedNpcVocation> {
+    pub fn dawnport_choice(&self, session: GameSessionId) -> Option<host::ConfirmedNpcVocation> {
         self.sessions
             .lock()
             .ok()?
@@ -433,7 +432,7 @@ impl NpcConversations {
         &self,
         session: GameSessionId,
         occurrence: crate::durability::character_build::BuildOccurrence,
-        request: super::vocation_choice::RetainedNpcVocation,
+        request: host::RetainedNpcVocation,
     ) -> bool {
         self.sessions
             .lock()
@@ -1060,7 +1059,7 @@ impl NpcConversations {
             y: npc.position.y,
             floor: npc_floor,
         };
-        if Some(npc.key.as_str()) == Some(super::vocation_choice::DAWNPORT_CHOICE_NPC) {
+        if Some(npc.key.as_str()) == Some(host::DAWNPORT_CHOICE_NPC) {
             if runtime.owner_fence().is_err()
                 || !runtime
                     .player_control_facts(actor, session)
@@ -1085,7 +1084,7 @@ impl NpcConversations {
             let Ok(mut sessions) = self.sessions.lock() else {
                 return NpcTalkOutcome::only(Disposition::Rejected);
             };
-            return super::vocation_choice::dawnport_choice_dialogue(
+            return host::dawnport_choice_dialogue(
                 &mut sessions.entry(session).or_default().vocation,
                 chat,
                 actor,
@@ -1194,8 +1193,8 @@ tokio::task_local! {
 
 /// Whether the serve loop reserved this talk and dispatches it for the first time.
 fn first_dispatch(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
-    command: super::connection::UseCommand,
+    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
+    command: host::UseCommand,
 ) -> bool {
     crate::foundation::CommandId::new(command.command_id).is_ok_and(|id| {
         admission
@@ -1207,7 +1206,7 @@ fn first_dispatch(
 
 /// The level the Channel holds for this live Character. `None` sends the caller to the row.
 fn held_level(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
     session: GameSessionId,
@@ -1224,9 +1223,9 @@ fn held_level(
 /// Command 7 Bank integration: native retained command first, then the current NPC owner's
 /// conversation, and finally the native settlement owner.
 pub(super) async fn npc_bank_talk(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::connection::UseCommand,
+    command: host::UseCommand,
     intent: NpcTalkIntent,
     received_at: SemanticTimeMicros,
 ) -> NpcTalkOutcome {
@@ -1235,14 +1234,14 @@ pub(super) async fn npc_bank_talk(
     use crate::foundation::{CommandId, CommandRef};
     use oteryn_gameplay_npc::bank_npc::BankAmountKind;
     async fn retry_bank_holder<T>(
-        retry: &super::AdmissionRetryBudget<'_>,
+        retry: &host::AdmissionRetryBudget<'_>,
         mut step: impl AsyncFnMut() -> Result<T, BankError>,
     ) -> Result<T, BankError> {
         loop {
             match crate::durability::with_holder_deadline(retry.deadline, step()).await {
                 Err(BankError::Unavailable(error)) if holder_refused(&error) => {
                     if !retry
-                        .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                        .retries_unavailable(host::AdmissionRefusal::Unavailable)
                         .await
                     {
                         return Err(BankError::Unavailable(error));
@@ -1397,7 +1396,7 @@ pub(super) async fn npc_bank_talk(
         actor,
         session,
         &intent,
-        super::item_ref_admission::pinned_index(&runtime, admission.active_generation),
+        host::pinned_index(&runtime, admission.active_generation),
         || {
             let Ok(Some(rule)) = crate::content::npc_catalogue::quest_access::rule(RASHID_NPC_KEY)
             else {
@@ -1594,11 +1593,9 @@ pub(super) async fn npc_bank_talk(
     {
         drop(runtime);
         let states;
-        (runtime, states) = super::lock_runtime_and_spell_states(
-            &admission.runtime,
-            &admission.states.spell_states,
-        )
-        .await;
+        (runtime, states) =
+            host::lock_runtime_and_spell_states(&admission.runtime, &admission.states.spell_states)
+                .await;
         if states.is_dead(actor)
             || conversations.current_npc(&admission.states.chat, &runtime, actor, session, &intent)
                 != context
@@ -1643,7 +1640,7 @@ pub(super) async fn npc_bank_talk(
     let (inventory, skip_opening, quest_now, quest_level) = if needs_read {
         drop(runtime);
         let quest_now = if needs_clock {
-            match super::AdmissionRetryBudget::for_command(admission.root)
+            match host::AdmissionRetryBudget::for_command(admission.root)
                 .retry_command_guard(async || admission.root.read_quest_clock().await)
                 .await
             {
@@ -2046,26 +2043,19 @@ pub(super) async fn npc_bank_talk(
         // catalogue and session fence. Enqueue owns those facts and rechecks durable authority.
         drop(runtime);
         let ingress = &admission.states.command_ingress;
-        admission.mark_house_command(
-            reference,
-            fence,
-            super::use_receipt_recovery::HouseCommandReceipt::Bank,
-        );
+        admission.mark_house_command(reference, fence, host::HouseCommandReceipt::Bank);
         if !matches!(
             fence.runtime_scope,
             crate::foundation::RuntimeScopeRefV1::Instance { .. }
         ) {
-            ingress.set_use_receipt(
-                reference,
-                Some(super::session_ingress::UseReceipt::BankTalk),
-            );
+            ingress.set_use_receipt(reference, Some(host::UseReceipt::BankTalk));
         }
         #[cfg(test)]
         if let Ok((entered, resume)) = BANK_CONFIRMATION_ENQUEUE.try_with(Clone::clone) {
             entered.notify_one();
             resume.notified().await;
         }
-        let enqueue_retry = super::AdmissionRetryBudget::for_command(admission.root);
+        let enqueue_retry = host::AdmissionRetryBudget::for_command(admission.root);
         // Only a refused holder checkout proves that an enqueue attempt sent nothing.
         let maybe_sent = std::sync::atomic::AtomicBool::new(false);
         let (bank_permit, unanswered) = match retry_bank_holder(&enqueue_retry, async || {
@@ -2106,7 +2096,7 @@ pub(super) async fn npc_bank_talk(
         .await
         {
             Ok(permit) => {
-                ingress.record_write(reference, super::session_ingress::WriteState::IssuedUnknown);
+                ingress.record_write(reference, host::WriteState::IssuedUnknown);
                 (Some(permit), None)
             }
             Err(BankError::Unavailable(error))
@@ -2118,7 +2108,7 @@ pub(super) async fn npc_bank_talk(
             // An earlier attempt ended without an answer and the holder stayed busy. The
             // settlement below reads whether that attempt accepted the confirmation.
             Err(BankError::Unavailable(error)) if holder_refused(&error) => {
-                ingress.record_write(reference, super::session_ingress::WriteState::IssuedUnknown);
+                ingress.record_write(reference, host::WriteState::IssuedUnknown);
                 (None, Some(error))
             }
             Err(BankError::Unavailable(error)) => {
@@ -2126,8 +2116,7 @@ pub(super) async fn npc_bank_talk(
                     error,
                     crate::durability::DurabilityError::CommitOutcomeUnknown
                 ) {
-                    ingress
-                        .record_write(reference, super::session_ingress::WriteState::IssuedUnknown);
+                    ingress.record_write(reference, host::WriteState::IssuedUnknown);
                 }
                 return unknown();
             }
@@ -2153,7 +2142,7 @@ pub(super) async fn npc_bank_talk(
             crate::foundation::RuntimeScopeRefV1::Instance { .. }
         ) {
             // A returned enqueue can also be the replay of an accepted confirmation.
-            super::record_unresolved();
+            host::record_unresolved();
         }
         #[cfg(test)]
         if let Ok((entered, resume)) = BANK_CONFIRMATION_SETTLE.try_with(Clone::clone) {
@@ -2163,7 +2152,7 @@ pub(super) async fn npc_bank_talk(
         // The accepted confirmation owns the operation. Keep its lane through settlement
         // and give the settlement pass its own checkout budget.
         let settlement = async || {
-            let settle_retry = super::AdmissionRetryBudget::for_command(admission.root);
+            let settle_retry = host::AdmissionRetryBudget::for_command(admission.root);
             retry_bank_holder(&settle_retry, async || {
                 admission
                     .root
@@ -2176,7 +2165,7 @@ pub(super) async fn npc_bank_talk(
             fence.runtime_scope,
             crate::foundation::RuntimeScopeRefV1::Instance { .. }
         ) {
-            super::with_fresh_command_window(settlement()).await
+            host::with_fresh_command_window(settlement()).await
         } else {
             settlement().await
         };
@@ -2185,7 +2174,7 @@ pub(super) async fn npc_bank_talk(
             // a reconnect would, without the Channel's lane, which a reconnect does not take.
             drop(bank_permit);
             settled =
-                super::with_fresh_window(crate::durability::ROOT_RECOVERY_WINDOW, settlement())
+                host::with_fresh_window(crate::durability::ROOT_RECOVERY_WINDOW, settlement())
                     .await;
         }
         if matches!(&settled, Ok(None))
@@ -2254,7 +2243,7 @@ pub(super) async fn npc_bank_talk(
     drop(runtime);
     // Both reads precede the confirmation prompt, so a busy holder refuses the request and
     // leaves nothing to recover.
-    let read_retry = super::AdmissionRetryBudget::for_command(admission.root);
+    let read_retry = host::AdmissionRetryBudget::for_command(admission.root);
     let coins = if let Some((gold, platinum, crystal)) = coins {
         let Some(native) = admission
             .active_generation
@@ -2264,18 +2253,17 @@ pub(super) async fn npc_bank_talk(
         };
         // The confirmed operation proves the backpack again under its own locks.
         match observe_npc_backpack(admission, fence.character_id, &read_retry).await {
-            Ok(Some(current)) => match super::item_ref_admission::generation_item_facts(
-                native,
-                &current.backpack.definition,
-            ) {
-                Ok(backpack) => Some(BankCoinFacts {
-                    gold,
-                    platinum,
-                    crystal,
-                    backpack,
-                }),
-                Err(_) => return rejected(),
-            },
+            Ok(Some(current)) => {
+                match host::generation_item_facts(native, &current.backpack.definition) {
+                    Ok(backpack) => Some(BankCoinFacts {
+                        gold,
+                        platinum,
+                        crystal,
+                        backpack,
+                    }),
+                    Err(_) => return rejected(),
+                }
+            }
             Ok(None) => None,
             Err(error) => return error.reply(&intent, command, "bank_backpack"),
         }
@@ -2435,11 +2423,8 @@ impl QuestNpcRecovery {
     }
 }
 
-impl super::ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn prepare_quest_npc_resume(
-        &self,
-        admitted: &super::connection::AdmittedSession,
-    ) -> bool {
+impl host::ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn prepare_quest_npc_resume(&self, admitted: &host::AdmittedSession) -> bool {
         use crate::durability::quest_state::QuestCause;
         let pending = match self.states.npc_conversations.sessions.lock() {
             Ok(sessions) => sessions.get(&admitted.game_session_id).and_then(|state| {
@@ -2465,7 +2450,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         let Some(actor) = admitted.runtime_actor else {
             return false;
         };
-        let command = super::connection::UseCommand {
+        let command = host::UseCommand {
             game_session_id: admitted.game_session_id,
             command_id: original.command_id().get(),
             item_fence: admitted.item_fence,
@@ -2496,7 +2481,7 @@ tokio::task_local! {
 }
 
 #[cfg(test)]
-fn drops_quest_npc_ack(command: super::connection::UseCommand) -> bool {
+fn drops_quest_npc_ack(command: host::UseCommand) -> bool {
     DROP_QUEST_NPC_ACK
         .try_with(|original| {
             original.game_session_id() == command.game_session_id
@@ -2506,7 +2491,7 @@ fn drops_quest_npc_ack(command: super::connection::UseCommand) -> bool {
 }
 
 async fn lock_lost_quest_npc_after_read<'a>(
-    admission: &'a super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &'a host::ComposedFreshAdmission<'_, '_, '_>,
 ) -> tokio::sync::MutexGuard<'a, ChannelRuntimeV1> {
     #[cfg(test)]
     if let Ok(barrier) = LOST_QUEST_NPC_READ_BARRIER.try_with(std::sync::Arc::clone) {
@@ -2520,10 +2505,10 @@ async fn lock_lost_quest_npc_after_read<'a>(
 /// After the read, prove that this exact lost actor, generation and retained command still own
 /// recovery. Release only that pending state and let the caller publish while holding runtime.
 fn complete_lost_quest_npc(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
-    command: super::connection::UseCommand,
+    command: host::UseCommand,
     original: CommandRef,
     family: QuestNpcRecovery,
     committed: bool,
@@ -2580,7 +2565,7 @@ fn complete_lost_quest_npc(
 }
 
 fn complete_quest_npc_ingress(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
     original: CommandRef,
     committed: bool,
 ) -> bool {
@@ -2597,26 +2582,26 @@ fn complete_quest_npc_ingress(
 }
 
 pub(super) async fn resume_bank_talk(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::connection::UseCommand,
+    command: host::UseCommand,
 ) -> Option<NpcTalkOutcome> {
     settle_bank_talk(admission, actor, command, None).await
 }
 
 pub(super) async fn recover_bank_talk(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::connection::UseCommand,
+    command: host::UseCommand,
     original: &NpcTalkIntent,
 ) -> Option<NpcTalkOutcome> {
     settle_bank_talk(admission, actor, command, Some(original.npc_actor)).await
 }
 
 async fn settle_bank_talk(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    command: super::connection::UseCommand,
+    command: host::UseCommand,
     original_npc: Option<EntityRef>,
 ) -> Option<NpcTalkOutcome> {
     let (fence, reference) = match retained_bank_key(&command) {
@@ -2726,7 +2711,7 @@ struct BankLookupHeld;
 /// session read failed), so retained work cannot be classified with current authority and
 /// the command stays unsequenced.
 fn retained_bank_key(
-    command: &super::connection::UseCommand,
+    command: &host::UseCommand,
 ) -> Result<
     Option<(
         crate::durability::item_transfer::CurrentCharacterItemFence,
@@ -2747,7 +2732,7 @@ fn retained_bank_key(
 }
 
 pub(in crate::gameplay_transport) fn bank_coin_definitions(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
     runtime: &ChannelRuntimeV1,
 ) -> Option<(
     crate::durability::item_mint::TypedDefinitionRef,
@@ -2755,7 +2740,7 @@ pub(in crate::gameplay_transport) fn bank_coin_definitions(
     crate::durability::item_mint::TypedDefinitionRef,
 )> {
     use crate::domain::currency::{COIN_DEFINITION_FAMILY, Coin};
-    let index = super::item_ref_admission::pinned_index(runtime, admission.active_generation)?;
+    let index = host::pinned_index(runtime, admission.active_generation)?;
     let coin = |coin: Coin| {
         Some(crate::durability::item_mint::TypedDefinitionRef {
             family: COIN_DEFINITION_FAMILY.into(),
@@ -2825,7 +2810,7 @@ pub(in crate::gameplay_transport) fn bank_request(
     matches.then_some(request)
 }
 async fn completed_bank_talk(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &host::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     session: GameSessionId,
     intent: &NpcTalkIntent,

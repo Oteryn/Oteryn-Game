@@ -1,6 +1,6 @@
 //! Shared dialogue executor for existing QuestState transitions only.
 //! Selection does not grant inventory, appearance, currency, or reward authority.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use crate::domain::CharacterId;
 use crate::durability::quest_state::{
@@ -667,7 +667,7 @@ pub(super) async fn apply(
         && step.transition.is_none()
         && step.next_topic == Some(Topic::from(3))
     {
-        let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+        let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
         let outfits = match catalogue::read_appearance(admission, command, &budget).await {
             Ok((outfits, _)) => outfits,
             Err(error) => return error.reply(&intent, command, "cledwyn_appearance"),
@@ -697,7 +697,7 @@ pub(super) async fn apply(
         return rendered;
     }
     let Some(transition) = step.transition else {
-        let (runtime, states) = crate::gameplay_transport::lock_runtime_and_spell_states(
+        let (runtime, states) = super::host::lock_runtime_and_spell_states(
             &admission.runtime,
             &admission.states.spell_states,
         )
@@ -739,10 +739,7 @@ pub(super) async fn apply(
                 &runtime,
                 command.game_session_id,
                 intent.npc_actor,
-                super::super::item_ref_admission::pinned_index(
-                    &runtime,
-                    admission.active_generation,
-                ),
+                super::host::pinned_index(&runtime, admission.active_generation),
                 super::TradeWindowSelection::Ordinary,
             );
         }
@@ -775,7 +772,7 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let holder_budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let holder_budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let fence = match super::read_npc_quest_fence(admission, command, &holder_budget).await {
         Ok(fence) => fence,
         Err(error) => return error.reply(&intent, command, "quest_dialogue_fence"),
@@ -784,7 +781,7 @@ pub(super) async fn apply(
         return rejected();
     }
     let actor_conditions = {
-        let (runtime, states) = crate::gameplay_transport::lock_runtime_and_spell_states(
+        let (runtime, states) = super::host::lock_runtime_and_spell_states(
             &admission.runtime,
             &admission.states.spell_states,
         )
@@ -914,8 +911,7 @@ pub(super) async fn apply(
             finish(admission, command.game_session_id, Completion::Refused);
             return rejected();
         };
-        let weights =
-            super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
+        let weights = super::host::NativeItemWeights(native).for_admission(admission);
         slot.commit_quest_reward(
             admission.root,
             admission.character,
@@ -972,8 +968,8 @@ pub(super) async fn apply(
             let selected_reply = if weighted {
                 // The exchange is committed. Only its drawn reply is missing, so a busy holder
                 // is waited for with its own window before the outcome counts as unknown.
-                let drawn = super::super::with_fresh_command_window(async {
-                    super::super::AdmissionRetryBudget::for_command(admission.root)
+                let drawn = super::host::with_fresh_command_window(async {
+                    super::host::AdmissionRetryBudget::for_command(admission.root)
                         .retry_command_guard(async || {
                             super::npc_read_attempt(
                                 admission

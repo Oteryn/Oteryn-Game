@@ -19,7 +19,7 @@ pub(in crate::gameplay_transport) fn remaining(
 }
 
 pub(in crate::gameplay_transport) fn greet(
-    admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    admission: &super::host::ComposedFreshAdmission<'_, '_, '_>,
     runtime: &mut ChannelRuntimeV1,
     remaining: usize,
 ) -> Result<&'static str, NpcIntentDisposition> {

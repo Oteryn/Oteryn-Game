@@ -1,5 +1,5 @@
 //! The real Kesar conversation reaches the existing fenced, replayable quest owner.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use oteryn_gameplay_quests::quest::hero_of_bounac as quest;
 

@@ -1,9 +1,7 @@
 //! Fixed source item exchange dialogue over the existing NPC item transaction.
 //! Al Dee: npc-br revid420190; Uzgod and Seymour: saved quest Wiki transcripts.
-use super::super::{
-    ComposedFreshAdmission, connection::UseCommand, item_ref_admission::NativeItemWeights,
-    npc_trade_command,
-};
+use super::super::npc_trade_command;
+use super::host::{ComposedFreshAdmission, NativeItemWeights, UseCommand};
 use super::*;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::npc_trade::{
@@ -102,8 +100,7 @@ pub(super) async fn talk(
         && !super::first_dispatch(admission, command)
         && let Some(fence) = command.item_fence
     {
-        let Ok(budget) =
-            crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(admission.root)
+        let Ok(budget) = super::host::AdmissionRetryBudget::for_foreground_command(admission.root)
         else {
             return Some(unknown());
         };
@@ -212,7 +209,7 @@ pub(super) async fn talk(
         command.game_session_id,
         intent,
         admission.owner_now(),
-        super::super::item_ref_admission::pinned_index(&runtime, admission.active_generation),
+        super::host::pinned_index(&runtime, admission.active_generation),
     );
     if ordinary.disposition != NpcIntentDisposition::Ok {
         return Some(ordinary);
@@ -275,8 +272,7 @@ pub(super) async fn talk(
         production_key: recipe.output.into(),
         revision_ref: revision.into(),
     };
-    let Ok(item) = super::super::item_ref_admission::generation_item_facts(native, &definition)
-    else {
+    let Ok(item) = super::host::generation_item_facts(native, &definition) else {
         return Some(rejected());
     };
     let backpack = match admission
@@ -284,13 +280,12 @@ pub(super) async fn talk(
         .observe_character_backpack(admission.character, fence.character_id)
         .await
     {
-        Ok(Some(current)) => match super::super::item_ref_admission::generation_item_facts(
-            native,
-            &current.backpack.definition,
-        ) {
-            Ok(facts) => facts,
-            Err(_) => return Some(rejected()),
-        },
+        Ok(Some(current)) => {
+            match super::host::generation_item_facts(native, &current.backpack.definition) {
+                Ok(facts) => facts,
+                Err(_) => return Some(rejected()),
+            }
+        }
         Ok(None) => return Some(rejected()),
         Err(crate::durability::item_transfer::ItemTransferError::Unavailable(error)) => {
             return Some(super::NpcReadRefusal::Durability(error).reply(

@@ -1,5 +1,5 @@
 //! Ordered source NPC storage branches on the established talk and receipt owners.
-use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use super::host::{ComposedFreshAdmission, UseCommand};
 use super::*;
 use crate::domain::CharacterId;
 use crate::durability::quest_state::{
@@ -149,7 +149,7 @@ pub(super) async fn inventory(
     let Some(expected) = command.item_fence else {
         return Ok(None);
     };
-    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let fence = read_npc_quest_fence(admission, command, &budget).await?;
     if fence.item_fence() != expected {
         return Err(NpcReadRefusal::Stale);
@@ -166,8 +166,7 @@ pub(super) async fn inventory(
         command.game_session_id,
         CommandId::new(command.command_id).map_err(|_| NpcReadRefusal::Stale)?,
     );
-    let weights =
-        super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
+    let weights = super::host::NativeItemWeights(native).for_admission(admission);
     budget.retry_command_guard(async || {
         npc_read_attempt(admission.root.read_current_npc_program_inventory(
             admission.character, admission.holder, fence, reference, &npc, catalogue, &weights,
@@ -202,7 +201,7 @@ pub(super) async fn appearance(
     if !needs {
         return Ok(Some((Default::default(), 0)));
     }
-    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let (outfits, sex) = read_appearance(admission, command, &budget).await?;
     Ok(Some((
         outfits,
@@ -216,7 +215,7 @@ pub(super) async fn appearance(
 pub(super) async fn read_appearance(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
-    budget: &super::super::AdmissionRetryBudget<'_>,
+    budget: &super::host::AdmissionRetryBudget<'_>,
 ) -> Result<
     (
         std::collections::BTreeMap<u16, u8>,
@@ -231,12 +230,7 @@ pub(super) async fn read_appearance(
         .ok_or(NpcReadRefusal::Unavailable)?;
     let fence = budget
         .retry_command_guard(async || {
-            super::super::character_gameplay_fence::current_once(
-                admission,
-                command.game_session_id,
-                false,
-            )
-            .await
+            super::host::current_once(admission, command.game_session_id, false).await
         })
         .await
         .map_err(NpcReadRefusal::Durability)?
@@ -302,9 +296,7 @@ pub(super) async fn discovery(
             return None;
         }
     }
-    let fence =
-        super::super::character_gameplay_fence::current(admission, command.game_session_id, false)
-            .await?;
+    let fence = super::host::current(admission, command.game_session_id, false).await?;
     if Some(fence.item_fence()) != command.item_fence {
         return None;
     }
@@ -794,9 +786,9 @@ async fn publish_success(
     let session = command.game_session_id;
     // The programme is committed. An owner in use is waited for: ending the session here
     // would answer a finished talk with an unknown outcome.
-    let deadline = super::super::AdmissionRetryBudget::for_command(admission.root).deadline;
+    let deadline = super::host::AdmissionRetryBudget::for_command(admission.root).deadline;
     let (runtime, mut states) = loop {
-        let (runtime, states) = super::super::lock_runtime_and_spell_states(
+        let (runtime, states) = super::host::lock_runtime_and_spell_states(
             &admission.runtime,
             &admission.states.spell_states,
         )
@@ -948,7 +940,7 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let holder_budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let holder_budget = super::host::AdmissionRetryBudget::for_command(admission.root);
     let fence = match super::read_npc_quest_fence(admission, command, &holder_budget).await {
         Ok(fence) => fence,
         Err(error) => return error.reply(&intent, command, "catalogue_fence"),
@@ -1059,7 +1051,7 @@ pub(super) async fn apply(
             fence,
             request,
             Arc::clone(catalogue),
-            &super::super::item_ref_admission::NativeItemWeights(
+            &super::host::NativeItemWeights(
                 match admission
                     .active_generation
                     .and_then(|generation| generation.native_gameplay())
@@ -1252,8 +1244,8 @@ pub(in crate::gameplay_transport) async fn resume(
             .await
     } else {
         // Only the receipt is missing, so a busy holder is waited for with its own window.
-        super::super::with_fresh_command_window(async {
-            super::super::AdmissionRetryBudget::for_command(admission.root)
+        super::host::with_fresh_command_window(async {
+            super::host::AdmissionRetryBudget::for_command(admission.root)
                 .retry_command_guard(async || {
                     npc_read_attempt(
                         admission

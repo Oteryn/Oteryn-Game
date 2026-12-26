@@ -1,7 +1,7 @@
 //! A source dialogue selects one fenced reward branch from two server dice.
+use super::super::host::SecureIdentifiers;
 use super::*;
 use crate::foundation::GameSessionId;
-use crate::gameplay_transport::SecureIdentifiers;
 use oteryn_gameplay_items::reward_bag::reward_bag_bounded_draw;
 use oteryn_gameplay_quests::quest::reward_callbacks::{DiceOutcome, RewardCallback};
 use std::cmp::Ordering;
