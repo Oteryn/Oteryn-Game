@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "spite_fire_cooldown_seconds": 56,
+  "source_use_cooldown_seconds": 30,
+  "transition_prefix": "oteryn:quest-transition/soul-war/source-items/",
+  "quest": "oteryn:quest/soul-war/source-items",
+  "remorse": "oteryn:quest-progress/soul-war/condensed-remorse",
+  "spite_fire": "oteryn:quest-progress/soul-war/goshnar-spite-fire",
+  "maw": "oteryn:quest-progress/soul-war/furious-crater/greedy-maw-action",
+  "sanity": "oteryn:quest-progress/soul-war/furious-crater/cleansed-sanity-action",
+  "energy_tracks": [
+    "oteryn:quest-progress/soul-war/furius-crater/pulsating-energy/access-counter",
+    "oteryn:quest-progress/soul-war/furius-crater/pulsating-energy/first-floor-access",
+    "oteryn:quest-progress/soul-war/furius-crater/pulsating-energy/second-floor-access",
+    "oteryn:quest-progress/soul-war/furius-crater/pulsating-energy/third-floor-access"
+  ],
+  "floor_thresholds": [
+    40,
+    55,
+    70
+  ],
+  "remorse_action": "remorse",
+  "energy_action": "energy",
+  "spite_fire_action": "spite-fire",
+  "greedy_maw_action": "greedy-maw",
+  "cleansed_sanity_action": "cleansed-sanity"
+}

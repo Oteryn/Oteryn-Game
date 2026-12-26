@@ -5,7 +5,12 @@ use super::world_callbacks::Position;
 use serde::Deserialize;
 use std::collections::BTreeSet;
 
-pub const QUEST: &str = "oteryn:quest.elemental_spheres_quest";
+use crate::quest::mechanic_facts::facts;
+
+facts!(
+    "../../../../../content/quests/mechanic-facts/elemental-spheres.json",
+    pub QUEST: str = quest,
+);
 
 #[derive(Clone, Copy, Debug)]
 pub struct SummonRule {

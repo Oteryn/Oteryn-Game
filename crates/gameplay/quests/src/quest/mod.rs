@@ -83,6 +83,7 @@ pub mod log;
 mod m07_offering_counter_tests;
 pub mod make_believe;
 pub mod map_marks;
+mod mechanic_facts;
 mod mechanic_tables;
 pub mod monk_shrines;
 pub mod native_kill_goals;
