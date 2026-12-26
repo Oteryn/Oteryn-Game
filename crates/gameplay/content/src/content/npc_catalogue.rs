@@ -2,11 +2,11 @@
 //! execute dialogue/services, or modify the active world's Content generation.
 
 /// The source-bound Dawnport vocation-choice NPC.
-pub const DAWNPORT_CHOICE_NPC: &str = "oteryn:npc.oressa";
+pub use service_bindings::DAWNPORT_CHOICE_NPC;
 
 // Pinned Oressa BR revid 417244 names these four choices. Monk is a real vocation,
 // but its acquisition through this NPC needs its own qualified Reference evidence.
-pub const BASE_VOCATIONS: [&str; 4] = ["knight", "paladin", "druid", "sorcerer"];
+pub use service_bindings::BASE_VOCATIONS;
 
 use super::{
     ProjectError, ProjectEvidenceLimits, ProjectFilesystemError, ProjectFilesystemLimits,
@@ -270,3 +270,26 @@ impl NpcDataCatalogue {
 pub const VOICE_INTERVAL: &str = "oteryn:source.npc.voice_interval_ms";
 pub const VOICE_CHANCE: &str = "oteryn:source.npc.voice_chance_percent";
 pub const VOICE_LINES: &str = "oteryn:source.npc.voice_lines";
+
+pub mod weekday {
+
+    include!(concat!(env!("OUT_DIR"), "/weekday_destinations.rs"));
+}
+#[test]
+fn weekday_destinations_loads() {
+    assert!(
+        weekday::RASHID
+            .iter()
+            .all(|(name, _, _, z)| !name.is_empty() && (0..=15).contains(z))
+    );
+}
+
+pub mod service_bindings {
+
+    include!(concat!(env!("OUT_DIR"), "/service_bindings.rs"));
+}
+#[test]
+fn service_bindings_loads() {
+    assert!(BASE_VOCATIONS.iter().all(|v| !v.is_empty()));
+    assert!(service_bindings::TARGUNA_CASH_FARE > 0);
+}

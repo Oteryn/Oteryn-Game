@@ -1,0 +1,55 @@
+{
+  "children": {
+    "oteryn:creature.goshnar_s_greed": [
+      "oteryn:creature.greedbeast",
+      "oteryn:creature.soulsnatcher",
+      "oteryn:creature.weak_soul",
+      "oteryn:creature.strong_soul",
+      "oteryn:creature.powerful_soul",
+      "oteryn:creature.soul_sphere"
+    ],
+    "oteryn:creature.goshnar_s_malice": [
+      "oteryn:creature.soul_cage"
+    ],
+    "oteryn:creature.goshnar_s_hatred": [
+      "oteryn:creature.ashes_of_burning_hatred"
+    ],
+    "oteryn:creature.goshnar_s_cruelty": [
+      "oteryn:creature.a_greedy_eye"
+    ],
+    "oteryn:creature.goshnar_s_megalomania_purple": [
+      "oteryn:creature.aspect_of_power"
+    ],
+    "oteryn:creature.goshnar_s_megalomania_green": [
+      "oteryn:creature.aspect_of_power"
+    ],
+    "oteryn:creature.goshnar_s_megalomania_blue": [
+      "oteryn:creature.aspect_of_power"
+    ]
+  },
+  "forced": [
+    "oteryn:creature.soul_sphere",
+    "oteryn:creature.soul_cage",
+    "oteryn:creature.ashes_of_burning_hatred",
+    "oteryn:creature.a_greedy_eye"
+  ],
+  "lever_parent": "oteryn:creature.goshnar_s_megalomania_purple",
+  "lever_child": "oteryn:creature.aspect_of_power",
+  "lever_position": [
+    33710,
+    31635,
+    14
+  ],
+  "immunities": [
+    "physical",
+    "fire",
+    "earth",
+    "energy",
+    "ice",
+    "holy",
+    "death",
+    "life_drain",
+    "mana_drain",
+    "drown"
+  ]
+}

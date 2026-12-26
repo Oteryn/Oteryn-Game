@@ -347,37 +347,29 @@ impl CompiledCreaturePolicies {
 // `isboss = yes` / `sim` or `creatureclass = Special` and whose native profiles
 // lack an exclusion marker.
 fn rapid_respawn_source_exclusion(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:creature.blood_guardian"
-            | "oteryn:creature.bone_capsule"
-            | "oteryn:creature.cart_packed_with_gold"
-            | "oteryn:creature.deathslicer"
-            | "oteryn:creature.demon_goblin"
-            | "oteryn:creature.despair"
-            | "oteryn:creature.flamethrower"
-            | "oteryn:creature.hell_hole"
-            | "oteryn:creature.hive_pore"
-            | "oteryn:creature.lavahole"
-            | "oteryn:creature.magic_pillar"
-            | "oteryn:creature.magicthrower"
-            | "oteryn:creature.makeshift_home"
-            | "oteryn:creature.mimic"
-            | "oteryn:creature.mooh_tah_master"
-            | "oteryn:creature.necromantic_focus"
-            | "oteryn:creature.pillar"
-            | "oteryn:creature.plaguethrower"
-            | "oteryn:creature.salamander_trainer"
-            | "oteryn:creature.shredderthrower"
-            | "oteryn:creature.spider_queen"
-            | "oteryn:creature.sun_marked_goanna"
-            | "oteryn:creature.symbol_of_hatred"
-            | "oteryn:creature.the_corruptor"
-            | "oteryn:creature.wild_fire_magic"
-            | "oteryn:creature.wild_fury_magic"
-            | "oteryn:creature.wild_nature_magic"
-            | "oteryn:creature.wild_water_magic"
-    )
+    RAPID_RESPAWN
+        .as_ref()
+        .map_or(true, |source| source.exclusions.contains(key))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RapidRespawn {
+    exclusions: std::collections::BTreeSet<String>,
+}
+
+static RAPID_RESPAWN: std::sync::LazyLock<Result<RapidRespawn, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/creatures/rapid-respawn.json"
+        ))
+    });
+
+#[test]
+fn rapid_respawn_loads() -> Result<(), &'static serde_json::Error> {
+    let data = RAPID_RESPAWN.as_ref()?;
+    assert!(!data.exclusions.is_empty());
+    Ok(())
 }
 
 /// Qualified active-Content data for a real familiar self-defense. The consumer

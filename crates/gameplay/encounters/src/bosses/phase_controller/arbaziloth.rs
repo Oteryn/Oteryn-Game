@@ -1,21 +1,15 @@
 //! Arbaziloth encounter ownership and timed replacement.
-type Key = &'static str;
-oteryn_gameplay_world::map::content_constants! {
-    "../../../../../../content/encounters/bosses/arbaziloth.json",
-    boss: Key,
-    forgemaster: Key,
-    enraged: Key,
-}
-
 use super::{NativePhaseOwner, Plan, Role};
 pub use oteryn_gameplay_entities::carrier::arbaziloth::ShieldSequence;
 use oteryn_gameplay_entities::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 
-pub const BOSS: &str = FACTS.boss;
-pub const FORGEMASTER: &str = FACTS.forgemaster;
-const ENRAGED: &str = FACTS.enraged;
+use oteryn_gameplay_content::content::bosses::activity_template::arbaziloth::ENRAGED;
+pub use oteryn_gameplay_content::content::bosses::activity_template::arbaziloth::{
+    BOSS, FORGEMASTER,
+};
+
 const ENRAGED_ROLES: &[Role] = &[Role {
     creature: ENRAGED,
     after: 0,

@@ -1,0 +1,61 @@
+{
+  "greed": "oteryn:creature.goshnar_s_greed",
+  "malice": "oteryn:creature.goshnar_s_malice",
+  "cruelty": "oteryn:creature.goshnar_s_cruelty",
+  "megalomania_purple": "oteryn:creature.goshnar_s_megalomania_purple",
+  "megalomania_green": "oteryn:creature.goshnar_s_megalomania_green",
+  "megalomania_blue": "oteryn:creature.goshnar_s_megalomania_blue",
+  "hatred": "oteryn:creature.goshnar_s_hatred",
+  "burning": [
+    "oteryn:creature.ashes_of_burning_hatred",
+    "oteryn:creature.spark_of_burning_hatred",
+    "oteryn:creature.flame_of_burning_hatred",
+    "oteryn:creature.blaze_of_burning_hatred"
+  ],
+  "brachiodemon": "oteryn:creature.brachiodemon",
+  "manyfaces": "oteryn:creature.many_faces",
+  "bonyseadevil": "oteryn:creature.bony_sea_devil",
+  "cloakofterror": "oteryn:creature.cloak_of_terror",
+  "branchycrawler": "oteryn:creature.branchy_crawler",
+  "dreadfulharvester": "oteryn:creature.dreadful_harvester",
+  "home": [
+    33710,
+    31634,
+    14
+  ],
+  "lesser": "oteryn:creature.lesser_splinter_of_madness",
+  "growth_us": 120000000,
+  "soul_sphere_maximum_health": 15000,
+  "sphere": "oteryn:creature.soul_sphere",
+  "raw_health": 15,
+  "soul_war_final_retry_seconds": 244800,
+  "minimum_players": 1,
+  "minimum_level": 250,
+  "time_limit_seconds": 1200,
+  "after_kill_seconds": 60,
+  "slots": 5,
+  "fourth_taint": [
+    "bony_sea_devil",
+    "brachiodemon",
+    "branchy_crawler",
+    "capricious_phantom",
+    "distorted_phantom",
+    "cloak_of_terror",
+    "courage_leech",
+    "vibrant_phantom",
+    "infernal_demon",
+    "infernal_phantom",
+    "many_faces",
+    "mould_phantom",
+    "rotten_golem",
+    "turbulent_elemental"
+  ],
+  "mirror": "oteryn:creature.mirror_image",
+  "cage": "oteryn:creature.soul_cage",
+  "cage_reflection": 10,
+  "malice_reflection": 100,
+  "malice_elements": [
+    "physical",
+    "death"
+  ]
+}
