@@ -190,20 +190,24 @@ impl Reader {
         if negative { -(n as i64) } else { n as i64 }
     }
 
+    pub(super) const fn i8(&mut self) -> i8 {
+        let value = self.i64();
+        assert!(
+            value >= i8::MIN as i64 && value <= i8::MAX as i64,
+            "floor out of range"
+        );
+        value as i8
+    }
+
     pub(super) const fn position(&mut self) -> Position {
         self.take(b'[');
         let x = self.u16();
         self.take(b',');
         let y = self.u16();
         self.take(b',');
-        let floor = self.i64();
-        assert!(floor >= i8::MIN as i64 && floor <= i8::MAX as i64);
+        let floor = self.i8();
         self.take(b']');
-        Position {
-            x,
-            y,
-            floor: floor as i8,
-        }
+        Position { x, y, floor }
     }
 
     const fn range(&mut self) -> (i64, i64) {
@@ -221,11 +225,62 @@ impl Reader {
         (x, y)
     }
 
-    array!(positions, Position, position);
+    array!(tiles, Position, position);
+
+    pub(super) const fn positions<const N: usize>(&mut self) -> [Position; N] {
+        let tiles = self.tiles::<N>();
+        let mut i = 0;
+        while i < N {
+            let mut j = 0;
+            while j < i {
+                let a = tiles[j];
+                let b = tiles[i];
+                assert!(
+                    a.x != b.x || a.y != b.y || a.floor != b.floor,
+                    "duplicate position"
+                );
+                j += 1;
+            }
+            i += 1;
+        }
+        tiles
+    }
     array!(points, (u16, u16), point);
     array!(ranges, (i64, i64), range);
     array!(ids, u16, u16);
     array!(pairs, [u16; 2], ids);
     array!(stages, i64, i64);
     array!(masks, u8, u8);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Reader;
+
+    #[test]
+    #[should_panic(expected = "unexpected quest field")]
+    fn duplicate_field_cannot_replace_a_missing_field() {
+        let mut reader = Reader::new(r#"{"a":"first","a":"second"}"#);
+        reader.field("a");
+        reader.text();
+        reader.field("b");
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate quest entry")]
+    fn repeated_track_is_refused() {
+        Reader::new(r#"["same","same"]"#).texts::<2>();
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate position")]
+    fn duplicate_position_is_refused() {
+        Reader::new("[[1,2,-3],[1,2,-3]]").positions::<2>();
+    }
+
+    #[test]
+    #[should_panic(expected = "floor out of range")]
+    fn oversized_floor_cannot_wrap() {
+        Reader::new("[1,2,-129]").position();
+    }
 }
