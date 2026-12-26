@@ -229,9 +229,12 @@ impl CreatureRewardTable {
                         _ => false,
                     })));
                 // Canary monster.lua equipmentBags, constants.lua:8-10 @47dfd51f.
-                let bag = REWARD_RULES
-                    .equipment_bags
-                    .contains(&item.production_definition.production_key);
+                let bag = matches!(
+                    item.production_definition.production_key.as_str(),
+                    "oteryn:item.tibia.i34109"
+                        | "oteryn:item.tibia.i39546"
+                        | "oteryn:item.tibia.i43895"
+                );
                 if equipment || bag {
                     self.daily_boss_equipment
                         .insert(item.production_definition.production_key.clone());
@@ -379,7 +382,7 @@ fn lower_loot_entries(
     let mut lowered = Vec::with_capacity(entries.len());
     for entry in entries {
         // A shared native Item profile grants this drop only to source-bound tables.
-        if !admits_tusk_shield && entry.item.key == REWARD_RULES.tusk_shield_item {
+        if !admits_tusk_shield && entry.item.key == "oteryn:item.tibia.i3443" {
             continue;
         }
         let Some(facts) = items.get(&entry.item).filter(|facts| facts.materializable) else {
@@ -696,7 +699,7 @@ impl CreatureRewardTable {
         let forge_sliver = section
             .items
             .iter()
-            .find(|facts| facts.item.key == REWARD_RULES.forge_sliver && facts.materializable)
+            .find(|facts| facts.item.key == "oteryn:item.tibia.i37109" && facts.materializable)
             .map(|facts| LootTableEntry {
                 item: facts.item.lower(),
                 min_count: 1,
@@ -780,65 +783,38 @@ impl CreatureRewardTable {
     }
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RewardRules {
-    equipment_bags: Vec<String>,
-    tusk_shield_item: String,
-    forge_sliver: String,
-    extra_capacity: HashMap<String, u32>,
-    private_scenery: HashMap<String, (String, String)>,
-    soul_war: HashMap<String, (String, bool)>,
-    exact_corpses: HashMap<String, String>,
-    quest_capacity: HashMap<String, u16>,
-    ordinary: HashMap<String, (u16, bool)>,
-    tusk_shield: HashMap<String, String>,
-    corpse_free: Vec<String>,
-    shared_private: HashMap<String, String>,
-}
-
-// Invalid embedded data is a build defect. Never serve a partial catalogue.
-#[allow(clippy::expect_used)]
-static REWARD_RULES: std::sync::LazyLock<RewardRules> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../content/combat/creature-rewards.json"
-    ))
-    .expect("invalid embedded RewardRules")
-});
-
-static SOUL_WAR_BODIES: LazyLock<HashSet<&str>> = LazyLock::new(|| {
-    REWARD_RULES
-        .soul_war
-        .values()
-        .map(|(item, _)| item.as_str())
-        .collect()
-});
-
-#[test]
-fn loads_reward_rules() {
-    assert!(
-        !REWARD_RULES.exact_corpses.is_empty()
-            && REWARD_RULES
-                .exact_corpses
-                .values()
-                .all(|item| REWARD_RULES.quest_capacity.contains_key(item)
-                    ^ REWARD_RULES.ordinary.contains_key(item))
-    );
-}
-
 fn source_soul_war_corpse_pair(
     creature: &str,
     profile: &ProjectV2CreatureAuthoring,
     corpse: &SectionRef,
 ) -> bool {
-    let Some((item, expected_reward_boss)) = REWARD_RULES.soul_war.get(creature) else {
-        return false;
+    let expected_reward_boss = match (creature, corpse.key.as_str()) {
+        ("oteryn:creature.goshnar_s_cruelty", "oteryn:item.tibia.i33859")
+        | ("oteryn:creature.goshnar_s_greed", "oteryn:item.tibia.i33863")
+        | ("oteryn:creature.goshnar_s_spite", "oteryn:item.tibia.i33867")
+        | ("oteryn:creature.goshnar_s_malice", "oteryn:item.tibia.i33871")
+        | ("oteryn:creature.goshnar_s_hatred", "oteryn:item.tibia.i33875")
+        | (
+            "oteryn:creature.goshnar_s_megalomania_blue"
+            | "oteryn:creature.goshnar_s_megalomania_green",
+            "oteryn:item.tibia.i33889",
+        ) => true,
+        ("oteryn:creature.bony_sea_devil", "oteryn:item.tibia.i33797")
+        | ("oteryn:creature.cloak_of_terror", "oteryn:item.tibia.i33801")
+        | ("oteryn:creature.many_faces", "oteryn:item.tibia.i33805")
+        | ("oteryn:creature.branchy_crawler", "oteryn:item.tibia.i33809")
+        | ("oteryn:creature.vibrant_phantom", "oteryn:item.tibia.i33813")
+        | ("oteryn:creature.brachiodemon", "oteryn:item.tibia.i33817")
+        | ("oteryn:creature.rotten_golem", "oteryn:item.tibia.i33897")
+        | ("oteryn:creature.infernal_demon", "oteryn:item.tibia.i33901")
+        | ("oteryn:creature.turbulent_elemental", "oteryn:item.tibia.i33905")
+        | ("oteryn:creature.courage_leech", "oteryn:item.tibia.i33909") => false,
+        _ => return false,
     };
-    item == &corpse.key
-        && corpse.family == "Item"
+    corpse.family == "Item"
         && corpse.revision == "definition-r1"
         && profile.details.as_ref().is_some_and(|details| {
-            details.system_eligibility.reward_boss == *expected_reward_boss
+            details.system_eligibility.reward_boss == expected_reward_boss
                 && details.corpse_item.as_ref().is_some_and(|declared| {
                     matches!(declared.family, super::ProjectV2Family::Item)
                         && declared.key == corpse.key
@@ -851,16 +827,28 @@ fn source_exact_corpse_capacity(creature: &str, corpse: &SectionRef) -> Option<u
     if corpse.family != "Item" || corpse.revision != "definition-r1" {
         return None;
     }
-    let item = REWARD_RULES.exact_corpses.get(creature)?;
-    if item != &corpse.key {
-        return None;
+    match (creature, corpse.key.as_str()) {
+        ("oteryn:creature.dragon_lord", "oteryn:item.tibia.i5984") => Some(56),
+        ("oteryn:creature.glooth_golem", "oteryn:item.tibia.i20972") => Some(38),
+        ("oteryn:creature.hydra", "oteryn:item.tibia.i6048") => Some(36),
+        ("oteryn:creature.lost_berserker", "oteryn:item.tibia.i16071") => Some(50),
+        ("oteryn:creature.lucifuga_aranea", "oteryn:item.tibia.i7344") => Some(52),
+        ("oteryn:creature.madareth", "oteryn:item.tibia.i7893") => Some(60),
+        ("oteryn:creature.magma_crawler", "oteryn:item.tibia.i15991") => Some(50),
+        ("oteryn:creature.memory_of_a_fungus", "oteryn:item.tibia.i15872") => Some(50),
+        ("oteryn:creature.memory_of_a_hero", "oteryn:item.tibia.i18134") => Some(60),
+        ("oteryn:creature.memory_of_a_pirate", "oteryn:item.tibia.i18190") => Some(50),
+        ("oteryn:creature.moohtant", "oteryn:item.tibia.i20996") => Some(50),
+        ("oteryn:creature.orewalker", "oteryn:item.tibia.i15911") => Some(50),
+        ("oteryn:creature.pirate_buccaneer", "oteryn:item.tibia.i18190") => Some(50),
+        ("oteryn:creature.pirate_corsair", "oteryn:item.tibia.i18194") => Some(50),
+        ("oteryn:creature.pirate_cutthroat", "oteryn:item.tibia.i18198") => Some(50),
+        ("oteryn:creature.pirate_marauder", "oteryn:item.tibia.i18202") => Some(50),
+        ("oteryn:creature.priestess", "oteryn:item.tibia.i18210") => Some(50),
+        ("oteryn:creature.reflection_of_mawhawk", "oteryn:item.tibia.i21004") => Some(50),
+        ("oteryn:creature.werehyaena", "oteryn:item.tibia.i33821") => Some(48),
+        _ => None,
     }
-    REWARD_RULES
-        .quest_capacity
-        .get(item)
-        .copied()
-        .or_else(|| REWARD_RULES.ordinary.get(item).map(|row| row.0))
-        .map(u32::from)
 }
 
 static FOURTH_QUARTER_PLAIN_CORPSES: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
@@ -995,7 +983,12 @@ fn verified_source_corpses(
             && record.admission.legal_destinations.contains(&NativeItemDestination::Ground)
             && matches!(&record.semantics.stack, F::Known(value) if value.stackable == F::Known(false));
         if !common { return false; }
-        let source_48 = SOUL_WAR_BODIES.contains(definition.production_key.as_str())
+        let source_48 = matches!(definition.production_key.as_str(),
+            "oteryn:item.tibia.i33797" | "oteryn:item.tibia.i33801" | "oteryn:item.tibia.i33805"
+            | "oteryn:item.tibia.i33809" | "oteryn:item.tibia.i33813" | "oteryn:item.tibia.i33817"
+            | "oteryn:item.tibia.i33859" | "oteryn:item.tibia.i33863" | "oteryn:item.tibia.i33867"
+            | "oteryn:item.tibia.i33871" | "oteryn:item.tibia.i33875" | "oteryn:item.tibia.i33889"
+            | "oteryn:item.tibia.i33897" | "oteryn:item.tibia.i33901" | "oteryn:item.tibia.i33905" | "oteryn:item.tibia.i33909")
             && record.admission.legal_destinations == [NativeItemDestination::Ground]
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::Known(ReferenceItemType::Container))
             && matches!(&record.semantics.physical, F::Known(value)
@@ -1013,7 +1006,12 @@ fn verified_source_corpses(
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::NotApplicable)
             && matches!(&record.semantics.physical, F::Known(value) if value.pickupable == F::Known(false))
             && record.semantics.container == F::NotApplicable;
-        let questpc7_capacity = REWARD_RULES.quest_capacity.get(&definition.production_key).copied();
+        let questpc7_capacity = match definition.production_key.as_str() {
+            "oteryn:item.tibia.i6048" => Some(36),
+            "oteryn:item.tibia.i20972" => Some(38),
+            "oteryn:item.tibia.i33821" => Some(48),
+            _ => None,
+        };
         let source_questpc7 = questpc7_capacity.is_some_and(|capacity|
             record.admission.legal_destinations == [NativeItemDestination::Ground]
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::Known(ReferenceItemType::Container))
@@ -1022,7 +1020,24 @@ fn verified_source_corpses(
             && matches!(&record.semantics.container, F::Known(value) if value.capacity == F::Known(capacity)));
         // Crystal items.xml records larger physical containers for these roots.
         // The independent reward work and view limits remain at 48 entries.
-        let ordinary_capacity = REWARD_RULES.ordinary.get(&definition.production_key).copied();
+        let ordinary_capacity = match definition.production_key.as_str() {
+            "oteryn:item.tibia.i5984" => Some((56, false)),
+            "oteryn:item.tibia.i7344" => Some((52, false)),
+            "oteryn:item.tibia.i7893" => Some((60, false)),
+            "oteryn:item.tibia.i15872" => Some((50, false)),
+            "oteryn:item.tibia.i15911" => Some((50, true)),
+            "oteryn:item.tibia.i15991" => Some((50, false)),
+            "oteryn:item.tibia.i16071" => Some((50, false)),
+            "oteryn:item.tibia.i18134" => Some((60, true)),
+            "oteryn:item.tibia.i18190" => Some((50, true)),
+            "oteryn:item.tibia.i18194" => Some((50, true)),
+            "oteryn:item.tibia.i18198" => Some((50, true)),
+            "oteryn:item.tibia.i18202" => Some((50, true)),
+            "oteryn:item.tibia.i18210" => Some((50, true)),
+            "oteryn:item.tibia.i20996" => Some((50, false)),
+            "oteryn:item.tibia.i21004" => Some((50, false)),
+            _ => None,
+        };
         let source_ordinary = ordinary_capacity.is_some_and(|(capacity, movable)|
             record.admission.legal_destinations == [NativeItemDestination::Ground]
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::Known(ReferenceItemType::Container))
@@ -1041,7 +1056,18 @@ fn source_bestiary_stars(profile: &ProjectV2CreatureAuthoring) -> Option<u8> {
 }
 
 fn source_tusk_shield_pair(creature: &str, loot: &SectionRef) -> bool {
-    loot.revision == "definition-r1" && REWARD_RULES.tusk_shield.get(creature) == Some(&loot.key)
+    loot.revision == "definition-r1"
+        && matches!(
+            (creature, loot.key.as_str()),
+            (
+                "oteryn:creature.animated_clomp",
+                "oteryn:loot.creature.animated_clomp"
+            ) | ("oteryn:creature.clomp", "oteryn:loot.creature.clomp")
+                | (
+                    "oteryn:creature.terrified_elephant",
+                    "oteryn:loot.creature.terrified_elephant"
+                )
+        )
 }
 
 struct CorpseAdmission<'a> {
@@ -1089,7 +1115,13 @@ fn row(
             .details
             .as_ref()
             .is_some_and(|details| !details.system_eligibility.reward_boss)
-        && REWARD_RULES.corpse_free.iter().any(|key| key == creature)
+        && matches!(
+            creature,
+            "oteryn:creature.cave_hydra"
+                | "oteryn:creature.mushroom"
+                | "oteryn:creature.pillar_of_dark_energy"
+                | "oteryn:creature.spiteful_spitter"
+        )
     {
         return Ok(corpse_free_row(xp_amount, race));
     }
@@ -1109,7 +1141,19 @@ fn row(
     // quest kills. Eligibility belongs to the exact creature and Item revision.
     let shared_private_body = private_reward
         && corpse.revision == "definition-r1"
-        && REWARD_RULES.shared_private.get(creature) == Some(&corpse.key);
+        && matches!(
+            (creature, corpse.key.as_str()),
+            (
+                "oteryn:creature.ancient_spawn_of_morgathla",
+                "oteryn:item.tibia.i21004"
+            ) | ("oteryn:creature.bullwark", "oteryn:item.tibia.i20996")
+                | (
+                    "oteryn:creature.grandfather_tridian",
+                    "oteryn:item.tibia.i18110"
+                )
+                | ("oteryn:creature.lokathmor", "oteryn:item.tibia.i7893")
+                | ("oteryn:creature.the_bloodweb", "oteryn:item.tibia.i7344")
+        );
     if !source_plain {
         items
             .get(&corpse)
@@ -1127,8 +1171,9 @@ fn row(
                     || (1..=maximum_corpse_capacity).contains(capacity)
                     // Source capacity36 belongs only to this exact Seacrest
                     // body; the independent runtime loot-entry limit stays30.
-                    || (corpse.revision == "definition-r1"
-                        && REWARD_RULES.extra_capacity.get(&corpse.key) == Some(capacity))
+                    || (*capacity == 36
+                        && corpse.key == "oteryn:item.tibia.i21893"
+                        && corpse.revision == "definition-r1")
                     || (*capacity == 48
                         && verified_source_corpses.contains(&corpse.key)
                         && source_soul_war_corpse_pair(creature, profile, &corpse))
@@ -1166,18 +1211,17 @@ fn row(
             // Keep the exact source roll in the Loot section, but exclude this
             // fixed scenery from Zamulosh's private Item settlement.
             let carried_entries;
-            let scenery = REWARD_RULES
-                .private_scenery
-                .get(creature)
-                .filter(|(key, _)| {
-                    private_reward && key == &reference.key && reference.revision == "definition-r1"
-                });
-            let entries = if let Some((_, excluded)) = scenery {
+            let entries = if private_reward
+                && creature == "oteryn:creature.zamulosh"
+                && reference.key == "oteryn:loot.creature.zamulosh"
+                && reference.revision == "definition-r1"
+            {
                 carried_entries = table
                     .entries
                     .iter()
                     .filter(|entry| {
-                        &entry.item.key != excluded || entry.item.revision != "definition-r1"
+                        entry.item.key != "oteryn:item.tibia.i22555"
+                            || entry.item.revision != "definition-r1"
                     })
                     .cloned()
                     .collect::<Vec<_>>();
