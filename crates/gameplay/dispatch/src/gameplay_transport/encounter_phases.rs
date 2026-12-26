@@ -39,7 +39,6 @@ use opposed_forces::OpposedForces;
 use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::opposed_forces;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::ward_waves;
-pub(super) use ward_waves::is_curse;
 pub(super) mod sequence;
 pub(super) use grave_danger::use_relic;
 

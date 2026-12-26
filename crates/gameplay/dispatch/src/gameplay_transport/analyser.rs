@@ -16,9 +16,12 @@ use oteryn_protocol_oteryn::analyser::{AnalyserFact, AnalyserImpact};
 use oteryn_protocol_oteryn::damage_element::DamageElement;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::AnalyserStreams;
+#[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::HitSource;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::element;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::analyser::{
-    CharmImpact, DeathReceipts, element, race, source,
+    DeathReceipts, race, source,
 };
 
 #[path = "analyser/production.rs"]

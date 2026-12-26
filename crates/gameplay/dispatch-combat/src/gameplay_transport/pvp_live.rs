@@ -1481,3 +1481,29 @@ pub async fn plan_spell_harm(
     player.pvp_locks = pvp_locks;
     Ok(harm)
 }
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    /// The copies a hit makes stale: it writes both PvP rows and may spend or expire the
+    /// target's worn charges. Held from the staging until the hit is settled.
+    pub fn pvp_swing_copies(&self, hit: &PendingPvpHit) -> HitCopies<'_> {
+        let copies = &self.states.owner_copies;
+        let target = crate::domain::CharacterId::from_bytes(hit.target_character).ok();
+        let copies = HitCopies {
+            _written: [
+                copies.writing(
+                    Whose::Session(hit.batch.command.game_session_id()),
+                    Part::Pvp,
+                ),
+                copies.writing(Whose::Character(hit.target_character), Part::All),
+            ],
+            carried: self
+                .states
+                .journal
+                .get()
+                .zip(target)
+                .map(|(journal, target)| (&**journal, target)),
+        };
+        copies.forget_carried();
+        copies
+    }
+}

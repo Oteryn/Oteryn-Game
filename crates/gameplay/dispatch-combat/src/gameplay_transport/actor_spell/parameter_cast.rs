@@ -1744,3 +1744,48 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         }
     }
 }
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    /// The resolver of a parameter attempt parked in `unresolved` (ARCH-SPELL-LOCK-2 §1.6): the
+    /// writer's retained retry path with the original attempt. An attempt the pass does not
+    /// install or release goes back into `unresolved`. The caller moved the attempt into the
+    /// caster's marker.
+    pub async fn resolve_parked_parameter(
+        &self,
+        permit: &mut SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> &'static str {
+        let original = oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::PendingSpellMarker::take_original(
+            &mut self.states.spell_states.lock().await.pending_parameters,
+            actor,
+            session,
+        );
+        let Some((command, intent)) = original else {
+            return "consumed";
+        };
+        let access = self.refresh_spell_access(actor, session).await;
+        let dispatch = self
+            .cast_parameters_inner(
+                actor,
+                session,
+                command,
+                &intent,
+                &access,
+                ParameterCastPass::Retained(permit),
+            )
+            .await;
+        let leftover = {
+            let mut states = self.states.spell_states.lock().await;
+            oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::PendingSpellMarker::take_attempt(&mut states.pending_parameters, actor, session)
+        };
+        if let Some(attempt) = leftover {
+            permit
+                .open_commit_window(attempt, UnresolvedSpellCommit::park_parameter)
+                .park();
+        }
+        crate::gameplay_transport::actor_spell::native_combat_cast::dispatch_outcome_token(
+            &dispatch.cast,
+        )
+    }
+}

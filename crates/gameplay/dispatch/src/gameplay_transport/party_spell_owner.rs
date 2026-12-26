@@ -2,7 +2,6 @@
 //! colocated physical actors/player states. It never authorizes membership from Slot cache.
 use crate::foundation::{ExactActorRef, GameSessionId};
 
-pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::party_spell_owner::cast_party_world;
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::party_spell_owner::read_source_party_world_in_transaction;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::party_spell_owner::SourcePartyWorld;
 

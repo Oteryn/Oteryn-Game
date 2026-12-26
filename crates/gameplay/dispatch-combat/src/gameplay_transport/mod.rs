@@ -10,6 +10,7 @@ pub mod condition_persistence;
 pub mod condition_snapshots;
 pub mod creature_field;
 pub mod field_removal;
+pub mod hazard;
 pub mod herald_fire_fields;
 pub mod hive_shared_kills;
 pub mod host;

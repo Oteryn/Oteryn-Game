@@ -13,6 +13,7 @@ use crate::gameplay_transport::actor_spell::familiar_cast::{
     FamiliarFinishProgress, FamiliarOwnerEvent, FamiliarRetryAccess, FamiliarSourceAdapter,
     PersistedFamiliarGroupOwner, prune_familiar_returns,
 };
+use crate::gameplay_transport::actor_spell::native_combat_cast::UnresolvedSpellCommit;
 use crate::gameplay_transport::actor_spell::native_combat_cast::{
     CastCaller, NativeCastDispatch, authority_error_token,
 };
@@ -987,5 +988,59 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             }
         }
         result.map(|_| returned)
+    }
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    /// Resumes a parked familiar attempt on its own retained retry path under the held lane
+    /// (§1.6), like `resolve_parked_native`. The caller moved the attempt into the caster's
+    /// marker.
+    pub async fn resolve_parked_familiar(
+        &self,
+        permit: &mut SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> &'static str {
+        let original = oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::PendingSpellMarker::take_original(
+            &mut self.states.spell_states.lock().await.pending_familiars,
+            actor,
+            session,
+        );
+        let Some((command, intent)) = original else {
+            return "consumed";
+        };
+        let access = self.refresh_spell_access(actor, session).await;
+        let active_spell = self
+            .spells
+            .source_indexed(intent.spell)
+            .is_some_and(|(_, active)| active);
+        let dispatch = self
+            .cast_native_familiar_inner(
+                actor,
+                session,
+                command,
+                &intent,
+                &*access,
+                active_spell,
+                CastCaller::Reconcile,
+                Some(permit),
+            )
+            .await;
+        let leftover = {
+            let mut states = self.states.spell_states.lock().await;
+            oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::PendingSpellMarker::take_attempt(
+                &mut states.pending_familiars,
+                actor,
+                session,
+            )
+        };
+        if let Some(attempt) = leftover {
+            permit
+                .open_commit_window(attempt, UnresolvedSpellCommit::park_familiar)
+                .park();
+        }
+        crate::gameplay_transport::actor_spell::native_combat_cast::dispatch_outcome_token(
+            &dispatch,
+        )
     }
 }

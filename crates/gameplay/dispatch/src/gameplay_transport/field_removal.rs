@@ -1,7 +1,6 @@
 //! Retain a completed physical entry while its Ground retirement is uncertain.
 use super::ComposedFreshAdmission;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::durability::spell_owner_commit::SpellLanePermit;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::PendingFieldRemoval;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::faults;
@@ -33,14 +32,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.combat()
             .read_field_removal_receipt(fence, command, tool, binding)
             .await
-    }
-
-    pub(super) async fn resolve_field_removal(
-        &self,
-        permit: &mut SpellLanePermit,
-        pending: PendingFieldRemoval,
-    ) -> super::CheckoutResult<()> {
-        self.combat().resolve_field_removal(permit, pending).await
     }
 }
 

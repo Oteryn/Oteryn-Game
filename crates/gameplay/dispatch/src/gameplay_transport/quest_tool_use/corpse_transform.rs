@@ -8,8 +8,9 @@ use oteryn_gameplay_quests::quest::world_callbacks::{CorpseOutcomeEffect, Corpse
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use sha2::{Digest, Sha256};
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_tool_use::corpse_transform::{DEFINITION, SOURCE};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_tool_use::corpse_transform::is_corpse_damage;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_tool_use::corpse_transform::{
+    DEFINITION, SOURCE,
+};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn project_corpse_outcome(

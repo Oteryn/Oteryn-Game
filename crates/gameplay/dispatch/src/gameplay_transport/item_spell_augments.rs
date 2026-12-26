@@ -5,10 +5,10 @@ pub(in crate::gameplay_transport) mod leech_projection;
 use crate::spell::cast::PlayerSpellState;
 #[cfg(test)]
 use crate::spell::owned_cast_facts::OwnedCastFacts;
-pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::item_spell_augments::alters_base;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::item_spell_augments::cooldown;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::item_spell_augments::leech;
-pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::item_spell_augments::world_event_leech;
 #[cfg(test)]
 use oteryn_simulation_determinism::SemanticTimeMicros;
 

@@ -57,14 +57,7 @@ pub(in crate::gameplay_transport) mod player_field;
 mod spell_timer_callbacks;
 #[path = "world_item_cast.rs"]
 mod world_item_cast;
-pub(in crate::gameplay_transport) use native_combat_cast::ordinary_combat::due_chain_presentations as prepare_ordinary_due_presentations;
-pub(in crate::gameplay_transport) use native_combat_cast::ordinary_combat::prepare_due as prepare_ordinary_due_from_owners;
-pub(in crate::gameplay_transport) use native_combat_cast::{
-    NativeCastDispatch, replay_with_rune,
-    rune_item_cast::{
-        current_revision as current_rune_revision, source_context as rune_source_context,
-    },
-};
+pub(in crate::gameplay_transport) use native_combat_cast::NativeCastDispatch;
 #[path = "spell_periodic.rs"]
 mod spell_periodic;
 #[path = "training_save.rs"]
@@ -82,6 +75,7 @@ pub use owner_commit::{
     stage_player_batch_with_magnitude,
 };
 
+#[cfg(test)]
 use oteryn_simulation_determinism::SemanticTimeMicros;
 #[cfg(test)]
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
@@ -94,13 +88,14 @@ use crate::ability::RevisionSet;
 use crate::ability::creature_bite::CreatureBiteVitals;
 #[cfg(test)]
 use crate::durability::character_death::PlayerDeathOccurrence;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+#[cfg(test)]
+use crate::foundation::ChannelRuntimeV1;
+use crate::foundation::{ExactActorRef, GameSessionId};
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::spell::cast::CharacterCastFacts;
 #[cfg(test)]
 use crate::spell::cast::PlayerSpellState;
-pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::cast_condition_gate;
 #[cfg(test)]
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::SPELL_RL_01_CAST_INPUTS_PER_WORK_CYCLE;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::parameter_cast::is_find_fiend;
@@ -108,26 +103,6 @@ pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell:
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::{
     cast_in_channel, condition_gated_cast, observe_vitals,
 };
-
-pub(super) fn fresh_cast_stopped(
-    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
-    runtime: &ChannelRuntimeV1,
-    states: &ChannelSpellStates,
-    arg3: (ExactActorRef, GameSessionId),
-    intent: &SpellCastIntent,
-    staff_mute_end: u64,
-    now: SemanticTimeMicros,
-) -> bool {
-    oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::fresh_cast_stopped(
-        &owner.combat(),
-        runtime,
-        states,
-        arg3,
-        intent,
-        staff_mute_end,
-        now,
-    )
-}
 
 #[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::expect_used)]

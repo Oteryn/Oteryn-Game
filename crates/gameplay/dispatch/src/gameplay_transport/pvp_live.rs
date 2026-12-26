@@ -1,29 +1,71 @@
 //! PvP joins the existing exact-actor combat batch and source SQL owners.
 use super::ComposedFreshAdmission;
-use super::actor_spell::ChannelSpellStates;
-use super::owner_copy::{Part, Whose};
 use crate::content::QualifiedNativeEntryRoom;
 use crate::durability::character_equipment;
-use crate::durability::spell_owner_commit::{SpellCommitWindow, SpellLanePermit};
+use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, pvp_live as storage, spell_item_transaction as item_tx};
 use crate::foundation::GameSessionId;
-use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef};
+use crate::foundation::{CommandRef, ExactActorRef};
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::PendingPvpHit;
+#[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::faults;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::selected_player;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::selection_refusal;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::{
-    HitCopies, PvpPairReads, PvpSwingTarget, PvpSwingWrite, SpellChargeWrite, SpellHarm, SpellPvp,
-    StagedPvpEquipment, open_pvp_window,
-};
-pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::{
     PreparedPvpTarget, PvpRefusal,
 };
-use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::{
+    PvpSwingTarget, StagedPvpEquipment,
+};
 use sha2::Digest;
-use sqlx::{Postgres, Transaction};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// [`Self::read_pvp_target`] before a swing.
+    pub(super) async fn read_swing_pvp_target<'a>(
+        &self,
+        permit: &SpellLanePermit,
+        room: &QualifiedNativeEntryRoom,
+        command: CommandRef,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        prepared: &PreparedPvpTarget,
+        equipment: Option<&'a StagedPvpEquipment>,
+    ) -> Result<Option<PvpSwingTarget<'a>>, DurabilityError> {
+        self.read_pvp_target(
+            permit,
+            room,
+            command,
+            modes,
+            prepared,
+            equipment,
+            #[cfg(test)]
+            faults::EquipmentCheckpoint::PreSwing,
+        )
+        .await
+    }
+
+    /// [`Self::read_pvp_target`] before an impact.
+    pub(super) async fn read_impact_pvp_target<'a>(
+        &self,
+        permit: &SpellLanePermit,
+        room: &QualifiedNativeEntryRoom,
+        command: CommandRef,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        prepared: &PreparedPvpTarget,
+        equipment: Option<&'a StagedPvpEquipment>,
+    ) -> Result<Option<PvpSwingTarget<'a>>, DurabilityError> {
+        self.read_pvp_target(
+            permit,
+            room,
+            command,
+            modes,
+            prepared,
+            equipment,
+            #[cfg(test)]
+            faults::EquipmentCheckpoint::Impact,
+        )
+        .await
+    }
+
     /// A source-fenced transaction is also used for target selection: no receipt or damage there.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn read_pvp_target<'a>(
@@ -148,91 +190,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .stage_pvp_equipment(actor, session, digest)
             .await
     }
-
-    pub(super) fn commit_pvp_swing(
-        &self,
-        window: &mut SpellCommitWindow<'_, PendingPvpHit>,
-        room: &QualifiedNativeEntryRoom,
-        prepared: &PreparedPvpTarget,
-        write: PvpSwingWrite<'_>,
-    ) -> impl std::future::Future<Output = Result<bool, DurabilityError>> {
-        self.combat()
-            .commit_pvp_swing(window, room, prepared, write)
-    }
-
-    pub(super) fn settle_pvp_swing(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        window: SpellCommitWindow<'_, PendingPvpHit>,
-        result: Result<bool, DurabilityError>,
-    ) -> Result<bool, DurabilityError> {
-        self.combat()
-            .settle_pvp_swing(runtime, states, window, result)
-    }
-
-    /// The copies a hit makes stale: it writes both PvP rows and may spend or expire the
-    /// target's worn charges. Held from the staging until the hit is settled.
-    pub(super) fn pvp_swing_copies(&self, hit: &PendingPvpHit) -> HitCopies<'_> {
-        let copies = &self.states.owner_copies;
-        let target = crate::domain::CharacterId::from_bytes(hit.target_character).ok();
-        let copies = HitCopies {
-            _written: [
-                copies.writing(
-                    Whose::Session(hit.batch.command.game_session_id()),
-                    Part::Pvp,
-                ),
-                copies.writing(Whose::Character(hit.target_character), Part::All),
-            ],
-            carried: self
-                .states
-                .journal
-                .get()
-                .zip(target)
-                .map(|(journal, target)| (&**journal, target)),
-        };
-        copies.forget_carried();
-        copies
-    }
-
-    pub(super) async fn resolve_pvp_hit(&self, permit: &mut SpellLanePermit, hit: PendingPvpHit) {
-        self.combat().resolve_pvp_hit(permit, hit).await;
-    }
 }
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn capture_spell_equipment(
-        &self,
-        tx: &mut Transaction<'_, Postgres>,
-        facts: &storage::LivePvpFacts,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        digest: [u8; 32],
-    ) -> Result<Option<SpellTargetEquipment>, SpellCastDisposition> {
-        self.combat()
-            .capture_spell_equipment(tx, facts, actor, session, digest)
-            .await
-    }
-}
-
-pub(super) async fn write_spell_harm(
-    tx: &mut Transaction<'_, Postgres>,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    authority: &item_tx::SpellItemAuthority,
-    command: CommandRef,
-    harm: &[SpellHarm],
-    protection: &SpellProtection,
-) -> Result<Vec<SpellChargeWrite>, PvpRefusal> {
-    oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::write_spell_harm(
-        tx,
-        &owner.combat(),
-        authority,
-        command,
-        harm,
-        protection,
-    )
-    .await
-}
-
 #[path = "pvp_live_locks.rs"]
 mod locks;
 #[cfg(test)]
@@ -245,9 +203,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::SUMMON_HIT_COND
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::summon_hit_condition;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::{
-    SpellProtection, SpellTargetEquipment, retryable_pvp,
-};
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod summon_hit_tests {
