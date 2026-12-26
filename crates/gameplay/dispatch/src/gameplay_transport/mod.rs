@@ -134,7 +134,6 @@ pub use item_use::premium_scroll::run_premium_scroll_grants;
 mod item_view;
 #[cfg(test)]
 mod item_writer_contract_tests;
-mod journal_logout;
 mod kill_reward;
 mod last_position;
 mod level_up_live;
@@ -349,9 +348,7 @@ use crate::durability::admission_authority_guards::AdmissionGuardStore;
 use crate::durability::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority,
 };
-use crate::durability::fresh_admission::{
-    ExpiredLossReleaseV1, FreshAdmissionStore, FreshLossReconciliation,
-};
+use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
 use crate::durability::fresh_admission_composition::FreshAdmissionSubject;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
@@ -408,7 +405,7 @@ use {
     crate::foundation::{
         AuthenticatedTransportRefV1, ChannelId, ChannelRuntimeV1, ExactActorRef,
         FirstEntryPosition, GameSessionAuthoritySnapshot, GameSessionId, GameSessionState,
-        PlayerActorReservation, RuntimeScopeRefV1, ScopeOwnershipGeneration, WorldId,
+        RuntimeScopeRefV1, ScopeOwnershipGeneration, WorldId,
     },
     oteryn_gameplay_domain::domain::carrier_values::CarrierError,
 };
@@ -671,17 +668,17 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::{
     PreparedRequest, QUEST_OBLIGATION_RETRY, QUEST_RETRY_CADENCE, QUEST_UNREAD_RETRY,
     RECONCILE_ATTEMPTS, RECONCILE_BACKOFF, ReconciliationDisposition, ReleaseAttempt,
     SQL_RETRY_UNTIL, SessionDeath, SettledRespawn, TerminalRelease, TransitionFence, UnendedSettle,
-    achievement_notification, achievement_watermark, admitted_respawn_consumed, canonical_uuid,
-    death_commit_refusal, death_flush_permits_settle, detect_parked_command,
-    durability_error_token, earned_notice, ends_session, familiar_login_first_entry, first,
-    first_entry_authority_is_current, flag_checkout_ref, flag_lane_checkout,
-    format_connection_trace, fresh_grant_refusal, holder_attempt, holder_wait_guarded,
-    item_command_retry_deadline, log_monster_target_protection_start, observe_parking,
-    operation_deadline, operator_event, operator_event_with_trace, owns_fresh_session,
-    park_command, pending_holder_busy, periodic_read_contention, place_authorized_respawn_at,
-    player_death_request, post_entry_progression_refusal, progression_pass_refused,
-    record_callback_resume_refusal, record_entry_decision, record_entry_decision_with_holder,
-    record_join_progress, record_join_progress_with_cause, refuse_arrival, report_checkout_failure,
+    achievement_notification, admitted_respawn_consumed, canonical_uuid, death_commit_refusal,
+    death_flush_permits_settle, detect_parked_command, durability_error_token, earned_notice,
+    ends_session, familiar_login_first_entry, first, first_entry_authority_is_current,
+    flag_checkout_ref, flag_lane_checkout, format_connection_trace, fresh_grant_refusal,
+    holder_attempt, holder_wait_guarded, item_command_retry_deadline,
+    log_monster_target_protection_start, observe_parking, operation_deadline, operator_event,
+    operator_event_with_trace, owns_fresh_session, park_command, pending_holder_busy,
+    periodic_read_contention, place_authorized_respawn_at, player_death_request,
+    post_entry_progression_refusal, progression_pass_refused, record_callback_resume_refusal,
+    record_entry_decision, record_entry_decision_with_holder, record_join_progress,
+    record_join_progress_with_cause, refuse_arrival, report_checkout_failure,
     report_source_callback_retained, respawn_cell, respawn_cell_admissible, respawn_in_order,
     respawned_first_entry, retries_release, retries_training_after, settle_session_death,
     settled_respawn_disposition, source_callback_ended, source_commit_definitely_rejected,

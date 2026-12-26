@@ -9,6 +9,7 @@ use oteryn_error_codes::FieldValue;
 use oteryn_error_codes::Level;
 use oteryn_error_codes::Line;
 use oteryn_protocol_oteryn::logout::LogoutResult;
+use std::fmt::Write as _;
 use std::time::Duration;
 
 tokio::task_local! {
@@ -454,5 +455,46 @@ impl AdmissionOwners<'_, '_, '_> {
                 protection_zone: None,
             }),
         }
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn logout_zones(&self, actor: ExactActorRef) -> Option<LogoutZones> {
+        use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
+        let mut runtime = self.runtime.lock().await;
+        // This format has no OTBM zones; retain its existing logout behavior, including
+        // engineering runtimes whose synthetic content pin does not bind a map projection.
+        if matches!(
+            self.movement_cells().index(),
+            NativeMovementCollisionIndex::Entry(_)
+        ) {
+            return Some(LogoutZones {
+                no_logout: false,
+                protection_zone: super::actor_spell::qualified_protection_zone(
+                    &mut runtime,
+                    self.movement_cells(),
+                    actor,
+                ),
+            });
+        }
+        let position = if let Some((_, house)) = runtime.house_observer(actor).ok()? {
+            crate::foundation::MovementLocalPosition {
+                x: house.position.x,
+                y: house.position.y,
+                floor: house.position.floor,
+            }
+        } else {
+            let position = runtime.borrow_movement_position().read(actor).ok()?;
+            if position.context() != runtime.pinned_movement_context() {
+                return None;
+            }
+            position.position()
+        };
+        let cell = crate::content::LogicalCell {
+            x: position.x,
+            y: position.y,
+            z: i32::from(position.floor),
+        };
+        self.logout_zones_for_cell(&runtime, cell)
     }
 }

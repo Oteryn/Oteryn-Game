@@ -8,8 +8,6 @@ use crate::durability::item_craft::{
     BLUE_PRESENT, EventContainerReplaySource, ItemCraftRequest, RED_CHRISTMAS_BUNDLE,
     REWARD_BAG_INSTANCE_INTENT_TAG,
 };
-use crate::durability::item_loop_move::LoopGround;
-use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::ItemUseError;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use oteryn_gameplay_items::reward_bag::{event_containers::legacy_conversion_rule, is_reward_bag};
@@ -315,31 +313,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(None)
             }
         }
-    }
-    fn blue_present_drop_tile(
-        &self,
-        runtime: &crate::foundation::ChannelRuntimeV1,
-        actor: ExactActorRef,
-        fence: CurrentCharacterItemFence,
-    ) -> Option<LoopGround> {
-        let room = self.rooms().gate_ground_item_action()?;
-        let map = self.bundle_map()?;
-        let (positioned, current) = runtime
-            .positioned_player_for_session(fence.game_session_id)
-            .ok()??;
-        if actor != positioned
-            || runtime.binding().runtime_scope() != fence.runtime_scope
-            || runtime.binding().scope_generation() != fence.scope_ownership_generation
-        {
-            return None;
-        }
-        LoopGround::from_native_owner(
-            room,
-            runtime,
-            current.position(),
-            &crate::map::overlay::map_revision(map.overlay.base()),
-        )
-        .ok()
     }
 }
 

@@ -1165,3 +1165,46 @@ impl AdmissionOwners<'_, '_, '_> {
         }
     }
 }
+
+/// One proof read per channel per second.
+pub const READ_EVERY: Duration = Duration::from_secs(1);
+
+impl AdmissionOwners<'_, '_, '_> {
+    /// Makes one proof read per second. A failed read changes nothing but the age of the last
+    /// proof.
+    pub async fn keep_owner_proven(&self) {
+        let (scope, generation) = {
+            let runtime = self.runtime.lock().await;
+            let binding = runtime.binding();
+            (binding.runtime_scope(), binding.scope_generation())
+        };
+        if !matches!(scope, RuntimeScopeRefV1::Channel { .. }) {
+            return std::future::pending().await;
+        }
+        let mut failing = false;
+        loop {
+            let next = Instant::now() + READ_EVERY;
+            let read = match self.prove_owner(scope, generation).await {
+                Ok(true) => {
+                    super::operator_event("event=owner_watch_replaced");
+                    self.runtime.lock().await.retire_owner_cycle();
+                    return;
+                }
+                Ok(false) => self.refresh_timer_facts(scope.world_id()).await,
+                Err(error) => Err(error),
+            };
+            match read {
+                Ok(()) => failing = false,
+                Err(error) => {
+                    if !failing {
+                        super::operator_event(&format!(
+                            "event=owner_watch_unavailable error={error:?}"
+                        ));
+                    }
+                    failing = true;
+                }
+            }
+            self.watch_ordinary_until(next, &mut failing).await;
+        }
+    }
+}

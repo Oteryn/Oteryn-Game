@@ -10,7 +10,7 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::durability::{CheckoutOutcome, CheckoutResult, DurabilityError, HolderBusy};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
-use crate::map::view::{self, MapEntryKey, MapFacts};
+use crate::map::view::{self, MapEntryKey};
 use oteryn_gameplay_items::item_craft::carried_cooking_conversion;
 use oteryn_gameplay_progression::hit_training::{FISHING_TRIES_PER_USE, SkillFamily};
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;

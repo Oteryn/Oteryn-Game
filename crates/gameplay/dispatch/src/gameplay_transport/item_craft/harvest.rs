@@ -5,7 +5,6 @@ use crate::durability::terrain_tool::{MapMutation, TerrainScope};
 use crate::gameplay_transport::session_ingress::UseReceipt;
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_items::event_planting as fishing;
-use oteryn_gameplay_quests::quest::world_callbacks::HarmElement;
 use oteryn_protocol_oteryn::world_object::{WorldObjectTarget, encode_item_use_intent};
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_craft::harvest::OwedOpenings;
@@ -413,44 +412,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.settle_harvest_opening(actor, reference, result.disposition)
             .await;
         Ok(Some(outcome(result.disposition)))
-    }
-
-    /// The result of the opening `command` is known: its text, effect and damage follow a commit,
-    /// and never twice.
-    pub(in crate::gameplay_transport) async fn settle_harvest_opening(
-        &self,
-        actor: ExactActorRef,
-        command: CommandRef,
-        disposition: UseDisposition,
-    ) {
-        let Some((opened_at, opening)) = self
-            .states
-            .harvest_openings
-            .take(command)
-            .filter(|_| disposition == UseDisposition::Committed)
-        else {
-            return;
-        };
-        if let Some(map) = self.bundle_map() {
-            map.facts.emit_movement_effect(opened_at, opening.effect);
-        }
-        let session = command.game_session_id();
-        self.states.chat.push_quest_feedback(session, opening.text);
-        if opening.damage > 0 {
-            let (runtime, mut states) = crate::gameplay_transport::lock_runtime_and_spell_states(
-                &self.runtime,
-                &self.states.spell_states,
-            )
-            .await;
-            crate::gameplay_transport::quest_callbacks::vitals::take_life(
-                &mut states,
-                &runtime,
-                (actor, session),
-                HarmElement::Physical,
-                opening.damage,
-                self.owner_now().get(),
-            );
-        }
     }
 }
 

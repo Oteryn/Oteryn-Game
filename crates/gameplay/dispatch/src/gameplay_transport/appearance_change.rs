@@ -11,7 +11,7 @@ pub(super) mod offer;
 use super::connection::UseCommand;
 use super::*;
 use crate::content::native_gameplay::NativeCosmeticsView;
-use crate::domain::appearance::{AppearanceContent, AppearanceSelection};
+use crate::domain::appearance::AppearanceContent;
 use crate::durability::character_appearance::{
     AppearanceChangeOutcome, AppearanceValidationContext, AppearanceWriteError,
     CurrentCharacterAppearance,
@@ -36,42 +36,6 @@ pub(crate) async fn dispatch_mount<A: super::connection::FreshAdmissionAuthority
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn current_mount(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> Option<u32> {
-        let (_, content) = self.appearance_context()?;
-        let fence = super::character_gameplay_fence::current(self, session, false).await?;
-        let state = self
-            .root
-            .read_current_character_appearance_state(
-                self.character,
-                self.holder,
-                fence,
-                content.earned_grant_keys(),
-            )
-            .await
-            .ok()?;
-        let (base, _) = catalogue::base(&content, &state);
-        let permanent = base.mount_key.as_deref().and_then(|key| content.mount_metadata(key));
-        let rental = if permanent.is_none() {
-            self.rented_mount(fence, &content).await.ok()?
-        } else {
-            None
-        };
-        let runtime = self.runtime.lock().await;
-        if !current_runtime(&runtime, actor, session, &fence, &content) {
-            return None;
-        }
-        if let Some((mount, _, expires)) = rental
-            && std::time::Instant::now() < expires
-        {
-            return Some(mount);
-        }
-        Some(permanent.map_or(0, |mount| mount.0))
-    }
-
     pub(super) async fn set_mount(
         &self,
         actor: ExactActorRef,
@@ -434,27 +398,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 }
-fn current_runtime(
-    runtime: &ChannelRuntimeV1,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    fence: &CurrentCharacterGameplayFence,
-    content: &NativeCosmeticsView,
-) -> bool {
-    runtime.owner_fence().is_ok()
-        && runtime
-            .player_control_facts(actor, session)
-            .is_ok_and(|facts| facts.control_loss.is_none())
-        && runtime
-            .bound_attacker_lease(actor, session)
-            .is_ok_and(|lease| {
-                lease.generation() == fence.character_lease_generation
-                    && lease.character_id().as_bytes() == fence.character_id.as_bytes()
-            })
-        && runtime.content_pin().server_artifact_digest() == content.source_digest()
-        && fence.runtime_scope == runtime.binding().runtime_scope()
-        && fence.scope_ownership_generation == runtime.binding().scope_generation()
-}
 
 macro_rules! authority_methods {
     () => {
@@ -547,3 +490,5 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::Ap
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::PreparedChange;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::selection;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::appearance_change::current_runtime;

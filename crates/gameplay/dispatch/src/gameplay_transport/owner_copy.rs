@@ -47,6 +47,8 @@ use crate::durability::spell_items_abi::{DurableInventoryConsumption, InventoryC
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::durability::task_board::BountyTalismanSnapshot;
+#[cfg(test)]
+#[allow(unused_imports)]
 use crate::foundation::RuntimeScopeRefV1;
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -58,6 +60,8 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 #[allow(unused_imports)]
 use std::sync::Arc;
 use std::time::Duration;
+#[cfg(test)]
+#[allow(unused_imports)]
 use tokio::time::Instant;
 
 #[cfg(test)]
@@ -73,9 +77,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::{
     CAST_FOR, ENDED_READS, FORGOTTEN_READS, HOLD_AFTER,
 };
 
-/// One proof read per channel per second.
-const READ_EVERY: Duration = Duration::from_secs(1);
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Proves the Channel's ownership, and beside it keeps the casters read that the proof
     /// allows, the Market, and the Ground that live map polls show. Ends only when another owner
@@ -90,44 +91,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             () = self.keep_ground_read() => {}
         }
     }
-
-    /// Makes one proof read per second. A failed read changes nothing but the age of the last
-    /// proof.
-    async fn keep_owner_proven(&self) {
-        let (scope, generation) = {
-            let runtime = self.runtime.lock().await;
-            let binding = runtime.binding();
-            (binding.runtime_scope(), binding.scope_generation())
-        };
-        if !matches!(scope, RuntimeScopeRefV1::Channel { .. }) {
-            return std::future::pending().await;
-        }
-        let mut failing = false;
-        loop {
-            let next = Instant::now() + READ_EVERY;
-            let read = match self.prove_owner(scope, generation).await {
-                Ok(true) => {
-                    super::operator_event("event=owner_watch_replaced");
-                    self.runtime.lock().await.retire_owner_cycle();
-                    return;
-                }
-                Ok(false) => self.refresh_timer_facts(scope.world_id()).await,
-                Err(error) => Err(error),
-            };
-            match read {
-                Ok(()) => failing = false,
-                Err(error) => {
-                    if !failing {
-                        super::operator_event(&format!(
-                            "event=owner_watch_unavailable error={error:?}"
-                        ));
-                    }
-                    failing = true;
-                }
-            }
-            self.watch_ordinary_until(next, &mut failing).await;
-        }
-    }
 }
 
 #[path = "owner_copy/caster_reads.rs"]
@@ -135,6 +98,10 @@ mod caster_reads;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::timer_facts;
+
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::READ_EVERY;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "owner_copy/tests.rs"]

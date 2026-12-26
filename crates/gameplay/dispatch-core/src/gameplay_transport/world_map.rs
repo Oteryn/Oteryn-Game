@@ -6,6 +6,8 @@ use crate::map::overlay::AddedItem;
 use crate::map::overlay::ChannelOverlay;
 use crate::map::overlay::TilePos;
 use crate::map::view;
+use crate::map::view::ComposedEntry;
+use crate::map::view::EntrySource;
 use crate::map::view::MapEntryKey;
 use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::world_map::MAP_TARGET_BYTES;
@@ -259,4 +261,26 @@ impl<F: MapFacts> MapFacts for DecoratedFacts<'_, F> {
             .and_then(|at| self.changes.get(at))
             .map_or_else(|| self.base.object_revision(key), |change| change.revision)
     }
+}
+
+pub(super) const TRAINING_BOOK_HEADING: &str = "Information on Offline Training:";
+
+pub fn training_book_text<'a>(facts: &'a impl MapFacts, entry: &ComposedEntry) -> Option<&'a str> {
+    let EntrySource::Base { placement_key, .. } = entry.source else {
+        return None;
+    };
+    let item = entry.facts;
+    // Placement text binds the book to the map and keeps it outside portable custody.
+    if item.appearance_id != 11441
+        || item.pickupable
+        || !matches!(
+            item.definition,
+            oteryn_protocol_oteryn::world_map::MapDefinition::Item(_)
+        )
+    {
+        return None;
+    }
+    facts
+        .base_text(placement_key)
+        .filter(|text| text.lines().next() == Some(TRAINING_BOOK_HEADING))
 }

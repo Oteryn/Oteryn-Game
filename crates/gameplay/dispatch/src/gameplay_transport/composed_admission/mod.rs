@@ -33,7 +33,9 @@ mod familiar;
 mod first_entry;
 mod grace_expiry;
 use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::items;
-mod npc;
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::npc;
 mod objects;
 #[cfg(test)]
 pub(super) use objects::{DOOR_OPERAND_BARRIER, KEY_INVENTORY_CHECKOUT};
@@ -49,7 +51,6 @@ mod spells;
 mod training;
 mod vitals;
 mod wheel;
-mod wheel_gift;
 mod world_map;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::current_item_actor;

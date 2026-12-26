@@ -13,11 +13,7 @@ use super::*;
 use crate::durability::item_queue::{QueuedItem, QueuedItemWrite};
 use crate::durability::item_use::queued::{QueuedFluid, QueuedUse};
 use crate::gameplay_transport::channel_journal::{ChannelJournal, NotRecorded};
-use crate::gameplay_transport::item_view::{
-    InventoryItems, SessionItemView, ViewItem, appearance_of, inventory_from_backpack,
-};
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::SAVED_BEFORE_COMMAND;
-use oteryn_protocol_oteryn::item_view::{EquipmentSlot, wire_slot};
 use oteryn_protocol_oteryn::world_object::PotionUtterance;
 use tokio::time::Instant;
 
@@ -539,127 +535,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             colours,
         });
     }
-
-    /// Domain 9 from memory. The copy has no equipment slots, so the worn items have those of the
-    /// worn copy, and without one they keep the slots that `view` shows; when the two do not hold
-    /// the same items the stored rows decide.
-    pub(in crate::gameplay_transport) async fn inventory_from_memory(
-        &self,
-        game_session: GameSessionId,
-        view: &SessionItemView,
-    ) -> Remembered<InventoryItems> {
-        let copy = match self.remembered(game_session).await {
-            Remembered::Known(copy) => copy,
-            Remembered::Stored => return Remembered::Stored,
-            Remembered::Behind => return Remembered::Behind,
-        };
-        let index = {
-            let runtime = self.runtime.lock().await;
-            super::super::item_ref_admission::pinned_index(&runtime, self.active_generation)
-        };
-        // An equip in memory is newer than the view.
-        let worn = self.states.owner_copies.worn(game_session);
-        let shown = index.and_then(|index| shown_with_worn(&copy, index, view, worn.as_deref()));
-        if let Some(shown) = shown {
-            return Remembered::Known(shown);
-        }
-        let Some((journal, session)) = self.remembered_session(game_session) else {
-            return Remembered::Stored;
-        };
-        if journal
-            .carried_saved(session, Instant::now() + SAVED_WITHIN)
-            .await
-        {
-            Remembered::Stored
-        } else {
-            Remembered::Behind
-        }
-    }
-
-    /// Domain 9 for the first picture of a joined session, when memory holds all of it. Unsaved
-    /// actions are in the copy, so nothing waits for their save. `None`: the stored rows decide.
-    pub(in crate::gameplay_transport) fn joined_from_memory(
-        &self,
-        fence: &CurrentCharacterItemFence,
-        index: &crate::content::item_ref::ItemDefinitionIndex,
-        view: &SessionItemView,
-    ) -> Option<InventoryItems> {
-        let (journal, session) = self.journal_of(fence)?;
-        let copy = journal.carried(session)?;
-        let worn = self.states.owner_copies.worn(session.game_session);
-        // The slots that a resumed view remembers may be older than the copy.
-        if view.equip_drop() && worn.is_none() {
-            return None;
-        }
-        shown_with_worn(&copy, index, view, worn.as_deref())
-    }
-}
-
-/// [`shown_inventory`] with the slots of the worn copy, or without one those that `view` shows.
-fn shown_with_worn(
-    copy: &ItemUseInventory,
-    index: &crate::content::item_ref::ItemDefinitionIndex,
-    view: &SessionItemView,
-    worn: Option<&crate::durability::character_equipment::MovementEquipmentSnapshot>,
-) -> Option<InventoryItems> {
-    let slot = |item: [u8; 16]| match worn {
-        Some(worn) => {
-            let mut items = worn.equipment().items.iter();
-            let worn = items.find(|worn| worn.item_instance_id == item)?;
-            wire_slot(worn.slot)
-        }
-        None => view.equipped_slot(&ItemKey::Instance(item)),
-    };
-    let holds = worn.map(|worn| worn.equipment().items.len());
-    shown_inventory(copy, index, view, (&slot, holds))
-}
-
-fn shown_inventory(
-    copy: &ItemUseInventory,
-    index: &crate::content::item_ref::ItemDefinitionIndex,
-    view: &SessionItemView,
-    // The slot of a worn item, and how many are worn. `None`: as many as `view` shows.
-    (slot, holds): (&dyn Fn([u8; 16]) -> Option<EquipmentSlot>, Option<usize>),
-) -> Option<InventoryItems> {
-    let definition = |definition: &TypedDefinitionRef| {
-        super::super::item_ref_admission::definition_ref(index, definition)
-    };
-    let backpack = copy.backpack.clone().map(|mut backpack| {
-        backpack.fluids.clone_from(&copy.fluids);
-        backpack
-    });
-    let mut shown = inventory_from_backpack(backpack.as_ref(), definition)?;
-    if view.equip_drop() {
-        for item in &copy.equipment {
-            let key = ItemKey::Instance(item.item_instance_id);
-            let slot = slot(item.item_instance_id)?;
-            shown.equipment.push((
-                slot,
-                ViewItem {
-                    appearance_id: appearance_of(&item.definition),
-                    key,
-                    item_definition_ref: definition(&item.definition)?,
-                    count: NonZeroU32::new(item.quantity)?,
-                    sub_type: copy
-                        .fluids
-                        .get(&item.item_instance_id)
-                        .copied()
-                        .map_or(0, u32::from),
-                },
-            ));
-        }
-        let worn = holds.unwrap_or_else(|| {
-            EquipmentSlot::ALL
-                .iter()
-                .filter(|slot| view.equipped_item(**slot).is_some())
-                .count()
-        });
-        if worn != shown.equipment.len() {
-            return None;
-        }
-        shown.equipment.sort_by_key(|(slot, _)| *slot);
-    }
-    Some(shown)
 }
 
 fn plan_use(

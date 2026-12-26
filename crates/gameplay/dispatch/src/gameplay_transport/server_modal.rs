@@ -1,12 +1,9 @@
 //! Connection-owned dialogs; rule callbacks use their existing fenced owners.
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
-use super::{connection::UseOutcome, item_view::ItemKey, world_map};
-use crate::map::view::{self, MapEntryKey};
 use oteryn_protocol_oteryn::server_modal::input::{
     CAPABILITY_SERVER_MODAL_INPUT_V1, decode_answer_selected,
 };
-use oteryn_protocol_oteryn::server_modal::{CAPABILITY_SERVER_MODAL_V1, Dialog};
-use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::motd;
@@ -32,30 +29,6 @@ impl From<crate::durability::DurabilityError> for BedUseError {
     fn from(_: crate::durability::DurabilityError) -> Self {
         Self::Unavailable
     }
-}
-
-fn actor_is_current(
-    runtime: &crate::foundation::ChannelRuntimeV1,
-    admitted: AdmittedSession,
-) -> bool {
-    if super::battle_instinct_status::actor_is_current(runtime, admitted) {
-        return true;
-    }
-    let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
-        return false;
-    };
-    runtime.binding().world_id() == admitted.world_id
-        && runtime.binding().channel_id() == Some(admitted.channel_id)
-        && runtime.owner_fence().is_ok()
-        && fence.game_session_id == admitted.game_session_id
-        && fence.connection_generation.get() == admitted.continuity.connection_generation
-        && crate::durability::consume_transform::HouseActionContext::from_native_owner(
-            runtime,
-            actor,
-            admitted.game_session_id,
-            fence,
-        )
-        .is_ok()
 }
 
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
@@ -102,73 +75,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             BedReceiptReply::Committed { slept_at_ms }
         });
         Some(ServerModalOutcome::Reply(reply.encode()))
-    }
-
-    pub(super) async fn read_training_book(
-        &self,
-        admitted: AdmittedSession,
-        item: ItemKey,
-    ) -> Option<UseOutcome> {
-        if !matches!(item, ItemKey::MapBase { .. })
-            || !admitted
-                .continuity
-                .selected_capabilities
-                .contains(CAPABILITY_SERVER_MODAL_V1)
-        {
-            return None;
-        }
-        let actor = admitted.runtime_actor?;
-        let mut runtime = self.runtime.lock().await;
-        if !actor_is_current(&runtime, admitted) {
-            return None;
-        }
-        let at = super::bundle_map_position(&mut runtime, self.movement_cells(), actor)?;
-        let facts = at.map.facts.pinned();
-        let source = world_map::MapViewSource {
-            overlay: &at.map.overlay,
-            facts: &facts,
-            content_generation: at.content_generation,
-            reset_epoch: self.reset_epoch,
-        };
-        let world_map::MapHandleTarget::Base {
-            pos, placement_key, ..
-        } = world_map::resolve_map_handle(&source, item).ok()?
-        else {
-            return None;
-        };
-        let player = world_map::tile_pos(at.at)?;
-        if player.floor != pos.floor || player.x.abs_diff(pos.x).max(player.y.abs_diff(pos.y)) > 1 {
-            return None;
-        }
-        let tile = view::compose_tile(source.overlay, source.facts, pos).ok()??;
-        let entry = view::cut_indices(tile.entries.len())
-            .0
-            .map(|index| &tile.entries[index])
-            .find(|entry| entry.source.key() == MapEntryKey::Base(placement_key))?;
-        let text = world_map::training_book_text(&facts, entry)?;
-        let root = self.states.server_messages.connection_root(
-            admitted.game_session_id,
-            admitted.continuity.connection_generation,
-        )?;
-        self.states.server_modals.offer_reading(
-            root,
-            Dialog {
-                id: 1,
-                title: world_map::TRAINING_BOOK_HEADING
-                    .trim_end_matches(':')
-                    .into(),
-                message: text.into(),
-                choices: Vec::new(),
-                buttons: vec![(1, "Close".into())],
-                default_button: Some(1),
-                cancel_button: Some(1),
-                image: None,
-            },
-        )?;
-        Some(UseOutcome {
-            disposition: UseDisposition::Committed,
-            ..UseOutcome::rejected()
-        })
     }
 
     pub(super) async fn server_modal_page(
@@ -365,3 +271,5 @@ macro_rules! composed_methods {
 pub(super) use composed_methods;
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::ServerModalOutcome;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::actor_is_current;

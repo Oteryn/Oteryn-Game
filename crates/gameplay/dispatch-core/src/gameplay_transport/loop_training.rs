@@ -16,6 +16,7 @@ use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
 use crate::gameplay_transport::AdmissionOwners;
 use oteryn_gameplay_progression::loop_training::TrainingRates;
+use oteryn_protocol_oteryn::loop_training::OfflineTrainingSkills;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -318,5 +319,45 @@ impl AdmissionOwners<'_, '_, '_> {
             Some(run) => run.matches_session(admitted),
             None => Some(false),
         }
+    }
+}
+
+impl AdmissionOwners<'_, '_, '_> {
+    pub async fn offline_training_skills(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Option<OfflineTrainingSkills> {
+        use oteryn_protocol_oteryn::character_info::PageRequest;
+        use oteryn_protocol_oteryn::cyclopedia_character::{CharacterTab, TabView};
+        self.bundle_map()?;
+        self.training_context()?;
+        let fence = admitted.item_fence?;
+        if admitted.controller.is_none()
+            || fence.game_session_id != admitted.game_session_id
+            || fence.connection_generation.get() != admitted.continuity.connection_generation
+        {
+            return None;
+        }
+        let TabView::GeneralStats(stats) = self
+            .root
+            .read_cyclopedia_character_tab(
+                self.character,
+                self.holder,
+                fence,
+                fence.character_id,
+                CharacterTab::GeneralStats,
+                PageRequest::new(0, 1)?,
+                super::character_info::unix_now_ms(),
+            )
+            .await
+            .ok()?
+        else {
+            return None;
+        };
+        let [fist, club, sword, axe, distance, ..] = stats.skills;
+        Some(OfflineTrainingSkills {
+            levels: [stats.magic_level, fist, club, sword, axe, distance],
+            pool_minutes: stats.offline_training_minutes,
+        })
     }
 }

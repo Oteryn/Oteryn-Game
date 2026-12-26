@@ -4,7 +4,9 @@
 //! callback uses the physical Item ledger and the same movement reservation.
 //! SQL uncertainty retains that original translation and its exact Items.
 mod creature;
-mod megalomania;
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::spite_step::megalomania;
 mod weeping;
 use super::{ComposedFreshAdmission, actor_spell::ChannelSpellStates};
 use crate::durability::character_progression::CharacterProgressionError;

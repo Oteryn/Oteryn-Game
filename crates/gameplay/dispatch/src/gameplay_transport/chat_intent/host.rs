@@ -12,9 +12,7 @@ pub(in crate::gameplay_transport) use super::super::command_write::{
     database_unreadable, record_committed, record_prewrite_read_error, record_read_failed,
     record_unresolved, record_use_error,
 };
-pub(in crate::gameplay_transport) use super::super::connection::{
-    AdmissionRefusal, AdmittedSession, FreshAdmissionAuthority,
-};
+pub(in crate::gameplay_transport) use super::super::connection::FreshAdmissionAuthority;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::gameplay_transport) use super::super::first;
@@ -42,7 +40,6 @@ pub(in crate::gameplay_transport) use super::super::source_death::SoulWarAction;
 pub(in crate::gameplay_transport) use super::super::use_receipt_recovery::HouseGuildCommandReceipt;
 pub(in crate::gameplay_transport) use super::super::{
     AdmissionRetryBudget, CheckoutOutcome, ComposedFreshAdmission, canonical_uuid,
-    checkout_outcome, flag_busy, flag_lane_checkout, item_fence_of, lock_runtime_and_spell_states,
-    operator_event, park_command, periodic_read_contention, report_checkout_failure,
-    transient_preparation,
+    checkout_outcome, flag_busy, flag_lane_checkout, lock_runtime_and_spell_states, operator_event,
+    park_command, report_checkout_failure,
 };
