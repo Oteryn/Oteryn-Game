@@ -203,7 +203,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32731,
+            "y": 31531,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -256,7 +265,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32739,
+            "y": 31489,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -415,7 +433,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32745,
+            "y": 31523,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -468,7 +495,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32739,
+            "y": 31507,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 25683
+        }
       },
       "lever": null,
       "reversible": false,
@@ -521,7 +557,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32761,
+            "y": 31518,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -574,7 +619,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32720,
+            "y": 31545,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -627,7 +681,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32745,
+            "y": 31423,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -680,7 +743,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32742,
+            "y": 31410,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 25683
+        }
       },
       "lever": null,
       "reversible": false,
@@ -733,7 +805,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32685,
+            "y": 31430,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -786,7 +867,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32746,
+            "y": 31462,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -839,7 +929,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32683,
+            "y": 31537,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1478,7 +1577,38 @@
       }
     }
   ],
-  "runtime_exclusions": [],
+  "runtime_exclusions": [
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/counteragent_32276_4597",
+      "reason": "Runtime owner in r4_cults_script.json",
+      "question": "Which callback supplies the scripted feedback?"
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/counteragent_32277_4597",
+      "reason": "Runtime owner in r4_cults_script.json",
+      "question": "Which callback supplies the scripted feedback?"
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/counteragent_32278_4597",
+      "reason": "Runtime owner in r4_cults_script.json",
+      "question": "Which callback supplies the scripted feedback?"
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/counteragent_32278_4638",
+      "reason": "Runtime owner in r4_cults_script.json",
+      "question": "Which callback supplies the scripted feedback?"
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/museum_document",
+      "reason": "Runtime owner in r4_cults_script.json",
+      "question": "Which callback supplies the scripted feedback?"
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/museum_loupe",
+      "reason": "Runtime owner in r4_cults_script.json",
+      "question": "Which callback supplies the scripted feedback?"
+    }
+  ],
   "npc_source": {
     "quest": "cults_of_tibia",
     "source_repository_revision": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8",

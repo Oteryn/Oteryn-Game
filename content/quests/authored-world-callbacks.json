@@ -13112,7 +13112,7 @@
       ],
       "offerings": [],
       "return_on_failure": true,
-      "failure_message": "You not proven your worth. There is no escape for you here.",
+      "failure_message": null,
       "teleport": {
         "x": 33593,
         "y": 32658,
@@ -13160,7 +13160,7 @@
       ],
       "offerings": [],
       "return_on_failure": true,
-      "failure_message": "You not proven your worth. There is no escape for you here.",
+      "failure_message": null,
       "teleport": {
         "x": 33593,
         "y": 32658,
@@ -13208,7 +13208,7 @@
       ],
       "offerings": [],
       "return_on_failure": true,
-      "failure_message": "You not proven your worth. There is no escape for you here.",
+      "failure_message": null,
       "teleport": {
         "x": 33593,
         "y": 32658,

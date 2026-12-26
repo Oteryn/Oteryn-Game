@@ -710,73 +710,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1369-1375"
       ],
       "requires_world_admission": true,
-      "success_message": "The cult object just lies there quietly. The dangerous area around it has been all but dissolved. As you reach out to touch the cult object, a surge of energy burst from the skull. You banished its power.",
-      "effects": [
-        {
-          "position": {
-            "x": 32731,
-            "y": 31531,
-            "floor": -9
-          },
-          "effect": 49
-        },
-        {
-          "position": {
-            "x": 32739,
-            "y": 31489,
-            "floor": -9
-          },
-          "effect": 49
-        },
-        {
-          "position": {
-            "x": 32739,
-            "y": 31507,
-            "floor": -9
-          },
-          "effect": 49
-        },
-        {
-          "position": {
-            "x": 32761,
-            "y": 31518,
-            "floor": -9
-          },
-          "effect": 49
-        },
-        {
-          "position": {
-            "x": 32720,
-            "y": 31545,
-            "floor": -8
-          },
-          "effect": 49
-        },
-        {
-          "position": {
-            "x": 32745,
-            "y": 31423,
-            "floor": -8
-          },
-          "effect": 49
-        },
-        {
-          "position": {
-            "x": 32742,
-            "y": 31410,
-            "floor": -8
-          },
-          "effect": 49
-        },
-        {
-          "position": {
-            "x": 32685,
-            "y": 31430,
-            "floor": -8
-          },
-          "effect": 49
-        }
-      ]
+      "success_message": null
     },
     {
       "key": "oteryn:quest-callback/cults_of_tibia/barkless_object_32741",
@@ -816,73 +750,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1369-1375"
       ],
       "requires_world_admission": true,
-      "success_message": "The cult object just lies there quietly. The dangerous area around it has been all but dissolved. As you reach out to touch the cult object, a surge of energy burst from the skull. You banished its power.",
-      "effects": [
-        {
-          "position": {
-            "x": 32731,
-            "y": 31531,
-            "floor": -9
-          },
-          "effect": 49
-        },
-        {
-          "position": {
-            "x": 32739,
-            "y": 31489,
-            "floor": -9
-          },
-          "effect": 49
-        },
-        {
-          "position": {
-            "x": 32739,
-            "y": 31507,
-            "floor": -9
-          },
-          "effect": 49
-        },
-        {
-          "position": {
-            "x": 32761,
-            "y": 31518,
-            "floor": -9
-          },
-          "effect": 49
-        },
-        {
-          "position": {
-            "x": 32720,
-            "y": 31545,
-            "floor": -8
-          },
-          "effect": 49
-        },
-        {
-          "position": {
-            "x": 32745,
-            "y": 31423,
-            "floor": -8
-          },
-          "effect": 49
-        },
-        {
-          "position": {
-            "x": 32742,
-            "y": 31410,
-            "floor": -8
-          },
-          "effect": 49
-        },
-        {
-          "position": {
-            "x": 32685,
-            "y": 31430,
-            "floor": -8
-          },
-          "effect": 49
-        }
-      ]
+      "success_message": null
     },
     {
       "key": "oteryn:quest-callback/cults_of_tibia/barkless_sulphur_enter",
@@ -1520,7 +1388,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:35-50"
       ],
       "requires_world_admission": true,
-      "success_message": "The cold has all but disappeared from your body and you're getting warmer. You need to renew all preparations for purification.",
+      "success_message": null,
       "state_ops": [
         {
           "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/ice_washed_at",
@@ -1594,7 +1462,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:35-50"
       ],
       "requires_world_admission": true,
-      "success_message": "The cold has all but disappeared from your body and you're getting warmer. You need to renew all preparations for purification.",
+      "success_message": null,
       "state_ops": [
         {
           "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/ice_washed_at",
@@ -1668,7 +1536,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:35-50"
       ],
       "requires_world_admission": true,
-      "success_message": "The cold has all but disappeared from your body and you're getting warmer. You need to renew all preparations for purification.",
+      "success_message": null,
       "state_ops": [
         {
           "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/ice_washed_at",
@@ -1735,7 +1603,8 @@
           },
           "effect": 3
         }
-      }
+      },
+      "failure_message": null
     },
     {
       "key": "oteryn:quest-callback/cults_of_tibia/carlin_torch_32400",
@@ -1789,7 +1658,8 @@
           },
           "effect": 3
         }
-      }
+      },
+      "failure_message": null
     },
     {
       "key": "oteryn:quest-callback/cults_of_tibia/fence_32327_31692",
