@@ -128,7 +128,11 @@ fn every_non_contract_wire_is_rejected() {
 
 #[test]
 fn read_request_is_the_exact_bounded_producer_request() {
-    let request = encode_read_request(OPERATION_ID);
+    assert_eq!(
+        encode_read_request(OPERATION_ID, BootstrapVersion::WithoutVocation),
+        r#"{"contract_version":5,"operation_id":"01890f4e-7c00-7000-8000-000000000001"}"#
+    );
+    let request = encode_read_request(OPERATION_ID, BootstrapVersion::WithVocation);
     assert_eq!(
         request,
         r#"{"contract_version":4,"operation_id":"01890f4e-7c00-7000-8000-000000000001"}"#
@@ -173,10 +177,13 @@ fn platform_v4_bootstrap_goldens() -> Result<(), Box<dyn std::error::Error>> {
         let intent = decoded.map_err(|_| format!("refused {case}"))?;
         assert_eq!(
             intent.requested_vocation(),
-            case["requested_vocation"]
-                .as_str()
-                .ok_or("missing vocation")?
+            Some(
+                case["requested_vocation"]
+                    .as_str()
+                    .ok_or("missing vocation")?
+            )
         );
+        assert_eq!(intent.version(), BootstrapVersion::WithVocation);
         assert_eq!(
             intent.requested_sex(),
             if case["requested_sex"] == "Female" {
@@ -234,5 +241,49 @@ fn platform_v4_bootstrap_goldens() -> Result<(), Box<dyn std::error::Error>> {
             ["profile:1", "ruleset:1", "content:1", "newhaven-starter-r1"]
         );
     }
+    Ok(())
+}
+
+#[test]
+fn platform_v5_bootstrap_goldens() -> Result<(), Box<dyn std::error::Error>> {
+    use sha2::{Digest, Sha256};
+    let hex = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .map(|root| root.join("docs/contracts/fixtures/character-bootstrap-intent-v5"))
+        .find(|path| path.is_dir())
+        .ok_or("missing bootstrap fixture directory")?;
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(directory.join("manifest.json"))?)?;
+    let mut accepted = 0;
+    for file in manifest["files"].as_array().ok_or("missing files")? {
+        let raw = std::fs::read(directory.join(file["file"].as_str().ok_or("missing filename")?))?;
+        assert_eq!(hex(&Sha256::digest(&raw)), file["sha256"]);
+        let value: serde_json::Value = serde_json::from_slice(&raw)?;
+        let operation = uuid(value["operation_id"].as_str().ok_or("missing operation")?)
+            .map_err(|_| "invalid operation")?;
+        let decoded =
+            decode_producer_response_version(&raw, operation, BootstrapVersion::WithoutVocation);
+        if file["expected"] == "rejected" {
+            assert_eq!(decoded, Err(InvalidIntent), "{file}");
+            continue;
+        }
+        let intent = decoded.map_err(|_| format!("refused {file}"))?;
+        assert_eq!(intent.requested_vocation(), None);
+        assert_eq!(intent.version(), BootstrapVersion::WithoutVocation);
+        assert_eq!(hex(&intent.binding()), file["command_binding_hex"]);
+        // The version 4 consumer never takes it.
+        assert_eq!(
+            decode_producer_response(&raw, operation),
+            Err(InvalidIntent)
+        );
+        accepted += 1;
+    }
+    assert_eq!(accepted, 2);
     Ok(())
 }

@@ -55,6 +55,7 @@ pub mod fluid;
 pub mod gourmet;
 pub mod mining;
 pub mod mount_taming;
+pub mod premium_scroll;
 pub mod proficiency_catalyst;
 pub mod proficiency_orb;
 pub mod promotion_scroll;
@@ -107,6 +108,8 @@ pub enum ItemUseKind {
     },
     /// A one-unit burn whose receipt grants permanent Wheel points.
     PromotionScroll,
+    /// One Premium scroll composed with its `game_premium_scroll_grants` row.
+    PremiumScroll,
     /// WU26-06: one Temple Teleport Scroll composed with its `game_temple_scroll_uses` row.
     TempleScroll,
     /// One charge of a rune in a carried bag, used by a cast from the memory of the Channel.
@@ -129,6 +132,7 @@ impl ItemUseKind {
             Self::HirelingFood { .. } => gourmet::GOURMET_CAUSE,
             Self::PickRefine { .. } => mining::PICK_REFINE_CAUSE,
             Self::PromotionScroll => promotion_scroll::PROMOTION_SCROLL_CAUSE,
+            Self::PremiumScroll => premium_scroll::PREMIUM_SCROLL_CAUSE,
             Self::TempleScroll => temple_scroll::TEMPLE_SCROLL_CAUSE,
             Self::RuneCharge => queued::RUNE_CHARGE_CAUSE,
         }
@@ -274,6 +278,14 @@ impl ItemUseRequest {
         {
             return Err(ItemUseError::InvalidInput);
         }
+        if self.kind == ItemUseKind::PremiumScroll
+            && !premium_scroll::is_premium_scroll(
+                &self.source_definition.family,
+                &self.source_definition.production_key,
+            )
+        {
+            return Err(ItemUseError::InvalidInput);
+        }
         let flask_valid = match (&self.flask, self.kind) {
             (
                 ItemUseFlaskPlan::None,
@@ -289,6 +301,7 @@ impl ItemUseRequest {
                 | ItemUseKind::HirelingLamp { .. }
                 | ItemUseKind::HirelingFood { .. }
                 | ItemUseKind::PromotionScroll
+                | ItemUseKind::PremiumScroll
                 | ItemUseKind::TempleScroll
                 | ItemUseKind::RuneCharge,
             ) => true,
@@ -305,6 +318,7 @@ impl ItemUseRequest {
                 | ItemUseKind::HirelingLamp { .. }
                 | ItemUseKind::HirelingFood { .. }
                 | ItemUseKind::PromotionScroll
+                | ItemUseKind::PremiumScroll
                 | ItemUseKind::TempleScroll
                 | ItemUseKind::RuneCharge,
             ) => false,
@@ -556,6 +570,7 @@ impl DurabilityRoot {
                 | ItemUseKind::ProficiencyCatalyst
                 | ItemUseKind::ProficiencyOrb
                 | ItemUseKind::PromotionScroll
+                | ItemUseKind::PremiumScroll
                 | ItemUseKind::TempleScroll
                 | ItemUseKind::RuneCharge
                 | ItemUseKind::RottenEssence
@@ -830,6 +845,7 @@ async fn write_use_in_transaction(
                 | ItemUseKind::HirelingFood { .. }
                 | ItemUseKind::DromeCube { .. }
                 | ItemUseKind::PromotionScroll
+                | ItemUseKind::PremiumScroll
                 | ItemUseKind::TempleScroll
                 | ItemUseKind::RuneCharge => None,
             };

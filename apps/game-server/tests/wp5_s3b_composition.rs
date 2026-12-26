@@ -77,7 +77,9 @@ use foundation::{
     WorldId,
 };
 use native_admission_source::{TransientCapacity, descriptor::ProducerDescriptor};
-use oteryn_gameplay_durability::character_bootstrap_intent::read_authenticated_intent;
+use oteryn_gameplay_durability::character_bootstrap_intent::{
+    BootstrapVersion, read_authenticated_intent,
+};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use sqlx::{Connection, Executor};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -854,7 +856,7 @@ fn composition_flow(
             ] {
                 let mut permit = capacity.try_queue()?;
                 permit.try_activate()?;
-                if read_authenticated_intent(reader, operation, &mut permit).await.is_ok() {
+                if read_authenticated_intent(reader, operation, BootstrapVersion::WithVocation, &mut permit).await.is_ok() {
                     return Err(format!("intent read accepted: {label}").into());
                 }
             }
@@ -868,11 +870,11 @@ fn composition_flow(
                 ingest(&root, &node_a, descriptor, account, &key_id).await?;
                 let mut permit = capacity.try_queue()?;
                 permit.try_activate()?;
-                let intent = read_authenticated_intent(&intents, v7(tag, 0x04), &mut permit)
+                let intent = read_authenticated_intent(&intents, v7(tag, 0x04), BootstrapVersion::WithVocation, &mut permit)
                     .await
                     .map_err(|e| format!("intent read {tag}: {e:?}"))?;
                 drop(permit);
-                assert_eq!(intent.requested_vocation(), "Sorcerer");
+                assert_eq!(intent.requested_vocation(), Some("Sorcerer"));
                 if uuid_text(intent.account_id().as_bytes()) != *account {
                     return Err("Platform intent names another AccountId".into());
                 }

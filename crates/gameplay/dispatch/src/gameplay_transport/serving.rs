@@ -331,6 +331,18 @@ pub async fn serve_gameplay(
         states: std::sync::Arc::new(channel_states::ChannelSessionStates {
             platform_enforcement_enabled: owners.platform_enforcement_enabled,
             platform_jail_enabled,
+            // The node refuses an invalid value before it serves.
+            premium_scroll_grants_enabled: crate::platform_streams::enabled(
+                crate::premium::scroll_grants::ENABLED_VAR,
+                std::env::var_os(crate::premium::scroll_grants::ENABLED_VAR),
+            )
+            .unwrap_or(false),
+            // Like the revocation gate, an unreadable switch closes admission.
+            ip_ban_enabled: crate::platform_streams::enabled(
+                crate::platform_streams::ip_ban::ENABLED_VAR,
+                std::env::var_os(crate::platform_streams::ip_ban::ENABLED_VAR),
+            )
+            .unwrap_or(true),
             security_revocation_stream_enabled: crate::platform_streams::enabled(
                 crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR,
                 std::env::var_os(crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR),
@@ -340,6 +352,7 @@ pub async fn serve_gameplay(
             bulletin_source: config.bulletin_source,
             game_reconnect_key,
             gameplay_idle_policy: owners.gameplay_idle_policy,
+            server_messages: drain.messages().hub(),
             server_messages: std::sync::Arc::new(raid_notices::ServerMessageHub::for_players(
                 players,
             )),
@@ -410,6 +423,9 @@ pub async fn serve_gameplay(
         .open_list(owners.background_save)
         .await
         .ok_or(GameplayServeError::OwnerUnavailable)?;
+    drain
+        .saves()
+        .opened(authority.states.journal.get().cloned());
     if let Some(map) = authority.bundle_map() {
         Box::pin(authority.restore_paid_quest_scene(map))
             .await
@@ -529,6 +545,13 @@ pub async fn serve_gameplay(
         authority.run_world_respawns(shutdown),
     ));
     let mut respawns_done = false;
+    // With it, the look at the World's online record; neither delays a player.
+    let mut lost_items = Box::pin(DurabilityRoot::with_background_holder(async {
+        tokio::join!(
+            authority.run_lost_items(shutdown),
+            authority.run_online_record(shutdown),
+        )
+    }));
     let mut owner_failed = false;
     let mut owner_watch = Box::pin(authority.run_owner_watch());
     let mut countdown = pin!(authority.run_server_save_countdown(shutdown));
@@ -636,8 +659,9 @@ pub async fn serve_gameplay(
         if !cycles_done && cycles.as_mut().poll(context).is_ready() {
             cycles_done = true;
         }
-        // Never ends.
+        // Neither ends.
         let _ = deaths.as_mut().poll(context);
+        let _ = lost_items.as_mut().poll(context);
         if !activities_done && activities.as_mut().poll(context).is_ready() {
             activities_done = true;
         }
@@ -657,6 +681,7 @@ pub async fn serve_gameplay(
     // its local child owners can be polled while the terminal SQL awaits.
     drop(respawns);
     drop(deaths);
+    drop(lost_items);
     if !saver_done {
         // Another part of the owner failed. What the players were shown is saved all the same, if
         // this owner still has the right to it. Nobody may hold a lock or a lane meanwhile.

@@ -38,7 +38,8 @@ impl DurabilityRoot {
             crate::domain::appearance::Sex::Female => 1_i16,
             crate::domain::appearance::Sex::Male => 2_i16,
         };
-        let vocation = intent.requested_vocation().to_ascii_lowercase();
+        let vocation = intent.requested_vocation().map(str::to_ascii_lowercase);
+        let version = intent.version();
         let name = intent.requested_name().as_str().to_owned();
         let name_key = intent.requested_name().comparison_key();
         let decision = intent.issuer_decision_id();
@@ -66,11 +67,11 @@ impl DurabilityRoot {
                 .bind(operation.as_slice()).fetch_optional(&mut *tx).await?.is_some() {
                 return Ok(Err(CharacterAuthorityError::Conflict));
             }
-            if let Some(row) = sqlx::query("SELECT o.command_binding, o.character_id::text, o.event_id::text, o.transaction_id::text FROM game_character_operation_receipts o WHERE o.operation_id = encode($1, 'hex')::uuid")
+            if let Some(row) = sqlx::query("SELECT o.command_binding, o.intent_contract_version, o.character_id::text, o.event_id::text, o.transaction_id::text FROM game_character_operation_receipts o WHERE o.operation_id = encode($1, 'hex')::uuid")
                 .bind(operation.as_slice()).fetch_optional(&mut *tx).await? {
                 // Reconciliation of the committed decision, never a new authorization.
                 let old: Vec<u8> = row.try_get("command_binding")?;
-                if old != intent_binding { return Ok(Err(CharacterAuthorityError::Conflict)); }
+                if old != intent_binding || !committed_as(&row, version)? { return Ok(Err(CharacterAuthorityError::Conflict)); }
                 let record = read_record_row(&row, account, world)?;
                 commit_semantic_transaction(tx, deadline).await?;
                 return Ok(Ok(record));
@@ -99,6 +100,12 @@ impl DurabilityRoot {
             if sqlx::query("SELECT scope_key FROM game_runtime_scope_assignments WHERE world_id = encode($1, 'hex')::uuid AND scope_kind = 1 AND state = 1 LIMIT 1 FOR SHARE")
                 .bind(world.as_slice()).fetch_optional(&mut *tx).await?.is_none() {
                 return Ok(Err(CharacterAuthorityError::Rejected));
+            }
+            // The World's own rule: a vocation at creation, or none. No row is a fault.
+            match creation_policy::lock_creation_policy(&mut tx, &world).await? {
+                Some(policy) if policy.admits(vocation.is_some()) => {}
+                Some(_) => return Ok(Err(CharacterAuthorityError::Rejected)),
+                None => return Err(DurabilityError::Unavailable),
             }
             // Independent prerequisite: current allowed Platform account security.
             if !current_account_security_allows(&mut tx, &account, now).await? {
@@ -139,8 +146,8 @@ impl DurabilityRoot {
                 .bind(character.as_slice()).bind(account.as_slice()).bind(world.as_slice()).bind(profile).bind(ruleset).bind(content).bind(starter).bind(name).bind(sex).bind(vocation).execute(&mut *tx).await?;
             sqlx::query("INSERT INTO game_character_audit_outbox(event_id, transaction_id, transaction_ordinal, transaction_count, event_type_id, schema_revision, retention_profile_id, character_id, occurred_at, expires_at, payload, payload_sha256, server_build_id, publication_state) VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, 1, $3, $4, $5, encode($6,'hex')::uuid, $9, $9 + 7776000000, $7, sha256($7), $8, 1)")
                 .bind(event.as_slice()).bind(transaction.as_slice()).bind(i64::from(EVENT_TYPE_CHARACTER_AUTHORITY_BOOTSTRAPPED)).bind(i64::from(EVENT_SCHEMA_REVISION)).bind(RETENTION_PROFILE).bind(character.as_slice()).bind(&payload).bind(SERVER_BUILD_ID).bind(occurred_at).execute(&mut *tx).await?;
-            sqlx::query("INSERT INTO game_character_operation_receipts(operation_id, command_binding, account_id, character_id, world_id, character_revision, event_id, transaction_id, server_build_id, occurred_at, issuer_decision_id, intent_source_revision, issued_at_source, expires_at_source) VALUES (encode($1,'hex')::uuid, $2, encode($3,'hex')::uuid, encode($4,'hex')::uuid, encode($5,'hex')::uuid, 1, encode($6,'hex')::uuid, encode($7,'hex')::uuid, $8, $9, encode($10,'hex')::uuid, $11, $12, $13)")
-                .bind(operation.as_slice()).bind(&intent_binding).bind(account.as_slice()).bind(character.as_slice()).bind(world.as_slice()).bind(event.as_slice()).bind(transaction.as_slice()).bind(SERVER_BUILD_ID).bind(occurred_at).bind(decision.as_slice()).bind(source_revision).bind(issued_at).bind(expires_at).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO game_character_operation_receipts(operation_id, command_binding, account_id, character_id, world_id, character_revision, event_id, transaction_id, server_build_id, occurred_at, issuer_decision_id, intent_source_revision, issued_at_source, expires_at_source, intent_contract_version) VALUES (encode($1,'hex')::uuid, $2, encode($3,'hex')::uuid, encode($4,'hex')::uuid, encode($5,'hex')::uuid, 1, encode($6,'hex')::uuid, encode($7,'hex')::uuid, $8, $9, encode($10,'hex')::uuid, $11, $12, $13, $14)")
+                .bind(operation.as_slice()).bind(&intent_binding).bind(account.as_slice()).bind(character.as_slice()).bind(world.as_slice()).bind(event.as_slice()).bind(transaction.as_slice()).bind(SERVER_BUILD_ID).bind(occurred_at).bind(decision.as_slice()).bind(source_revision).bind(issued_at).bind(expires_at).bind(i16::from(version.number())).execute(&mut *tx).await?;
             commit_semantic_transaction(tx, deadline).await?;
             Ok(Ok(CharacterAuthorityRecord { account_id: AccountId::from_bytes(account).map_err(|_| DurabilityError::Unavailable)?, character_id: CharacterId::from_bytes(character).map_err(|_| DurabilityError::Unavailable)?, world_id: WorldId::from_bytes(world).map_err(|_| DurabilityError::Unavailable)?, revision: CharacterRevision::new(1).map_err(|_| DurabilityError::Unavailable)?, event_id: event, transaction_id: transaction, payload }))
         })).await?

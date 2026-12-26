@@ -77,3 +77,60 @@ fn hidden_health_and_icons_share_an_entry() -> Result<(), WorldSpatialError> {
     assert_eq!(decode_entity(&bytes, both)?, (entity, None));
     Ok(())
 }
+
+#[test]
+fn a_boss_shield_stands_on_a_creature_under_capability_803() -> Result<(), WorldSpatialError> {
+    let shield = |count| NativeCreatureIcon {
+        category: 0,
+        id: 9,
+        count,
+    };
+    let icons_only = EntityFields::selected(&[6, CAPABILITY_NATIVE_CREATURE_ICONS_V1]);
+    let both = EntityFields::selected(&[
+        6,
+        CAPABILITY_NATIVE_CREATURE_ICONS_V1,
+        CAPABILITY_CREATURE_HEALTH_HIDDEN_V1,
+    ]);
+    let boss = creature(NativeCreatureIcons::new(&[shield(20)])?);
+    let bytes = encode_entity(&boss, both, None)?;
+    assert_eq!(bytes[bytes.len() - 8..], [0x72, 6, 8, 0, 16, 9, 24, 20]);
+    assert_eq!(decode_entity(&bytes, both)?, (boss, None));
+
+    // Without 803 the bytes stay as before, and the icon fails closed.
+    let plain = encode_entity(&boss, icons_only, None)?;
+    assert_eq!(plain, bytes[..bytes.len() - 8]);
+    assert_eq!(
+        decode_entity(&bytes, icons_only),
+        Err(WorldSpatialError::Malformed)
+    );
+
+    // No shield without a count, above 20, or on a player.
+    for count in [0, 21] {
+        assert!(NativeCreatureIcons::new(&[shield(count)]).is_err());
+    }
+    let mut player = boss;
+    player.kind = EntityKind::Player;
+    assert_eq!(
+        encode_entity(&player, both, None),
+        Err(WorldSpatialError::Malformed)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_delta_read_with_its_party_icons_keeps_the_hidden_health() -> Result<(), WorldSpatialError> {
+    let selected = EntityFields::selected(&[6, CAPABILITY_CREATURE_HEALTH_HIDDEN_V1]);
+    let hidden = creature(NativeCreatureIcons::default().with_health_hidden());
+    let delta = WorldSpatialEntitiesDelta {
+        content_generation: [7; CONTENT_GENERATION_BYTES],
+        actor_position: hidden.position,
+        enter: vec![hidden],
+        update: Vec::new(),
+        leave: Vec::new(),
+    };
+    let bytes =
+        encode_world_spatial_entities_delta_with_fields(&delta, selected, &EntityLights::new())?;
+    let (read, _, icons) = decode_world_spatial_entities_delta_with_icons(&bytes, selected)?;
+    assert_eq!((read, icons), (delta, None));
+    Ok(())
+}

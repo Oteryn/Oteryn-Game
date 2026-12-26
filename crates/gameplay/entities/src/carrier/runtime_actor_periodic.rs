@@ -935,6 +935,7 @@ impl ChannelRuntimeV1 {
             return Ok(None);
         }
         let last_damage_at_ms = Some(now_us / 1000);
+        let mut summon = false;
         let identity = if let Some(lineage) = &tick.provenance.lineage {
             let actor = tick.provenance.source.ok_or(CarrierError::PlanConflict)?;
             if lineage.source_content_digest != self.content_pin().server_artifact_digest()
@@ -952,10 +953,10 @@ impl ChannelRuntimeV1 {
                 actor,
             })
         } else if let Some(source) = tick.provenance.source {
-            let master = self
-                .companion_snapshot_including_dead(source)
-                .ok()
-                .and_then(|s| s.state.master);
+            let creature = self.companion_snapshot_including_dead(source).ok();
+            let master = creature.as_ref().and_then(|s| s.state.master);
+            // Crystal creature.cpp:1205-1250: a familiar earns its master the whole share.
+            summon = master.is_some() && creature.is_some_and(|s| !s.state.policy.is_familiar);
             let player = master.map(|m| (m.actor, m.session)).or_else(|| {
                 if !self.borrow_exact_actor_lookup().contains(source) {
                     return None;
@@ -995,6 +996,9 @@ impl ChannelRuntimeV1 {
                 _ => Some((lease, session, 0, 0)),
             };
             contributors.record(character, damage, ordinal, mark, last_damage_at_ms);
+            if summon {
+                contributors.record_summon(character, damage);
+            }
         }
         Ok(identity)
     }
@@ -2171,6 +2175,76 @@ mod tests {
             assert_eq!(current.len(), 1);
             assert_eq!(current[0].total, damage);
         }
+    }
+
+    /// Crystal creature.cpp:1205-1250: the ticks of a summon count for its master as its hits do.
+    #[test]
+    fn the_ticks_of_a_summon_give_its_master_the_share_of_a_summon() {
+        let (mut runtime, owner, session) = owner();
+        let mut summon = |x| {
+            let at = MovementLocalPosition { x, y: 0, floor: 0 };
+            runtime
+                .create_companion(owner, session, "rat", at, None, None, 0)
+                .unwrap()
+        };
+        let (biter, bitten) = (summon(1), summon(2));
+        let character = CharacterId::decode(&id(9)).unwrap();
+        runtime
+            .bind_attacker_lease(owner, session, CharacterLease::new(character, 1).unwrap())
+            .unwrap();
+        let before = runtime.companion_snapshot(bitten).unwrap();
+        let mut after = before.state.clone();
+        let definition = ConditionDefinition::new(
+            "test.summon.dot",
+            1,
+            ConditionValues::DamageOverTime {
+                element: DotElement::Fire,
+                total_min: 100,
+                total_max: 100,
+                per_tick: 100,
+                interval_ms: 1000,
+                delayed: true,
+            },
+        )
+        .unwrap();
+        after
+            .conditions
+            .apply(
+                &definition,
+                Some(biter),
+                ConditionSourceKind::Creature,
+                &[],
+                &ApplicationFacts {
+                    now: 0,
+                    base_speed: 220,
+                    mana_shield_capacity: 0,
+                    target_reentry_protected: false,
+                    source_reentry_protected: false,
+                    target_is_player: false,
+                    decision_root: &GameplayDecisionRoot::from_bytes([7; 32]),
+                    occurrence: DecisionOccurrenceId::from_bytes([7; 16]),
+                },
+            )
+            .unwrap();
+        runtime.compare_companion_state(&before, after).unwrap();
+        let mut source = |_: &ChannelRuntimeV1, _: ExactActorRef, _: u64| Ok(None);
+        let receipt = runtime
+            .apply_creature_periodic_turn_with_sources(
+                bitten,
+                1_000_000,
+                TickFacts::default(),
+                &mut source,
+            )
+            .unwrap();
+        let damage = receipt.impacts.iter().map(|i| i.damage).sum::<u64>();
+        assert!(damage > 0);
+        let shares = runtime
+            .borrow_combat_death()
+            .reward_damage_shares(bitten)
+            .unwrap();
+        assert_eq!(shares.len(), 1);
+        assert_eq!(shares[0].character, character);
+        assert_eq!((shares[0].total, shares[0].summon), (damage, damage));
     }
 
     #[test]

@@ -59,6 +59,7 @@ fn plan(seed: u8) -> TestResult<DeliveryPlan> {
     Ok(DeliveryPlan {
         purchase_request_id: None,
         furniture: None,
+        listed_copies: 1,
         account_id: id(40),
         character_id: id(harness::CHARACTER),
         world_id: id(harness::WORLD),

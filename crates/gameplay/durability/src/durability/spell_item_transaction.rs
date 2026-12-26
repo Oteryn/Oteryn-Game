@@ -1246,6 +1246,18 @@ pub(super) async fn assert_creature_event_scope_in_transaction(
     generation: u64,
 ) -> Result<SpellItemScopeAuthority> {
     permit.check_scope(scope)?;
+    assert_creature_drop_scope_in_transaction(tx, node, scope, generation).await
+}
+
+/// The same scope, for an item that a creature leaves on the Ground outside its turn. It only
+/// adds a new item: nothing that a holder of the spell lane read can be taken away or changed,
+/// and the Ground scope is locked as for every other writer.
+pub(super) async fn assert_creature_drop_scope_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+) -> Result<SpellItemScopeAuthority> {
     let physical_transaction = lock_scope_fence_in_transaction(tx, node, scope, generation).await?;
     Ok(SpellItemScopeAuthority {
         physical_transaction,

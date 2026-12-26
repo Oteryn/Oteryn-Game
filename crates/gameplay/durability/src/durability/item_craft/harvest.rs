@@ -30,6 +30,19 @@ pub struct MapHarvestResult {
     pub refusal: Option<&'static str>,
 }
 
+impl MapHarvestOperand {
+    /// What a commit of this operand does to whoever opens the object, for a caller that may
+    /// never read the answer of that commit.
+    #[must_use]
+    pub fn opening(
+        &self,
+        fence: CurrentCharacterItemFence,
+        native: &NativeGameplayState,
+    ) -> Option<fishing::HarvestOpening> {
+        draw(fence, self, native).ok()??.opening
+    }
+}
+
 struct HarvestOwner<'a> {
     permit: &'a crate::durability::spell_owner_commit::SpellLanePermit,
     recovery: &'a crate::character_recovery_fence::CharacterRecoveryFenceV1,

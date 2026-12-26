@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "morris": "oteryn:npc.mr_morris",
+  "woblin": "oteryn:npc.woblin",
+  "jerom": "oteryn:npc.jerom",
+  "queen": "oteryn:npc.the_queen_of_the_banshees",
+  "rottin": "oteryn:npc.rottin_wood",
+  "dawn": "oteryn:quest-progress/quest/u10_55/dawnport/",
+  "banshee": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/",
+  "troll": "oteryn:quest-progress/quest/u8_2/troll_sabotage_quest/questline",
+  "rottin_state": "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/",
+  "lucky_loop_cooldown": "oteryn:quest-progress/crystalserver/kv/lucky-loop-task",
+  "handyman_cooldown": "oteryn:quest-progress/crystalserver/kv/handyman-task",
+  "repeat_task_cooldown_seconds": 72000,
+  "rottin_wallcount": "oteryn:quest-progress/crystalserver/kv/rottinwood-wallcount",
+  "find_old_nasty_transition": "oteryn:quest-transition/classic/dawnport/find-old-nasty",
+  "start_transition": "oteryn:quest-transition/classic/troll-sabotage/start",
+  "start_disrepair_transition": "oteryn:quest-transition/classic/rottin-wood/start-disrepair",
+  "the_stolen_log_book_track": "the_stolen_log_book",
+  "the_dorm_key_track": "the_dorm_key",
+  "last_seal_track": "last_seal",
+  "questline_track": "questline",
+  "task01_track": "task01",
+  "task02_track": "task02",
+  "hunt_target": 20,
+  "wall_target": 6,
+  "started": 1,
+  "fetch_ready": 2,
+  "dorm_ready": 4,
+  "nasty_offered": 2,
+  "necklace_ready": 2,
+  "rottin_started": 1,
+  "lucky_unlocked": 2,
+  "disrepair": 3,
+  "repairs_unlocked": 4,
+  "rottin_done": 5,
+  "seals": [
+    [
+      "fourth_seal",
+      "line-91",
+      "line-94"
+    ],
+    [
+      "first_seal",
+      "line-99",
+      "line-102"
+    ],
+    [
+      "second_seal",
+      "line-107",
+      "line-110"
+    ],
+    [
+      "third_seal",
+      "line-115",
+      "line-118"
+    ],
+    [
+      "fifth_seal",
+      "line-123",
+      "line-126"
+    ],
+    [
+      "sixth_seal",
+      "line-131",
+      "line-134"
+    ]
+  ]
+}

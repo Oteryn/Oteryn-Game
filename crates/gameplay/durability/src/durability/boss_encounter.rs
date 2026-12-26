@@ -473,6 +473,8 @@ pub use court_warlock::{
     SourceBossAdmission, SourceBossCommit, SourceBossLever, SourceBossReservation, SourceRoom,
 };
 mod elemental_arrival;
+#[path = "boss_encounter/refund.rs"]
+mod refund;
 pub(super) use elemental_arrival::{ElementalClockSource, claim_elemental_clock};
 mod world_spawns;
 pub use world_spawns::spawned_bosses_for_epoch;

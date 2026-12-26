@@ -126,25 +126,13 @@ pub fn soul_core_target_monster(source_id: u32) -> Option<&'static str> {
 /// source-name lookup followed by native Item admission, not a creature-profile core binding.
 /// The two blue butterfly aliases deliberately produce the same item in this direction.
 pub fn soul_core_for_monster(monster_name: &str) -> Option<u32> {
-    let variation = match monster_name {
-        "Horse" => Some("horse soul core (taupe)"),
-        "Brown Horse" => Some("horse soul core (brown)"),
-        "Grey Horse" => Some("horse soul core (gray)"),
-        "Nomad" => Some("nomad soul core (basic)"),
-        "Nomad Blue" => Some("nomad soul core (blue)"),
-        "Nomad Female" => Some("nomad soul core (female)"),
-        "Purple Butterfly" => Some("butterfly soul core (purple)"),
-        "Butterfly" | "Blue Butterfly" => Some("butterfly soul core (blue)"),
-        "Red Butterfly" => Some("butterfly soul core (red)"),
-        _ => None,
-    };
+    if let Some(id) = catalog::variation_id(monster_name) {
+        return Some(id);
+    }
     SOUL_CORE_SOURCE_IDS.iter().copied().find(|id| {
-        soul_core_name(*id).is_some_and(|name| match variation {
-            Some(variation) => name.eq_ignore_ascii_case(variation),
-            None => name
-                .strip_suffix(" soul core")
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(monster_name)),
-        })
+        soul_core_name(*id)
+            .and_then(|name| name.strip_suffix(" soul core"))
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(monster_name))
     })
 }
 
@@ -156,19 +144,10 @@ pub fn soulpit_entry_monster_name(source_id: u32) -> Option<String> {
         return None;
     }
     let name = soul_core_name(source_id)?;
-    let variation = match name {
-        "horse soul core (taupe)" => "Horse",
-        "horse soul core (brown)" => "Brown Horse",
-        "horse soul core (gray)" => "Grey Horse",
-        "nomad soul core (basic)" => "Nomad",
-        "nomad soul core (blue)" => "Nomad Blue",
-        "nomad soul core (female)" => "Nomad Female",
-        "butterfly soul core (purple)" => "Purple Butterfly",
-        "butterfly soul core (red)" => "Red Butterfly",
-        "butterfly soul core (blue)" => "Blue Butterfly",
-        _ => return Some(name.replace(" soul core", "")),
-    };
-    Some(variation.to_owned())
+    Some(
+        catalog::entry_name(source_id)
+            .map_or_else(|| name.replace(" soul core", ""), str::to_owned),
+    )
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

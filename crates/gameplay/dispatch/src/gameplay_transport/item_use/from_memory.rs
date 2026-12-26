@@ -284,6 +284,7 @@ fn class_of<'a>(
     if crate::durability::item_use::gourmet::is_gourmet_key(key)
         || Concoction::from_production_key(key).is_some()
         || promotion_scroll::points(&definition.family, key).is_some()
+        || is_premium_scroll(&definition.family, key)
         || oteryn_gameplay_progression::condition_potions::PotionCondition::from_key(key).is_some()
     {
         return None;
@@ -370,6 +371,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states
                 .owner_copies
                 .forget_loot_settings(session.game_session);
+        } else if !self.write_unlisted_charges(fence, true).await {
+            return StoredItems::Behind;
         }
         let stored = self.save_before_a_stored_read(fence).await;
         if matches!(stored, StoredItems::Saved) {

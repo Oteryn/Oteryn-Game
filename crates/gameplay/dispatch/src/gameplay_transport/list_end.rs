@@ -46,7 +46,8 @@ pub(super) fn lets_in(journal: Option<&ChannelJournal>) -> bool {
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// `None`: not everything is saved within `wait`, or another action has one of the sessions.
     /// Nothing may be ended then, and all of them play on. A session without a list, such as one
-    /// in a House or an Instance, needs nothing.
+    /// in a House or an Instance, needs nothing. In a Channel that makes no list the used charges
+    /// of its weapons are written here.
     pub(super) async fn leave_list(
         &self,
         fences: impl IntoIterator<Item = CurrentCharacterItemFence>,
@@ -56,6 +57,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut left = Vec::new();
         for fence in fences {
             let Some((journal, session)) = self.journal_of(&fence) else {
+                let written = self.write_unlisted_charges(&fence, true);
+                if !tokio::time::timeout_at(deadline, written).await.ok()? {
+                    return None;
+                }
                 continue;
             };
             self.states

@@ -6,14 +6,21 @@
 use super::QuestStateCatalogue;
 use serde::Deserialize;
 
-pub const NPC: &str = "oteryn:npc.a_sleeping_dragon";
-pub const QUEST: &str = "oteryn:quest.wrath_of_the_emperor_quest";
-pub const QUESTLINE: &str = "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline";
-pub const MISSION: &str = "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission09";
-pub const POTION: &str =
-    "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/interdimensional_potion";
-pub const COMPLETE: &str = "oteryn:quest-transition/wrath-of-the-emperor/dragon-dream-complete";
-pub const ACHIEVEMENT: &str = "Wayfarer";
+crate::quest::const_profile::profile! { "wrath-sleeping-dragon.json";
+    pub NPC: &'static str = npc: text,
+    pub QUEST: &'static str = quest: text,
+    pub QUESTLINE: &'static str = questline: text,
+    pub MISSION: &'static str = mission: text,
+    pub POTION: &'static str = potion: text,
+    pub COMPLETE: &'static str = complete: text,
+    pub ACHIEVEMENT: &'static str = achievement: text,
+    REQUIRED_STAGE: i64 = required_stage: number,
+    COMPLETED_STAGE: i64 = completed_stage: number,
+    MISSION_COMPLETE: i64 = mission_complete: number,
+    POTION_READY: i64 = potion_ready: number,
+    TOPICS: u8 = topics: byte,
+    HELP_END: u8 = help_end: byte,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,12 +65,17 @@ fn dialogue() -> Option<&'static Dialogue> {
                 != "58d58e2b0f81be49c29082555c6486175d81817a0f62d1c56f30bc0fc510385a"
             || data.npc != NPC
             || data.entry_keyword != "SOLOSARASATIQUARIUM"
-            || data.steps.len() != 32
+            || data.steps.len() != usize::from(TOPICS)
             || !messages_fit(&data.entry_messages)
             || !messages_fit(&data.help_messages)
             || data.steps.iter().enumerate().any(|(index, step)| {
                 usize::from(step.topic) != index + 1
-                    || usize::from(step.next_topic) != if index == 31 { 0 } else { index + 2 }
+                    || usize::from(step.next_topic)
+                        != if index + 1 == data.steps.len() {
+                            0
+                        } else {
+                            index + 2
+                        }
                     || !(86..=185).contains(&step.source_line)
                     || step.keyword.is_empty()
                     || !messages_fit(&step.messages)
@@ -86,18 +98,18 @@ pub struct Reply {
 /// the whole lowercased message; neither whitespace trimming nor keyword contains
 /// is added. A wrong input retains the current topic and makes no durable write.
 pub fn respond(questline: i64, potion: i64, topic: u8, message: &str) -> Option<Reply> {
-    if questline != 27 {
+    if questline != REQUIRED_STAGE {
         return None;
     }
     let data = dialogue()?;
-    if message == data.entry_keyword && potion == 1 {
+    if message == data.entry_keyword && potion == POTION_READY {
         return Some(Reply {
             topic: 1,
             messages: &data.entry_messages,
         });
     }
     let lowered = message.to_ascii_lowercase();
-    if lowered == "help" && (1..34).contains(&topic) {
+    if lowered == "help" && (1..HELP_END).contains(&topic) {
         return Some(Reply {
             topic,
             messages: &data.help_messages,
@@ -132,9 +144,13 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
         key: COMPLETE.into(),
         quest: QUEST.into(),
         effects: [
-            (QUESTLINE, QuestComparison::Eq(27), 28),
-            (MISSION, QuestComparison::Any, 2),
-            (POTION, QuestComparison::Eq(1), 1),
+            (
+                QUESTLINE,
+                QuestComparison::Eq(REQUIRED_STAGE),
+                COMPLETED_STAGE,
+            ),
+            (MISSION, QuestComparison::Any, MISSION_COMPLETE),
+            (POTION, QuestComparison::Eq(POTION_READY), POTION_READY),
         ]
         .into_iter()
         .map(|(track, from, value)| QuestEffect {

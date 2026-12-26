@@ -330,6 +330,13 @@ pub fn check_item_use(value: &OneItemUseV1) -> Result<ItemUseShape, AuditError> 
                 )
                 .is_none()
             }))
+        || (cause.kind == super::item_use::premium_scroll::PREMIUM_SCROLL_CAUSE
+            && before.definition.as_ref().is_none_or(|definition| {
+                !super::item_use::premium_scroll::is_premium_scroll(
+                    &definition.family,
+                    &definition.production_key,
+                )
+            }))
         || (cause.kind == super::item_use::temple_scroll::TEMPLE_SCROLL_CAUSE
             && before.definition.as_ref().is_none_or(|definition| {
                 definition.family != "Item"
@@ -427,6 +434,7 @@ pub fn check_item_use(value: &OneItemUseV1) -> Result<ItemUseShape, AuditError> 
             | super::house_hireling::LAMP_USE_CAUSE
             | super::item_use::gourmet::GOURMET_CAUSE
             | super::item_use::promotion_scroll::PROMOTION_SCROLL_CAUSE
+            | super::item_use::premium_scroll::PREMIUM_SCROLL_CAUSE
             | super::item_use::temple_scroll::TEMPLE_SCROLL_CAUSE
             | super::item_use::queued::RUNE_CHARGE_CAUSE
     ) || command.command_id == 0
@@ -467,6 +475,7 @@ pub fn check_item_use(value: &OneItemUseV1) -> Result<ItemUseShape, AuditError> 
             | super::house_hireling::LAMP_USE_CAUSE
             | super::item_use::gourmet::GOURMET_CAUSE
             | super::item_use::promotion_scroll::PROMOTION_SCROLL_CAUSE
+            | super::item_use::premium_scroll::PREMIUM_SCROLL_CAUSE
             | super::item_use::temple_scroll::TEMPLE_SCROLL_CAUSE
             | super::item_use::queued::RUNE_CHARGE_CAUSE,
             None,

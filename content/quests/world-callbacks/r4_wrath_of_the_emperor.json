@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/wrath-rebel-pool-31036",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33282,
+          "y": 31036,
+          "floor": -10
+        },
+        "unique": null,
+        "action": 8025,
+        "appearance": 10494
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission02",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "As you give the coal into the pool the corrupted fluid begins to dissolve, leaving purified, refreshing water.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i11334",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission02_firstcontact_repair_teleport.lua:40-59",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1576-1583"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/wrath-rebel-pool-31037",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33282,
+          "y": 31037,
+          "floor": -10
+        },
+        "unique": null,
+        "action": 8025,
+        "appearance": 10494
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission02",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "As you give the coal into the pool the corrupted fluid begins to dissolve, leaving purified, refreshing water.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i11334",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission02_firstcontact_repair_teleport.lua:40-59",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1576-1583"
+      ],
+      "requires_world_admission": true
+    }
+  ]
+}

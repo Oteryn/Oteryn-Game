@@ -66,6 +66,16 @@
       "note": "Bounded retry for the admitted actor's first durable Premium snapshot."
     },
     {
+      "event": "premium_scroll_grant_alarm",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "Platform answered a Premium scroll request with a conflict or an answer outside the contract, or its answer or return could not be stored; the request stays and is tried again. No account or receipt identity."
+    },
+    {
       "event": "premium_snapshot_pull_failed",
       "level": "warn",
       "span": false,

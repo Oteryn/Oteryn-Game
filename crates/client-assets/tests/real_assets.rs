@@ -1,4 +1,5 @@
 //! Acceptance tests over the pinned 15.30 assets.
+use oteryn_client_assets::world::{ITEM_SUPPLEMENT_MANIFEST, MANIFEST_SHA256};
 use oteryn_client_assets::{
     AppearanceIndex, AssetError, AssetStore, Catalog, MAX_APPEARANCE_ID, MAX_ENTRY_CELLS,
     MAX_RESIDENT_SHEETS, Placement, SpriteLayout, SpriteSheets,
@@ -22,18 +23,35 @@ fn assets() -> PathBuf {
 }
 
 fn load() -> Result<(AppearanceIndex, SpriteSheets), Box<dyn Error>> {
-    let store = AssetStore::open(&assets(), &manifest())?;
+    let store = AssetStore::open_pinned(&assets(), &manifest(), MANIFEST_SHA256)?;
     let catalog = Catalog::load(&store)?;
     let index = AppearanceIndex::load(&store, &catalog)?;
     Ok((index, SpriteSheets::new(store, catalog)))
 }
 
-/// Copies the catalogue, the appearances and one sprite sheet into a scratch directory.
+fn supplement_names() -> Result<Vec<String>, Box<dyn Error>> {
+    let inventory: serde_json::Value = serde_json::from_slice(&fs::read(
+        manifest().with_file_name(ITEM_SUPPLEMENT_MANIFEST),
+    )?)?;
+    inventory["files"]
+        .as_array()
+        .ok_or("missing supplement files")?
+        .iter()
+        .map(|row| {
+            row["name"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| "missing file name".into())
+        })
+        .collect()
+}
+
+/// Copies the base metadata, one base sheet and the small item supplement.
 fn scratch_copy(
     tag: &str,
     sheet_id: u32,
 ) -> Result<(PathBuf, String, Vec<String>), Box<dyn Error>> {
-    let store = AssetStore::open(&assets(), &manifest())?;
+    let store = AssetStore::open_pinned(&assets(), &manifest(), MANIFEST_SHA256)?;
     let catalog = Catalog::load(&store)?;
     let sheets = SpriteSheets::new(store, catalog.clone());
     let sheet = sheets
@@ -51,6 +69,9 @@ fn scratch_copy(
     for name in &names {
         fs::copy(assets().join(name), dir.join(name))?;
     }
+    for name in supplement_names()? {
+        fs::copy(assets().join(&name), dir.join(name))?;
+    }
     Ok((dir, sheet, names.to_vec()))
 }
 
@@ -64,8 +85,17 @@ fn flip_first_byte(path: &Path) -> TestResult {
 #[test]
 fn pinned_catalogue_and_appearances_load() -> TestResult {
     let (index, _) = load()?;
-    assert_eq!(index.len(), 43_516);
-    assert_eq!(index.max_id(), Some(55_117));
+    assert_eq!(index.len(), 43_516 + 73);
+    assert_eq!(index.max_id(), Some(55_901));
+    assert_eq!(index.iter().filter(|row| row.id < 55_131).count(), 43_516);
+    assert_eq!(
+        index
+            .iter()
+            .map(|row| row.id)
+            .filter(|id| *id < 55_131)
+            .max(),
+        Some(55_117)
+    );
     Ok(())
 }
 
@@ -290,7 +320,7 @@ fn bad_ids_are_errors() -> TestResult {
 
 #[test]
 fn the_sheet_cache_evicts_the_least_recently_used() -> TestResult {
-    let store = AssetStore::open(&assets(), &manifest())?;
+    let store = AssetStore::open_pinned(&assets(), &manifest(), MANIFEST_SHA256)?;
     let catalog = Catalog::load(&store)?;
     let mut sheets = SpriteSheets::new(store, catalog);
     let mut per_sheet: Vec<(String, u32)> = Vec::new();
@@ -384,5 +414,116 @@ fn the_default_outfit_resolves_facing_each_direction() -> TestResult {
         index.resolve_outfit(&sheets, 0, 2),
         Err(AssetError::UnknownAppearance { id: 0 })
     ));
+    Ok(())
+}
+
+#[test]
+fn captured_items_resolve_with_visible_sprites() -> TestResult {
+    let capture: serde_json::Value = serde_json::from_slice(&fs::read(
+        root().join("docs/reference/content-prep/client-items-20261225/appearances.json"),
+    )?)?;
+    let items = capture["items"].as_object().ok_or("missing items")?;
+    assert_eq!(items.len(), 73);
+    let (index, mut sheets) = load()?;
+
+    let mut sprites = std::collections::BTreeSet::new();
+    for key in items.keys() {
+        let id = key.parse()?;
+        let frames = index.resolve_frames(&sheets, id, Placement::at(0, 0, 7))?;
+        assert!(!frames.is_empty() && frames.iter().all(|frame| !frame.cells.is_empty()));
+        let appearance = index.get(id).ok_or("missing captured item")?;
+        assert!(!appearance.sprite_ids.is_empty());
+        for &sprite in &appearance.sprite_ids {
+            sprites.insert(sprite);
+            let rgba = sheets.cell_rgba(sprite, 0, 0)?;
+            assert!(
+                rgba.chunks_exact(4).any(|pixel| pixel[3] != 0),
+                "item {id}, sprite {sprite}"
+            );
+        }
+    }
+
+    assert_eq!(sprites.len(), 129);
+    Ok(())
+}
+
+#[test]
+fn supplement_manifest_and_every_file_are_required_and_verified() -> TestResult {
+    let (dir, _, _) = scratch_copy("supplement", 106)?;
+    let path = dir.join("manifest.json");
+    fs::copy(manifest(), &path)?;
+    let extra = dir.join(ITEM_SUPPLEMENT_MANIFEST);
+    let read = || {
+        let store = AssetStore::open_pinned(&dir, &path, MANIFEST_SHA256)?;
+        AppearanceIndex::load(&store, &Catalog::load(&store)?)
+    };
+    fs::copy(manifest().with_file_name(ITEM_SUPPLEMENT_MANIFEST), &extra)?;
+    read()?;
+    let mut files = supplement_names()?;
+    assert_eq!(files.len(), 6);
+    files.push(ITEM_SUPPLEMENT_MANIFEST.into());
+    for name in files {
+        let file = dir.join(&name);
+        let label = if file == extra {
+            file.display().to_string()
+        } else {
+            name
+        };
+        flip_first_byte(&file)?;
+        assert_eq!(
+            read().err(),
+            Some(AssetError::HashMismatch {
+                file: label.clone()
+            })
+        );
+        flip_first_byte(&file)?;
+        let hidden = dir.join("hidden");
+        fs::rename(&file, &hidden)?;
+        assert!(matches!(read(), Err(AssetError::Io { file, .. }) if file == label));
+        fs::rename(hidden, file)?;
+    }
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn item_supplement_cannot_shadow_objects_or_sprite_ranges() -> TestResult {
+    use serde_json::json;
+    let (dir, _, _) = scratch_copy("duplicate", 106)?;
+    let catalog_path = dir.join("catalog-content.json");
+    fs::copy(
+        manifest().with_file_name(ITEM_SUPPLEMENT_MANIFEST),
+        dir.join(ITEM_SUPPLEMENT_MANIFEST),
+    )?;
+    // Pin each test catalogue independently, retaining the real appearance hashes.
+    let fixture = |rows: serde_json::Value| -> Result<AssetStore, Box<dyn Error>> {
+        let bytes = serde_json::to_vec(&rows)?;
+        fs::write(&catalog_path, &bytes)?;
+        let mut inventory: serde_json::Value = serde_json::from_slice(&fs::read(manifest())?)?;
+        let entry = inventory["files"]
+            .as_array_mut()
+            .ok_or("missing files")?
+            .iter_mut()
+            .find(|file| file["name"] == "catalog-content.json")
+            .ok_or("missing catalogue")?;
+        entry["sha256"] = oteryn_client_assets::text_sha256(&bytes).into();
+        entry["bytes"] = bytes.len().into();
+        let path = dir.join("manifest.json");
+        fs::write(&path, serde_json::to_vec(&inventory)?)?;
+        Ok(AssetStore::open(&dir, &path)?)
+    };
+    let primary = json!({"type":"appearances", "file":"item-appearances-20261225.dat"});
+    let store = fixture(json!([primary]))?;
+    assert!(matches!(
+        AppearanceIndex::load(&store, &Catalog::load(&store)?),
+        Err(AssetError::Malformed { reason, .. }) if reason == "duplicate appearance id 55131"
+    ));
+    let overlap = json!({"type":"sprite", "file":"overlap.bmp.lzma", "spritetype":0,
+        "firstspriteid":246621, "lastspriteid":246622});
+    assert!(matches!(
+        Catalog::load(&fixture(json!([primary, overlap]))?),
+        Err(AssetError::Malformed { reason, .. }) if reason.contains("overlapping sprite ranges")
+    ));
+    fs::remove_dir_all(dir)?;
     Ok(())
 }

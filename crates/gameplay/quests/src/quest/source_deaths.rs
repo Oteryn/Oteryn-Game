@@ -86,6 +86,10 @@ pub struct Rule {
     pub base_outfit: Option<String>,
     #[serde(default)]
     pub achievement: Option<String>,
+    /// Account mount of a damage-credit death. The rule's achievement goes only with a mount
+    /// this death unlocked. Crystal 201189f creaturescripts_tentugly_death.lua:12-19.
+    #[serde(default)]
+    pub mount_reward: Option<String>,
     /// A qualified room death credits only a room player who dealt damage.
     #[serde(default)]
     pub requires_damage: bool,
@@ -218,6 +222,8 @@ struct Track {
     min: i64,
     max: i64,
 }
+const ELEMENTAL_DEATHS: &[u8] =
+    include_bytes!("../../../../../content/quests/native-death-bindings/elemental-spheres.json");
 const LIBRARY_DEATHS: &[u8] =
     include_bytes!("../../../../../content/quests/native-death-bindings/q115-secret-library.json");
 // The Arbaziloth rules stay the first rules of the registry.
@@ -267,7 +273,7 @@ const DOCUMENTS: &[&[u8]] = &[
     include_bytes!("../../../../../content/quests/native-death-bindings/too-hot-finale.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/threatened-dreams.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/dark-trails.json"),
-    include_bytes!("../../../../../content/quests/native-death-bindings/elemental-spheres.json"),
+    ELEMENTAL_DEATHS,
     include_bytes!("../../../../../content/quests/native-death-bindings/feaster-of-souls.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/kilmaresh.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/liquid-black.json"),
@@ -299,22 +305,23 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
     Ok(documents)
 }
 
-pub const ARBAZILOTH_ENRAGED: &str = "oteryn:creature.enraged_arbaziloth";
-const HARD_KILLS: &str =
-    "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/hard_kills";
-const DOOR: &str = "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemaster_door/questline";
-pub const HARD_UNLOCK: &str = "oteryn:quest-transition/native/no_rest_for_the_wicked/hard_unlock";
-pub const HARD_INCREMENT: &str =
-    "oteryn:quest-transition/native/no_rest_for_the_wicked/hard_increment";
-const HARD_FIRST_CLEAR: &str =
-    "oteryn:quest-transition/native/no_rest_for_the_wicked/hard_first_clear";
-const HARD_FIRST_CLEAR_WITH_DOOR_PROGRESS: &str =
-    "oteryn:quest-transition/native/no_rest_for_the_wicked/hard_first_clear_with_door_progress";
+use crate::quest::native_facts::facts;
 
-const ARBAZILOTH_FIRST_CLEAR: &str =
-    "oteryn:quest-transition/native/no_rest_for_the_wicked/first_clear";
-const ARBAZILOTH_FIRST_CLEAR_WITH_DOOR_PROGRESS: &str =
-    "oteryn:quest-transition/native/no_rest_for_the_wicked/first_clear_with_door_progress";
+facts! {
+    "../../../../../content/quests/native-facts/source-deaths.json",
+    pub ARBAZILOTH_ENRAGED: text,
+    HARD_KILLS: text,
+    DOOR: text,
+    pub HARD_UNLOCK: text,
+    pub HARD_INCREMENT: text,
+    HARD_FIRST_CLEAR: text,
+    HARD_FIRST_CLEAR_WITH_DOOR_PROGRESS: text,
+    ARBAZILOTH_FIRST_CLEAR: text,
+    ARBAZILOTH_FIRST_CLEAR_WITH_DOOR_PROGRESS: text,
+    PRIMAL_MENACE: text,
+    LIBRARY_REWARDS: text,
+    LIBRARY_TRANSITIONS: text,
+}
 
 pub fn is_arbaziloth_first_clear(transition: &str) -> bool {
     matches!(
@@ -370,7 +377,7 @@ fn load_registry(entries: &[(&str, &str)]) -> Result<Registry, String> {
         let new_quest = quests.insert(&doc.quest);
         if entry
             && (!new_quest
-                || !doc.quest.starts_with("oteryn:quest.")
+                || !doc.quest.starts_with(super::const_profile::QUEST_PREFIX)
                 || !super::valid_quest_key(&doc.quest)
                 || doc.rules.is_empty())
         {
@@ -388,7 +395,7 @@ fn load_registry(entries: &[(&str, &str)]) -> Result<Registry, String> {
             }
         }
         for source in &doc.rules {
-            if entry && source.matches_creature("oteryn:creature.the_primal_menace") {
+            if entry && source.matches_creature(PRIMAL_MENACE) {
                 return Err(named(format!(
                     "reserved source death rule: {}",
                     source.transition
@@ -396,7 +403,7 @@ fn load_registry(entries: &[(&str, &str)]) -> Result<Registry, String> {
             }
             let new_transition = transitions.insert(source.transition.clone());
             // Already owned atomically by character_hazard/primal.rs.
-            if source.creature == "oteryn:creature.the_primal_menace" {
+            if source.creature == PRIMAL_MENACE {
                 continue;
             }
             let mut rule = source.clone();
@@ -448,8 +455,18 @@ fn validate_rule(rule: &Rule) -> Result<(), String> {
                     && rule.base_outfit.is_none()
                     && !rule.requires_damage
                     && !rule.top_damage_only
-                    && !rule.top_damage_party))
+                    && !rule.top_damage_party)
+                && rule.mount_reward.is_none())
                 || !key.starts_with("oteryn:achievement/")
+                || !super::valid_quest_key(key)
+        })
+        || rule.mount_reward.as_ref().is_some_and(|key| {
+            rule.encounter_source.is_some()
+                || rule.encounter_only
+                || rule.room.is_some()
+                || rule.top_damage_only
+                || rule.top_damage_party
+                || !key.starts_with("oteryn:content.mount.")
                 || !super::valid_quest_key(key)
         })
         || (rule.define_transition && rule.refine_computed)
@@ -483,60 +500,6 @@ pub fn tracks_creature(creature: &str) -> bool {
     })
 }
 
-#[cfg(test)]
-#[test]
-fn black_knight_loads_the_avin_damage_objective() -> Result<(), String> {
-    let catalogue = super::loader::load_embedded_quest_state("cq16-test")
-        .map_err(|error| format!("{error:?}"))?;
-    let track = "oteryn:quest-progress/quest/u8_1/secret_service/avinmission04";
-    let transition =
-        "oteryn:quest-transition/quest/u8_1/secret_service/avinmission04/creature_event_1";
-    assert!(catalogue.catalogue().transition(transition).is_some());
-    let binding = rule(transition).ok_or("Black Knight native death binding")?;
-    assert_eq!(binding.creature, "oteryn:creature.black_knight");
-    assert!(!binding.top_damage_only);
-    assert!(binding.recipient([0, 0, -7], true));
-    assert!(!binding.recipient([0, 0, -7], false));
-    for value in [0, 1, 2, 3] {
-        assert_eq!(
-            binding.active(&BTreeMap::from([(track.into(), value)])),
-            value == 1
-        );
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn ratmiral_source_death_binds_the_existing_damage_credit_transition() -> Result<(), String> {
-    let catalogue = super::loader::load_embedded_quest_state("q115-test")
-        .map_err(|error| format!("{error:?}"))?;
-    let rule = rules()?
-        .iter()
-        .find(|rule| rule.matches_creature("oteryn:creature.ratmiral_blackwhiskers"))
-        .ok_or("Ratmiral source death rule")?;
-    assert_eq!(
-        catalogue.catalogue().transition(&rule.transition),
-        Some(&rule.transition()?)
-    );
-    let mut previous = catalogue.catalogue().transitions.clone();
-    previous.insert(
-        rule.transition.clone(),
-        Rule::computed_predecessor(rule.transition()?),
-    );
-    let hash = super::definition_hash(&rule.quest, &catalogue.catalogue().tracks, &previous);
-    assert!(super::npc_rules::legacy_defaults(catalogue.catalogue(), &rule.quest, &hash).is_some());
-    let reward = rule.outfit_reward.as_ref().ok_or("Rascoohan base reward")?;
-    assert_eq!(reward.grant_key(0), "oteryn:outfit.rascoohan/quest-grant/0");
-    assert_eq!(reward.addons, 0);
-    assert_eq!(reward.sex, None);
-    assert!(rule.recipient([0, 0, -7], true));
-    assert!(!rule.recipient([0, 0, -7], false));
-    assert!(rule.active(&BTreeMap::new()));
-    assert!(rule.active(&BTreeMap::from([(rule.effects[0].track.clone(), 1)])));
-    Ok(())
-}
-
 pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
     rules().map_or_else(
         |_| Vec::new(),
@@ -558,46 +521,46 @@ pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
 pub(super) fn retain_secret_library_predecessor(
     catalogue: &mut QuestStateCatalogue,
 ) -> Result<(), String> {
-    const QUEST: &str = "oteryn:quest.the_secret_library_quest";
     let library: Document =
         serde_json::from_slice(LIBRARY_DEATHS).map_err(|error| error.to_string())?;
     let tracks: BTreeMap<_, _> = catalogue
         .tracks
         .iter()
         .filter(|(key, track)| {
-            track.quest == QUEST && !library.tracks.iter().any(|new| &new.key == *key)
+            track.quest == library.quest.as_str()
+                && !library.tracks.iter().any(|new| &new.key == *key)
         })
         .map(|(key, track)| (key.clone(), track.clone()))
         .collect();
     let rewards = super::reward_callbacks::load()?;
     let new_reward_keys: Vec<_> = rewards
         .iter()
-        .filter(|row| row.key.starts_with("oteryn:quest-reward/secret-library/"))
+        .filter(|row| row.key.starts_with(LIBRARY_REWARDS))
         .map(super::reward_callbacks::reward_rule_key)
         .collect::<Result<_, _>>()?;
     let transitions = catalogue
         .transitions
         .iter()
         .filter(|(key, value)| {
-            value.quest == QUEST
+            value.quest == library.quest.as_str()
                 && value
                     .effects
                     .iter()
                     .all(|effect| tracks.contains_key(&effect.track))
-                && !key.starts_with("oteryn:quest-reward/secret-library/")
-                && !key.starts_with("oteryn:quest-transition/secret-library/")
+                && !key.starts_with(LIBRARY_REWARDS)
+                && !key.starts_with(LIBRARY_TRANSITIONS)
                 && !new_reward_keys.contains(key)
         })
         .map(|(key, transition)| (key.clone(), transition.clone()))
         .collect();
-    let hash = super::definition_hash(QUEST, &tracks, &transitions);
+    let hash = super::definition_hash(library.quest.as_str(), &tracks, &transitions);
     let defaults = tracks
         .values()
         .map(|track| (track.key.clone(), track.initial))
         .collect();
     catalogue
         .predecessors
-        .entry(QUEST.into())
+        .entry(library.quest.as_str().into())
         .or_default()
         .push(super::NpcDefinitionPredecessor { hash, defaults });
     Ok(())
@@ -711,15 +674,22 @@ pub(super) fn retain_computed_predecessors(
     Ok(())
 }
 
+fn elemental_deaths() -> Result<&'static Document, &'static str> {
+    static DOCUMENT: OnceLock<Result<Document, String>> = OnceLock::new();
+    DOCUMENT
+        .get_or_init(|| parse_document(ELEMENTAL_DEATHS))
+        .as_ref()
+        .map_err(String::as_str)
+}
+
 /// Closed donor callback owned atomically by the native death settlement.
 pub fn overlord(creature: &str) -> Option<&'static Rule> {
-    if !matches!(
-        creature,
-        "oteryn:creature.earth_overlord"
-            | "oteryn:creature.energy_overlord"
-            | "oteryn:creature.fire_overlord"
-            | "oteryn:creature.ice_overlord"
-    ) {
+    if !elemental_deaths()
+        .ok()?
+        .rules
+        .iter()
+        .any(|rule| rule.creature == creature)
+    {
         return None;
     }
     rules().ok()?.iter().find(|rule| rule.creature == creature)
@@ -730,14 +700,17 @@ pub fn overlord(creature: &str) -> Option<&'static Rule> {
 pub fn overlord_predecessor(
     catalogue: &QuestStateCatalogue,
 ) -> Result<QuestStateCatalogue, String> {
-    let quest = "oteryn:quest.elemental_spheres_quest";
-    let flag = "oteryn:quest-progress/quest/u8_2/elemental_spheres/boss_storage";
+    let document = elemental_deaths()?;
+    let quest = document.quest.as_str();
+    let [flag] = document.tracks.as_slice() else {
+        return Err("expected one Elemental Spheres flag".into());
+    };
     QuestStateCatalogue::new(
         catalogue.content_revision.clone(),
         catalogue
             .tracks
             .values()
-            .filter(|track| track.quest == quest && track.key != flag)
+            .filter(|track| track.quest == quest && track.key != flag.key)
             .cloned()
             .collect(),
         catalogue
@@ -745,13 +718,10 @@ pub fn overlord_predecessor(
             .values()
             .filter(|transition| {
                 transition.quest == quest
-                    && !matches!(
-                        transition.key.as_str(),
-                        "oteryn:quest-transition/elemental-spheres/earth-overlord-death"
-                            | "oteryn:quest-transition/elemental-spheres/energy-overlord-death"
-                            | "oteryn:quest-transition/elemental-spheres/fire-overlord-death"
-                            | "oteryn:quest-transition/elemental-spheres/ice-overlord-death"
-                    )
+                    && !document
+                        .rules
+                        .iter()
+                        .any(|rule| rule.transition == transition.key)
             })
             .cloned()
             .collect(),
@@ -762,7 +732,8 @@ pub fn overlord_predecessor(
 pub(super) fn retain_overlord_predecessor(
     catalogue: &mut QuestStateCatalogue,
 ) -> Result<(), String> {
-    let quest = "oteryn:quest.elemental_spheres_quest";
+    let document = elemental_deaths()?;
+    let quest = document.quest.as_str();
     let previous = overlord_predecessor(catalogue)?;
     let hash = previous
         .definition_hash(quest)
@@ -785,398 +756,8 @@ pub(super) fn retain_overlord_predecessor(
 mod r4a4_source_deaths;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const DREFIA_SERVANT_TRACK: &str =
-        "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission57";
-    const DREFIA_SERVANT_TRANSITION: &str =
-        "oteryn:quest-transition/quest/u10_10/the_gravedigger_of_drefia/mission57/creature_event_1";
-    const ROOKIE_GUARD_QUEST: &str = "oteryn:quest.the_rookie_guard_quest";
-    const ROOKIE_GUARD_MISSION: &str =
-        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission03";
-    const ROOKIE_GUARD_RAT_COUNT: &str =
-        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/rat_kills";
-    const ROOKIE_GUARD_RAT_DEATH: &str =
-        "oteryn:quest-transition/rookie-guard/rational-request-rat-death";
-
-    #[test]
-    fn renegade_orc_credit_depends_only_on_quest_door() {
-        let door = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/quest_door";
-        let questline = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline";
-        let transition = "oteryn:quest-transition/uneasy-alliance/renegade-orc-death";
-        let mut tracks = BTreeMap::from([(questline.into(), 2), (door.into(), 0)]);
-        assert!(active(&tracks).contains(&transition));
-        tracks.insert(door.into(), 1);
-        assert!(!active(&tracks).contains(&transition));
-    }
-
-    #[test]
-    fn dark_trails_kill_credit_advances_stage() -> Result<(), String> {
-        use crate::quest::dark_trails;
-        let book = crate::quest::loader::load_embedded_quest_state("dark-trails-death-credit")
-            .map_err(|error| format!("{error:?}"))?;
-        let catalogue = book.catalogue();
-        for (creature, event, mission, party) in [
-            (
-                "death_priest_shargon",
-                "death-priest-shargon-death",
-                "mission18",
-                true,
-            ),
-            ("the_ravager", "the-ravager-death", "mission11", false),
-        ] {
-            let key = dark_trails::transition_key(event);
-            let track = format!("{}{mission}", dark_trails::TRACK_PREFIX);
-            let rule = rule(&key).ok_or_else(|| format!("missing {creature} death binding"))?;
-            assert!(rule.matches_creature(&format!("oteryn:creature.{creature}")));
-            assert!(rule.recipient_with_party([0, 0, 0], !party, party));
-            assert!(!rule.recipient_with_party([0, 0, 0], party, !party));
-
-            let mut tracks = BTreeMap::new();
-            assert!(active(&tracks).contains(&key.as_str()));
-            let changes = catalogue
-                .evaluate(
-                    catalogue.transition(&key).ok_or("missing transition")?,
-                    &tracks,
-                    0,
-                )
-                .map_err(|error| format!("{error:?}"))?;
-            assert_eq!(changes.len(), 1);
-            assert_eq!(changes[0].track, track);
-            assert_eq!(changes[0].before, -1);
-            assert_eq!(changes[0].after, 1);
-            tracks.insert(track, changes[0].after);
-            assert!(!active(&tracks).contains(&key.as_str()));
-        }
-        let prior = crate::quest::published_quest_pins::hash(
-            b"d5afbe8d80c2deea5f4b932f58c99c7fa9182eb792aa497fb136a36bdab21966",
-        );
-        assert!(
-            crate::quest::npc_rules::legacy_defaults(catalogue, dark_trails::QUEST, &prior)
-                .is_some()
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn feaster_of_souls_kill_credit_advances_stage() -> Result<(), String> {
-        let book = crate::quest::loader::load_embedded_quest_state("feaster-of-souls-death-credit")
-            .map_err(|error| format!("{error:?}"))?;
-        let catalogue = book.catalogue();
-        let quest = "oteryn:quest.feaster_of_souls_quest";
-        let mut tracks = BTreeMap::new();
-        for (creature, flag) in [
-            ("the_dread_maiden", "dread_maiden_killed"),
-            ("the_fear_feaster", "fear_feaster_killed"),
-            ("the_pale_worm", "pale_worm_killed"),
-            ("the_unwelcome", "unwelcome_killed"),
-        ] {
-            let key = format!("oteryn:quest-transition/feaster-of-souls/{creature}-death");
-            let track =
-                format!("oteryn:quest-progress/crystalserver/quest/u12_30/feaster_of_souls/{flag}");
-            let rule = rule(&key).ok_or_else(|| format!("missing {creature} death binding"))?;
-            assert!(rule.matches_creature(&format!("oteryn:creature.{creature}")));
-            assert!(rule.recipient([0, 0, 0], true));
-            assert!(!rule.recipient([0, 0, 0], false));
-            assert!(active(&tracks).contains(&key.as_str()));
-            let changes = catalogue
-                .evaluate(
-                    catalogue.transition(&key).ok_or("missing transition")?,
-                    &tracks,
-                    0,
-                )
-                .map_err(|error| format!("{error:?}"))?;
-            assert_eq!(changes.len(), 1);
-            assert_eq!(changes[0].track, track);
-            assert_eq!(changes[0].before, -1);
-            assert_eq!(changes[0].after, 1);
-            tracks.insert(track, changes[0].after);
-        }
-        let prior = crate::quest::published_quest_pins::hash(
-            b"8acd6fe89881104501808fa833169fcd09e67d205bb507260ace598c0760fdb5",
-        );
-        assert!(crate::quest::npc_rules::legacy_defaults(catalogue, quest, &prior).is_some());
-        Ok(())
-    }
-
-    #[test]
-    fn kilmaresh_kill_credit_advances_stage() -> Result<(), String> {
-        let book = crate::quest::loader::load_embedded_quest_state("kilmaresh-death-credit")
-            .map_err(|error| format!("{error:?}"))?;
-        let catalogue = book.catalogue();
-        for boss in ["bragrumol", "mozradek", "xogixath"] {
-            let key = format!(
-                "oteryn:quest-transition/crystalserver/kilmaresh/twelve/{boss}/creature_event_1"
-            );
-            let track = format!("oteryn:quest-progress/crystalserver/kilmaresh/twelve/{boss}");
-            let rule = rule(&key).ok_or_else(|| format!("missing {boss} death binding"))?;
-            assert!(rule.matches_creature(&format!("oteryn:creature.{boss}")));
-            assert!(rule.recipient([0, 0, 0], true));
-            assert!(!rule.recipient([0, 0, 0], false));
-            assert!(!active(&BTreeMap::new()).contains(&key.as_str()));
-
-            let mut tracks = BTreeMap::from([(track.clone(), 1)]);
-            assert!(active(&tracks).contains(&key.as_str()));
-            let changes = catalogue
-                .evaluate(
-                    catalogue.transition(&key).ok_or("missing transition")?,
-                    &tracks,
-                    0,
-                )
-                .map_err(|error| format!("{error:?}"))?;
-            assert_eq!(changes.len(), 1);
-            assert_eq!(changes[0].track, track);
-            assert_eq!(changes[0].after, 2);
-            tracks.insert(track, changes[0].after);
-            assert!(!active(&tracks).contains(&key.as_str()));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn liquid_black_kill_credit_advances_stage() -> Result<(), String> {
-        let book = crate::quest::loader::load_embedded_quest_state("liquid-black-death-credit")
-            .map_err(|error| format!("{error:?}"))?;
-        let catalogue = book.catalogue();
-        let quest = "oteryn:quest.liquid_black_quest";
-        let progress = "oteryn:quest-progress/deepling_bosses/deepling_status";
-        let mut tracks = BTreeMap::new();
-        for (boss, status) in [("jaul", 2), ("tanjis", 3), ("obujos", 4), ("jaul", 4)] {
-            let key = format!("oteryn:quest-transition/liquid-black/{boss}-death");
-            let flag = format!("oteryn:quest-progress/deepling_bosses/{boss}");
-            let rule = rule(&key).ok_or_else(|| format!("missing {boss} death binding"))?;
-            assert!(rule.matches_creature(&format!("oteryn:creature.{boss}")));
-            assert!(rule.recipient([0, 0, 0], true));
-            assert!(!rule.recipient([0, 0, 0], false));
-            assert!(active(&tracks).contains(&key.as_str()));
-            let transition = catalogue.transition(&key).ok_or("missing transition")?;
-            for change in catalogue
-                .evaluate(transition, &tracks, 0)
-                .map_err(|error| format!("{error:?}"))?
-            {
-                tracks.insert(change.track, change.after);
-            }
-            assert_eq!(tracks[progress], status);
-            assert_eq!(tracks[&flag], 1);
-        }
-        let prior = crate::quest::published_quest_pins::hash(
-            b"bc7dbd9fe4c0b359e6bbcb328266a29851425af32446b0b7e7894e5f0fdd6156",
-        );
-        assert!(crate::quest::npc_rules::legacy_defaults(catalogue, quest, &prior).is_some());
-        Ok(())
-    }
-
-    #[test]
-    fn the_gravedigger_of_drefia_kill_credit_advances_stage() -> Result<(), String> {
-        let book = crate::quest::loader::load_embedded_quest_state("drefia-death-credit")
-            .map_err(|error| format!("{error:?}"))?;
-        let catalogue = book.catalogue();
-        let track = DREFIA_SERVANT_TRACK;
-        let key = DREFIA_SERVANT_TRANSITION;
-        let rule = rule(key).ok_or("missing Necromancer Servant death binding")?;
-        assert!(rule.matches_creature("oteryn:creature.necromancer_servant"));
-        assert!(rule.recipient([0, 0, 0], true));
-        assert!(!rule.recipient([0, 0, 0], false));
-
-        let mut tracks = BTreeMap::new();
-        assert!(active(&tracks).contains(&key));
-        let changes = catalogue
-            .evaluate(
-                catalogue.transition(key).ok_or("missing transition")?,
-                &tracks,
-                0,
-            )
-            .map_err(|error| format!("{error:?}"))?;
-        assert_eq!(changes.len(), 1);
-        assert_eq!(changes[0].track, track);
-        assert_eq!(changes[0].after, 1);
-        tracks.insert(track.into(), changes[0].after);
-        assert!(!active(&tracks).contains(&key));
-        Ok(())
-    }
-
-    #[test]
-    fn the_rookie_guard_kill_credit_advances_stage() -> Result<(), String> {
-        let book = crate::quest::loader::load_embedded_quest_state("rookie-guard-death-credit")
-            .map_err(|error| format!("{error:?}"))?;
-        let catalogue = book.catalogue();
-        let stage = ROOKIE_GUARD_MISSION;
-        let count = ROOKIE_GUARD_RAT_COUNT;
-        let key = ROOKIE_GUARD_RAT_DEATH;
-        let rule = rule(key).ok_or("missing Rat death binding")?;
-        assert!(rule.matches_creature("oteryn:creature.rat"));
-        assert!(rule.recipient_with_party([0, 0, 0], false, true));
-        assert!(!rule.recipient_with_party([0, 0, 0], true, false));
-        assert!(!active(&BTreeMap::new()).contains(&key));
-
-        let transition = catalogue.transition(key).ok_or("missing transition")?;
-        let mut tracks = BTreeMap::from([(stage.into(), 1), (count.into(), 0)]);
-        for killed in 1..=5 {
-            assert!(active(&tracks).contains(&key));
-            for change in catalogue
-                .evaluate(transition, &tracks, 0)
-                .map_err(|error| format!("{error:?}"))?
-            {
-                tracks.insert(change.track, change.after);
-            }
-            assert_eq!(tracks[stage], 1);
-            assert_eq!(tracks[count], killed);
-        }
-        assert!(!active(&tracks).contains(&key));
-        assert!(catalogue.evaluate(transition, &tracks, 0).is_err());
-        let prior = crate::quest::published_quest_pins::hash(
-            b"3228871815cf661480e977d2f8b776f5983d2a16bc116d3965f1a5d2917dc033",
-        );
-        assert!(
-            crate::quest::npc_rules::legacy_defaults(catalogue, ROOKIE_GUARD_QUEST, &prior)
-                .is_some()
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn arbaziloth_hard_win_selects_one_counter_operation() {
-        let mut tracks = BTreeMap::from([(HARD_KILLS.into(), 8), (DOOR.into(), 1)]);
-        assert_eq!(arbaziloth_hard_counter(&tracks), Some(HARD_INCREMENT));
-        tracks.insert(HARD_KILLS.into(), 9);
-        assert_eq!(arbaziloth_hard_counter(&tracks), Some(HARD_UNLOCK));
-        assert!(!active(&tracks).contains(&HARD_UNLOCK));
-        tracks.insert(DOOR.into(), 2);
-        assert_eq!(arbaziloth_hard_counter(&tracks), None);
-        tracks.insert(HARD_KILLS.into(), 10);
-        assert_eq!(arbaziloth_hard_counter(&tracks), None);
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn q115_feaster_admits_generated_room_rules_and_poltergeist_base() -> Result<(), String> {
-    use super::world_callbacks::EncounterPhase;
-
-    let loaded = super::loader::load_embedded_quest_state("q115-feaster")
-        .map_err(|error| format!("{error:?}"))?;
-    let callbacks = super::world_callbacks::load_for(loaded.catalogue())?;
-    let room_rules: Vec<_> = rules()?
-        .iter()
-        .filter(|rule| {
-            rule.quest == "oteryn:quest.feaster_of_souls_quest"
-                && rule
-                    .transition
-                    .starts_with("oteryn:quest-transition/native/feaster/")
-        })
-        .collect();
-    assert_eq!(room_rules.len(), 8);
-    for rule in room_rules {
-        let source = rule.encounter_source.as_deref().ok_or("room source")?;
-        let callback = callbacks
-            .iter()
-            .find(|row| row.key == source)
-            .ok_or(source)?;
-        let encounter = callback.effects.encounter.as_ref().ok_or(source)?;
-        assert!(matches!(
-            encounter.phase,
-            Some(EncounterPhase::RoomDeaths { .. })
-        ));
-        assert_eq!(encounter.monsters[0].creature, rule.creature);
-        assert!(loaded.catalogue().transition(&rule.transition).is_some());
-        if let Some(base) = &rule.base_outfit {
-            assert_eq!(base, "oteryn:outfit.poltergeist/quest-grant/0");
-            assert!(rule.recipient([33805, 31504, -14], false));
-            assert!(!rule.recipient([33805, 31504, -13], true));
-            assert!(!rule.recipient([33817, 31504, -14], true));
-        }
-        if let Some(delay) = encounter.delayed_link_ms() {
-            assert_eq!(delay, 20_000);
-            assert_eq!(
-                encounter.monsters[1].creature,
-                "oteryn:creature.brother_worm"
-            );
-        }
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn achievement_without_encounter_source_is_only_an_arena_sequence_death() -> Result<(), String> {
-    let arena = serde_json::json!({
-        "creature": "oteryn:creature.tirecz",
-        "transition": "oteryn:quest-transition/new-frontier/mortal-combat-won",
-        "define_transition": true,
-        "encounter_only": true,
-        "room": [33053, 31024, 33073, 31044, -3],
-        "achievement": "oteryn:achievement/champion_of_chazorai",
-        "effects": [{
-            "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
-            "default": 0,
-            "from": {"kind": "between", "value": 15, "maximum": 25},
-            "set": 26
-        }]
-    });
-    let parse = |value: serde_json::Value| -> Result<Rule, String> {
-        let mut rule: Rule = serde_json::from_value(value).map_err(|error| error.to_string())?;
-        rule.quest = "oteryn:quest.the_new_frontier_quest".into();
-        Ok(rule)
-    };
-    validate_rule(&parse(arena.clone())?)?;
-    for (field, value) in [
-        ("encounter_only", serde_json::json!(false)),
-        ("define_transition", serde_json::json!(false)),
-        ("room", serde_json::Value::Null),
-        ("requires_damage", serde_json::json!(true)),
-        ("top_damage_only", serde_json::json!(true)),
-        (
-            "base_outfit",
-            serde_json::json!("oteryn:outfit.x/quest-grant/0"),
-        ),
-    ] {
-        let mut widened = arena.clone();
-        widened[field] = value;
-        let rule = parse(widened)?;
-        assert!(validate_rule(&rule).is_err(), "{field}");
-    }
-    Ok(())
-}
-
-#[test]
-fn herald_credits_shared_party_and_excludes_unrelated_damage() -> Result<(), &'static str> {
-    let mut count = 0;
-    for rule in rules()?
-        .iter()
-        .filter(|r| r.creature == "oteryn:creature.herald_of_fire")
-    {
-        count += 1;
-        assert!(rule.recipient_with_party([32496, 32656, 15], false, true));
-        assert!(!rule.recipient_with_party([32496, 32656, 15], true, false));
-    }
-    assert_eq!(count, 3);
-    Ok(())
-}
-
-#[test]
-fn royal_bounacean_victories_require_room_proof_and_second_win_preservation() -> Result<(), String>
-{
-    let prefix = "oteryn:quest-transition/royal-bounacean-advisor/";
-    let first = rule(&format!("{prefix}first-victory")).ok_or("base victory")?;
-    let preserved = rule(&format!("{prefix}preserved-victory")).ok_or("preserved victory")?;
-    assert!(first.admits_protected_survivors(Some(false)));
-    assert!(!first.admits_protected_survivors(None));
-    assert!(!preserved.admits_protected_survivors(None));
-    assert!(!preserved.admits_protected_survivors(Some(false)));
-    assert!(preserved.admits_protected_survivors(Some(true)));
-    assert!(!preserved.active(&BTreeMap::new()));
-    let catalogue = super::loader::load_embedded_quest_state("content-1")
-        .map_err(|error| format!("{error:?}"))?;
-    assert!(
-        catalogue
-            .catalogue()
-            .transition(&preserved.transition)
-            .is_some()
-    );
-    super::log::loader::load_embedded_quest_log(&catalogue)?;
-    Ok(())
-}
+#[path = "source_deaths_tests.rs"]
+mod tests;
 
 /// True when `transition` is an existing, non-completing PrepareDeath reward
 /// transition that only moves `received_track` off its initial value.
@@ -1196,38 +777,4 @@ pub fn valid_prepare_death_transition(
                     && effect.from == QuestComparison::Eq(track.initial)
                     && matches!(effect.effect, QuestEffectKind::Set(value) if value != track.initial))
     })
-}
-
-#[cfg(test)]
-#[test]
-fn poltergeist_prepare_death_received_transition_is_valid() -> Result<(), String> {
-    // The rule table lives in oteryn-gameplay-content (prepare_death_reward.rs);
-    // its durability test checks every row against the embedded catalogue.
-    let catalogue = super::loader::load_embedded_quest_state("q115-test")
-        .map_err(|error| format!("{error:?}"))?;
-    let catalogue = catalogue.catalogue();
-    let transition =
-        "oteryn:quest-transition/quest/u12_30/poltergeist_outfits/received/creature_event_1";
-    let received = "oteryn:quest-progress/quest/u12_30/poltergeist_outfits/received";
-    assert!(valid_prepare_death_transition(
-        catalogue, transition, received
-    ));
-    assert!(!valid_prepare_death_transition(
-        catalogue,
-        transition,
-        "oteryn:missing"
-    ));
-    let transition = catalogue
-        .transition(transition)
-        .ok_or("Received transition")?;
-    let track = catalogue.track(received).ok_or("Received track")?;
-    assert!(!transition.completes);
-    assert_eq!(transition.effects.len(), 1);
-    assert_eq!(transition.effects[0].track, track.key);
-    assert_eq!(
-        transition.effects[0].from,
-        QuestComparison::Eq(track.initial)
-    );
-    assert_eq!(transition.effects[0].effect, QuestEffectKind::Set(1));
-    Ok(())
 }

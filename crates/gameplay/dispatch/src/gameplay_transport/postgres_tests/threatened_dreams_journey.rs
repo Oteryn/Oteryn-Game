@@ -434,7 +434,7 @@ fn scenario(
             assert!(
                 !premature
                     .iter()
-                    .any(|line| line.contains("Will you help her?"))
+                    .any(|line| line.contains("Will you help me?"))
             );
             assert_eq!(quantity(&h, TALISMAN).await?, 0);
 
@@ -454,7 +454,7 @@ fn scenario(
             talk(&mut owner, &admitted, ikassis, 2310, "yes").await?;
             assert_eq!(quantity(&h, TALISMAN).await?, 0);
             let offer = talk(&mut owner, &admitted, ikassis, 2311, "mission").await?;
-            assert!(offer.iter().any(|line| line.contains("Will you help her?")));
+            assert!(offer.iter().any(|line| line.contains("Will you help me?")));
             let accepted = talk(&mut owner, &admitted, ikassis, 2312, "yes").await?;
             assert!(
                 accepted
@@ -662,7 +662,7 @@ async fn wolf_chapter(
     let session = admitted.game_session_id;
     talk(owner, admitted, irmana, 2320, "hi").await?;
     let early = talk(owner, admitted, irmana, 2321, "fur").await?;
-    assert!(!early.iter().any(|line| line.contains("1,000 gold")));
+    assert!(!early.iter().any(|line| line.contains("1000 gold")));
 
     relocate(
         owner,
@@ -715,7 +715,7 @@ async fn wolf_chapter(
     talk(owner, admitted, irmana, 2322, "hi").await?;
     let offer = talk(owner, admitted, irmana, 2323, "fur").await?;
     assert!(
-        offer.iter().any(|line| line.contains("1,000 gold")),
+        offer.iter().any(|line| line.contains("1000 gold")),
         "{offer:?}"
     );
     talk(owner, admitted, irmana, 2324, "yes").await?;

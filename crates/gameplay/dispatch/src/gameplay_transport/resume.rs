@@ -1587,6 +1587,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let unissued = match store
                 .clone()
                 .with_security_revocation_freshness(self.states.security_revocation_stream_enabled)
+                .with_connection_source(self.states.connection_source())
                 .apply_registered_complete_reconnect(
                     self.holder,
                     request.clone(),

@@ -67,10 +67,19 @@ pub enum PreviewImpact {
     MarketOfferCancel {
         plan: crate::MarketCancelImpact,
     },
+    NodeDrain {
+        node_id: String,
+        world_id: String,
+        previous_revision: Option<String>,
+        previous_state: crate::WorldState,
+    },
     PlayerKick {
         node_id: String,
         channel_id: String,
         session: PreviewSession,
+    },
+    WorldEvent {
+        plan: crate::EventPlan,
     },
     WorldMaintenance {
         plan: crate::MaintenancePlan,
@@ -102,7 +111,9 @@ impl EffectPreviewImpact for PreviewImpact {
             Self::HouseReset { .. } => crate::Operation::HouseReset.name(),
             Self::HouseTransfer { .. } => crate::Operation::HouseTransfer.name(),
             Self::MarketOfferCancel { .. } => crate::Operation::MarketOfferCancel.name(),
+            Self::NodeDrain { .. } => crate::Operation::NodeDrain.name(),
             Self::PlayerKick { .. } => crate::Operation::PlayerKick.name(),
+            Self::WorldEvent { .. } => crate::Operation::WorldEventControl.name(),
             Self::WorldMaintenance { .. } => crate::Operation::WorldMaintenanceControl.name(),
             Self::WorldState { .. } => crate::Operation::WorldStateSet.name(),
         }

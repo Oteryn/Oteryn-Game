@@ -6,9 +6,12 @@ in the installed production environment with `ADM_FORBIDDEN`.
 
 `HostExecutor` is the single entry point for all nine signed verbs. The caller
 must supply authenticated local host inventory and an in-window, unrevoked,
-purpose-bound ops key. Each verb keeps its ADM-03 risk class: `stop`,
-`restart`, `provision-node`, `clear-reconciliation` and any delegated command
-need a distinct approver, step-up, target confirmation and a fresh preview.
+purpose-bound ops key. Each verb keeps its ADM-03 risk class. `stop` and
+`restart` need one admin: step-up at most 300 seconds old, the node id as
+target confirmation, the digest of a fresh preview and a drain receipt. Their
+`approvals` field is an empty list, and a command that carries an approval is
+refused with `invalid-params`. `provision-node`, `clear-reconciliation` and a
+delegated `start` need a distinct approver besides those controls.
 The ADM-03 dry-run receipt carries the signed impact. The ADM-01 result
 envelope is unchanged.
 
@@ -47,9 +50,11 @@ A drain receipt comes from `game_admin_issue_host_drain_receipt` (migration
 World's closed admission revision and to the running incarnation. Both effects
 must follow the closing, and one drain has one receipt. Reopening
 admission or replacing the incarnation makes it stale. The supervisor holds
-admission closed in the database until the process has exited. No runtime path
-calls the issuer yet, so an installed host refuses `stop`, `restart` and
-`deploy` with `ADM_PRECONDITION_FAILED`.
+admission closed in the database until the process has exited. The Game node
+issues the receipt when it runs `world.save_now` on the drained World, and the
+result names its digest as `drain_receipt`. Both commands must name the
+`node_id`. Without a current receipt an installed host refuses `stop`,
+`restart` and `deploy` with `ADM_PRECONDITION_FAILED`.
 
 A successor launch is the only unused, unrevoked bootstrap authorization that
 supersedes the incarnation of the assigned launch. The owner also stages its
@@ -207,6 +212,33 @@ positive evidence that the request was enqueued or that it can no longer
 enqueue (for example, the host has rebooted since submission).
 Use the attempt UUID recorded in `game_node_bootstrap_authorizations.host_start_attempt`
 for that binding. A quiescent unit alone cannot establish the outcome.
+
+## Host relay
+
+`oteryn-host-relay` connects Platform with the supervisor socket. It only calls
+out: it asks Platform for the pending command of its `host_id`, passes the
+received bytes to the supervisor and returns the signed receipt unchanged,
+signed refusals included. It holds no signing key and no state. Platform
+repeats a command until it has the receipt, and the supervisor answers a
+repeated command from its journal.
+
+The relay is off by default. Without `enabled = true` in
+`/etc/oteryn/host-relay/relay.toml` it reads nothing else and exits
+successfully. To install it on a test or staging host:
+
+1. Create the account and group `oteryn-host-relay`. Set `relay_uid`,
+   `relay_gid` and `relay_cgroup = "/system.slice/oteryn-host-relay.service"`
+   in the supervisor inventory.
+2. Install `oteryn-host-relay.toml.template` as `relay.toml`. It names the
+   Platform origin, the `host_id`, the supervisor's receipt public key and the
+   client certificate whose DNS name Platform binds to this `host_id`. Use a
+   certificate that serves no other purpose. The private key must not be
+   writable by the group or accessible to others.
+3. Install `oteryn-host-relay.service`, set `enabled = true` and start it.
+
+A refused configuration ends the service with status 3 and no restart. After a
+failed attempt the relay waits up to 60 seconds and logs `host_relay_failed`
+once for each change of the failing step.
 
 ## PostgreSQL socket qualification
 
@@ -456,8 +488,7 @@ detect a delegated request that was signed as a direct one.
   cannot establish the current drain generation or saved revision. The
   deferred-stage reader checks the admitted plan, authorization revision and
   current owner without closing or reissuing a Game stage.
-- No runtime issues the drain receipt: `node.drain`, `world.save_now` and
-  `world.restart` are not active node operations yet. `stop`, `restart` and
-  `deploy` stay refused on an installed host until they are.
+- `world.restart` is not an active node operation yet. An operator runs
+  `node.drain` and `world.save_now`, and gives the host the drain receipt.
 - No ADM-01 path issues a host delegation yet. Host audit export also remains
   pending. Real infrastructure provisioning is outside ADM-03.

@@ -2,6 +2,24 @@ use super::*;
 use crate::durability::login_entry_state::{EntryGrants, EntryState};
 use crate::durability::login_reads::LoginFacts;
 
+/// Whether the last session left inside a fight that still blocks the Character.
+fn fight_stored(
+    saved: Option<&crate::durability::character_condition_snapshot::CharacterConditionSnapshot>,
+    now: std::time::Instant,
+) -> bool {
+    saved
+        .and_then(|saved| saved.pve_logout_deadline)
+        .is_some_and(|deadline| deadline > now)
+}
+
+/// Whether `cell` is one that a placement at `target` selects.
+fn stands_at(
+    target: crate::foundation::MovementLocalPosition,
+    cell: crate::foundation::MovementLocalPosition,
+) -> bool {
+    crate::foundation::ChannelRuntimeV1::placement_fallback_cells(target).any(|near| near == cell)
+}
+
 /// Proofs of a loaded state that leave the spell lane open before a login keeps it.
 const OPEN_LANE_PROOFS: u32 = 3;
 
@@ -421,12 +439,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             None => None,
         };
-        // A Store Temple Teleport moves its buyer at the next login.
+        // A Store Temple Teleport moves its buyer at the next login. It leaves no fight, so
+        // it waits for a login after the stored block.
         let store_teleport = match bought_teleport {
-            Some(purchase) if temple.is_none() => self
-                .store_teleport_temple(game_session_id, &decided)
-                .await
-                .map(|(town, temple)| (purchase, town, temple)),
+            Some(purchase)
+                if temple.is_none()
+                    && !fight_stored(saved_conditions.as_ref(), std::time::Instant::now()) =>
+            {
+                self.store_teleport_temple(game_session_id, &decided)
+                    .await
+                    .map(|(town, temple)| (purchase, town, temple))
+            }
             _ => None,
         };
         let relocated = temple
@@ -616,6 +639,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(_) => return phase.channel_refused("channel_position"),
         };
+        // Only an arrival uses the teleport: a retry finds its actor at the temple, but an
+        // actor that never left the Channel stands where it was.
+        let teleport_missed =
+            store_teleport.is_some_and(|(_, _, temple)| !stands_at(temple, position.position()));
         #[cfg(test)]
         stage("position_initialized");
         // C2: the item fence of the admitted session, from the same current session read that
@@ -789,7 +816,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 state.bed_rest_snapshot(self.owner_now().get())[1],
             ));
         }
-        let relocation = if relocated.is_some() {
+        let relocation = if relocated.is_some() && !teleport_missed {
             let Ok(position) = runtime.read_actor_position(actor) else {
                 return phase.channel_refused("channel_relocation");
             };
@@ -822,7 +849,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return phase.unavailable(cause);
             }
         }
-        let decided = relocated.unwrap_or(decided);
+        let decided = relocated.filter(|_| !teleport_missed).unwrap_or(decided);
         drop(permit);
         #[cfg(test)]
         stage("runtime_facts_initialized");
@@ -931,3 +958,37 @@ mod starter;
 #[cfg(test)]
 use retry::EntryResult;
 use retry::{EntryPhase, enter_with_retry};
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod store_teleport_tests {
+    use super::{fight_stored, stands_at};
+    use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
+    use crate::foundation::MovementLocalPosition;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_stored_fight_keeps_the_teleport_until_its_deadline() {
+        let now = Instant::now();
+        let saved = |pve_logout_deadline| CharacterConditionSnapshot {
+            lease_generation: 1,
+            content_digest: [1; 32],
+            conditions: serde_json::json!({"schema": 1, "conditions": []}),
+            pve_logout_deadline,
+            spell_cooldowns: Vec::new(),
+        };
+        let deadline = now + Duration::from_secs(1);
+        assert!(!fight_stored(None, now));
+        assert!(!fight_stored(Some(&saved(None)), now));
+        assert!(fight_stored(Some(&saved(Some(deadline))), now));
+        assert!(!fight_stored(Some(&saved(Some(deadline))), deadline));
+    }
+
+    #[test]
+    fn only_a_cell_that_the_temple_placement_selects_is_an_arrival() {
+        let cell = |x, floor| MovementLocalPosition { x, y: 11, floor };
+        assert!(stands_at(cell(14, 7), cell(14, 7)));
+        assert!(stands_at(cell(14, 7), cell(15, 7)));
+        assert!(!stands_at(cell(14, 7), cell(14, 6)));
+        assert!(!stands_at(cell(14, 7), cell(40, 7)));
+    }
+}

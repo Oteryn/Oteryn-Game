@@ -7,6 +7,7 @@ use super::{
 mod admission;
 mod amphoras;
 mod annihilator;
+mod callback_gates;
 mod clear_area;
 mod committed_copy;
 use committed_copy::requires_encounter_copy;
@@ -30,14 +31,19 @@ mod dreamer_puzzles;
 mod effects;
 mod encounter;
 mod endurance;
+mod entry_cooldowns;
 pub(super) use encounter::room_contains;
 pub(super) mod erayo;
 mod execute;
 mod fireworks;
+#[cfg(test)]
+mod first_pull_tests;
 mod fuses;
 mod gathering;
 mod goblin_elevator;
 mod ground_stack;
+mod harm_wards;
+mod live_targets;
 pub(super) mod maior;
 mod make_believe;
 pub(super) use make_believe::CARGO_CRATE_DISGUISE;
@@ -54,6 +60,7 @@ mod personal_trial;
 mod phase;
 pub(super) mod phosphorus;
 mod phosphorus_selection;
+mod plain_uses;
 pub(super) mod puzzle;
 mod pythius_portal;
 mod rafzane_elevator;
@@ -67,6 +74,9 @@ mod scene;
 mod scene_actors;
 mod scene_items;
 mod scheduler;
+pub(super) mod script_actors;
+mod script_players;
+mod scripts;
 mod serpentine_lever;
 mod shared_gate;
 #[cfg(test)]
@@ -87,6 +97,7 @@ mod timira_bonus;
 mod vintage;
 pub(super) mod vitals;
 mod wave;
+mod worn_exchange;
 
 use super::paced_movement::underwater_drown::underwater;
 use crate::durability::{
@@ -105,6 +116,8 @@ use crate::map::{
     view::{EntryFacts, MapFacts, placement_key},
 };
 use admission::{character_fence_required, stateless_observation_required};
+use oteryn_gameplay_quests::quest::first_pull;
+use oteryn_gameplay_quests::quest::quest_scripts;
 use oteryn_gameplay_quests::quest::source_world_objects::source_is_ready;
 use oteryn_gameplay_quests::quest::world_callbacks::{
     self, Callback, Position, Trigger, VampireCoffinKind,
@@ -204,6 +217,8 @@ pub(super) struct PendingCallbacks {
     endurance: std::sync::Mutex<endurance::Trials>,
     target_lanes: std::sync::Mutex<target_range::Lanes>,
     fuses: std::sync::Mutex<fuses::Fuses>,
+    scripts: std::sync::Mutex<scripts::Scripts>,
+    harm_wards_due_us: std::sync::atomic::AtomicU64,
     fireworks: std::sync::Mutex<fireworks::Fireworks>,
     shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
     gong: std::sync::Mutex<make_believe::GongPulses>,
@@ -294,6 +309,8 @@ pub(super) struct QuestToolUse<'a> {
     pub(super) selected_tool: Option<([u8; 16], Vec<u8>)>,
     /// The selected weapon's attack for a rolled weapon-destruction source.
     pub(super) weapon_attack: Option<i32>,
+    /// The row for a tool that no other row takes, put on the used object.
+    pub(super) unmatched: Option<&'a Callback>,
 }
 
 impl Drop for PaidCallbackClose<'_> {
@@ -515,6 +532,9 @@ fn unique_eligible_at<'a>(
             return Some(native);
         }
     }
+    if let Some(step) = first_pull::step(selected, alternative) {
+        return Some(step);
+    }
     // The original east door also serves the earlier palace route. An admitted
     // Tides hunter on the Aster staging side may enter the current fight.
     const ASTER: &str = "oteryn:quest-callback/authored-within-the-tides/aster-entry";
@@ -627,6 +647,25 @@ pub(super) fn tile(p: Position) -> TilePos {
         floor: p.floor,
     }
 }
+/// Whether something can fly from here to there: every tile between the two lets it pass.
+fn free_line(map: &BundleMap, from: MovementLocalPosition, to: TilePos) -> bool {
+    use crate::map::view;
+    let to = MovementLocalPosition {
+        x: i32::from(to.x),
+        y: i32::from(to.y),
+        floor: -i16::from(to.floor),
+    };
+    crate::spell::world_execution::source_sight_steps(from, to).is_ok_and(|steps| {
+        steps.into_iter().all(|(between, exempt)| {
+            exempt
+                || native(between).is_some_and(|at| {
+                    view::compose_tile(&map.overlay, &map.facts, at)
+                        .is_ok_and(|tile| view::RoofFacts::of(tile.as_ref()).look_through)
+                })
+        })
+    })
+}
+
 fn local(p: Position) -> MovementLocalPosition {
     MovementLocalPosition {
         x: i32::from(p.x),
@@ -904,6 +943,9 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
             || !(32178..=32190).contains(&pos.y))
     {
         return false;
+    }
+    if let Some(row) = oteryn_gameplay_quests::quest::live_targets::of(&callback.key) {
+        return live_targets::matches(map, callback, row, key);
     }
     // Definition selectors are admitted through live Ground handles.
     if callback.selector.target_definition.is_some() {
@@ -1723,6 +1765,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.settle_kill_charges(session).await {
             return false;
         }
+        self.settle_fight_items(session).await;
         if self.has_pending_paid_quest_callback(session) {
             Box::pin(self.reconcile_quest_callbacks(session)).await
                 && !self.has_pending_paid_quest_callback(session)
@@ -2183,6 +2226,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 tool_definition: None,
                 selected_tool,
                 weapon_attack: None,
+                unmatched: None,
             },
         )
         .await
@@ -2217,6 +2261,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             tool_definition,
             selected_tool,
             weapon_attack,
+            unmatched,
         } = tool_use;
         if let Some(outcome) = self.use_rafzane_elevator(actor, command, map, target).await {
             return Some(outcome);
@@ -2335,6 +2380,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if selected_tool.is_none()
             && (resolved.pos.x, resolved.pos.y, resolved.pos.floor) == (32743, 32689, -10)
+            && !callback_gates::replaces_bare_desk()
             && map
                 .overlay
                 .base()
@@ -2462,8 +2508,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }))
                     && conditional_cells::matches(map, c)
                     && super::world_respawns::timira_water::shore_available(map, c)
+                    && !quest_scripts::credits(&c.key)
             })
             .collect::<Vec<_>>();
+        if let Some(row) = unmatched {
+            candidates = vec![row];
+        }
         if let [left, right] = candidates.as_slice()
             && world_callbacks::phase::hoard_reentry_pair(left, right)
         {
@@ -2860,8 +2910,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .unwrap_or(callback)
         } else {
+            let at = Position {
+                x: resolved.pos.x,
+                y: resolved.pos.y,
+                floor: resolved.pos.floor,
+            };
             if selected.is_empty() {
-                return None;
+                if selected_tool.is_some() {
+                    return None;
+                }
+                let object = (at, resolved.placement_key);
+                return self.start_unowned_use(actor, &command, map, object).await;
             }
             let database_now = if selected.iter().any(|callback| callback.key == ORCHID) {
                 let Ok(now) = self.root.quest_clock_seconds().await else {
@@ -2890,18 +2949,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Some(UseOutcome::rejected());
             };
-            let Some(callback) = unique_eligible_at(
+            let eligible = unique_eligible_at(
                 selected.iter().copied(),
                 &tracks,
                 Some(actor_at.position()),
                 database_now,
-            ) else {
-                return Some(UseOutcome::rejected());
+            );
+            drop(sessions);
+            let Some(callback) = eligible else {
+                if selected_tool.is_some() {
+                    return Some(UseOutcome::rejected());
+                }
+                return Some(self.start_missed_use(actor, &command, at, &selected).await);
             };
             callback
         };
         let today = self.boss_of_the_day(callback);
         let callback = today.as_ref().unwrap_or(callback);
+        let freed = first_pull::frees_lever(callback, selected.iter().copied()).then(|| {
+            let mut step = callback.clone();
+            step.reversible = true;
+            step
+        });
+        let callback = freed.as_ref().unwrap_or(callback);
         if !self.calendar_admits(callback) {
             self.states.chat.push_quest_feedback(
                 command.game_session_id,
@@ -2919,6 +2989,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // await that read before taking the spell lane and Channel guards.
             // Do not refuse here: exact historical receipts remain replayable.
             let _ = self.session_premium_gate(command.game_session_id).await;
+        }
+        let player = (actor, command.game_session_id);
+        let at = Position {
+            x: resolved.pos.x,
+            y: resolved.pos.y,
+            floor: resolved.pos.floor,
+        };
+        if !self.gate_admits(callback, player, at).await {
+            return Some(UseOutcome::rejected());
+        }
+        let script_turn = CommandId::new(command.command_id).ok().map(|id| {
+            let command = CommandRef::new(command.game_session_id, id);
+            scripts::Turn::of_player(actor, command, at)
+        });
+        let admitted = match &script_turn {
+            Some(turn) => Box::pin(self.scripts_admit(&callback.key, turn)).await,
+            None => quest_scripts::of_callback(&callback.key).is_empty(),
+        };
+        if !admitted {
+            return Some(UseOutcome::rejected());
         }
         let deadline = selection_deadline
             .unwrap_or_else(|| tokio::time::Instant::now() + std::time::Duration::from_secs(10));
@@ -3101,7 +3191,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 callback.reaches(actor_position, Position { x: resolved.pos.x, y: resolved.pos.y, floor: resolved.pos.floor })
             };
-            if !reaches {
+            if !reaches || (callback.far_use() && !free_line(map, expected.position(), resolved.pos)) {
                 return UseDisposition::TooFar;
             }
             if !threatened_dreams::admits_light(self, callback) {
@@ -3136,6 +3226,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(destination)=oteryn_gameplay_quests::quest::hive_access::destination(&callback.key,
                     Position {x:at.x,y:at.y,floor:at.floor}) else { return refused(); };
                 directional.teleport=Some(destination);
+                &directional
+            } else if let Some(passage) = oteryn_gameplay_quests::quest::side_passages::passage(&callback.key) {
+                let object = Position { x: resolved.pos.x, y: resolved.pos.y, floor: resolved.pos.floor };
+                let Some(destination) = passage.destination(object, actor_position) else { return refused(); };
+                directional = (*callback).clone();
+                directional.teleport = Some(destination);
                 &directional
             } else { callback };
             drop(runtime);
@@ -3293,6 +3389,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.credit_players_nearby(callback, resolved.pos, actor, command)
                 .await;
             self.light_fuse(callback, actor, command);
+            live_targets::show_effect(map, callback, resolved.pos);
+            self.settle_gate(callback, player, at).await;
+        }
+        if let Some(turn) = &script_turn {
+            Box::pin(self.settle_scripts(&callback.key, turn, result)).await;
         }
         Some(UseOutcome {
             disposition: result,
@@ -3595,7 +3696,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         self.step_demon_helmet_plates(actor, session, origin, entered)
             .await;
-        self.step_gathering(actor, session, origin, entered).await
+        let entered = self.step_gathering(actor, session, origin, entered).await;
+        let entered = self.step_scripts(actor, session, origin, entered).await;
+        self.step_staggers(actor, session, origin, entered).await
     }
 
     #[allow(
@@ -3646,6 +3749,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 && c.trigger == trigger
                                 && c.effects.gathering.is_none()
                                 && c.effects.blast_room.is_none()
+                                && !quest_scripts::credits(&c.key)
                                 && self.calendar_admits(c)
                                 && c.sources
                                     .iter()
@@ -3955,10 +4059,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = self.session_premium_gate(session).await;
         }
         let mut guarded_write_started = false;
+        let entered_at = Position {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        };
+        let script_turn = scripts::Turn::of_player(actor, command, entered_at);
         let operation = async {
             let step_allowed = self
                 .step_requirements_met(callback, origin, actor, session)
-                .await;
+                .await
+                && Box::pin(self.scripts_admit(&callback.key, &script_turn)).await;
             #[cfg(test)]
             let simulate_fence_failure = callback.key
                 == oteryn_gameplay_quests::quest::dreamer_death_ring::JOURNEY_RESET
@@ -4258,7 +4369,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (result, optional_pvp, final_position, gate_failure_message)
         };
         let operation = encounter::STEP_ORIGIN.scope(Some(origin.position()), operation);
-        match tokio::time::timeout_at(deadline, operation).await {
+        let outcome = tokio::time::timeout_at(deadline, operation).await;
+        if let Ok((result, ..)) = &outcome {
+            Box::pin(self.settle_scripts(&callback.key, &script_turn, *result)).await;
+        }
+        match outcome {
+            // A script of the row may have taken the player on.
+            Ok((UseDisposition::Committed, _, Some(_), _))
+                if !quest_scripts::of_callback(&callback.key).is_empty() =>
+            {
+                let runtime = self.runtime.lock().await;
+                runtime.read_actor_position(actor).unwrap_or(entered)
+            }
             Ok((UseDisposition::Committed, _, Some(position), _)) => position,
             Ok((result, optional_pvp, _, gate_failure_message)) => {
                 let unresolved =

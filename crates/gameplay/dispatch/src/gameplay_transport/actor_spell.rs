@@ -142,6 +142,9 @@ pub struct ChannelSpellStates {
     pub(super) herald_field_schedule: super::herald_fire_fields::HeraldFieldSchedule,
     pub(super) welter_brood: super::monster_ai_cycle::companion::welter::WelterBrood,
     pub(super) maior_attempt: std::sync::Mutex<Option<super::quest_callbacks::maior::Attempt>>,
+    pub(super) script_triggers:
+        std::sync::Mutex<Vec<super::quest_callbacks::script_actors::Trigger>>,
+    pub(super) worn_copies: super::quest_callbacks::script_actors::WornCopies,
     pub(super) timira_ending: std::sync::Mutex<Option<super::quest_callbacks::timira::Ending>>,
     pub(super) phosphorus_trial: std::sync::Mutex<Option<super::quest_callbacks::phosphorus::Trial>>,
     pub(super) native_self_heals: crate::foundation::CreatureSelfHealLedger,
@@ -398,6 +401,8 @@ impl Default for ChannelSpellStates {
             herald_field_schedule: Default::default(),
             welter_brood: Default::default(),
             maior_attempt: Default::default(),
+            script_triggers: Default::default(),
+            worn_copies: Default::default(),
             timira_ending: Default::default(),
             phosphorus_trial: Default::default(),
             native_self_heals: Default::default(),
@@ -3731,7 +3736,15 @@ impl ChannelSpellStates {
                 Err(error) => return Err(error),
             };
             for impact in &tick.impacts {
-                if let Some(source) = impact.source
+                // The damage of a player's creature counts for its master.
+                let source = impact.source.map(|source| {
+                    runtime
+                        .companion_snapshot_including_dead(source)
+                        .ok()
+                        .and_then(|creature| creature.state.master)
+                        .map_or(source, |master| master.actor)
+                });
+                if let Some(source) = source
                     && let Some((_, session, _)) = self.actors.iter().find(|(actor, session, _)| {
                         *actor == source && runtime.bound_attacker_lease(*actor, *session).is_ok()
                     })

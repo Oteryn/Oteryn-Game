@@ -161,7 +161,7 @@ pub(super) async fn publish_receipts(
 /// socket. A lost reply is returned to the caller as uncertain; this path
 /// never issues the command a second time.
 pub async fn relay_once(
-    mut connection: UnixStream,
+    connection: UnixStream,
     command: &HostEnvelope,
     supervisor_key_id: &HostId,
     supervisor_key: &VerifyingKey,
@@ -170,7 +170,27 @@ pub async fn relay_once(
         return Err(SocketError::PeerDenied);
     }
     let bytes = serde_json::to_vec(command).map_err(|_| SocketError::WriteFailed)?;
-    timeout(FRAME_TIMEOUT, write_frame(&mut connection, &bytes))
+    exchange(
+        connection,
+        &bytes,
+        command,
+        supervisor_key_id,
+        supervisor_key,
+    )
+    .await
+    .map(|(receipt, _)| receipt)
+}
+
+/// Send the exact command bytes and return the terminal receipt with the bytes
+/// the supervisor signed it in. The caller has checked the socket peer.
+pub(super) async fn exchange(
+    mut connection: UnixStream,
+    wire: &[u8],
+    command: &HostEnvelope,
+    supervisor_key_id: &HostId,
+    supervisor_key: &VerifyingKey,
+) -> Result<(HostReceipt, Vec<u8>), SocketError> {
+    timeout(FRAME_TIMEOUT, write_frame(&mut connection, wire))
         .await
         .map_err(|_| SocketError::WriteFailed)??;
     timeout(COMMAND_TIMEOUT, async {
@@ -183,7 +203,7 @@ pub async fn relay_once(
                 receipt.status,
                 HostReceiptStatus::Accepted | HostReceiptStatus::InProgress
             ) {
-                return Ok(receipt);
+                return Ok((receipt, reply));
             }
         }
         Err(SocketError::InvalidReceipt(HostError::InvalidFrame))
@@ -224,6 +244,7 @@ pub fn verify_receipt(
     {
         return Err(HostError::WrongTarget);
     }
+    receipt.check_rejection()?;
     match &receipt.impact {
         None if command.dry_run && receipt.status == HostReceiptStatus::Succeeded => {
             return Err(HostError::InvalidParams);
@@ -273,7 +294,7 @@ pub(super) async fn read_frame(stream: &mut UnixStream) -> Result<Vec<u8>, Socke
     Ok(bytes)
 }
 
-async fn write_frame(stream: &mut UnixStream, bytes: &[u8]) -> Result<(), SocketError> {
+pub(super) async fn write_frame(stream: &mut UnixStream, bytes: &[u8]) -> Result<(), SocketError> {
     if !(1..=HOST_MAX_FRAME).contains(&bytes.len()) {
         return Err(SocketError::WriteFailed);
     }

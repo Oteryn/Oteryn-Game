@@ -1,0 +1,14 @@
+{
+  "ARBAZILOTH_ENRAGED": "oteryn:creature.enraged_arbaziloth",
+  "HARD_KILLS": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/hard_kills",
+  "DOOR": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemaster_door/questline",
+  "HARD_UNLOCK": "oteryn:quest-transition/native/no_rest_for_the_wicked/hard_unlock",
+  "HARD_INCREMENT": "oteryn:quest-transition/native/no_rest_for_the_wicked/hard_increment",
+  "HARD_FIRST_CLEAR": "oteryn:quest-transition/native/no_rest_for_the_wicked/hard_first_clear",
+  "HARD_FIRST_CLEAR_WITH_DOOR_PROGRESS": "oteryn:quest-transition/native/no_rest_for_the_wicked/hard_first_clear_with_door_progress",
+  "ARBAZILOTH_FIRST_CLEAR": "oteryn:quest-transition/native/no_rest_for_the_wicked/first_clear",
+  "ARBAZILOTH_FIRST_CLEAR_WITH_DOOR_PROGRESS": "oteryn:quest-transition/native/no_rest_for_the_wicked/first_clear_with_door_progress",
+  "PRIMAL_MENACE": "oteryn:creature.the_primal_menace",
+  "LIBRARY_REWARDS": "oteryn:quest-reward/secret-library/",
+  "LIBRARY_TRANSITIONS": "oteryn:quest-transition/secret-library/"
+}

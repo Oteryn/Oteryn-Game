@@ -1,0 +1,273 @@
+{
+  "public_key": "Q6cucUQBdi32a2jCbfvfJoKq7J8kdOykYT5CSg-6_Tw",
+  "request": {
+    "actor": {
+      "admin_id": "gpo-investigator",
+      "ip_hash": "fixture-operator",
+      "mfa_at": "2099-01-01T00:00:05Z",
+      "permission": "game.incident.evidence.read",
+      "roles": [
+        "game_investigator"
+      ],
+      "session_ref": "fixture-session",
+      "step_up_at": null
+    },
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000101",
+    "approvals": [],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": false,
+    "expires_at": "2099-01-01T00:01:05Z",
+    "issued_at": "2099-01-01T00:00:05Z",
+    "kind": "query",
+    "nonce": "CgoKCgoKCgoKCgoKCgoKCg",
+    "operation": "incident.evidence.activity.list",
+    "operation_version": 1,
+    "params": {
+      "case_id": "019a5620-0000-7000-8000-000000000081",
+      "cursor": null,
+      "event_families": [
+        "session_transition",
+        "sanction_transition"
+      ],
+      "from": "2098-12-31T09:00:00Z",
+      "include_restricted": false,
+      "page_size": 50,
+      "retention_scope_ref": "019a5620-0000-7000-8000-000000000082",
+      "subject_id": "019a5620-0000-7000-8000-000000000031",
+      "subject_type": "character",
+      "through": "2098-12-31T12:00:00Z",
+      "world_id": "019a5620-0000-7000-8000-000000000011"
+    },
+    "reason": null,
+    "request_id": "019a5620-0000-7000-8000-000000000101",
+    "risk_class": "R1",
+    "signature": "Felpkte8GFCZO7j4hsrvNmX5-3dalINtsdlpgdm50C-JDuBOuv_lMeFmGGnB9FQ16T5_CpOWNV4AkiCGBBnABA",
+    "signer_key_id": "gpo-10-fixture-key",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": null,
+      "world_id": "019a5620-0000-7000-8000-000000000011"
+    }
+  },
+  "responses": {
+    "succeeded-empty": {
+      "admin_operation_id": "019a5620-0000-7000-8000-000000000101",
+      "agent_build": "fixture-build",
+      "agent_id": "gpo-10-fixture-agent",
+      "audit_event_ids": [],
+      "completed_at": "2099-01-01T00:00:06Z",
+      "dry_run_preview": null,
+      "effective_revision": null,
+      "error": null,
+      "game_ledger_id": null,
+      "progress": null,
+      "request_id": "019a5620-0000-7000-8000-000000000101",
+      "result": {
+        "covered_from": "2098-12-30T00:00:00Z",
+        "cut_state": "complete",
+        "events": [],
+        "next_cursor": null,
+        "watermark": {
+          "covered_through": "2098-12-31T12:00:00Z",
+          "evidence_epoch": "019a5620-0000-4000-8000-000000000111",
+          "source_revision": "0"
+        }
+      },
+      "signature": "L8FgBg5klTy61ZCPQG1xZ_qm9Zin6bS3u8w6XJICQlAgZdRNTqvdJGHE7Tdi24aRSP1HHO1OwkHp826VK0N3BA",
+      "status": "succeeded"
+    },
+    "succeeded-masked": {
+      "admin_operation_id": "019a5620-0000-7000-8000-000000000101",
+      "agent_build": "fixture-build",
+      "agent_id": "gpo-10-fixture-agent",
+      "audit_event_ids": [],
+      "completed_at": "2099-01-01T00:00:06Z",
+      "dry_run_preview": null,
+      "effective_revision": null,
+      "error": null,
+      "game_ledger_id": null,
+      "progress": null,
+      "request_id": "019a5620-0000-7000-8000-000000000101",
+      "result": {
+        "covered_from": "2098-12-30T00:00:00Z",
+        "cut_state": "complete",
+        "events": [
+          {
+            "event_id": "019a5620-0000-8000-8000-000000000201",
+            "event_type": "session_transition",
+            "evidence_epoch": "019a5620-0000-4000-8000-000000000111",
+            "occurred_at": "2098-12-31T10:00:01.000000Z",
+            "redaction": "masked",
+            "source_revision": "1",
+            "transition": {
+              "kind": "STARTED",
+              "session_generation": "7"
+            }
+          },
+          {
+            "event_id": "019a5620-0000-8000-8000-000000000202",
+            "event_type": "sanction_transition",
+            "evidence_epoch": "019a5620-0000-4000-8000-000000000111",
+            "occurred_at": "2098-12-31T10:00:02.000000Z",
+            "redaction": "masked",
+            "source_revision": "2",
+            "transition": {
+              "kind": "APPLIED",
+              "sanction_kind": "ban_character"
+            }
+          },
+          {
+            "event_id": "019a5620-0000-8000-8000-000000000203",
+            "event_type": "session_transition",
+            "evidence_epoch": "019a5620-0000-4000-8000-000000000111",
+            "occurred_at": "2098-12-31T10:00:03.000000Z",
+            "redaction": "masked",
+            "source_revision": "3",
+            "transition": {
+              "kind": "ENDED"
+            }
+          },
+          {
+            "event_id": "019a5620-0000-8000-8000-000000000204",
+            "event_type": "sanction_transition",
+            "evidence_epoch": "019a5620-0000-4000-8000-000000000111",
+            "occurred_at": "2098-12-31T10:00:04.000000Z",
+            "redaction": "masked",
+            "source_revision": "4",
+            "transition": {
+              "kind": "EXPIRED",
+              "sanction_kind": "ban_character"
+            }
+          },
+          {
+            "event_id": "019a5620-0000-8000-8000-000000000205",
+            "event_type": "sanction_transition",
+            "evidence_epoch": "019a5620-0000-4000-8000-000000000111",
+            "occurred_at": "2098-12-31T10:00:05.000000Z",
+            "redaction": "masked",
+            "source_revision": "5",
+            "transition": {
+              "kind": "REVOKED",
+              "sanction_kind": "ban_character"
+            }
+          }
+        ],
+        "next_cursor": null,
+        "watermark": {
+          "covered_through": "2098-12-31T12:00:00Z",
+          "evidence_epoch": "019a5620-0000-4000-8000-000000000111",
+          "source_revision": "5"
+        }
+      },
+      "signature": "6NjlAFH6gFTfea5XagmZBCztAOUmKhJv-tigy2ws_q_EHnL-ic6oS_CWXJLwNoUKf67qk55znDOg5urRF5LvAw",
+      "status": "succeeded"
+    },
+    "succeeded-restricted": {
+      "admin_operation_id": "019a5620-0000-7000-8000-000000000101",
+      "agent_build": "fixture-build",
+      "agent_id": "gpo-10-fixture-agent",
+      "audit_event_ids": [],
+      "completed_at": "2099-01-01T00:00:06Z",
+      "dry_run_preview": null,
+      "effective_revision": null,
+      "error": null,
+      "game_ledger_id": null,
+      "progress": null,
+      "request_id": "019a5620-0000-7000-8000-000000000101",
+      "result": {
+        "covered_from": "2098-12-30T00:00:00Z",
+        "cut_state": "complete",
+        "events": [
+          {
+            "event_id": "019a5620-0000-8000-8000-000000000201",
+            "event_type": "session_transition",
+            "evidence_epoch": "019a5620-0000-4000-8000-000000000111",
+            "occurred_at": "2098-12-31T10:00:01.000000Z",
+            "redaction": "revealed",
+            "restricted": {
+              "evidence_ref": "0101010101010101010101010101010101010101010101010101010101010101",
+              "source_event_ref": "019a5620-0000-7000-8000-000000000121"
+            },
+            "source_revision": "1",
+            "transition": {
+              "kind": "STARTED",
+              "session_generation": "7"
+            }
+          },
+          {
+            "event_id": "019a5620-0000-8000-8000-000000000202",
+            "event_type": "sanction_transition",
+            "evidence_epoch": "019a5620-0000-4000-8000-000000000111",
+            "occurred_at": "2098-12-31T10:00:02.000000Z",
+            "redaction": "revealed",
+            "restricted": {
+              "evidence_ref": "0202020202020202020202020202020202020202020202020202020202020202",
+              "source_event_ref": "019a5620-0000-7000-8000-000000000131"
+            },
+            "source_revision": "2",
+            "transition": {
+              "kind": "APPLIED",
+              "sanction_kind": "ban_character"
+            }
+          },
+          {
+            "event_id": "019a5620-0000-8000-8000-000000000203",
+            "event_type": "session_transition",
+            "evidence_epoch": "019a5620-0000-4000-8000-000000000111",
+            "occurred_at": "2098-12-31T10:00:03.000000Z",
+            "redaction": "revealed",
+            "restricted": {
+              "evidence_ref": "0303030303030303030303030303030303030303030303030303030303030303",
+              "source_event_ref": "019a5620-0000-7000-8000-000000000121"
+            },
+            "source_revision": "3",
+            "transition": {
+              "kind": "ENDED"
+            }
+          },
+          {
+            "event_id": "019a5620-0000-8000-8000-000000000204",
+            "event_type": "sanction_transition",
+            "evidence_epoch": "019a5620-0000-4000-8000-000000000111",
+            "occurred_at": "2098-12-31T10:00:04.000000Z",
+            "redaction": "revealed",
+            "restricted": {
+              "evidence_ref": "0404040404040404040404040404040404040404040404040404040404040404",
+              "source_event_ref": "019a5620-0000-7000-8000-000000000131"
+            },
+            "source_revision": "4",
+            "transition": {
+              "kind": "EXPIRED",
+              "sanction_kind": "ban_character"
+            }
+          },
+          {
+            "event_id": "019a5620-0000-8000-8000-000000000205",
+            "event_type": "sanction_transition",
+            "evidence_epoch": "019a5620-0000-4000-8000-000000000111",
+            "occurred_at": "2098-12-31T10:00:05.000000Z",
+            "redaction": "revealed",
+            "restricted": {
+              "evidence_ref": "0505050505050505050505050505050505050505050505050505050505050505",
+              "source_event_ref": "019a5620-0000-7000-8000-000000000131"
+            },
+            "source_revision": "5",
+            "transition": {
+              "kind": "REVOKED",
+              "sanction_kind": "ban_character"
+            }
+          }
+        ],
+        "next_cursor": null,
+        "watermark": {
+          "covered_through": "2098-12-31T12:00:00Z",
+          "evidence_epoch": "019a5620-0000-4000-8000-000000000111",
+          "source_revision": "5"
+        }
+      },
+      "signature": "T5-lkaVkFIKiv1SfwX456YK66uxxqLb_dI2V1wmq6uzJtT4D_yAtu_A_iXcHuMBBAlcmKCYGU5fG0sV4MBzlAg",
+      "status": "succeeded"
+    }
+  }
+}

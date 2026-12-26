@@ -46,6 +46,10 @@
         "store:convince-creature-rune-250",
         "store:cure-poison-rune-250",
         "store:disintegrate-rune-250",
+        "store:distilled-superior-mana-potion-100",
+        "store:distilled-superior-mana-potion-250",
+        "store:distilled-ultimate-mana-potion-100",
+        "store:distilled-ultimate-mana-potion-250",
         "store:energy-bomb-rune-250",
         "store:energy-field-rune-250",
         "store:energy-wall-rune-250",
@@ -78,6 +82,8 @@
         "store:strong-mana-potion-100",
         "store:strong-mana-potion-250",
         "store:sudden-death-rune-250",
+        "store:superior-mana-potion-100",
+        "store:superior-mana-potion-250",
         "store:supreme-health-potion-100",
         "store:supreme-health-potion-250",
         "store:thunderstorm-rune-250",
@@ -683,6 +689,90 @@
         }
       ],
       "source_line": 940
+    },
+    {
+      "key": "store:distilled-superior-mana-potion-100",
+      "category": "consumables.potions",
+      "title": "100x Distilled Superior Mana Potion",
+      "price": 26,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i53163",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "source_line": 0
+    },
+    {
+      "key": "store:distilled-superior-mana-potion-250",
+      "category": "consumables.potions",
+      "title": "250x Distilled Superior Mana Potion",
+      "price": 61,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i53163",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i53163",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i53163",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 0
+    },
+    {
+      "key": "store:distilled-ultimate-mana-potion-100",
+      "category": "consumables.potions",
+      "title": "100x Distilled Ultimate Mana Potion",
+      "price": 49,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i53164",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "source_line": 0
+    },
+    {
+      "key": "store:distilled-ultimate-mana-potion-250",
+      "category": "consumables.potions",
+      "title": "250x Distilled Ultimate Mana Potion",
+      "price": 116,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i53164",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i53164",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i53164",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 0
     },
     {
       "key": "store:durable-exercise-axe",
@@ -7021,6 +7111,48 @@
         }
       ],
       "source_line": 1093
+    },
+    {
+      "key": "store:superior-mana-potion-100",
+      "category": "consumables.potions",
+      "title": "100x Superior Mana Potion",
+      "price": 17,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i53162",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "source_line": 0
+    },
+    {
+      "key": "store:superior-mana-potion-250",
+      "category": "consumables.potions",
+      "title": "250x Superior Mana Potion",
+      "price": 40,
+      "currency": "TIBIA_COIN",
+      "item": {
+        "key": "oteryn:item.tibia.i53162",
+        "revision": "definition-r1",
+        "charges": 0,
+        "count": 100
+      },
+      "more_items": [
+        {
+          "key": "oteryn:item.tibia.i53162",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 100
+        },
+        {
+          "key": "oteryn:item.tibia.i53162",
+          "revision": "definition-r1",
+          "charges": 0,
+          "count": 50
+        }
+      ],
+      "source_line": 0
     },
     {
       "key": "store:supreme-health-keg",

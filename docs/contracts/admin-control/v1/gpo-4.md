@@ -66,6 +66,31 @@ Two outcomes need an operator and are logged at error level on `security_revocat
 
 Cursor supersession is a no-effect concurrency outcome. Reconnect uses its native refusal after a captured revocation or an expired read bound. No result member is added to the Platform v1 body.
 
+## Account session revocation status
+
+`account.session.revocation.status.get` v1 tells the panel whether Game applied one stream record and whether a revoked session of the account is still open. It is a phase 1 query, R1, permission `game.account.session.revocation.read`. It has no effect: the staff kick itself stays a Platform record with cause 4.
+
+`target.world_id` is required; the other target members are null. The closed parameters are `revocation_id` and `account_id`, both canonical lowercase UUIDv7. The account must have a Character in the signed World. An unknown account and a receipt of another account both return `ADM_TARGET_NOT_FOUND`.
+
+| `state` | Meaning |
+| --- | --- |
+| `not_received` | Game holds no receipt for this ID. `cause`, `native_security_generation` and `effective_at_ms` are null. If `stream_fresh` is false, the feed is off or late. |
+| `applied_release_pending` | The receipt is stored. A revoked session of the account is still open and cannot reconnect. |
+| `applied_no_revoked_session` | The receipt is stored. No revoked session of the account is open now. The account may have been offline, so this does not prove that the record ended a session. |
+
+- `open_session` names the open revoked session in the signed World with its `session_generation` and `control` (`connected` or `lost`). If that session is in another World, `open_session` is null and `open_session_outside_scope` is true.
+- `account_floor_generation` is the lowest security generation a new session of the account needs, or null.
+- `stream_fresh` uses the 30-second bound of the reconnect check. `stream_last_read_at_ms` is null if the stream was never read.
+- Generations and Unix milliseconds are decimal strings. All members come from one database snapshot, taken at `observed_at_ms`.
+
+The panel polls. It waits at least 2 seconds between polls, stops after 60 seconds and keeps showing the last state. Each poll uses a new request ID. There is no Game event for a completed kick, and Game does not store when it applied a record.
+
+Platform raises the account security generation in the same transaction as the stream record. A record with cause 4 therefore always has a higher generation than the open session, and it always captures that session.
+
+The agent offers the operation in `/hello` only when its policy has a rule for it. The operator adds the rule after Platform has confirmed that it accepts the operation.
+
+Signed vectors for every state are in `fixtures/gpo-4/account-session-revocation-status.v1.json`.
+
 ## Platform fixture hand-off
 
 Copy `fixtures/gpo-4/{request,page,empty,consumer-results}.json` from the Game commit carrying this contract. The first three are byte-exact Platform v1 fixtures, including the absence of a terminal newline. The consumer results fixture projects the ordered Game log fields into JSON for comparison. Its schema is Game acknowledgement and refusal evidence v1, independent of the Platform page schema. The fixture commit SHA is the same as the Game hand-off SHA.

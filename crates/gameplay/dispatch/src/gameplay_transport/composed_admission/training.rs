@@ -15,7 +15,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         releasing: bool,
     ) -> bool {
         // The database draws the lost items out of the gear that it knows, so what the player put
-        // on or took off before the death is saved first.
+        // on or took off before the death is saved first, and so is what a weapon lost.
+        if !self.settle_charges_before_death(session).await {
+            return false;
+        }
         self.save_items_of(session).await;
         let journal = self.states.journal.get();
         if journal.is_some_and(|journal| journal.owes_items(session)) {

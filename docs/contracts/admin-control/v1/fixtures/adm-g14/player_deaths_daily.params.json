@@ -1,0 +1,7 @@
+{
+  "query_id": "player_deaths_daily",
+  "params": {},
+  "from": "2026-11-02T00:00:00Z",
+  "to": "2026-11-04T00:00:00Z",
+  "grain": "day"
+}

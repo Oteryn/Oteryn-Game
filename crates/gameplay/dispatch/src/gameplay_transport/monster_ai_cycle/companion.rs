@@ -359,12 +359,16 @@ impl CompanionTurn<'_> {
     ) {
         if !runtime.contains_live_creature(target) {
             // Refused here means the master let go of the player; there is nothing to hit.
-            let _ =
-                attack.queue_companion_hit(runtime, blow, (master.actor, master.session), target);
+            let _ = attack.queue_companion_hit(
+                runtime,
+                (blow, conditions),
+                (master.actor, master.session),
+                target,
+            );
             return;
         }
         if blow.only_conditions() {
-            self.condition(runtime, master, (blow, target), conditions);
+            self.condition(runtime, Some(master), (blow, target), conditions);
             return;
         }
         let Ok(snapshot) = runtime.companion_snapshot(target) else {
@@ -443,7 +447,7 @@ impl CompanionTurn<'_> {
             ));
         } else if result.applied {
             // Crystal combat.cpp `CombatHealthFunc`: a hit that did damage brings its conditions.
-            self.condition(runtime, master, (blow, target), conditions);
+            self.condition(runtime, Some(master), (blow, target), conditions);
         }
     }
 

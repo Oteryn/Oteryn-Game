@@ -317,22 +317,27 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
         let mut entering = entering_connections(&connections);
         while !stopped && accept_pause.is_none() && limits.has_room(connections.len(), entering) {
             match listener.poll_accept(context) {
-                Poll::Ready(Ok((stream, _))) => {
+                Poll::Ready(Ok((stream, peer))) => {
                     let past_admission = Rc::new(Cell::new(false));
                     let admitted = Rc::clone(&past_admission);
                     let work: Pin<Box<dyn Future<Output = Option<EndedConnection>> + '_>> =
-                        Box::pin(DurabilityRoot::with_holder_owner(serve_accepted(
-                            stream,
-                            tls,
-                            &units,
-                            (limits.entry_deadline, limits.handshake_deadline),
-                            authority,
-                            identifiers,
-                            observer,
-                            shutdown,
-                            drain,
-                            past_admission,
-                        )));
+                        Box::pin(DurabilityRoot::with_holder_owner(
+                            connection_source::accepted_from(
+                                peer,
+                                serve_accepted(
+                                    stream,
+                                    tls,
+                                    &units,
+                                    (limits.entry_deadline, limits.handshake_deadline),
+                                    authority,
+                                    identifiers,
+                                    observer,
+                                    shutdown,
+                                    drain,
+                                    past_admission,
+                                ),
+                            ),
+                        ));
                     entering += 1;
                     connections.push(OpenConnection {
                         past_admission: admitted,

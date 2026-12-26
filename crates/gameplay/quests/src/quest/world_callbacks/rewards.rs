@@ -10,8 +10,14 @@ pub(super) fn valid(callback: &Callback) -> bool {
         .storage
         .iter()
         .any(|s| !s.preserve && !s.read_only && !(s.minimum..=s.maximum).contains(&s.set));
-    if callback.trigger != Trigger::Use
+    // A passage that raises its stage may tell the player of a place found. The step comes
+    // again and again: the writer grants only the achievement that the account lacks.
+    let found = callback.trigger == Trigger::StepIn
+        && !callback.reward_bundle
+        && callback.storage.iter().any(|s| s.at_least && !s.read_only);
+    if (callback.trigger != Trigger::Use && !found)
         || (!once
+            && !found
             && (callback.reward_bundle
                 || (callback.effects.mount_filtered_rewards.is_none()
                     // The exact counter value is reached once.

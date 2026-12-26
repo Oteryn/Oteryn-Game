@@ -118,6 +118,8 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         });
     let loops_stop = CancellationToken::new();
     let reset_watch = world_reset::ResetWatch::default();
+    let drain =
+        crate::gameplay_transport::gameplay_drain::GameplayDrain::at_reset_epoch(reset_epoch);
     // Box each long-lived family before the supervisor retains it. Inline loop
     // futures also inflate the enclosing boot/run construction and poll frames,
     // leaving too little of the node stack for a player's first command.
@@ -127,7 +129,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         owners,
         shutdown,
         &reset_watch,
-        reset_epoch,
+        &drain,
     )));
     let mut control_task = holder_family(Box::pin(control_loop(
         control,
@@ -149,6 +151,8 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     let admin_raid = admin_socket::raid::Context::from_config(&raids, config.admin.as_ref())
         .map_err(|_| BootError::ContentActivation("admin_raid_allowlist"))?;
     let admin_spawn = admin_socket::spawn::Context::from_config(&raids, config.admin.as_ref());
+    let admin_messages =
+        admin_socket::messages::Context::from_config(&raids, config.admin.as_ref(), &drain);
     let rescue_map = {
         let channel = runtime.lock().await;
         let pin = channel.content_pin();
@@ -181,7 +185,13 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             material.channel,
             generation,
         )
-        .into_scope(value_changes, admin_raid, admin_spawn),
+        .into_scope(
+            value_changes,
+            admin_raid,
+            admin_spawn,
+            admin_messages,
+            drain.saves().clone(),
+        ),
         rescue_map,
         outfit_correction.as_ref(),
         &loops_stop,
@@ -216,7 +226,19 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                     &loops_stop,
                 ))),
             ),
-            holder_family(Box::pin(admin_socket::spawn::run(admin_spawn, &loops_stop))),
+            both(
+                holder_family(Box::pin(admin_socket::spawn::run(admin_spawn, &loops_stop))),
+                holder_family(Box::pin(super::super::maintenance_stages::run(
+                    config
+                        .admin
+                        .as_ref()
+                        .is_some_and(|admin| admin.maintenance_stages_enabled),
+                    root,
+                    proof,
+                    material.world,
+                    &loops_stop,
+                ))),
+            ),
         ),
     )));
     // Never gates serving; its end is not a shutdown reason. The public

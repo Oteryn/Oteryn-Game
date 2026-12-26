@@ -233,6 +233,17 @@ pub enum BossWhen {
     Lost { creature: String, percent: u8 },
     /// Each second in which the creature lost health.
     Hurt { creature: String },
+    /// Each single hit on the creature, with this chance in percent.
+    Hit {
+        creature: String,
+        chance: u8,
+        /// Only while it stands at or below this health; 0 has no limit.
+        #[serde(default)]
+        at_most: u32,
+    },
+    /// Each time the creature casts this ability, `oteryn:ability.<name>`. The place of the
+    /// event is where it stands then.
+    Cast { creature: String, spell: String },
     /// Once, when participants used the object `item` on every one of these tiles. The
     /// place of the event is the tile used last.
     Used { positions: Vec<Position>, item: u16 },
@@ -396,6 +407,8 @@ pub enum BossPlace {
     /// Where the creature of the trigger stood or the used object stands; with a `count`
     /// above one, random free tiles within three tiles of it.
     Here,
+    /// Random free tiles at most this far from the tile of the event.
+    Around { tiles: u8 },
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -578,6 +591,19 @@ pub enum BossAction {
         creature: String,
         to: Position,
     },
+    /// Move the creature to the tile of the event, or beside it.
+    Bring {
+        creature: String,
+        /// Only the ones inside this rectangle.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        within: Option<[Position; 2]>,
+    },
+    /// From now on all living ones of this creature lose together what one of them loses, down
+    /// to one point; `on` false ends it.
+    Share {
+        creature: String,
+        on: bool,
+    },
     /// Move the players of each rectangle at the same moment.
     Carry {
         moves: Vec<BossMove>,
@@ -592,6 +618,14 @@ pub enum BossAction {
         at: BossPlace,
         item: u16,
         for_ms: u32,
+    },
+    /// A real item that the hurt creature loses on its tile. It is saved outside the monster
+    /// turn and then belongs to whoever takes it. The store admits only known creatures and
+    /// items.
+    Leave {
+        creature: String,
+        /// One of these, at random by weight.
+        items: Vec<BossItem>,
     },
     /// Turn the object `from` of each tile of the place into `to`, and back after a random
     /// time of this range. `to` 0 takes the object away for that time.
@@ -616,6 +650,14 @@ pub enum BossAction {
         #[serde(default)]
         pick: u16,
     },
+}
+
+/// One entry of a random draw.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BossItem {
+    pub item: String,
+    pub weight: u16,
 }
 
 fn is_use(begins: &BossBegin) -> bool {
@@ -858,7 +900,7 @@ fn item_key(key: &str) -> bool {
     key.starts_with("oteryn:item.") && super::super::valid_quest_key(key)
 }
 
-fn text(text: &str) -> bool {
+pub(super) fn text(text: &str) -> bool {
     (1..=255).contains(&text.len())
 }
 
@@ -970,6 +1012,14 @@ impl BossRule {
                     (1..=16).contains(&creatures.len()) && creatures.iter().all(named)
                 }
                 BossWhen::Hurt { creature } | BossWhen::Full { creature } => named(creature),
+                BossWhen::Hit {
+                    creature, chance, ..
+                } => named(creature) && (1..=100).contains(chance),
+                BossWhen::Cast { creature, spell } => {
+                    named(creature)
+                        && spell.starts_with("oteryn:ability.")
+                        && super::super::valid_quest_key(spell)
+                }
                 BossWhen::Step { creature, item } => named(creature) && *item > 0,
                 BossWhen::Used { positions, item } => spots(positions, 16, in_room) && *item > 0,
                 BossWhen::UsedAt {
@@ -1096,6 +1146,7 @@ impl BossPlace {
             }
             Self::Creature(creature) => known.contains(creature.as_str()),
             Self::Here => here,
+            Self::Around { tiles } => here && (1..=8).contains(tiles),
         }
     }
 }
@@ -1234,6 +1285,13 @@ impl BossAction {
                     && *item > 0
                     && (1_000..=MAX_LIMIT_MS).contains(for_ms)
             }
+            Self::Leave { creature, items } => {
+                here && named(creature)
+                    && (1..=32).contains(&items.len())
+                    && items
+                        .iter()
+                        .all(|entry| item_key(&entry.item) && entry.weight > 0)
+            }
             Self::Turn {
                 at,
                 from,
@@ -1248,6 +1306,13 @@ impl BossAction {
             }
             Self::Effect { at, effect } => at.valid(known, here, in_room) && *effect > 0,
             Self::Relocate { creature, to } => named(creature) && in_room(*to),
+            Self::Bring { creature, within } => {
+                here && named(creature)
+                    && within.is_none_or(|[min, max]| {
+                        in_room(min) && in_room(max) && rectangle(min, max)
+                    })
+            }
+            Self::Share { creature, .. } => named(creature),
             Self::Carry { moves } => {
                 (1..=8).contains(&moves.len())
                     && moves.iter().all(|step| {

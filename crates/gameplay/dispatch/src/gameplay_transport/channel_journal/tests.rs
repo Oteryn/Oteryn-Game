@@ -2377,6 +2377,30 @@ async fn a_writer_of_all_corpses_stops_new_loot_for_a_moment() {
     assert!(journal.may_loot());
 }
 
+/// A click on one body goes to the store. What others loot from the bodies beside it is not saved
+/// yet: the click waits for none of it, and stops nobody.
+#[tokio::test(start_paused = true)]
+async fn a_writer_of_one_corpse_waits_for_no_loot_from_another() {
+    let journal = journal();
+    load(&journal, A);
+    open(&journal, &[81, 82]);
+    take_now(&journal, 1, A, 81).expect("loot");
+    assert!(
+        journal
+            .write_corpses(Corpses::These(&[id(CORPSE)]))
+            .is_none()
+    );
+    let clicked = [id(90)];
+    assert!(
+        journal
+            .loot_saved(Corpses::These(&clicked), Instant::now())
+            .await
+    );
+    assert!(journal.write_corpses(Corpses::These(&clicked)).is_some());
+    assert!(journal.may_loot());
+    assert!(journal.corpse(id(CORPSE)).is_some(), "its copy stays");
+}
+
 /// The most that a player may carry is read once. It holds for his next actions, and is read again
 /// when his items are.
 #[tokio::test(start_paused = true)]
@@ -2826,6 +2850,25 @@ async fn a_planned_stop_saves_the_loot_that_lies_there() {
     let end = journal.run(&store, &owner, &sequencer, &shutdown).await;
     assert_eq!(end, RunEnd::Saved);
     assert_eq!(store.with(|durable| durable.items.clone()), [id(1)]);
+}
+
+/// The store has a place for one body only. The stop saves the newer one and says that it left the
+/// other, because the end of the list alone looks like a stop that lost nothing.
+#[tokio::test(start_paused = true)]
+async fn a_planned_stop_says_how_many_bodies_it_left() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), 0).expect("a kill");
+    seconds(1).await;
+    leave_lying(&journal, (2, A), (91, &[92]), 0).expect("a kill");
+    let stored = crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE - 513;
+    leave_lying(&journal, (3, A), (93, &[]), stored).expect("an empty body is no loss");
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    shutdown.cancel();
+    let end = journal.run(&store, &owner, &sequencer, &shutdown).await;
+    assert_eq!(end, RunEnd::Saved);
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(2)]);
+    owner.with(|reports| assert!(reports.contains(&SaveReport::BodiesLeft { bodies: 1 })));
 }
 
 /// The store refuses the corpse for good. Who took from it loses that. A body that nobody touched
@@ -3468,4 +3511,82 @@ fn a_session_is_found_while_its_items_are_read() {
     journal.forget_carried(session(A).character);
     assert_eq!(journal.session_of(session(A).game_session), None);
     assert!(!journal.keep_carried(read, Arc::new(inventory(0))));
+}
+
+/// The operator's save asks for the position that nobody recorded yet and waits until it is
+/// durable, with one write connection and with several, long before the usual save is due.
+#[tokio::test(start_paused = true)]
+async fn the_save_of_everything_holds_the_present_values() {
+    for streams in [1, 4] {
+        let (journal, store) = (journal(), Store::default());
+        store.with(|durable| {
+            durable.streams = streams;
+            durable.latency = Duration::from_millis(200);
+        });
+        load(&journal, B);
+        let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+        let begin = Instant::now();
+        let end = tokio::select! {
+            _ = journal.run(&store, &Walker, &sequencer, &shutdown) => panic!("the saver ended"),
+            end = async {
+                act(&journal, 1, B, &[101]).expect("potion");
+                journal.save_early();
+                // The first save is under way, so the ask comes in the middle of a round.
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                act(&journal, 2, B, &[101]).expect("potion");
+                journal.save_all(soon()).await
+            } => end,
+        };
+        let SavedAll::Saved { at } = end else {
+            panic!("{end:?}");
+        };
+        assert!(at >= begin + Duration::from_millis(100));
+        store.with(|durable| {
+            assert_eq!(durable.positions[&session(A).character], 100);
+            assert_eq!(durable.items, [1, 2].map(id));
+        });
+    }
+}
+
+/// A save that cannot be proven is never called one.
+#[tokio::test(start_paused = true)]
+async fn the_save_of_everything_tells_what_it_did_not_save() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    store.with(|durable| durable.down_until = Some(Instant::now() + Duration::from_secs(3)));
+    beside(&journal, &store, &owner, async {
+        act(&journal, 1, A, &[101]).expect("potion");
+        assert_eq!(journal.save_all(soon()).await, SavedAll::Unsaved(1));
+        seconds(2).await;
+        store.with(|durable| durable.bad_item = Some(id(2)));
+        act(&journal, 2, A, &[101]).expect("potion");
+        assert_eq!(journal.save_all(soon()).await, SavedAll::Refused(1));
+        let again = journal.save_all(soon()).await;
+        assert!(matches!(again, SavedAll::Saved { .. }), "{again:?}");
+    })
+    .await;
+    let off = ChannelJournal::new(false, scope(), generation(), rules(), Timing::default());
+    assert_eq!(off.save_all(soon()).await, SavedAll::Off);
+}
+
+/// An owner that never reaches everybody.
+struct Late;
+
+impl ChannelOwner for Late {
+    async fn collect(&self, journal: &ChannelJournal) {
+        journal.values_left_out();
+    }
+
+    fn report(&self, _: SaveReport) {}
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_save_of_everything_needs_the_values_of_everybody() {
+    let (journal, store) = (journal(), Store::default());
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    let end = tokio::select! {
+        _ = journal.run(&store, &Late, &sequencer, &shutdown) => panic!("the saver ended"),
+        end = journal.save_all(soon()) => end,
+    };
+    assert_eq!(end, SavedAll::Unsaved(0));
 }

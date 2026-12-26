@@ -7,29 +7,26 @@
 
 use super::QuestRefusal;
 
-pub const QUEST: &str = "oteryn:quest.unnatural_selection_quest";
-pub const DANCE_STATUS_TRACK: &str =
-    "oteryn:quest-progress/quest/u8_54/unnatural_selection/dance_status";
-pub const MISSION03_TRACK: &str = "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission03";
-pub const QUESTLINE_TRACK: &str = "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline";
+crate::quest::const_profile::profile! { "unnatural-selection.json";
+    pub QUEST: &'static str = quest: text,
+    pub DANCE_STATUS_TRACK: &'static str = dance_status_track: text,
+    pub MISSION03_TRACK: &'static str = mission03_track: text,
+    pub QUESTLINE_TRACK: &'static str = questline_track: text,
+    pub TILES: [(u16, u16, i8); 9] = tiles: tile[9],
+    pub SEQUENCE: [u8; 16] = sequence: byte[16],
+    MISSION_COMPLETE: i64 = mission_complete: number,
+    QUESTLINE_COMPLETE: i64 = questline_complete: number,
+}
 pub const TRACKS: [&str; 3] = [DANCE_STATUS_TRACK, MISSION03_TRACK, QUESTLINE_TRACK];
 
-/// Literal AID12333 tiles in row order, with native negative floors.
-/// Tile identifiers are one-based indices into this list.
-pub const TILES: [(u16, u16, i8); 9] = [
-    (32990, 31496, -1),
-    (32991, 31496, -1),
-    (32992, 31496, -1),
-    (32990, 31497, -1),
-    (32991, 31497, -1),
-    (32992, 31497, -1),
-    (32990, 31498, -1),
-    (32991, 31498, -1),
-    (32992, 31498, -1),
-];
-
-/// Source config[1] through config[16], translated to the tile identifiers above.
-pub const SEQUENCE: [u8; 16] = [5, 7, 5, 9, 5, 8, 4, 2, 6, 2, 5, 1, 5, 3, 5, 2];
+// The dance uses one-based indices into the ordered tile list.
+const _: () = {
+    let mut i = 0;
+    while i < SEQUENCE.len() {
+        assert!(SEQUENCE[i] > 0 && SEQUENCE[i] as usize <= TILES.len());
+        i += 1;
+    }
+};
 
 /// Values of the three existing canonical tracks, read under the quest writer lock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,9 +53,9 @@ pub fn apply_dance(tile: u8, mut snapshot: Snapshot) -> Result<Snapshot, QuestRe
         return Ok(snapshot);
     }
     snapshot.dance_status += 1;
-    if snapshot.dance_status == 17 {
-        snapshot.mission03 = 3;
-        snapshot.questline = 7;
+    if snapshot.dance_status == SEQUENCE.len() as i64 + 1 {
+        snapshot.mission03 = MISSION_COMPLETE;
+        snapshot.questline = QUESTLINE_COMPLETE;
     }
     Ok(snapshot)
 }

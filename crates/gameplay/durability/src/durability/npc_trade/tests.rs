@@ -421,15 +421,20 @@ fn several_items_that_do_not_stack_are_traded_one_line_each() {
     assert_eq!(extended(&buy).unwrap(), Some((20, 2)));
     assert_eq!(extended(&sell).unwrap(), Some((20, 2)));
     for side in [NpcTradeSide::Buy, NpcTradeSide::Sell] {
-        // The record holds one fluid or charge state, and an offer of several is not one item.
+        // Every item of the trade has the one recorded state; an offer of several is not one item.
         let mut fluid = several(side, 2, 10);
         fluid.item.definition = definition("Item", "oteryn:item.tibia.i2880");
         fluid.fluid_subtype = Some(3);
         let mut charged = several(side, 2, 10);
         charged.full_charges = Some(500);
+        for value in [&fluid, &charged] {
+            assert_eq!(extended(value).unwrap(), Some((20, 2)));
+        }
+        let mut both = fluid.clone();
+        both.full_charges = Some(500);
         let mut bundle = several(side, 2, 10);
         bundle.offer_count = 2;
-        for value in [fluid, charged, bundle, several(side, 101, 1)] {
+        for value in [both, bundle, several(side, 101, 1)] {
             assert!(matches!(extended(&value), Err(NpcTradeError::InvalidInput)));
         }
     }

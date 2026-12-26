@@ -24,14 +24,13 @@ impl CompanionTurn<'_> {
         (catalogue, proposal): (&TurnCatalogue, &ProfileAbilityProposal),
     ) {
         if proposal.list == ScheduleList::Defence {
-            // Only the healing defences have an owner for creatures.
-            let _ = crate::gameplay_transport::monster_profile_cycle::source_heals::heal_companion(
-                runtime,
-                &mut states.native_self_heals,
-                self.content,
-                proposal,
-                self.now.get(),
-            );
+            use crate::gameplay_transport::monster_profile_cycle::source_heals;
+            let turn = source_heals::DefenceTurn {
+                native: self.content,
+                room: self.room,
+                now: self.now.get(),
+            };
+            source_heals::defend_companion(runtime, &mut states.native_self_heals, &turn, proposal);
             return;
         }
         // It hits every creature that no player owns.
@@ -178,15 +177,41 @@ impl CompanionTurn<'_> {
         Some(victims)
     }
 
-    /// Puts the conditions of a hit on the creature that took it. Their ticks name the master as
-    /// the source, so the damage over time is its damage.
+    /// Puts the conditions of a hit on the creature that took it. The ticks of a summon name the
+    /// summon, whose master gets the half of a summon for them (Crystal creature.cpp:1205-1250);
+    /// those of a wild monster name nobody, for no player earns them.
     pub(super) fn condition(
         &self,
         runtime: &mut ChannelRuntimeV1,
-        master: CompanionMaster,
+        master: Option<CompanionMaster>,
         (blow, target): (&CreatureBlow, ExactActorRef),
         conditions: &[ConditionDefinition],
     ) {
+        // The periodic owner refuses a source creature that is not as its content row says.
+        let as_authored = runtime
+            .companion_snapshot(blow.attacker)
+            .is_ok_and(|attacker| {
+                runtime
+                    .companion_policy(&attacker.state.policy.definition_key)
+                    .is_ok_and(|policy| policy.as_ref() == attacker.state.policy.as_ref())
+            });
+        let ticks_of = match master {
+            Some(_) if as_authored => (Some(blow.attacker), ConditionSourceKind::Creature),
+            Some(master) => (Some(master.actor), ConditionSourceKind::Player),
+            None => (None, ConditionSourceKind::Creature),
+        };
+        let source = master.map_or(
+            ConditionSource {
+                actor: blow.attacker,
+                session: None,
+                kind: ConditionSourceKind::Creature,
+            },
+            |master| ConditionSource {
+                actor: master.actor,
+                session: Some(master.session),
+                kind: ConditionSourceKind::Player,
+            },
+        );
         let root = GameplayDecisionRoot::from_bytes(self.content.source_digest());
         for (index, definition) in (0_u16..).zip(conditions) {
             let Ok(before) = runtime.companion_snapshot(target) else {
@@ -221,8 +246,8 @@ impl CompanionTurn<'_> {
                 let mut next = before.state.clone();
                 let applied = next.conditions.apply(
                     definition,
-                    Some(master.actor),
-                    ConditionSourceKind::Player,
+                    ticks_of.0,
+                    ticks_of.1,
                     &next.policy.condition_immunities,
                     &facts,
                 );
@@ -236,11 +261,7 @@ impl CompanionTurn<'_> {
                 None,
                 ActorConditionTransition::Apply {
                     definition,
-                    source: ConditionSource {
-                        actor: master.actor,
-                        session: Some(master.session),
-                        kind: ConditionSourceKind::Player,
-                    },
+                    source,
                     immunities: &before.state.policy.condition_immunities,
                     facts,
                 },
@@ -255,7 +276,7 @@ impl CompanionTurn<'_> {
 
 pub(super) struct Cast {
     pub(super) blow: CreatureBlow,
-    conditions: Vec<ConditionDefinition>,
+    pub(super) conditions: Vec<ConditionDefinition>,
     pub(super) victims: Vec<ExactActorRef>,
 }
 

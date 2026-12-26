@@ -423,10 +423,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         self.refresh_attack_weapon(actor, game_session_id).await;
         self.tick_auto_attacks(actor, game_session_id).await;
-        self.refresh_kill_rewards(game_session_id).await;
-        // A cooldown the busy database could not take stays for the next refresh.
+        // The cooldown of a dead boss goes before its reward, so a crash between the two
+        // never leaves the reward without the cooldown. One that the busy database could not
+        // take stays for the next refresh.
         let _ = self.settle_kill_charges(game_session_id).await;
+        self.refresh_kill_rewards(game_session_id).await;
         self.settle_door_calls(game_session_id).await;
+        self.settle_fight_items(game_session_id).await;
     }
 
     /// A fixture that drives swings and reward settlement explicitly still sends

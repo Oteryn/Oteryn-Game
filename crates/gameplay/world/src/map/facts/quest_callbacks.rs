@@ -255,7 +255,7 @@ pub(super) struct CallbackStates {
     presences: BTreeMap<u64, (TilePos, EntryId)>,
     naginata_picks: Vec<NaginataPick>,
     mummy_projection: Option<(u8, bool, bool)>,
-    pub(super) swaps: BTreeMap<TilePos, timed_swap::SwappedTile>,
+    pub(super) swaps: BTreeMap<TilePos, Arc<timed_swap::SwappedTile>>,
 }
 
 impl BundleFacts {
@@ -1895,7 +1895,9 @@ impl BundleFacts {
             return false;
         };
         let Some((from, to, appearance, expires)) = endpoints else {
-            Arc::make_mut(&mut state).remove_portals(owner);
+            if state.portals.values().any(|portal| portal.owner == owner) {
+                Arc::make_mut(&mut state).remove_portals(owner);
+            }
             return true;
         };
         if state

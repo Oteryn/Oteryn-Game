@@ -404,11 +404,8 @@ fn validate_sell_bound(
     sell_max: u64,
     bulk: bool,
 ) -> Result<Option<(u64, u32)>> {
-    // The trade record keeps one fluid or charge state, so such an item is traded one by one.
-    if request.quantity != 1 && (request.fluid_subtype.is_some() || request.full_charges.is_some())
-    {
-        return Err(NpcTradeError::InvalidInput);
-    }
+    // The trade record keeps one fluid or charge state. Every item of the trade has that state,
+    // and each is an instance of its own.
     if request.fluid_subtype.is_some()
         && (request.fluid_subtype.is_some_and(|s| s > 20)
             || request.offer_count != 1

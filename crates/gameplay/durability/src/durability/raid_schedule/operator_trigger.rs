@@ -68,6 +68,11 @@ impl PreparedOperatorRaid<'_, '_> {
         self.transition.before()
     }
 
+    /// The schedule that [`Self::apply`] stores.
+    pub fn after(&self) -> &RaidSchedule {
+        self.transition.after()
+    }
+
     /// Apply the operator authorization on the same connection as the fenced plan.
     pub fn connection(&mut self) -> &mut sqlx::PgConnection {
         self.tx
@@ -91,7 +96,15 @@ impl PreparedOperatorRaid<'_, '_> {
         let firing_id = self.firing()?.firing_id;
         let world = self.transition.world();
         let key = self.transition.key();
-        storage::write_transition(self.tx, world, key, &self.transition).await?;
+        // `prepare` admits only interval raids with a random draw.
+        storage::write_transition(
+            self.tx,
+            world,
+            key,
+            &self.transition,
+            storage::PublicRaidClass::Private,
+        )
+        .await?;
         let (channels, generations): (Vec<_>, Vec<_>) = self
             .targets
             .iter()

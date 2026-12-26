@@ -57,6 +57,11 @@ pub enum SaveReport {
         reason: SaveRefusalReason,
     },
     LostRight,
+    /// A planned stop leaves so many bodies with loot unsaved, the oldest ones. Everything that
+    /// players took or did is not among them.
+    BodiesLeft {
+        bodies: usize,
+    },
 }
 
 /// How the saver ended.
@@ -73,7 +78,72 @@ pub enum RunEnd {
     LostRight,
 }
 
+/// How [`ChannelJournal::save_all`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SavedAll {
+    /// The switch is off, so every action was written when it happened. The positions of players
+    /// who are in the game are written when they leave.
+    Off,
+    /// Everything that happened up to `at` is durable, the positions of that moment included.
+    Saved { at: Instant },
+    /// The time was over, or the values of somebody could not be read. So many entries wait.
+    Unsaved(usize),
+    /// So many entries were refused for good meanwhile. Their players went back.
+    Refused(usize),
+    /// Another owner has the scope.
+    LostRight,
+}
+
 impl ChannelJournal {
+    /// Save everything now: the present values of everybody and the whole list, through the saves
+    /// that the saver makes anyway. No lock is held while this waits. Play goes on, and what
+    /// happens meanwhile belongs to the next save.
+    ///
+    /// Bodies of monsters that lie in memory alone are never saved, so they are not part of it.
+    pub async fn save_all(&self, deadline: Instant) -> SavedAll {
+        let Some((ask, refused)) = self.with(List::ask_for_all) else {
+            return SavedAll::Off;
+        };
+        self.wake.notify_one();
+        let all = async {
+            loop {
+                let mut moved = std::pin::pin!(self.moved.notified());
+                // Registered before the look, so nothing between the two is missed.
+                moved.as_mut().enable();
+                if let Some(end) = self
+                    .with(|list| list.all_saved_since(ask, refused))
+                    .unwrap_or(Some(SavedAll::Off))
+                {
+                    return end;
+                }
+                self.wake.notify_one();
+                moved.await;
+            }
+        };
+        tokio::time::timeout_at(deadline, all)
+            .await
+            .unwrap_or_else(|_| SavedAll::Unsaved(self.unsaved()))
+    }
+
+    /// The owner could not read the values of everybody in the present look.
+    pub fn values_left_out(&self) {
+        self.with(List::leave_out);
+    }
+
+    /// Ask the owner for the present values of everybody.
+    async fn look<O: ChannelOwner>(&self, owner: &O) {
+        let served = self.with(List::look_begins);
+        owner.collect(self).await;
+        if let Some(served) = served {
+            self.with(|list| list.look_ended(served, Instant::now()));
+            self.moved.notify_waiters();
+        }
+    }
+
+    fn wants_values(&self) -> bool {
+        self.with(|list| list.wants_values()).unwrap_or(false)
+    }
+
     /// Save the list until `shutdown`, then what is left of it. Run this in a background holder,
     /// once per journal, before the first session enters.
     pub async fn run<S: ChannelStore, O: ChannelOwner>(
@@ -104,9 +174,9 @@ impl ChannelJournal {
             }
             // A stop closes the list below, so the last values of everybody come before it.
             if stop_by.is_none() && shutdown.is_cancelled() {
-                owner.collect(self).await;
+                self.look(owner).await;
             }
-            if self.stopping(shutdown, &mut stop_by) {
+            if self.stopping(owner, shutdown, &mut stop_by) {
                 return self.stopped();
             }
             tokio::time::sleep(self.timing.retry).await;
@@ -118,14 +188,15 @@ impl ChannelJournal {
             last = Instant::now();
             // Once for a round, however many saves it takes. Also before a stop closes the list:
             // these are the last values of everybody.
-            let next_round = !self.with(|list| list.in_round()).unwrap_or(false);
+            let next_round =
+                self.wants_values() || !self.with(|list| list.in_round()).unwrap_or(false);
             if stop_by.is_none() && (next_round || shutdown.is_cancelled()) {
-                owner.collect(self).await;
+                self.look(owner).await;
             }
             if next_round {
                 self.with(List::begin_round);
             }
-            let late = self.stopping(shutdown, &mut stop_by);
+            let late = self.stopping(owner, shutdown, &mut stop_by);
             if late || (stop_by.is_some() && self.unsaved() == 0) {
                 return self.stopped();
             }
@@ -159,12 +230,20 @@ impl ChannelJournal {
     }
 
     /// Whether a planned stop has used up its time. Its start closes the list.
-    fn stopping(&self, shutdown: &CancellationToken, stop_by: &mut Option<Instant>) -> bool {
+    fn stopping(
+        &self,
+        owner: &impl ChannelOwner,
+        shutdown: &CancellationToken,
+        stop_by: &mut Option<Instant>,
+    ) -> bool {
         if !shutdown.is_cancelled() {
             return false;
         }
         let by = *stop_by.get_or_insert_with(|| {
-            self.with(|list| list.stop(Instant::now()));
+            let bodies = self.with(|list| list.stop(Instant::now())).unwrap_or(0);
+            if bodies > 0 {
+                owner.report(SaveReport::BodiesLeft { bodies });
+            }
             Instant::now() + self.timing.stop
         });
         Instant::now() >= by
@@ -257,7 +336,7 @@ impl ChannelJournal {
                 () = first_ended(&mut out), if !out.is_empty() => {}
                 // Beside the saves: the owner may wait for something that one of them holds.
                 () = tokio::time::sleep_until(ask.unwrap_or_else(Instant::now)), if ask.is_some() => {
-                    collecting = Some(Box::pin(owner.collect(self)));
+                    collecting = Some(Box::pin(self.look(owner)));
                 }
                 () = async {
                     if let Some(values) = &mut collecting {
@@ -265,13 +344,22 @@ impl ChannelJournal {
                     }
                 }, if collecting.is_some() => {
                     collecting = None;
-                    collect = Some(Instant::now() + self.timing.save);
+                    // Somebody may have asked while the last look was under way.
+                    let pause = if self.wants_values() {
+                        Duration::ZERO
+                    } else {
+                        self.timing.save
+                    };
+                    collect = Some(Instant::now() + pause);
                     self.with(List::begin_round);
                 }
                 // Somebody waits for entries that came after the round began. They go out beside
                 // the saves that are under way.
                 () = self.wake.notified() => {
                     self.with(List::widen_round);
+                    if self.wants_values() {
+                        collect = collect.map(|_| Instant::now());
+                    }
                 }
             }
         }
@@ -318,7 +406,11 @@ impl ChannelJournal {
         drop(slots);
         let (known, settled) = self.with(|list| {
             let known = list.is_lost();
-            (known, list.settle(save.stream, outcome, Instant::now()))
+            let settled = list.settle(save.stream, outcome, Instant::now());
+            if let Settled::Dropped { entries, .. } = &settled {
+                list.count_refused(*entries);
+            }
+            (known, settled)
         })?;
         if known {
             // The save of another stream told it already.

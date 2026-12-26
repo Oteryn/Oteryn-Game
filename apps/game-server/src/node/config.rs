@@ -295,9 +295,15 @@ pub struct PlatformConfig {
     /// Reconcile historical World transfer receipts through the v2 command consumer.
     #[serde(default)]
     pub world_transfer_receipts_enabled: bool,
+    /// Execute fresh standard World transfers. Off until Platform sells them.
+    #[serde(default)]
+    pub world_transfer_enabled: bool,
     /// Publish successor recovery evidence and fence expired lost World moves.
     #[serde(default)]
     pub world_transfer_recovery_enabled: bool,
+    /// Publish each World's vocation-at-creation policy. Off until Platform serves the route.
+    #[serde(default)]
+    pub world_creation_policy_enabled: bool,
     /// Dedicated Bazaar transport credentials. An omitted table is an
     /// unconfigured deployment dependency, not a feature-off decision.
     /// A configured producer defaults enabled; explicit false pauses new work.
@@ -495,6 +501,8 @@ pub struct PublicProjectionsConfig {
     pub character_online_sessions_enabled: bool,
     #[serde(default)]
     pub world_daily_kills_enabled: bool,
+    #[serde(default)]
+    pub world_daily_enabled: bool,
     /// Off unless set: the section may be installed before Platform accepts.
     #[serde(default)]
     pub enabled: bool,
@@ -621,6 +629,9 @@ pub struct AdminConfig {
     pub agent_uid: u32,
     #[serde(default)]
     pub raid_allowlist: Vec<String>,
+    /// Run the authorized stages of admitted World maintenance jobs.
+    #[serde(default)]
+    pub maintenance_stages_enabled: bool,
     #[serde(default)]
     pub raid_schedule_enabled: bool,
     #[serde(default)]
@@ -876,10 +887,20 @@ impl NodeConfig {
         if config.platform.world_transfer_receipts_enabled && !config.platform.services_v2_enabled {
             return reject("platform.world_transfer_receipts_enabled");
         }
+        if config.platform.world_transfer_enabled
+            && !config.platform.world_transfer_receipts_enabled
+        {
+            return reject("platform.world_transfer_enabled");
+        }
         if config.platform.world_transfer_recovery_enabled
             && !config.platform.world_transfer_receipts_enabled
         {
             return reject("platform.world_transfer_recovery_enabled");
+        }
+        if config.platform.world_creation_policy_enabled
+            && config.platform.character_commands.is_none()
+        {
+            return reject("platform.world_creation_policy_enabled");
         }
         config.validate()?;
         if let Some(input) = &config.platform.recovery_locator_input {
@@ -1391,6 +1412,7 @@ impl NodeConfig {
                     character_outfit_enabled: false,
                     character_online_sessions_enabled: false,
                     world_daily_kills_enabled: false,
+                    world_daily_enabled: false,
                     client_certificate_file: league.client_certificate_file.clone(),
                     client_key_file: league.client_key_file.clone(),
                     source_authority: league.source_authority.clone(),
@@ -2474,9 +2496,11 @@ epoch_fence_file = "/var/lib/oteryn/public-projection/epoch-fence"
         let flags = config.platform.public_projections.expect("section");
         assert!(!flags.enabled);
         assert!(!flags.character_online_sessions_enabled && !flags.world_daily_kills_enabled);
+        assert!(!flags.world_daily_enabled);
         for flag in [
             "character_online_sessions_enabled",
             "world_daily_kills_enabled",
+            "world_daily_enabled",
         ] {
             let on = base.replace(
                 "[platform.public_projections]",
@@ -2819,6 +2843,7 @@ source_authority = "oteryn:game:primary"
         let default = NodeConfig::parse_with_services_flag(with_services.as_bytes(), Some("true"))
             .expect("services enabled");
         assert!(!default.platform.world_transfer_receipts_enabled);
+        assert!(!default.platform.world_transfer_enabled);
         let enabled = with_services.replace(
             "[platform]",
             "[platform]\nworld_transfer_receipts_enabled = true",
@@ -2828,6 +2853,14 @@ source_authority = "oteryn:game:primary"
         assert!(config.platform.world_transfer_receipts_enabled);
         assert!(!config.platform.world_transfer_recovery_enabled);
         assert!(NodeConfig::parse_with_services_flag(enabled.as_bytes(), Some("false")).is_err());
+        let execution = |document: &str| {
+            let document =
+                document.replace("[platform]", "[platform]\nworld_transfer_enabled = true");
+            NodeConfig::parse_with_services_flag(document.as_bytes(), Some("true"))
+                .map(|config| config.platform.world_transfer_enabled)
+        };
+        assert!(execution(&with_services).is_err());
+        assert!(execution(&enabled).expect("execution explicitly enabled"));
         let recovery_only = with_services.replace(
             "[platform]",
             "[platform]\nworld_transfer_recovery_enabled = true",
@@ -2845,6 +2878,24 @@ source_authority = "oteryn:game:primary"
                 .platform
                 .world_transfer_recovery_enabled
         );
+    }
+
+    #[test]
+    fn world_creation_policy_publication_is_off_and_needs_the_command_identity() {
+        let enable = |document: &str| {
+            document.replace(
+                "[platform]",
+                "[platform]\nworld_creation_policy_enabled = true",
+            )
+        };
+        let commands = NODE.replace("\n[launch]", COMMANDS);
+        let parse = |document: &str| {
+            NodeConfig::parse_with_services_flag(document.as_bytes(), None)
+                .map(|config| config.platform.world_creation_policy_enabled)
+        };
+        assert!(!parse(&commands).expect("commands"));
+        assert!(parse(&enable(&commands)).expect("publication enabled"));
+        assert!(parse(&enable(NODE)).is_err());
     }
 
     #[test]

@@ -216,7 +216,7 @@ fn declared_tool_reach_is_bounded_same_floor_and_legacy_stable() -> Result<(), S
         let mut invalid = row.clone();
         match case {
             0 => invalid["use_range"] = 0.into(),
-            1 => invalid["use_range"] = 3.into(),
+            1 => invalid["use_range"] = 8.into(),
             2 => invalid["item_on_target"] = serde_json::Value::Null,
             3 => {
                 invalid["selector"]["position"] = serde_json::Value::Null;
@@ -229,6 +229,15 @@ fn declared_tool_reach_is_bounded_same_floor_and_legacy_stable() -> Result<(), S
             "bounded tool reach case {case}"
         );
     }
+    // A far use reaches 7 columns and 5 rows, as far as the screen shows.
+    row["use_range"] = 7.into();
+    let far = parse_with_provenance(&doc(&row), true)?;
+    let far = far.first().ok_or("far callback")?;
+    let from = |x, y| Position { x, y, floor: -6 };
+    assert!(far.far_use() && !callback.far_use());
+    assert!(far.reaches(from(17, 15), target));
+    assert!(!far.reaches(from(18, 10), target));
+    assert!(!far.reaches(from(10, 16), target));
     row["use_range"] = 1.into();
     let explicit = parse_with_provenance(&doc(&row), true)?;
     row.as_object_mut().ok_or("row")?.remove("use_range");

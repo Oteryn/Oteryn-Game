@@ -61,8 +61,56 @@ struct Ghulosh {
 #[derive(Debug)]
 struct TomePortal {
     at: MovementLocalPosition,
-    destination: MovementLocalPosition,
     until: u64,
+}
+
+/// Who is in which chamber behind the portal, and how long (Crystal movements_gorzindel.lua).
+/// Each visitor has a chamber alone while one is free, and comes back after his own ten seconds.
+#[derive(Debug, Default)]
+struct Chambers {
+    visits: Vec<(ExactActorRef, usize, u64)>,
+}
+
+impl Chambers {
+    /// The chambers for the next visitor, the best first: an empty one whose knowledge lives,
+    /// then any empty one. `dead` has a bit for each knowledge that is gone.
+    fn offers(&self, dead: u64) -> impl Iterator<Item = usize> {
+        let free = |chamber: &usize| self.visits.iter().all(|(_, taken, _)| taken != chamber);
+        let gone = move |chamber: &usize| dead & (1 << *chamber) != 0;
+        let chambers = (0..5).filter(free);
+        let (empty, living): (Vec<_>, Vec<_>) = chambers.partition(gone);
+        living.into_iter().chain(empty)
+    }
+
+    /// Notes who arrived since the last look. `players` are all players in the room.
+    fn note(
+        &mut self,
+        destination: &[MovementLocalPosition; 5],
+        players: &[(ExactActorRef, MovementLocalPosition)],
+        now: u64,
+    ) {
+        // One who left the room, or died, gives his chamber back.
+        self.visits
+            .retain(|(visitor, ..)| players.iter().any(|(actor, _)| actor == visitor));
+        for &(actor, at) in players {
+            if self.visits.iter().any(|(visitor, ..)| *visitor == actor) {
+                continue;
+            }
+            if let Some(chamber) = destination.iter().position(|to| {
+                at.floor == to.floor && at.x.abs_diff(to.x) <= 1 && at.y.abs_diff(to.y) <= 1
+            }) {
+                self.visits
+                    .push((actor, chamber, now.saturating_add(TOME_RESPAWN_US)));
+            }
+        }
+    }
+
+    fn overdue(&self, now: u64) -> impl Iterator<Item = ExactActorRef> {
+        self.visits
+            .iter()
+            .filter(move |(.., until)| now >= *until)
+            .map(|(actor, ..)| *actor)
+    }
 }
 
 #[derive(Debug)]
@@ -73,6 +121,7 @@ struct Gorzindel {
     tome: Option<ExactActorRef>,
     destination: [MovementLocalPosition; 5],
     portal: Option<TomePortal>,
+    chambers: Chambers,
     return_pos: MovementLocalPosition,
 }
 
@@ -196,6 +245,7 @@ impl LibraryEncounter {
                     tome: Some(tome),
                     destination,
                     portal: None,
+                    chambers: Chambers::default(),
                     return_pos: MovementLocalPosition {
                         x: 32687,
                         y: 32719,
@@ -269,17 +319,9 @@ impl LibraryEncounter {
                 .projected_death_at_ms(actor)?
                 .map(|ms| ms.saturating_mul(1_000).saturating_add(TOME_RESPAWN_US))
                 .unwrap_or(0);
-            if let Some((i, _)) = fight
-                .destination
-                .iter()
-                .enumerate()
-                .find(|(i, _)| self.phase.progress.dead() & (1 << i) == 0)
-            {
-                fight.portal = Some(TomePortal {
-                    at,
-                    destination: fight.destination[i],
-                    until,
-                });
+            let all = (1 << (GORZINDEL_KNOWLEDGE.len() - 1)) - 1;
+            if self.phase.progress.dead() & all != all {
+                fight.portal = Some(TomePortal { at, until });
                 fight.tome = None;
             }
             return Ok(true);
@@ -304,6 +346,14 @@ impl LibraryEncounter {
             return Ok(true);
         }
         self.phase.projected_death(runtime, actor)
+    }
+
+    /// The tile where Oberon's ward turned a hit away.
+    pub fn take_ward(&mut self, runtime: &ChannelRuntimeV1) -> Option<MovementLocalPosition> {
+        match &mut self.mechanic {
+            Mechanic::Oberon(fight) => fight.take_ward(runtime),
+            _ => None,
+        }
     }
 
     pub fn take_speech(&mut self) -> Option<(ExactActorRef, &'static str)> {
@@ -335,6 +385,21 @@ impl LibraryEncounter {
         fight.answer(runtime, player, words)
     }
 
+    /// Whether the desk would release the boss for this player of the fight now.
+    pub fn desk_waits(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        player: ExactActorRef,
+        session: GameSessionId,
+        position: MovementLocalPosition,
+    ) -> bool {
+        self.phase.current(runtime).is_ok()
+            && self.phase.participants.contains(&(player, session))
+            && runtime.player_control_facts(player, session).is_ok()
+            && position == FormFight::desk()
+            && matches!(&self.mechanic, Mechanic::Forms(fight) if fight.waits_for_desk())
+    }
+
     pub fn unleash_desk(
         &mut self,
         runtime: &ChannelRuntimeV1,
@@ -342,11 +407,7 @@ impl LibraryEncounter {
         session: GameSessionId,
         position: MovementLocalPosition,
     ) -> bool {
-        if self.phase.current(runtime).is_err()
-            || !self.phase.participants.contains(&(player, session))
-            || runtime.player_control_facts(player, session).is_err()
-            || position != FormFight::desk()
-        {
+        if !self.desk_waits(runtime, player, session, position) {
             return false;
         }
         let Mechanic::Forms(fight) = &mut self.mechanic else {
@@ -382,26 +443,49 @@ impl LibraryEncounter {
         MovementLocalPosition { x, y, floor }
     }
 
-    pub fn portal(&self, now: u64) -> Option<(MovementLocalPosition, MovementLocalPosition, u64)> {
+    /// The open portal of the Tome, its end, and the chambers that the next visitor may get, the
+    /// best first. With no chamber left it leads nowhere.
+    pub fn portal(
+        &self,
+        now: u64,
+    ) -> Option<(MovementLocalPosition, u64, Vec<MovementLocalPosition>)> {
         let Mechanic::Gorzindel(fight) = &self.mechanic else {
             return None;
         };
         let portal = fight.portal.as_ref().filter(|portal| now < portal.until)?;
-        Some((portal.at, portal.destination, portal.until))
+        let to = fight
+            .chambers
+            .offers(self.phase.progress.dead())
+            .map(|chamber| fight.destination[chamber])
+            .collect();
+        Some((portal.at, portal.until, to))
     }
 
-    pub fn expired_portal_return(
-        &self,
+    /// Notes who came through the portal. Answers who goes back now, and where to.
+    pub fn returning_visitors(
+        &mut self,
+        players: &[(ExactActorRef, MovementLocalPosition)],
         now: u64,
-    ) -> Option<(MovementLocalPosition, MovementLocalPosition)> {
-        let Mechanic::Gorzindel(fight) = &self.mechanic else {
+    ) -> Option<(Vec<ExactActorRef>, MovementLocalPosition)> {
+        let Mechanic::Gorzindel(fight) = &mut self.mechanic else {
             return None;
         };
-        let portal = fight
-            .portal
-            .as_ref()
-            .filter(|portal| portal.until != 0 && now >= portal.until)?;
-        Some((portal.destination, fight.return_pos))
+        fight.chambers.note(&fight.destination, players, now);
+        let overdue: Vec<_> = fight.chambers.overdue(now).collect();
+        (!overdue.is_empty()).then_some((overdue, fight.return_pos))
+    }
+
+    /// The chambers of the visitors who are back are free again.
+    pub fn visitors_returned(&mut self, back: &[ExactActorRef]) {
+        if let Mechanic::Gorzindel(fight) = &mut self.mechanic {
+            let visits = &mut fight.chambers.visits;
+            visits.retain(|(actor, ..)| !back.contains(actor));
+        }
+    }
+
+    /// Whether this fight owns a portal, open or not.
+    pub fn owns_portal(&self) -> bool {
+        matches!(self.mechanic, Mechanic::Gorzindel(_))
     }
 
     pub fn victors(
@@ -584,4 +668,53 @@ pub(super) fn spawn(
     }
     let health = runtime.companion_policy(key)?.maximum_health;
     Ok(runtime.commit_quest_creature_spawn(&[(key, health, at)])?[0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oteryn_gameplay_foundation::foundation::{ChannelId, WorldId};
+
+    /// A reference of its own Channel: the chambers only compare it.
+    fn visitor(tag: u8) -> Result<ExactActorRef, String> {
+        let id = |n| [n, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, n];
+        let world = WorldId::decode(&id(1)).map_err(|error| format!("{error:?}"))?;
+        let channel = ChannelId::decode(&id(tag)).map_err(|error| format!("{error:?}"))?;
+        Ok(ExactActorRef::transport_fixture(world, channel))
+    }
+
+    #[test]
+    fn each_visitor_of_the_tome_has_a_chamber_and_ten_seconds() -> Result<(), String> {
+        // movements_gorzindel.lua: the first five places, each kept for its visitor.
+        let at = |x, y| MovementLocalPosition { x, y, floor: 10 };
+        let chambers = [
+            at(32687, 32707),
+            at(32698, 32715),
+            at(32693, 32729),
+            at(32681, 32729),
+            at(32676, 32715),
+        ];
+        let middle = at(32687, 32719);
+        let (first, second) = (visitor(2)?, visitor(3)?);
+        let mut rooms = Chambers::default();
+        let offers = |rooms: &Chambers, dead| rooms.offers(dead).collect::<Vec<_>>();
+        rooms.note(&chambers, &[(first, middle), (second, middle)], 0);
+        assert_eq!(offers(&rooms, 0), [0, 1, 2, 3, 4]);
+        // A place whose knowledge is gone comes last.
+        assert_eq!(offers(&rooms, 0b00011), [2, 3, 4, 0, 1]);
+
+        rooms.note(&chambers, &[(first, chambers[0]), (second, middle)], 1);
+        assert_eq!(offers(&rooms, 0), [1, 2, 3, 4]);
+        rooms.note(&chambers, &[(first, chambers[0]), (second, chambers[1])], 5);
+        assert_eq!(offers(&rooms, 0), [2, 3, 4]);
+
+        // Each clock runs from its own arrival.
+        assert_eq!(rooms.overdue(TOME_RESPAWN_US).count(), 0);
+        let due: Vec<_> = rooms.overdue(TOME_RESPAWN_US + 1).collect();
+        assert_eq!(due, [first]);
+        // One who is no longer in the room frees his place.
+        rooms.note(&chambers, &[(second, chambers[1])], 6);
+        assert_eq!(offers(&rooms, 0), [0, 2, 3, 4]);
+        Ok(())
+    }
 }

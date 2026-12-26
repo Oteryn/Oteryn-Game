@@ -23,7 +23,7 @@ fn the_contract_create_intent_decodes() {
             target_world_id: bytes("01934f10-7c02-7001-805b-3b1122334401"),
             requested_name: "Aldric".into(),
             requested_sex: "Male".into(),
-            requested_vocation: "Knight".into(),
+            requested_vocation: Some("Knight".into()),
             issued_at_source: 1_790_000_000,
             expires_at_source: 1_790_000_300,
         })
@@ -220,10 +220,12 @@ fn platform_v2_create_goldens() -> Result<(), Box<dyn std::error::Error>> {
             case["requested_sex"].as_str().ok_or("missing sex")?
         );
         assert_eq!(
-            intent.requested_vocation,
-            case["requested_vocation"]
-                .as_str()
-                .ok_or("missing vocation")?
+            intent.requested_vocation.as_deref(),
+            Some(
+                case["requested_vocation"]
+                    .as_str()
+                    .ok_or("missing vocation")?
+            )
         );
         assert_eq!(intent.requested_name, value["requested_name"]);
         assert_eq!(intent.source_revision.to_string(), value["source_revision"]);
@@ -241,5 +243,45 @@ fn platform_v2_create_goldens() -> Result<(), Box<dyn std::error::Error>> {
             value["expires_at_source"]
         );
     }
+    Ok(())
+}
+
+#[test]
+fn platform_create_v3_goldens() -> Result<(), Box<dyn std::error::Error>> {
+    let hex = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .map(|root| root.join("docs/contracts/fixtures/character-create-v3"))
+        .find(|path| path.is_dir())
+        .ok_or("missing create fixture directory")?;
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(directory.join("manifest.json"))?)?;
+    let mut accepted = 0;
+    for file in manifest["files"].as_array().ok_or("missing files")? {
+        let raw = std::fs::read(directory.join(file["file"].as_str().ok_or("missing filename")?))?;
+        assert_eq!(hex(&Sha256::digest(&raw)), file["sha256"]);
+        let value: serde_json::Value = serde_json::from_slice(&raw)?;
+        let decoded = classify_intent(
+            &raw,
+            CREATE_COMMAND,
+            value["operation_id"].as_str().ok_or("missing operation")?,
+        );
+        if file["expected"] == "rejected" {
+            assert_eq!(decoded, Classified::Rejected(INTENT_INVALID), "{file}");
+            continue;
+        }
+        let Classified::Create(intent) = decoded else {
+            return Err(format!("refused {file}").into());
+        };
+        assert_eq!(intent.requested_vocation, None);
+        assert_eq!(hex(&intent_binding(&raw)), file["command_binding_hex"]);
+        accepted += 1;
+    }
+    assert_eq!(accepted, 2);
     Ok(())
 }

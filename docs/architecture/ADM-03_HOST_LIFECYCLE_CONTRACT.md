@@ -9,6 +9,11 @@ policy, not open questions. The remaining candidate and executor gates below
 still apply.
 Owner, 2026-12-07 ("tak, akceptuje 1 2 3"): this contract is accepted for test/staging
 only; production stays refused until a separate owner decision.
+Amendment 2026-12 (owner decision relayed by Platform; it replaces the four-eyes
+rule of 2026-12-06 for `stop` and `restart` only): one admin stops or restarts a
+node, without an approval by another admin. Step-up, node-id confirmation, the
+current preview digest and `drain_receipt` stay required. Deploy, provisioning,
+reconciliation and a delegated `start` keep their approval rules.
 
 No verb is advertised or enabled by this contract's publication. Production
 activation requires separate owner acceptance and rollout authorization.
@@ -56,15 +61,17 @@ the complete canonical unsigned envelope. All return the signed receipt of
 §6. `D` below means supported dry-run; `P` means a fresh mandatory preview
 for real execution, plus step-up and typed node-id confirmation. Four eyes
 means requester plus **one distinct authenticated approving admin**, not two
-clicks by one person. Approvals are bound by the ops signature to the whole
+clicks by one person. Stop and restart need one admin only (see the amendment
+in the header): `approvals` stays present and must be an empty list, and a
+non-empty list is refused with `invalid-params`, in a dry-run too. Approvals are bound by the ops signature to the whole
 command and preview; approver identity cannot come from an editable form.
 
 | Verb | Typed arguments | Risk | Four eyes | Dry-run/preview | Safe points | Receipt evidence |
 |---|---|---|---|---|---|---|
 | status | empty object | R2 | no | D | before-effect | observed state, no transition |
 | start | empty object | R2 | no | D | before-effect | running or failed; existing running state is no-op |
-| stop | drain_receipt SHA-256 | R4 | yes | D/P | before-effect, after-drain, after-save | stopped only after process exit |
-| restart | drain_receipt SHA-256 | R4 | yes | D/P | before-effect, after-drain, after-save, after-switch | running only after old process exit and new readiness |
+| stop | drain_receipt SHA-256 | R4 | no | D/P | before-effect, after-drain, after-save | stopped only after process exit |
+| restart | drain_receipt SHA-256 | R4 | no | D/P | before-effect, after-drain, after-save, after-switch | running only after old process exit and new readiness |
 | deploy | signed release, forward/rollback, drain_receipt (null only for a rollback of a stopped unit) | R3 test / R4 production | production | D; P production | before-effect, after-drain, after-save, after-switch | pinned release switch and readiness recorded |
 | apply-nodespec | nodespec_digest, expected_revision | R3 | no | D | before-effect, after-switch | revision installed atomically |
 | provision-node | profile_id, nodespec_digest | R4 | yes | D/P | before-effect, reconciled | configured local node root; real provisioning out of scope |
@@ -80,7 +87,7 @@ closed local profiles, not cloud API requests, executable templates or scripts.
 Reconciliation never erases a high-water mark, audit record or failed effect.
 
 A dry run has no host effect, uses its own command id/seq, and can be performed
-before collecting the second approval. R3/R4 still require step-up. For a
+before collecting any second approval. R3/R4 still require step-up. For a
 restart, the preview that binds the exact action (including `drain_receipt`)
 is obtained after the runtime drain/save receipt exists; an earlier planning
 preview cannot authorize execution. For R4
@@ -176,7 +183,8 @@ make a pruned id executable again. Crash after acceptance resumes/reconciles
 the same command at a recorded safe point. Ambiguous effects yield failure or
 reconciliation with observed state, never an invented success or a new command.
 A lost sequence allocation is reconciled through signed status and recorded
-issuer state; no skip/reset verb exists. Non-final accepted/in-progress receipt
+issuer state (`last_consumed_seq` of a rejected receipt, section 6); no
+skip/reset verb exists. Non-final accepted/in-progress receipt
 means durable admission only. Conflicting fresh work receives retryable busy.
 
 ## 5. Supervisor socket and hardening (PR-F requirements)
@@ -242,6 +250,30 @@ Closed error codes (kebab-case wire names):
 
 Peer/framing failures before a trustworthy command is parsed close the socket
 and create a local audit record; no fabricated target-bound receipt is sent.
+
+A `rejected` receipt answers a command whose ops signature, host and node were
+verified, but which failed a fresh-request check before admission. It has state
+`unknown`, safe point `before-effect`, an error and no impact, and it consumes no
+sequence. It is final: the supervisor stores it before sending it, returns it for
+an identical retry and does not admit the same bytes later, also when a sequence
+gap was filled meanwhile. It is kept at least until the command's expiry. The
+issuer must use a new command id for the next attempt. The supervisor only closes
+the socket, as before, for a refusal that is not final or not provable:
+
+- a retryable error (busy, target-unavailable, internal);
+- a command whose `not_before` is still ahead of the host clock;
+- idempotency-conflict, because the id already belongs to another binding;
+- a refusal before the signature check, by the environment policy or by local
+  trust (signer or release pin, target);
+- more than 256 refusals of commands that have not expired yet.
+
+A rejected receipt, and no other, carries `last_consumed_seq`: the host's durable
+high-water mark when it was signed (zero before the first command). An issuer that
+lost its counter continues at `last_consumed_seq + 1`. It must not go back on a
+receipt that arrives late: only the newest `recorded_at` counts, and never a value
+below a sequence it knows as consumed. A signed `status` with any sequence is
+therefore enough to read the mark: it is executed, or refused with the mark.
+
 Retryable does not authorize changing a command binding or bypassing its TTL.
 Cancellation is available only through the owning orchestration at a declared
 safe point; this version adds no cancellation verb. After an irreversible
@@ -323,10 +355,12 @@ context, even when the wire field is absent. It cannot downgrade a delegated
 request to a direct host operation. Direct operations use null delegation and
 must enter through independently authorized host-action ingress. A delegated
 command, including `start`, has an R4 floor: step-up and, for execution, a
-distinct approver, current preview digest and target confirmation. Only an
+distinct approver (`start` only), current preview digest and target
+confirmation. Only an
 independently authorized direct `start` without delegation retains R2.
 Parent approval is additional
-scope evidence, not a substitute for the second host-action approval.
+scope evidence, not a substitute for the host-action controls. The ADM-01
+`world.restart` or `node.drain` request keeps its own approval.
 
 Consumption is durable and atomic with acceptance of the fresh host command,
 its request binding and seq. Competing fresh commands cannot consume the same

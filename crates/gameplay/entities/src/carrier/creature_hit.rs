@@ -3,6 +3,16 @@ use super::*;
 use sha2::{Digest, Sha256};
 
 impl ChannelRuntimeV1 {
+    /// How many applied hits this living creature took since it came. Two reads tell how many
+    /// hits lie between them.
+    pub fn creature_damage_clock(&self, actor: ExactActorRef) -> Option<u64> {
+        let index = self.carrier.validate_ref(&self.continuity, actor.0).ok()?;
+        match &self.carrier.slots[index] {
+            Slot::CreatureOccupied { committed, .. } => Some(committed.next_ordinal),
+            _ => None,
+        }
+    }
+
     /// Takes `damage` from `target` for `attacker`. The target keeps a bounded list of hits, and
     /// one creature may bite another for hours: these hits run on a clock of the target's own,
     /// so each makes room for the next. A call is one hit; the caller never repeats it.

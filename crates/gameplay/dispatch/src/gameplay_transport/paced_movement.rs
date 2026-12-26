@@ -2313,7 +2313,9 @@ impl channel_states::ChannelSessionStates {
     ) -> bool {
         use crate::map::door::DoorEntryRequirement;
         match requirement {
-            DoorEntryRequirement::MissingAction | DoorEntryRequirement::WalkBack => false,
+            DoorEntryRequirement::MissingAction => false,
+            // Crystal walkback.lua sends players and tutors back, but no staff above them.
+            DoorEntryRequirement::WalkBack => self.staff_world.is_staff(session),
             DoorEntryRequirement::Level(required) => level.is_some_and(|level| level >= required),
             DoorEntryRequirement::Storage(action) => self.door_storage_met(session, action),
         }

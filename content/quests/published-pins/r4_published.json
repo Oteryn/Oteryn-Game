@@ -1808,6 +1808,114 @@
       "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
     },
     {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+      "current": "0943594678456b031f78996f727a44cf17c096c5c1ac511bc68d6bb6e8c71e6d",
+      "previous": [
+        "e1cc2a31796d57a6d1d4b5baabbff4061ada08f148d300673efbc860849cd035"
+      ],
+      "note": "Measured with load_embedded_quest_state on d8c7b3cf7 and the BL integration at eda8d57af."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.authored.bewitched",
+      "current": "71a51e124d0919535617b2dd51cc1fc27bb2a8273f0eb58b417d37a1f6e3a17f",
+      "previous": [
+        "3da83c49f390bddae7a870949427247fa39a6451229fe11cedcdd1662ec5f9c7"
+      ],
+      "note": "Measured with load_embedded_quest_state on d8c7b3cf7 and the BL integration at eda8d57af."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "current": "fe824d3691176eba5ff037dfb026b6491da1c6e7f6b2128ead64eadd250f963d",
+      "previous": [
+        "df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf"
+      ],
+      "note": "Measured with load_embedded_quest_state on d8c7b3cf7 and the BL integration at eda8d57af."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "current": "bfe403f0bfa8f00e6f83a0da06bd2f07dd9a7ebc86eb4795db522d995081be44",
+      "previous": [
+        "c298cddb7a619c8b51be6e6df8a4ffa2e23fee4950aa2a7cfe46b5a0a83d776c"
+      ],
+      "note": "Measured with load_embedded_quest_state on d8c7b3cf7 and the BL integration at eda8d57af."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.dead_archer_quest",
+      "current": "1937c69890390a265af7d9eb6f84a5e6e563c2af2b3aca3718868f71383f839d",
+      "previous": [
+        "58dbff618590b125d85836dba82b687301668f9b0759bc8fb02e61533ce80264"
+      ],
+      "note": "Measured with load_embedded_quest_state on d8c7b3cf7 and the BL integration at eda8d57af."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "current": "565842bc2a2c0d84582bca86d4bd3d6fc0933a2583fcb74599ec2a8d7d3c7b1e",
+      "previous": [
+        "e7b93071256675e0761e1f327fdedbd5aa17626185b4c01dec3d8dfe505cb6a9"
+      ],
+      "note": "Measured with load_embedded_quest_state on d8c7b3cf7 and the BL integration at eda8d57af."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "current": "935a775f22708a0b25eb6a379833f76ec39f95ddedb1bf60290b41194ffa071a",
+      "previous": [
+        "6fab101ececa5d8f2672f1cb05dcf595c9d56d2795e6fcd12f10205ad09a7395"
+      ],
+      "note": "Measured with load_embedded_quest_state on d8c7b3cf7 and the BL integration at eda8d57af."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "current": "3b68fedca84cb18023b76206bb645c21c35d822cf520134d09a8284ae67a296e",
+      "previous": [
+        "98c56662279e833a7eb8ac51c9b7f50617da843296f61af6b8d3a69d306464b5"
+      ],
+      "note": "Measured with load_embedded_quest_state on d8c7b3cf7 and the BL integration at eda8d57af."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_dream_courts_quest.labyrinth_supplies",
+      "current": "5fbba9f110284fffddfdcc61725bf128da6afb506897ff54b07dc597926eb4d4",
+      "previous": [
+        "36255d495c2cda895c700fc0e05459e9f62ae1d87a08c982c0c10de5341e82b2"
+      ],
+      "note": "Measured with load_embedded_quest_state on d8c7b3cf7 and the BL integration at eda8d57af."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "current": "066113b1d9de04a9356f96e1b3bd107c39ec8dfece29fd1721cc1ec38f21bf59",
+      "previous": [
+        "35328c473d439745f7ca3c139c55427797ba7e21f6323ceba1f819c6ab681584"
+      ],
+      "note": "Measured with load_embedded_quest_state on d8c7b3cf7 and the BL integration at eda8d57af."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.threatened_dreams_quest",
+      "current": "05d7526d45e4a1994f1d5f42f2e9f1c864e87e058b424b2df3af2c40d724e22a",
+      "previous": [
+        "76158cbe5243c93cfad4168c3760527c5936f294848e3583af1f74e27a2598ad"
+      ],
+      "note": "Measured with load_embedded_quest_state on d8c7b3cf7 and the BL integration at eda8d57af."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "current": "14c9bb6975c626fdaf29e2df63ebf14b6361197767e6adf1790c8e3cdc15bd29",
+      "previous": [
+        "c627413423f62a744b8e64eb1b46b4789b123683cb7247e3c1689157c0002be0"
+      ],
+      "note": "Measured with load_embedded_quest_state on d8c7b3cf7 and the BL integration at eda8d57af."
+    },
+    {
       "kind": "native_gameplay",
       "quest": "oteryn:quest.the_new_frontier_quest",
       "current": "61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f",
@@ -2490,6 +2598,138 @@
       "note": "The content repairs of #4175 change this quest on top of origin/main 810d2cb987. Both hashes measured with load_embedded_quest_state before and after them."
     },
     {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+      "unit": "e1cc2a31796d57a6d1d4b5baabbff4061ada08f148d300673efbc860849cd035",
+      "train": "0943594678456b031f78996f727a44cf17c096c5c1ac511bc68d6bb6e8c71e6d"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.authored.bewitched",
+      "unit": "3da83c49f390bddae7a870949427247fa39a6451229fe11cedcdd1662ec5f9c7",
+      "train": "71a51e124d0919535617b2dd51cc1fc27bb2a8273f0eb58b417d37a1f6e3a17f"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "unit": "df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf",
+      "train": "fe824d3691176eba5ff037dfb026b6491da1c6e7f6b2128ead64eadd250f963d"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "unit": "c298cddb7a619c8b51be6e6df8a4ffa2e23fee4950aa2a7cfe46b5a0a83d776c",
+      "train": "bfe403f0bfa8f00e6f83a0da06bd2f07dd9a7ebc86eb4795db522d995081be44"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.dead_archer_quest",
+      "unit": "58dbff618590b125d85836dba82b687301668f9b0759bc8fb02e61533ce80264",
+      "train": "1937c69890390a265af7d9eb6f84a5e6e563c2af2b3aca3718868f71383f839d"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "2c5453b476d04277fef5fcb9a0816805c039d3361eea70bf28ffda1846693c8f",
+      "train": "565842bc2a2c0d84582bca86d4bd3d6fc0933a2583fcb74599ec2a8d7d3c7b1e"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "69a1b3cfaa0d7f3b921da0ea7bb3bafd1de62a22e484e4c333541ba29c9b2a79",
+      "train": "565842bc2a2c0d84582bca86d4bd3d6fc0933a2583fcb74599ec2a8d7d3c7b1e"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620",
+      "train": "565842bc2a2c0d84582bca86d4bd3d6fc0933a2583fcb74599ec2a8d7d3c7b1e"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "unit": "e7b93071256675e0761e1f327fdedbd5aa17626185b4c01dec3d8dfe505cb6a9",
+      "train": "565842bc2a2c0d84582bca86d4bd3d6fc0933a2583fcb74599ec2a8d7d3c7b1e"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f",
+      "train": "935a775f22708a0b25eb6a379833f76ec39f95ddedb1bf60290b41194ffa071a"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "4c96930f43d73c762b1f0e546c0f71aa11a24a504fbde760e03327b4e0db74ce",
+      "train": "935a775f22708a0b25eb6a379833f76ec39f95ddedb1bf60290b41194ffa071a"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "574ac9da5dbd660644de67c2c22bd2c21e4314612322b3b2c1c4e942878bbd3d",
+      "train": "935a775f22708a0b25eb6a379833f76ec39f95ddedb1bf60290b41194ffa071a"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "6fab101ececa5d8f2672f1cb05dcf595c9d56d2795e6fcd12f10205ad09a7395",
+      "train": "935a775f22708a0b25eb6a379833f76ec39f95ddedb1bf60290b41194ffa071a"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "unit": "cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281",
+      "train": "935a775f22708a0b25eb6a379833f76ec39f95ddedb1bf60290b41194ffa071a"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "unit": "98c56662279e833a7eb8ac51c9b7f50617da843296f61af6b8d3a69d306464b5",
+      "train": "3b68fedca84cb18023b76206bb645c21c35d822cf520134d09a8284ae67a296e"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_dream_courts_quest.labyrinth_supplies",
+      "unit": "36255d495c2cda895c700fc0e05459e9f62ae1d87a08c982c0c10de5341e82b2",
+      "train": "5fbba9f110284fffddfdcc61725bf128da6afb506897ff54b07dc597926eb4d4"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "unit": "22db0b0b39a6a299def5ea0466fd0def68f98d9ccba6e209ae2108ecefec0a6b",
+      "train": "066113b1d9de04a9356f96e1b3bd107c39ec8dfece29fd1721cc1ec38f21bf59"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "unit": "35328c473d439745f7ca3c139c55427797ba7e21f6323ceba1f819c6ab681584",
+      "train": "066113b1d9de04a9356f96e1b3bd107c39ec8dfece29fd1721cc1ec38f21bf59"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "unit": "e5f4033817cca4c9f267379f185fa7c6ed2f2ec755544abc132221dc9b49b0a2",
+      "train": "066113b1d9de04a9356f96e1b3bd107c39ec8dfece29fd1721cc1ec38f21bf59"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "unit": "fccf411202ebb611755a2198fd560bcf4aab2f25d70ab874d7403373e20714ac",
+      "train": "066113b1d9de04a9356f96e1b3bd107c39ec8dfece29fd1721cc1ec38f21bf59"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.threatened_dreams_quest",
+      "unit": "76158cbe5243c93cfad4168c3760527c5936f294848e3583af1f74e27a2598ad",
+      "train": "05d7526d45e4a1994f1d5f42f2e9f1c864e87e058b424b2df3af2c40d724e22a"
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "unit": "c627413423f62a744b8e64eb1b46b4789b123683cb7247e3c1689157c0002be0",
+      "train": "14c9bb6975c626fdaf29e2df63ebf14b6361197767e6adf1790c8e3cdc15bd29"
+    },
+    {
       "kind": "authored_gameplay",
       "quest": "oteryn:quest.bored_mini_world_change",
       "current": "fdd442fa935b131c13ee941c9f04b7fcf879c8a3f9c401e41e33832351a72dcf",
@@ -3015,6 +3255,24 @@
         "oteryn:quest-progress/wrath-city/prisoners",
         "oteryn:quest-progress/wrath-city/supplies"
       ]
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "active": "fe824d3691176eba5ff037dfb026b6491da1c6e7f6b2128ead64eadd250f963d",
+      "current_npc": "8c9c488569bf5d34a102bbf7be6b6180483c6f1ce173ab2d3376b68d1d93d07f",
+      "previous": "f4aea058bd9f28e4c1f12b44413cc4f37ad6ad8488246bc66626f8d7b497ddc8",
+      "added_tracks": [
+        "oteryn:quest-progress/bigfoot-daily/crystal-packages-opened"
+      ]
+    },
+    {
+      "kind": "daily_npc",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "active": "fe824d3691176eba5ff037dfb026b6491da1c6e7f6b2128ead64eadd250f963d",
+      "current_npc": "8c9c488569bf5d34a102bbf7be6b6180483c6f1ce173ab2d3376b68d1d93d07f",
+      "previous": "dfe6bb5c8b930d54b72eec6ac8092638ec142437e0e9277984770e617641bf6e",
+      "added_tracks": []
     }
   ]
 }

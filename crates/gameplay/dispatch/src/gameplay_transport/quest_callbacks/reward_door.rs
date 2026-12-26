@@ -51,6 +51,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let blocked = who_session.is_some_and(|s| {
                     super::super::pvp_live::pz_blocked(states, *who, s, self.owner_now())
                 });
+                let access = who_session.map(|session| {
+                    crate::gameplay_transport::paced_movement::PlayerDoorAccess {
+                        inner: doors,
+                        level: states
+                            .get(runtime, *who, session)
+                            .map(|state| state.character_facts().level),
+                        states: &self.states,
+                        session,
+                    }
+                });
                 let Ok(proof) = crate::map::floor::prepare_quest_door_displacement(
                     runtime,
                     &self.movement_cells,
@@ -58,7 +68,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     key,
                     *who,
                     *expected,
-                    blocked,
+                    crate::map::floor::DoorOccupant {
+                        pz_blocked: blocked,
+                        player: access
+                            .as_ref()
+                            .map(|access| access as &dyn crate::map::floor::CellBlocker),
+                    },
                 ) else {
                     return UseDisposition::NotPossible;
                 };

@@ -835,8 +835,8 @@ impl NpcConversations {
         })
     }
 
-    /// Which shown offers a packed purchase caps at one unit: a fluid or charge subtype, or
-    /// an annual single purchase. Each shown offer that matches the projected offer at its
+    /// Which shown offers a packed purchase caps at one unit: an annual single
+    /// purchase. Each shown offer that matches the projected offer at its
     /// position maps to `Some(capped)`; any other shown offer maps to `None`, so one
     /// mismatch leaves the other offers' packed quotes intact. The outer `None` means the
     /// shown window is not the session's window.
@@ -860,11 +860,10 @@ impl NpcConversations {
                 .map(|shown| {
                     let (offer, source) = offers.next()?;
                     (offer == *shown).then(|| {
-                        source.sub_type.is_some()
-                            || oteryn_gameplay_economy::npc_trade::annual_single_purchase(
-                                &state.window_npc_key,
-                                &source.item.key,
-                            )
+                        oteryn_gameplay_economy::npc_trade::annual_single_purchase(
+                            &state.window_npc_key,
+                            &source.item.key,
+                        )
                     })
                 })
                 .collect(),

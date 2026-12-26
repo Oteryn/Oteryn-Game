@@ -1,5 +1,27 @@
 use super::*;
 #[test]
+fn staff_may_stand_on_quest_furniture_and_everybody_else_is_sent_back()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::map::door::DoorEntryRequirement::{MissingAction, WalkBack};
+    let (_, gm, _, session) = crate::gameplay_transport::spell_presentations::tests::runtime();
+    let states = crate::gameplay_transport::channel_states::ChannelSessionStates::default();
+    let status = |group| StaffLiveStatus {
+        group,
+        ..Default::default()
+    };
+    for (group, stands) in [(0, false), (3, false), (4, true), (6, true), (0, false)] {
+        assert!(states.staff_world.set(gm, session, status(group)));
+        assert_eq!(
+            states.admits_door_requirement(session, None, WalkBack),
+            stands,
+            "group {group}"
+        );
+        assert!(!states.admits_door_requirement(session, None, MissingAction));
+    }
+    Ok(())
+}
+
+#[test]
 fn nx1_staff_ghost_uses_donor_access_and_always_retains_own_entity()
 -> Result<(), Box<dyn std::error::Error>> {
     let (runtime, gm, viewer, gm_session) =

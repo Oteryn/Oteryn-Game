@@ -141,10 +141,14 @@ impl FormFight {
         };
     }
 
+    pub(super) fn waits_for_desk(&self) -> bool {
+        matches!(self.form, Form::Trap { ready: true, .. })
+    }
+
     pub(super) fn unleash(&mut self) -> bool {
-        let Form::Trap { ready: true, .. } = self.form else {
+        if !self.waits_for_desk() {
             return false;
-        };
+        }
         // The next native cadence performs the atomic change.
         self.form = Form::Surge { ends: 0 };
         true

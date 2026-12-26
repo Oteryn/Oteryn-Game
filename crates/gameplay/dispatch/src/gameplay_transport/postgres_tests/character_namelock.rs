@@ -242,7 +242,7 @@ fn scenario(tag: &'static str, case: Case) -> TestResult {
 
 /// One accepted Store purchase of a rename, decided offline as the Store worker does. The
 /// writers of the purchase journal are proven by the Store cases. Returns the operation.
-async fn paid_rename(
+pub(super) async fn paid_rename(
     h: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     seed: u8,
@@ -391,7 +391,7 @@ impl ConnectionIdentifiers for Identifiers {
     }
 }
 
-async fn login(
+pub(super) async fn login(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     token: &str,
     nonce: u8,
@@ -415,7 +415,9 @@ async fn login(
     Ok((result, bytes))
 }
 
-fn require_entry(result: Result<AdmittedSession, ConnectionEnd>) -> TestResult<AdmittedSession> {
+pub(super) fn require_entry(
+    result: Result<AdmittedSession, ConnectionEnd>,
+) -> TestResult<AdmittedSession> {
     let admitted = result.map_err(debug)?;
     assert!(matches!(
         admitted.first_entry,
@@ -424,7 +426,7 @@ fn require_entry(result: Result<AdmittedSession, ConnectionEnd>) -> TestResult<A
     Ok(admitted)
 }
 
-fn assert_refused(
+pub(super) fn assert_refused(
     (result, bytes): (Result<AdmittedSession, ConnectionEnd>, Vec<u8>),
 ) -> TestResult {
     let code = FoundationProtocolError::AdmissionCharacterNameLocked;

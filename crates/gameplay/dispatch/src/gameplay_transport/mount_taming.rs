@@ -462,8 +462,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ))
             }));
         }
+        let shown_key = match target {
+            Some(target) => target
+                .placement
+                .get(32..40)
+                .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
+                .map(u64::from_be_bytes),
+            None => added_key,
+        };
         if tools.is_empty() {
-            return Ok(None);
+            let Some(key) = shown_key else {
+                return Ok(None);
+            };
+            let rest = self.use_unmatched_tool(actor, command, intent, source, (key, target));
+            if let Some(answer) = Box::pin(rest).await? {
+                return Ok(Some(answer));
+            }
+            return Ok(self
+                .use_tool_script(actor, command, intent, source, key)
+                .await);
         }
         let Some(fence) = command.item_fence else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -525,6 +542,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .all(|(tool, _, _, _)| super::world_respawns::timira_water::is_dump_tool(tool))
             {
                 return Ok(None);
+            }
+            if let Some(key) = shown_key {
+                let rest = self.use_unmatched_tool(actor, command, intent, source, (key, target));
+                if let Some(answer) = Box::pin(rest).await? {
+                    return Ok(Some(answer));
+                }
+                if let Some(answer) = self
+                    .use_tool_script(actor, command, intent, source, key)
+                    .await
+                {
+                    return Ok(Some(answer));
+                }
             }
             // A different liquid retains the ordinary map-fluid route.
             return Ok(
@@ -595,6 +624,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .selected_instance
                         .then_some((selected.item_instance_id, intent)),
                     weapon_attack,
+                    unmatched: None,
                 },
             )
             .await)

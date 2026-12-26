@@ -25,8 +25,8 @@ impl CompanionTurn<'_> {
         }
         let catalogue = states.native_profile_pass.catalogue(self.content);
         for (actor, target) in biting {
-            for (blow, _) in self.blows(runtime, states, &catalogue, actor, target) {
-                self.bite(runtime, states, attack, &blow, target);
+            for (blow, conditions) in self.blows(runtime, states, &catalogue, actor, target) {
+                self.bite(runtime, states, attack, (&blow, target, &conditions));
             }
         }
         for proposal in casts {
@@ -36,7 +36,12 @@ impl CompanionTurn<'_> {
                 continue;
             };
             for target in cast.victims {
-                self.bite(runtime, states, attack, &cast.blow, target);
+                self.bite(
+                    runtime,
+                    states,
+                    attack,
+                    (&cast.blow, target, &cast.conditions),
+                );
             }
         }
     }
@@ -47,11 +52,13 @@ impl CompanionTurn<'_> {
         runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
         attack: &mut ChannelAttackStates,
-        blow: &CreatureBlow,
-        target: ExactActorRef,
+        (blow, target, conditions): (&CreatureBlow, ExactActorRef, &[ConditionDefinition]),
     ) {
-        // A spell that only brings a condition has no owner here.
-        if blow.only_conditions() || !runtime.contains_live_creature(target) {
+        if !runtime.contains_live_creature(target) {
+            return;
+        }
+        if blow.only_conditions() {
+            self.condition(runtime, None, (blow, target), conditions);
             return;
         }
         let Ok(snapshot) = runtime.companion_snapshot(target) else {
@@ -103,6 +110,8 @@ impl CompanionTurn<'_> {
                     self.now.get(),
                 ));
             }
+        } else if result.applied && result.health_after > 0 {
+            self.condition(runtime, None, (blow, target), conditions);
         }
     }
 }

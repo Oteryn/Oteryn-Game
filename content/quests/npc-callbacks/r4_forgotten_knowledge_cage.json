@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/free-parrot",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.a_weakened_forest_fury",
+      "carried_item": "oteryn:item.tibia.i23813",
+      "self_target": {
+        "minimum": {
+          "x": 32737,
+          "y": 32117,
+          "floor": -10
+        },
+        "maximum": {
+          "x": 32737,
+          "y": 32117,
+          "floor": -10
+        }
+      },
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/bird_counter",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i23813",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i23812",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You open the cage and let the cave parrot roam free!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_bird_cage.lua:12-23"
+      ]
+    }
+  ]
+}

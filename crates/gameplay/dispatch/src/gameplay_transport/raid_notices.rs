@@ -52,7 +52,13 @@ struct QueuedLoot {
 struct NoticeState {
     recipients: HashMap<GameSessionId, Recipient>,
     published: BTreeMap<NoticeKey, Arc<ServerNotification>>,
-    staff_published: HashMap<String, (Option<GameSessionId>, Arc<ServerNotification>)>,
+    staff_published: HashMap<String, StaffPublication>,
+}
+
+struct StaffPublication {
+    target: Option<GameSessionId>,
+    message: Arc<ServerNotification>,
+    recipients: u32,
 }
 
 impl NoticeState {
@@ -549,6 +555,18 @@ impl ServerMessageHub {
         target: Option<GameSessionId>,
         text: &str,
     ) -> Result<(), ()> {
+        self.staff_publish_to(operation, target, text, None)
+    }
+
+    /// `expected` pins the connection generation of the target and the number
+    /// of recipients. A different live recipient set publishes nothing.
+    fn staff_publish_to(
+        &self,
+        operation: &str,
+        target: Option<GameSessionId>,
+        text: &str,
+        expected: Option<(Option<u64>, u32)>,
+    ) -> Result<(), ()> {
         let message = if target.is_some() {
             ServerMessage::StatusText(text.into())
         } else {
@@ -562,8 +580,8 @@ impl ServerMessageHub {
         };
         let message = ServerNotification { message, category };
         let mut state = self.state.lock().map_err(|_| ())?;
-        if let Some((old_target, previous)) = state.staff_published.get(operation) {
-            return if *old_target == target && previous.as_ref() == &message {
+        if let Some(previous) = state.staff_published.get(operation) {
+            return if previous.target == target && previous.message.as_ref() == &message {
                 Ok(())
             } else {
                 Err(())
@@ -578,19 +596,52 @@ impl ServerMessageHub {
         {
             return Err(());
         }
+        let reached = match target {
+            Some(_) => 1,
+            None => u32::try_from(state.recipients.len()).map_err(|_| ())?,
+        };
+        if let Some((generation, recipients)) = expected
+            && (reached != recipients
+                || target
+                    .and_then(|session| state.recipients.get(&session))
+                    .is_some_and(|current| Some(current.connection_generation) != generation))
+        {
+            return Err(());
+        }
         let message = Arc::new(message);
         for (session, recipient) in &mut state.recipients {
             if target.is_none_or(|target| target == *session) {
                 recipient.queue.push_back(Arc::clone(&message));
             }
         }
-        state
-            .staff_published
-            .insert(operation.to_owned(), (target, message));
+        state.staff_published.insert(
+            operation.to_owned(),
+            StaffPublication {
+                target,
+                message,
+                recipients: reached,
+            },
+        );
         drop(state);
         self.changed.notify_waiters();
         Ok(())
     }
+    /// A status line for every player of this Channel. A player whose queue is full misses it.
+    pub(super) fn tell_everyone(&self, text: &str) -> Result<(), ()> {
+        let message = ServerMessage::StatusText(text.into());
+        encode_server_message(&message).map_err(|_| ())?;
+        let message = Arc::new(ServerNotification::from(message));
+        let mut state = self.state.lock().map_err(|_| ())?;
+        for recipient in state.recipients.values_mut() {
+            if recipient.queue.len() < MAX_ANNOUNCEMENTS {
+                recipient.queue.push_back(Arc::clone(&message));
+            }
+        }
+        drop(state);
+        self.changed.notify_waiters();
+        Ok(())
+    }
+
     pub(super) fn staff_forget(&self, operation: &str) {
         if let Ok(mut state) = self.state.lock() {
             state.staff_published.remove(operation);
@@ -675,31 +726,110 @@ pub enum ChannelBroadcastRefusal {
     PublicationRefused,
 }
 
-fn enqueue_channel_broadcast(
-    runtime: &ChannelRuntimeV1,
-    hub: &ServerMessageHub,
-    scope: RuntimeScopeRefV1,
-    generation: ScopeOwnershipGeneration,
-    publication_id: [u8; 16],
-    text: &str,
-) -> Result<(), ChannelBroadcastRefusal> {
-    let binding = runtime.binding();
-    if scope.channel_id().is_none()
-        || binding.runtime_scope() != scope
-        || binding.scope_generation() != generation
-        || runtime.owner_fence().is_err()
-    {
-        return Err(ChannelBroadcastRefusal::StaleScope);
+/// One operator publication for the live recipients of a Channel. Its ID is
+/// stable for every delivery of the operation that owns it.
+#[derive(Clone, Copy)]
+pub struct ChannelNotice<'a> {
+    pub scope: RuntimeScopeRefV1,
+    pub generation: ScopeOwnershipGeneration,
+    pub publication_id: [u8; 16],
+    /// The exact session and connection generation, or every live recipient.
+    pub target: Option<(GameSessionId, u64)>,
+    pub text: &'a str,
+}
+
+/// The notification owner of one Channel, for effects that hold their own
+/// durable fences and receipt.
+#[derive(Clone, Default)]
+pub struct ChannelMessages(Arc<ServerMessageHub>);
+
+impl ChannelMessages {
+    pub(super) fn hub(&self) -> Arc<ServerMessageHub> {
+        Arc::clone(&self.0)
     }
 
     // Both ADM wrappers share this publication namespace. In-game staff
     // operation IDs retain their existing namespace and receipt lifecycle.
-    let key = format!(
-        "node-broadcast:{:032x}",
-        u128::from_be_bytes(publication_id)
-    );
-    hub.staff_publish(&key, None, text)
-        .map_err(|()| ChannelBroadcastRefusal::PublicationRefused)
+    fn key(publication_id: [u8; 16]) -> String {
+        format!(
+            "node-broadcast:{:032x}",
+            u128::from_be_bytes(publication_id)
+        )
+    }
+
+    /// Count the connections that this publication reaches. A publication that
+    /// this owner retains answers with the count it reached.
+    pub fn recipients(&self, notice: &ChannelNotice<'_>) -> Result<u32, ChannelBroadcastRefusal> {
+        let state = self
+            .0
+            .state
+            .lock()
+            .map_err(|_| ChannelBroadcastRefusal::PublicationRefused)?;
+        if let Some(published) = state.staff_published.get(&Self::key(notice.publication_id)) {
+            return Ok(published.recipients);
+        }
+        let recipients = match notice.target {
+            Some((session, generation)) => usize::from(
+                state
+                    .recipients
+                    .get(&session)
+                    .is_some_and(|current| current.connection_generation == generation),
+            ),
+            None => state.recipients.len(),
+        };
+        u32::try_from(recipients).map_err(|_| ChannelBroadcastRefusal::PublicationRefused)
+    }
+
+    /// Enqueue to this live Channel while the caller holds its durable effect
+    /// fence. Never wait for the runtime under the caller's transaction. A
+    /// recipient set other than `recipients` publishes nothing.
+    pub fn publish(
+        &self,
+        runtime: &tokio::sync::Mutex<ChannelRuntimeV1>,
+        notice: &ChannelNotice<'_>,
+        recipients: u32,
+    ) -> Result<(), ChannelBroadcastRefusal> {
+        let runtime = runtime
+            .try_lock()
+            .map_err(|_| ChannelBroadcastRefusal::Busy)?;
+        let binding = runtime.binding();
+        if notice.scope.channel_id().is_none()
+            || binding.runtime_scope() != notice.scope
+            || binding.scope_generation() != notice.generation
+            || runtime.owner_fence().is_err()
+        {
+            return Err(ChannelBroadcastRefusal::StaleScope);
+        }
+        self.0
+            .staff_publish_to(
+                &Self::key(notice.publication_id),
+                notice.target.map(|(session, _)| session),
+                notice.text,
+                Some((notice.target.map(|(_, generation)| generation), recipients)),
+            )
+            .map_err(|()| ChannelBroadcastRefusal::PublicationRefused)
+    }
+
+    /// Release a publication whose durable receipt is committed. The receipt
+    /// suppresses every later delivery of the operation.
+    pub fn forget(&self, publication_id: [u8; 16]) {
+        self.0.staff_forget(&Self::key(publication_id));
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn join_for_test(&self, session: GameSessionId, generation: u64) -> bool {
+        self.0
+            .join_selected(session, generation, &SelectedCapabilities::NONE)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn take_for_test(
+        &self,
+        session: GameSessionId,
+        generation: u64,
+    ) -> Option<ServerNotification> {
+        self.0.take_notification(session, generation)
+    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -715,29 +845,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(());
         }
         self.states.server_messages.acknowledge_end(identity)
-    }
-
-    /// Enqueue to this live Channel while the caller holds its durable effect
-    /// fence. Never wait for the runtime under the caller's transaction.
-    pub fn enqueue_channel_broadcast(
-        &self,
-        scope: RuntimeScopeRefV1,
-        generation: ScopeOwnershipGeneration,
-        publication_id: [u8; 16],
-        text: &str,
-    ) -> Result<(), ChannelBroadcastRefusal> {
-        let runtime = self
-            .runtime
-            .try_lock()
-            .map_err(|_| ChannelBroadcastRefusal::Busy)?;
-        enqueue_channel_broadcast(
-            &runtime,
-            &self.states.server_messages,
-            scope,
-            generation,
-            publication_id,
-            text,
-        )
     }
 
     pub(super) async fn broadcast_raid_notice(&self, step: &CommittedRaidStep) -> Result<(), ()> {

@@ -2,6 +2,7 @@ use super::catalogue::StoreService;
 use super::*;
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::store::{StoreDurabilityError, StoreServiceDelivery};
+use crate::durability::task_board::TaskBoardCommit;
 use crate::native_admission_source::store::OperationKind;
 
 pub(super) async fn visible_xp_tier(
@@ -211,31 +212,9 @@ pub(super) async fn deliver(
         service,
     };
     if matches!(service, StoreService::WeeklyTaskExpansion) {
-        let catalogue = Arc::new(owner.task_board_catalogue()?);
-        let character = admitted.item_fence?.character_id;
-        let _guard = owner.revision_sequencer.acquire(character).await;
-        let fence = gameplay_fence(owner, admitted).await?;
         let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-        let result = owner
-            .root
-            .grant_store_task_board_expansion(
-                owner.character,
-                owner.holder,
-                fence,
-                command,
-                delivery.clone(),
-                catalogue,
-            )
-            .await
-            .inspect_err(|error| {
-                if let CharacterProgressionError::Unavailable(error)
-                | CharacterProgressionError::TaskBoardReadFailed(error) = error
-                {
-                    purchase_recovery::flag_durable(error);
-                }
-            })
-            .ok()?;
-        if result.refusal.is_some() {
+        let granted = grant_expansion(owner, admitted, command, delivery.clone()).await?;
+        if granted.refusal.is_some() {
             return None;
         }
     }
@@ -247,4 +226,37 @@ pub(super) async fn deliver(
         .inspect_err(purchase_recovery::flag)
         .ok()?;
     publish(owner, platform, operation_id, &intent, &receipt).await
+}
+
+/// The Task Board grants the expansion and writes its delivery row in one transaction.
+/// A repeat answers with the first grant.
+pub(super) async fn grant_expansion(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command: CommandRef,
+    delivery: StoreServiceDelivery,
+) -> Option<TaskBoardCommit> {
+    let catalogue = Arc::new(owner.task_board_catalogue()?);
+    let character = admitted.item_fence?.character_id;
+    let _guard = owner.revision_sequencer.acquire(character).await;
+    let fence = gameplay_fence(owner, admitted).await?;
+    owner
+        .root
+        .grant_store_task_board_expansion(
+            owner.character,
+            owner.holder,
+            fence,
+            command,
+            delivery,
+            catalogue,
+        )
+        .await
+        .inspect_err(|error| {
+            if let CharacterProgressionError::Unavailable(error)
+            | CharacterProgressionError::TaskBoardReadFailed(error) = error
+            {
+                purchase_recovery::flag_durable(error);
+            }
+        })
+        .ok()
 }

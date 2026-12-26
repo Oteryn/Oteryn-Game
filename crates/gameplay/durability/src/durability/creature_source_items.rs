@@ -11,6 +11,8 @@ mod cloak_blood;
 pub use cloak_blood::CloakBloodCallback;
 mod cloak_blood_step;
 pub use cloak_blood_step::{CloakBloodPlayerStep, CloakBloodStepReceipt, cloak_blood_percentage};
+mod creature_drop;
+pub use creature_drop::CreatureDropCallback;
 mod herald_fields;
 mod megalomania_flood;
 pub use megalomania_flood::MegalomaniaFloodCleanup;
@@ -84,6 +86,7 @@ enum CreatureEventRule {
     CorruptedSoulCreate,
     CorruptedSoulTransform,
     CorruptedSoulExpire,
+    UglyMonsterDrop,
 }
 impl CreatureEventRule {
     fn permits_source(self, parent: &str, scope_kind: i16) -> bool {
@@ -98,6 +101,9 @@ impl CreatureEventRule {
             | Self::CorruptedSoulTransform
             | Self::CorruptedSoulExpire => {
                 matches!(scope_kind, 1 | 2) && parent == "oteryn:creature.corrupted_soul"
+            }
+            Self::UglyMonsterDrop => {
+                matches!(scope_kind, 1 | 2) && parent == "oteryn:creature.ugly_monster"
             }
             _ => {
                 scope_kind == 2
@@ -125,6 +131,7 @@ impl CreatureEventRule {
             Self::CorruptedSoulCreate => "w01.corrupted-soul.create",
             Self::CorruptedSoulTransform => "w01.corrupted-soul.transform",
             Self::CorruptedSoulExpire => "w01.corrupted-soul.expire",
+            Self::UglyMonsterDrop => "w01.ugly-monster.drop",
         }
     }
     fn action_id(self) -> Option<u32> {
@@ -181,6 +188,20 @@ impl CreatureEventRule {
                 "oteryn:item.tibia.i23726"
                     | "oteryn:item.tibia.i23727"
                     | "oteryn:item.tibia.i23728"
+            ),
+            Self::UglyMonsterDrop => matches!(
+                key,
+                "oteryn:item.tibia.i836"
+                    | "oteryn:item.tibia.i3577"
+                    | "oteryn:item.tibia.i3582"
+                    | "oteryn:item.tibia.i3586"
+                    | "oteryn:item.tibia.i3587"
+                    | "oteryn:item.tibia.i3591"
+                    | "oteryn:item.tibia.i3593"
+                    | "oteryn:item.tibia.i3601"
+                    | "oteryn:item.tibia.i30059"
+                    | "oteryn:item.tibia.i30060"
+                    | "oteryn:item.tibia.i30061"
             ),
         }
     }

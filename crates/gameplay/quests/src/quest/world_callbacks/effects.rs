@@ -1,6 +1,51 @@
 //! Bounded world effects. The Quest writer owns durable outfit grants; Channel owns projections.
 use super::*;
 
+crate::quest::native_facts::objects::facts!("world-callbacks-effects.json",
+    tide_veil: &'static str => text,
+    whisper_reed: &'static str => text,
+    veil_sample: &'static str => text,
+    reed_sample: &'static str => text,
+    shards_quest: &'static str => text,
+    sample_knife: &'static str => text,
+    alternative_knives: [&'static str; 2] => texts,
+    veil_appearance: u16 => u16,
+    reed_appearance: u16 => u16,
+    sample_count: u16 => u16,
+    knife_count: u16 => u16,
+    merchant_count: usize => usize,
+    coin_count: u16 => u16,
+    net_count: u16 => u16,
+    garlic_offerings: usize => usize,
+    garlic: &'static str => text,
+    garlic_count: u16 => u16,
+    technomancer_count: usize => usize,
+    placed_net: u16 => u16,
+    merchant_reset_ms: u32 => u32,
+    merchant: &'static str => text,
+    technomancer_lever: &'static str => text,
+    quest_prefix: &'static str => text,
+    charge_prefix: &'static str => text,
+    charge_tool: &'static str => text,
+    keeper_prefix: &'static str => text,
+    merchant_mission: &'static str => text,
+    corpse_track: &'static str => text,
+    coin: &'static str => text,
+    trap_track: &'static str => text,
+    net: &'static str => text,
+    secret_service: &'static str => text,
+    corpse_appearance: u16 => u16,
+    trap_target: u16 => u16,
+    mission_stage: i64 => i64,
+    corpse_bounds: [i64; 3] => stages,
+    corpse_increment: i64 => i64,
+    wave_bounds: [i64; 3] => stages,
+    trap_bounds: [i64; 3] => stages,
+    trap_increment: i64 => i64,
+    technomancer_position: Position => position,
+    lever_appearances: [u16; 2] => ids,
+);
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Facing {
@@ -153,15 +198,11 @@ fn retains_marapur_knife(
     reward: &super::super::reward_callbacks::ItemReward,
 ) -> bool {
     let (appearance, sample) = match callback.key.as_str() {
-        "oteryn:quest-callback/authored-shards/cut-tide-veil" => {
-            (53542, "oteryn:item.tibia.i53692")
-        }
-        "oteryn:quest-callback/authored-shards/cut-whisper-reed" => {
-            (53532, "oteryn:item.tibia.i53693")
-        }
+        key if key == FACTS.tide_veil => (FACTS.veil_appearance, FACTS.veil_sample),
+        key if key == FACTS.whisper_reed => (FACTS.reed_appearance, FACTS.reed_sample),
         _ => return false,
     };
-    callback.quest == "oteryn:quest.authored.shards_of_a_broken_moon_quest"
+    callback.quest == FACTS.shards_quest
         && callback.requires_world_admission
         && callback
             .selector
@@ -169,11 +210,11 @@ fn retains_marapur_knife(
             .as_ref()
             .is_some_and(|target| target.appearance == appearance)
         && reward.item == sample
-        && reward.count == 1
+        && reward.count == FACTS.sample_count
         && reward.additional.is_empty()
         && callback.item_on_target.as_ref().is_some_and(|tool| {
-            tool.item == "oteryn:item.tibia.i9594"
-                && tool.count == 1
+            tool.item == FACTS.sample_knife
+                && tool.count == FACTS.knife_count
                 && tool.selected_instance
                 && tool.reusable
                 && !tool.target_remove
@@ -182,7 +223,7 @@ fn retains_marapur_knife(
                     .alternatives
                     .iter()
                     .map(String::as_str)
-                    .eq(["oteryn:item.tibia.i9596", "oteryn:item.tibia.i9598"])
+                    .eq(FACTS.alternative_knives)
         })
 }
 
@@ -890,6 +931,9 @@ pub struct Encounter {
     pub skirmish: Option<Skirmish>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sequence: Option<EncounterSequence>,
+    /// The words to a player who tries to enter while the room is taken.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -1635,19 +1679,19 @@ fn valid_party_transfer(callback: &Callback, party: &PartyTransfer) -> bool {
 impl Callback {
     /// The final net USE starts the timed merchant wave on the shared encounter owner.
     pub fn starts_merchant_wave(&self) -> bool {
-        self.effects.place_item == Some(12187)
+        self.effects.place_item == Some(FACTS.placed_net)
             && self.trigger == Trigger::Use
             && self.teleport.is_some()
             && self.effects.merchant_entrance.is_some()
             && self.effects.encounter.as_ref().is_some_and(|encounter| {
-                encounter.monsters.len() == 7
+                encounter.monsters.len() == FACTS.merchant_count
                     && encounter
                         .timing
-                        .is_some_and(|timing| timing.reset_after_ms == 300_000)
+                        .is_some_and(|timing| timing.reset_after_ms == FACTS.merchant_reset_ms)
                     && encounter
                         .monsters
                         .iter()
-                        .all(|monster| monster.creature == "oteryn:creature.travelling_merchant")
+                        .all(|monster| monster.creature == FACTS.merchant)
             })
     }
 }
@@ -1741,8 +1785,7 @@ pub struct EncounterRecovery {
 }
 
 /// The Secret Service lever attempts each spawn in order when opened.
-pub const TBI_TECHNOMANCER_LEVER: &str =
-    "oteryn:quest-callback/secret-service-tbi-technomancer-lever";
+pub const TBI_TECHNOMANCER_LEVER: &str = FACTS.technomancer_lever;
 
 pub(super) fn valid(callback: &Callback) -> bool {
     if callback
@@ -2057,7 +2100,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
     let inputs = &effects.carried_inputs;
     let unique: BTreeSet<_> = inputs.iter().map(|input| &input.item).collect();
     if effects.target_magic.is_some_and(|effect| {
-        effect == 0 || effect > 255 || callback.selector.target_definition.is_none()
+        effect == 0
+            || effect > 255
+            || (callback.selector.target_definition.is_none()
+                && super::super::live_targets::of(&callback.key).is_none())
     }) || inputs.len() > 8
         || unique.len() != inputs.len()
         || inputs.iter().any(|input| {
@@ -2349,7 +2395,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
         .and_then(QuestCompletion::child_quest)
         .is_some_and(|quest| {
             !super::super::valid_quest_key(quest)
-                || !quest.starts_with("oteryn:quest.")
+                || !quest.starts_with(FACTS.quest_prefix)
                 || quest == callback.quest
                 || callback.trigger != Trigger::Use
                 || callback.reversible
@@ -2455,9 +2501,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     })
         })
         || effects.random_relocation.is_some_and(|rule| {
-            !callback
-                .key
-                .starts_with("oteryn:quest-callback/spike-daily/middle-charge-")
+            !callback.key.starts_with(FACTS.charge_prefix)
                 || callback.trigger != Trigger::Use
                 || callback.actor_kind != ActorKind::Player
                 || !callback.requires_world_admission
@@ -2465,8 +2509,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 || callback.remote_teleport.is_some()
                 || !callback.item_on_target.as_ref().is_some_and(|tool| {
                     tool.selected_instance
-                        && (tool.replacement.as_deref() == Some("oteryn:item.tibia.i19216")
-                            || (tool.reusable && tool.item == "oteryn:item.tibia.i19216"))
+                        && (tool.replacement.as_deref() == Some(FACTS.charge_tool)
+                            || (tool.reusable && tool.item == FACTS.charge_tool))
                 })
                 || rule.minimum.x > rule.maximum.x
                 || rule.minimum.y > rule.maximum.y
@@ -2477,9 +2521,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 || !(1..=20).contains(&rule.attempts)
         })
         || effects.random_reset_seconds.is_some_and(|[min, max]| {
-            !callback
-                .key
-                .starts_with("oteryn:quest-callback/bigfoot-daily/crystal-keeper-")
+            !callback.key.starts_with(FACTS.keeper_prefix)
                 || min == 0
                 || min >= max
                 || max > 3600
@@ -2637,16 +2679,18 @@ pub(super) fn valid(callback: &Callback) -> bool {
     }
     let mission_active = || {
         callback.storage.iter().any(|track| {
-        track.track == "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/mission03"
-            && track.minimum == 1 && track.maximum == 1 && track.preserve
-    })
+            track.track == FACTS.merchant_mission
+                && track.minimum == FACTS.mission_stage
+                && track.maximum == FACTS.mission_stage
+                && track.preserve
+        })
     };
     if effects.loot_merchant
         && (callback.trigger != Trigger::Use
             || callback.actor_kind != ActorKind::Player
             || !callback.requires_world_admission
             || !mission_active()
-            || callback.selector.appearance != Some(12189)
+            || callback.selector.appearance != Some(FACTS.corpse_appearance)
             || callback.selector.native.is_some()
             || callback.selector.ordinal.is_some()
             || callback.selector.unique.is_some()
@@ -2658,15 +2702,13 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || callback.reversible
             || effects.place_item.is_some()
             || !callback.storage.iter().any(|track| {
-                track.track == "oteryn:quest-progress/crystalserver/kv/rottinwood-corpsecount"
-                    && track.minimum == 0
-                    && track.maximum == 4
-                    && track.add == Some(1)
-                    && track.set == 5
+                track.track == FACTS.corpse_track
+                    && [track.minimum, track.maximum, track.set] == FACTS.corpse_bounds
+                    && track.add == Some(FACTS.corpse_increment)
             })
             || callback.item_reward().as_ref().is_none_or(|reward| {
-                reward.item != "oteryn:item.tibia.i3035"
-                    || reward.count != 1
+                reward.item != FACTS.coin
+                    || reward.count != FACTS.coin_count
                     || !reward.contents.is_empty()
                     || !reward.additional.is_empty()
                     || !reward.backpack_outputs.is_empty()
@@ -2677,25 +2719,29 @@ pub(super) fn valid(callback: &Callback) -> bool {
     let merchant_wave = callback.starts_merchant_wave();
     if effects.direct_use_area.is_none()
         && effects.place_item.is_some_and(|appearance| {
-            appearance != 12187
-                || callback.selector.appearance != Some(10480)
+            appearance != FACTS.placed_net
+                || callback.selector.appearance != Some(FACTS.trap_target)
                 || callback.trigger != Trigger::Use
                 || callback.actor_kind != ActorKind::Player
                 || !callback.requires_world_admission
                 || !mission_active()
                 || !callback.storage.iter().any(|track| {
-                    let bounds = if merchant_wave { (4, 4, 5) } else { (0, 3, 4) };
-                    track.track == "oteryn:quest-progress/crystalserver/kv/rottinwood-trap-count"
-                        && (track.minimum, track.maximum, track.set) == bounds
-                        && track.add == Some(1)
+                    let bounds = if merchant_wave {
+                        FACTS.wave_bounds
+                    } else {
+                        FACTS.trap_bounds
+                    };
+                    track.track == FACTS.trap_track
+                        && [track.minimum, track.maximum, track.set] == bounds
+                        && track.add == Some(FACTS.trap_increment)
                 })
                 || callback.reversible
                 || callback.opening_only
                 || callback.item_on_target.as_ref().is_none_or(|item| {
-                    item.item != "oteryn:item.tibia.i12186"
+                    item.item != FACTS.net
                         || !item.selected_instance
                         || item.reusable
-                        || item.count != 1
+                        || item.count != FACTS.net_count
                         || item.replacement.is_some()
                         || item.target_replacement.is_some()
                         || item.target_remove
@@ -2769,9 +2815,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
             && !callback.reversible
             && (callback.offerings.is_empty()
                 || (callback.vampire_coffin_fallback().is_some()
-                    && callback.offerings.len() == 3
+                    && callback.offerings.len() == FACTS.garlic_offerings
                     && callback.offerings.iter().all(|offering| {
-                        offering.item == "oteryn:item.tibia.i3083" && offering.count == 1
+                        offering.item == FACTS.garlic && offering.count == FACTS.garlic_count
                     })))
             && (callback.item_on_target.is_none() || deployment.is_some())
             && (encounter.players.len() == 1
@@ -3121,6 +3167,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
         });
         if sequence_invalid
             || foreign_podzilla
+            || encounter.busy.as_deref().is_some_and(|words| !super::boss_room::text(words))
             || matches!(encounter.phase, Some(EncounterPhase::RoomDeaths {
             timeout_ms, after_kill_ms, exit, ..
         }) if !(1..=3_600_000).contains(&timeout_ms) || after_kill_ms > timeout_ms || !pos(exit) || in_room(exit)
@@ -3298,10 +3345,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
                         && encounter.room_min.y <= group.staging_max.y)
             } else if tbi_lever {
                 !encounter.players.is_empty()
-                    || callback.quest != "oteryn:quest.secret_service_quest"
-                    || callback.selector.position != Some(Position { x: 32576, y: 31862, floor: -14 })
+                    || callback.quest != FACTS.secret_service
+                    || callback.selector.position != Some(FACTS.technomancer_position)
                     || callback.has_state()
-                    || callback.lever != Some([2772, 2773])
+                    || callback.lever != Some(FACTS.lever_appearances)
                     || !callback.reversible
                     || callback.trigger != Trigger::Use
                     || callback.actor_kind != ActorKind::Player
@@ -3310,7 +3357,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     || !callback.offerings.is_empty()
                     || deployment.is_some()
                     || source_party
-                    || encounter.monsters.len() != 19
+                    || encounter.monsters.len() != FACTS.technomancer_count
             } else {
                 deployment.is_none()
                     && !open
@@ -3373,596 +3420,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
 }
 
 #[cfg(test)]
-mod reward_door_tests {
-    use super::*;
-
-    #[test]
-    fn reward_door_checks_the_claim_without_shadow_progress_or_other_effects() -> Result<(), String>
-    {
-        let callback = super::super::load()?
-            .into_iter()
-            .find(|row| row.key == "oteryn:quest-callback/annihilator-reward-door")
-            .ok_or("reward door")?;
-        assert!(valid(&callback));
-        for change in 0..5 {
-            let mut invalid = callback.clone();
-            match change {
-                0 => {
-                    invalid.effects.reward_door.as_mut().ok_or("door")?.claim =
-                        "oteryn:quest.shadow".into()
-                }
-                1 => invalid.reversible = false,
-                2 => invalid.selector.action = None,
-                3 => invalid.effects.transform = Some(5114),
-                _ => invalid.storage.push(Storage {
-                    set_if: None,
-                    track: "oteryn:quest.shadow".into(),
-                    minimum: 0,
-                    maximum: 1,
-                    set: 0,
-                    preserve: true,
-                    increment: false,
-                    at_least: false,
-                    add: None,
-                    read_only: false,
-                }),
-            }
-            assert!(!valid(&invalid));
-        }
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod party_transfer_tests {
-    use super::*;
-
-    #[test]
-    fn source_party_rite_is_bounded_and_exclusive() -> Result<(), String> {
-        let source = super::super::load()?
-            .into_iter()
-            .find(|row| row.key.ends_with("desert-dungeon-party-rite"))
-            .ok_or("source rite")?;
-        assert!(valid(&source));
-        for change in 0..8 {
-            let mut row = source.clone();
-            match change {
-                0 => row
-                    .effects
-                    .party_transfer
-                    .as_mut()
-                    .ok_or("party")?
-                    .stations
-                    .clear(),
-                1 => {
-                    let party = row.effects.party_transfer.as_mut().ok_or("party")?;
-                    party.stations[1].to = party.stations[0].to;
-                }
-                2 => {
-                    row.effects.party_transfer.as_mut().ok_or("party")?.stations[0].vocation =
-                        "none".into()
-                }
-                3 => {
-                    row.effects
-                        .party_transfer
-                        .as_mut()
-                        .ok_or("party")?
-                        .activation_appearance = 2774
-                }
-                4 => row.offerings.pop().map(|_| ()).ok_or("offering")?,
-                5 => row.storage.clear(),
-                6 => {
-                    row.effects.encounter = super::super::load()?
-                        .into_iter()
-                        .find(|row| row.key.ends_with("annihilator-entry"))
-                        .ok_or("encounter")?
-                        .effects
-                        .encounter
-                        .clone()
-                }
-                7 => row.reversible = false,
-                _ => unreachable!(),
-            }
-            assert!(!valid(&row), "invalid party change {change}");
-        }
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod speech_tests {
-    use super::*;
-
-    #[test]
-    fn qm46_public_speech_is_bounded_and_player_only() -> Result<(), String> {
-        let original = super::super::load()?
-            .into_iter()
-            .find(|c| c.key == "oteryn:quest-callback/children-grease")
-            .ok_or("grease callback")?;
-        assert!(valid(&original));
-        for text in [
-            String::new(),
-            "x".repeat(256),
-            " whitespace ".into(),
-            "tab\t".into(),
-            "line\nbreak".into(),
-            "nul\0".into(),
-        ] {
-            let mut callback = original.clone();
-            callback.effects.player_speech = Some(text);
-            assert!(!valid(&callback));
-        }
-        let mut monster = original;
-        monster.actor_kind = ActorKind::Monster;
-        assert!(!valid(&monster));
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod unicode_speech_tests {
-    #[test]
-    fn qm46_authored_public_speech_accepts_chat_unicode_boundaries() -> Result<(), String> {
-        let mut callback = super::super::load()?
-            .into_iter()
-            .find(|c| c.key == "oteryn:quest-callback/children-grease")
-            .ok_or("grease callback")?;
-        for scalar in ["x", "é", "界", "🦋"] {
-            callback.effects.player_speech = Some(scalar.repeat(255));
-            let document = serde_json::json!({"schema": 1, "callbacks": [&callback]});
-            super::super::parse(&document.to_string())?;
-            callback.effects.player_speech = Some(scalar.repeat(256));
-            let document = serde_json::json!({"schema": 1, "callbacks": [&callback]});
-            assert!(super::super::parse(&document.to_string()).is_err());
-        }
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod phase_tests {
-    #[test]
-    fn drume_source_registers_opposed_forces_and_fugue_entry() -> Result<(), String> {
-        let callbacks = super::super::load()?;
-        let drume = callbacks
-            .iter()
-            .find(|row| row.key.ends_with("lion-drume-entry"))
-            .ok_or("Drume entry")?;
-        let encounter = drume.effects.encounter.as_ref().ok_or("Drume room")?;
-        let battle = encounter.skirmish.as_ref().ok_or("opposed forces")?;
-        assert_eq!(encounter.phase, Some(super::EncounterPhase::OpposedForces));
-        assert!(
-            encounter
-                .monsters
-                .iter()
-                .all(|monster| monster.creature != battle.boss.creature)
-        );
-        assert!(drume.selector.native.is_some());
-        let mut invalid = drume.clone();
-        invalid
-            .effects
-            .encounter
-            .as_mut()
-            .ok_or("room")?
-            .skirmish
-            .as_mut()
-            .ok_or("battle")?
-            .defenders = encounter.monsters.len();
-        assert!(!super::valid(&invalid));
-        for row in callbacks
-            .iter()
-            .filter(|row| row.key.contains("lion-fugue-entry"))
-        {
-            assert!(super::super::personal_trial::admitted(row));
-        }
-        super::super::super::loader::load_embedded_quest_state("drume-test")
-            .map_err(|err| format!("{err:?}"))?;
-        Ok(())
-    }
-
-    #[test]
-    fn production_cults_callback_is_source_qualified() -> Result<(), String> {
-        let callbacks = super::super::load()?;
-        let callback = callbacks
-            .iter()
-            .find(|c| c.key == "oteryn:quest-callback/engenc2/cults-essence")
-            .ok_or("Cults callback is not registered")?;
-        let encounter = callback
-            .effects
-            .encounter
-            .as_ref()
-            .ok_or("Cults encounter missing")?;
-        assert_eq!(encounter.phase, Some(super::EncounterPhase::Cults));
-        assert_eq!(encounter.players.len(), 5);
-        assert_eq!(encounter.monsters.len(), 10);
-        assert!(
-            encounter
-                .players
-                .iter()
-                .all(|p| p.to == encounter.players[0].to)
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn cults_phase_is_an_authored_encounter_input() -> Result<(), serde_json::Error> {
-        let encounter: super::Encounter = serde_json::from_value(serde_json::json!({
-            "minimum_level": 0, "players": [], "monsters": [],
-            "room_min": {"x":33084,"y":31907,"floor":-15},
-            "room_max": {"x":33114,"y":31933,"floor":-15},
-            "phase": "cults_boss_phase_closures"
-        }))?;
-        let encoded = serde_json::to_value(encounter)?;
-        assert_eq!(encoded["phase"], "cults_boss_phase_closures");
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod timed_item_placement_tests {
-    use super::*;
-
-    #[test]
-    fn timed_item_placement_requires_selected_payment_and_journal_write() -> Result<(), String> {
-        let source = super::super::load()?
-            .into_iter()
-            .find(|row| row.key.ends_with("thieves-guild-cathedral-note"))
-            .ok_or("Cathedral note")?;
-        let placement = source
-            .effects
-            .timed_item_placement
-            .ok_or("wall note placement")?;
-        assert_eq!(
-            (placement.appearance, placement.lifetime_ms),
-            (7872, 300_000)
-        );
-        assert!(valid(&source));
-
-        let mut invalid = source.clone();
-        invalid
-            .item_on_target
-            .as_mut()
-            .ok_or("note payment")?
-            .selected_instance = false;
-        assert!(!valid(&invalid));
-
-        let mut invalid = source.clone();
-        invalid.storage.clear();
-        assert!(!valid(&invalid));
-
-        let mut invalid = source;
-        invalid.effects.shared.timed_item_placement = Some(TimedItemPlacement {
-            lifetime_ms: 0,
-            ..placement
-        });
-        assert!(!valid(&invalid));
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod hidden_threats_tests {
-    use super::*;
-
-    #[test]
-    fn q115_hidden_threats_carried_transforms_are_disjoint_and_fenced() -> Result<(), String> {
-        let callbacks = super::super::load()?;
-        let find = |name: &str| {
-            callbacks
-                .iter()
-                .find(|callback| {
-                    callback
-                        .key
-                        .strip_prefix("oteryn:quest-callback/hidden-threats/")
-                        == Some(name)
-                })
-                .ok_or_else(|| format!("missing Hidden Threats callback {name}"))
-        };
-        let left = find("merge-27265")?;
-        let right = find("merge-27266")?;
-        assert!(disjoint_operands(left, right));
-        assert!(!disjoint_operands(left, left));
-        assert!(valid(left));
-        for change in 0..4 {
-            let mut invalid = left.clone();
-            match change {
-                0 => invalid.requires_world_admission = false,
-                1 => {
-                    invalid
-                        .item_on_target
-                        .as_mut()
-                        .ok_or("tool")?
-                        .selected_instance = false
-                }
-                2 => invalid.item_on_target.as_mut().ok_or("tool")?.count = 2,
-                _ => invalid.effects.transform = Some(7823),
-            }
-            assert!(!valid(&invalid));
-        }
-        let mut heat = find("heat-first")?.clone();
-        assert!(disjoint_operands(&heat, find("heat-second")?));
-        assert!(
-            heat.effects.target_decay.is_none(),
-            "the donor lava has no decay definition"
-        );
-        heat.effects.target_decay = Some(TargetDecay {
-            to: 7824,
-            after_ms: 1000,
-        });
-        assert!(valid(&heat));
-        heat.effects.target_decay.as_mut().ok_or("decay")?.after_ms = 0;
-        assert!(!valid(&heat));
-        Ok(())
-    }
-
-    #[test]
-    fn q115_hidden_threats_has_both_questline_claims_and_retained_room_routes() -> Result<(), String>
-    {
-        let callbacks = super::super::load()?;
-        let catalogue = super::super::super::loader::load_embedded_quest_state("content-1")
-            .map_err(|error| format!("{error:?}"))?;
-        for callback in callbacks
-            .iter()
-            .filter(|c| c.key.contains("/hidden-threats/"))
-        {
-            assert_eq!(callback.quest, "oteryn:quest.tibia_tales");
-            assert!(
-                catalogue.catalogue().transition(&callback.key).is_some(),
-                "{}",
-                callback.key
-            );
-        }
-        let old_pin = crate::quest::published_quest_pins::hash(
-            b"3e47096ea96ec29008c3666724672aeea3489bcd8e02ce3131c5be0a2837f05f",
-        );
-        assert!(
-            crate::quest::npc_rules::legacy_defaults(
-                catalogue.catalogue(),
-                "oteryn:quest.tibia_tales",
-                &old_pin,
-            )
-            .is_some(),
-            "an existing Tibia Tales character must still be admitted"
-        );
-        let exits: Vec<_> = callbacks
-            .iter()
-            .filter(|c| c.key.contains("/hidden-threats/fragments-"))
-            .collect();
-        assert_eq!(exits.len(), 5);
-        assert!(
-            exits
-                .iter()
-                .all(|exit| exit.effects.required_claimed_rewards.len() == 2)
-        );
-        let rooms: Vec<_> = callbacks
-            .iter()
-            .filter(|c| c.key.contains("/hidden-threats/cave-spider-"))
-            .collect();
-        assert_eq!(rooms.len(), 2);
-        assert!(
-            rooms
-                .iter()
-                .all(|room| room.personal_room_entry().is_some())
-        );
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod king_zelos_tests {
-    use super::*;
-
-    #[test]
-    fn king_zelos_ritual_is_loaded_from_the_grave_danger_lever() -> Result<(), String> {
-        let rows = super::super::load()?;
-        let lever = rows
-            .iter()
-            .find(|row| row.key.ends_with("questpc7-grave-zelos-lever"))
-            .ok_or("King Zelos lever")?;
-        let encounter = lever
-            .effects
-            .encounter
-            .as_ref()
-            .ok_or("King Zelos encounter")?;
-        assert_eq!(encounter.phase, Some(EncounterPhase::KingZelos));
-        assert!(
-            encounter
-                .monsters
-                .iter()
-                .any(|monster| monster.creature == "oteryn:creature.king_zelos")
-        );
-        let objective = crate::quest::death_objectives::load()?
-            .iter()
-            .find(|rule| rule.key == crate::quest::grave_danger::ZELOS_DEATH)
-            .ok_or("King Zelos death objective")?;
-        assert!(objective.guardian.is_none());
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn q115_elemental_machine_routes_and_latch_load() -> Result<(), String> {
-        let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
-            .map_err(|error| format!("{error:?}"))?;
-        let callbacks = crate::quest::world_callbacks::load_for(loaded.catalogue())?;
-        let elemental: Vec<_> = callbacks
-            .iter()
-            .filter(|callback| callback.quest == crate::quest::elemental_spheres::QUEST)
-            .collect();
-        let transport: Vec<_> = elemental
-            .iter()
-            .filter(|row| row.effects.paired_transform.is_some() && row.teleport.is_some())
-            .collect();
-        assert_eq!(transport.len(), 8);
-        for route in transport {
-            let book = crate::quest::world_callbacks::primary_transition(route)?;
-            assert!(matches!(book.effects.as_slice(), [effect]
-                if matches!(effect.effect, crate::quest::QuestEffectKind::AddWithBinding { delta: -20, .. })));
-            assert!(elemental.iter().any(|fallback| {
-                fallback.selector == route.selector
-                    && fallback.teleport.is_none()
-                    && fallback.effects.paired_transform == route.effects.paired_transform
-                    && crate::quest::world_callbacks::phase::exclusive(route, fallback)
-            }));
-        }
-        let switches: Vec<_> = elemental
-            .iter()
-            .filter_map(|row| row.effects.shared_latch.as_ref().map(|latch| (row, latch)))
-            .collect();
-        assert_eq!(switches.len(), 4);
-        let (_, latch) = switches[0];
-        assert!(
-            switches
-                .iter()
-                .all(|(row, config)| *config == latch && latch.valid(row))
-        );
-        assert_eq!(
-            switches
-                .iter()
-                .flat_map(|(row, _)| row.effects.scene.iter().flat_map(|scene| &scene.open))
-                .map(|edit| edit.position)
-                .collect::<BTreeSet<_>>()
-                .len(),
-            20
-        );
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod group_lease_tests {
-    #[test]
-    fn wrath_payback_group_lease_validates_source_and_modes()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let document =
-            include_str!("../../../../../../content/quests/world-callbacks/wrath-payback.json");
-        let callback = super::super::parse_with_provenance(document, true)?
-            .into_iter()
-            .find(|callback| callback.key.ends_with("wrath-payback"))
-            .ok_or("Payback lever")?;
-        let encounter = callback
-            .effects
-            .encounter
-            .as_ref()
-            .ok_or("Payback encounter")?;
-        let group = encounter.group_lease.as_ref().ok_or("Payback lease")?;
-        assert!(group.contains(group.staging_min));
-        assert!(group.contains(group.staging_max));
-        assert!(!group.contains(group.arrival));
-        assert!(encounter.overlaps_room(encounter));
-
-        let malformed = [
-            ("duration_ms", serde_json::json!(0)),
-            ("staging_max", serde_json::json!(group.arrival)),
-            ("arrival", serde_json::json!(encounter.monsters[0].position)),
-            ("boss_forms", serde_json::json!([group.boss_forms.last()])),
-        ];
-        let source = serde_json::to_value(callback)?;
-        for (field, value) in malformed {
-            let mut bad = source.clone();
-            bad["effects"]["encounter"]["group_lease"][field] = value;
-            let bad = serde_json::json!({"schema": 1, "callbacks": [bad]});
-            assert!(
-                super::super::parse_with_provenance(&bad.to_string(), true).is_err(),
-                "{field}"
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn wrath_payback_loads_with_existing_crystal_and_reward_tracks()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let published = super::super::super::loader::load_embedded_quest_state("content-1")
-            .map_err(|error| format!("{error:?}"))?;
-        let catalogue = published.catalogue();
-        let callbacks = super::super::load_for(catalogue)?;
-        for key in [
-            "authored-wrath-crystal-4",
-            "authored-wrath-payback-entrance",
-            "authored-wrath-payback",
-            "authored-wrath-payback-exit",
-            "l1-wayfarer-wardrobe",
-        ] {
-            assert!(callbacks.iter().any(|row| row.key.ends_with(key)), "{key}");
-        }
-        assert!(
-            super::super::super::death_objectives::load()?
-                .iter()
-                .any(|row| {
-                    row.key == "oteryn:quest-death/authored-wrath-payback-zalamon"
-                        && row.required == 2
-                })
-        );
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn foolish_transient_spawn_requires_once_only_native_use() -> Result<(), Box<dyn std::error::Error>>
-{
-    let mut data = serde_json::json!({
-        "key":"oteryn:quest-callback/transient-test",
-        "quest":"oteryn:quest.transient_test",
-        "trigger":"use",
-        "selector":{"native":{"position":{"x":100,"y":100,"floor":-7},"ordinal":1,"appearance":122}},
-        "requires_world_admission":true,
-        "reversible":false,"passages":[],
-        "storage":[{"track":"oteryn:quest-progress/transient-test/stage","minimum":0,"maximum":0,"set":1}],
-        "offerings":[], "return_on_failure":false,"sources":["test"],
-        "effects":{
-            "floor_reward":"oteryn:item.tibia.i123",
-            "transient_spawn":{"creature":"oteryn:creature.cat","direction":"south","lifetime_ms":10000}
-        }
-    });
-    assert!(valid(&serde_json::from_value(data.clone())?));
-    data["effects"]["floor_reward"] = "oteryn:item.tibia.i0".into();
-    assert!(!valid(&serde_json::from_value(data.clone())?));
-    data["effects"]["floor_reward"] = "oteryn:item.tibia.i123".into();
-    data["storage"][0]["set"] = 0.into();
-    assert!(!valid(&serde_json::from_value(data.clone())?));
-    data["storage"][0]["set"] = 1.into();
-    data["effects"]["transient_spawn"]["lifetime_ms"] = 0.into();
-    assert!(!valid(&serde_json::from_value(data)?));
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn foolish_basket_and_bozo_programme_load() -> Result<(), String> {
-    let loaded = crate::quest::loader::load_embedded_quest_state("foolish-quest")
-        .map_err(|error| format!("{error:?}"))?;
-    let basket = super::load()?
-        .into_iter()
-        .find(|callback| callback.key == "oteryn:quest-callback/foolish-cat-basket")
-        .ok_or("basket callback")?;
-    assert!(loaded.catalogue().transition(&basket.key).is_some());
-    assert!(basket.effects.floor_reward.is_some());
-    for name in [
-        "cut_flower",
-        "watch_era",
-        "shave_emperor",
-        "crate_swapped",
-        "collect_sulphur",
-    ] {
-        let track = format!("oteryn:quest-progress/quest/u8_1/what_afoolish_quest/{name}");
-        assert_eq!(
-            loaded.catalogue().track(&track).map(|track| track.initial),
-            Some(0)
-        );
-    }
-    let final_stage = loaded
-        .catalogue()
-        .transition("oteryn:quest-reward/foolish-stage-35")
-        .ok_or("Bozo finale")?;
-    assert!(final_stage.completes);
-    Ok(())
-}
+include!("effects_tests.rs");
 
 fn valid_player_speech(text: &str) -> bool {
     !text.is_empty()
@@ -4022,224 +3480,6 @@ fn valid_reward_chance(callback: &Callback, chance: &RewardChance) -> bool {
             .storage
             .iter()
             .any(|state| !state.preserve && !(state.minimum..=state.maximum).contains(&state.set))
-}
-
-#[cfg(test)]
-mod probability_tests {
-    use super::*;
-
-    #[test]
-    fn drefia_amphora_is_admitted_as_a_fenced_world_callback() -> Result<(), String> {
-        let callbacks = super::super::load()?;
-        let amphora = callbacks
-            .iter()
-            .find(|callback| callback.key == "oteryn:quest-callback/gravedigger-amphora")
-            .ok_or("missing amphora callback")?;
-        assert!(amphora.requires_world_admission);
-        assert!(amphora.item_reward().is_some());
-        let chance = amphora
-            .effects
-            .reward_chance
-            .as_ref()
-            .ok_or("missing odds")?;
-        assert_eq!((chance.numerator, chance.denominator), (1, 30));
-        assert_eq!((1..=30).filter(|&draw| chance.wins(draw)).count(), 1);
-        assert!(!chance.wins(0));
-        assert!(!chance.wins(31));
-
-        let mut invalid = amphora.clone();
-        invalid.requires_world_admission = false;
-        assert!(!valid_reward_chance(&invalid, chance));
-        invalid.requires_world_admission = true;
-        invalid.completes = true;
-        assert!(!valid_reward_chance(&invalid, chance));
-        Ok(())
-    }
-
-    #[test]
-    fn drefia_heart_progress_is_available_to_omrabas() -> Result<(), String> {
-        let loaded = crate::quest::loader::load_embedded_quest_state("drefia-test")
-            .map_err(|error| format!("{error:?}"))?;
-        let catalogue = loaded.catalogue();
-        let callbacks = super::super::load()?;
-        let amphora = callbacks
-            .iter()
-            .find(|callback| callback.key == "oteryn:quest-callback/gravedigger-amphora")
-            .ok_or("amphora")?;
-        let [accepted, found] = amphora.storage.as_slice() else {
-            return Err("amphora guards".to_owned());
-        };
-        let transition = catalogue
-            .transition(&amphora.key)
-            .ok_or("search transition")?;
-        assert_eq!(
-            catalogue.evaluate(transition, &Default::default(), 0),
-            Err(crate::quest::QuestRefusal::StageMismatch)
-        );
-        let stored = std::collections::BTreeMap::from([(accepted.track.clone(), accepted.set)]);
-        let changes = catalogue
-            .evaluate(transition, &stored, 0)
-            .map_err(|error| format!("{error:?}"))?;
-        let hand_in = "oteryn:quest-reward/gravedigger-of-drefia/mission07";
-        let return_heart = catalogue
-            .transition(hand_in)
-            .ok_or("heart hand-in transition")?;
-        assert_eq!(
-            catalogue.evaluate(return_heart, &stored, 0),
-            Err(crate::quest::QuestRefusal::StageMismatch)
-        );
-        let success = changes
-            .into_iter()
-            .map(|change| (change.track, change.after))
-            .collect();
-        assert!(catalogue.evaluate(return_heart, &success, 0).is_ok());
-        assert_eq!(success.get(&found.track), Some(&found.set));
-        Ok(())
-    }
-
-    #[test]
-    fn drefia_registered_progress_reaches_the_final_reward() -> Result<(), String> {
-        let loaded = crate::quest::loader::load_embedded_quest_state("drefia-test")
-            .map_err(|error| format!("{error:?}"))?;
-        let catalogue = loaded.catalogue();
-        let quest = "oteryn:quest.the_gravedigger_of_drefia_quest";
-        let mut stages: Vec<_> = catalogue
-            .transitions
-            .values()
-            .filter(|stage| {
-                stage.quest == quest
-                    && (stage
-                        .key
-                        .starts_with("oteryn:quest-reward/gravedigger-of-drefia/")
-                        || stage.key.starts_with("oteryn:quest-callback/gravedigger-")
-                        || stage.key == "oteryn:quest-death/gravedigger-necromancer-servant")
-            })
-            .collect();
-        let mut stored = std::collections::BTreeMap::new();
-        let finish = "oteryn:quest-reward/gravedigger-of-drefia/mission76";
-        loop {
-            let Some((index, changes)) = stages.iter().enumerate().find_map(|(index, stage)| {
-                catalogue
-                    .evaluate(stage, &stored, 0)
-                    .ok()
-                    .map(|changes| (index, changes))
-            }) else {
-                return Err(format!("Drefia progression stopped at {stored:?}"));
-            };
-            let stage = stages.remove(index);
-            if stage.key == finish {
-                assert!(stage.completes);
-                break;
-            }
-            stored.extend(
-                changes
-                    .into_iter()
-                    .map(|change| (change.track, change.after)),
-            );
-        }
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn q115_generated_arenas_load_and_bad_timed_selectors_are_refused() -> Result<(), String> {
-    let document = super::DREAM_COURTS_ENCOUNTERS;
-    let callbacks = super::parse(document)?;
-    assert_eq!(callbacks.len(), 2);
-    assert!(
-        super::load()?
-            .iter()
-            .filter(|callback| callbacks.contains(callback))
-            .count()
-            == 2
-    );
-    let mut invalid: serde_json::Value =
-        serde_json::from_str(document).map_err(|error| error.to_string())?;
-    let tiles = &mut invalid["callbacks"][0]["effects"]["encounter"]["phase"]["timed_interaction"]
-        ["mechanic"]["tile_window"]["tiles"];
-    tiles[1] = tiles[0].clone();
-    assert!(super::parse(&invalid.to_string()).is_err());
-    Ok(())
-}
-
-#[cfg(test)]
-mod ward_waves_tests {
-    use super::*;
-
-    #[test]
-    fn ward_waves_embedded_finale_uses_the_existing_quest_catalogue() -> Result<(), String> {
-        let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
-            .map_err(|error| format!("{error:?}"))?;
-        let callbacks = super::super::load_for(loaded.catalogue())?;
-        let lever = callbacks
-            .iter()
-            .find(|callback| callback.key.ends_with("/brainstealer-lever"))
-            .ok_or("lever binding")?;
-        let encounter = lever.effects.encounter.as_ref().ok_or("ward encounter")?;
-        let Some(EncounterPhase::WardWaves(config)) = &encounter.phase else {
-            return Err("ward waves missing".into());
-        };
-        assert_eq!(config.thresholds, [50, 25]);
-        assert_eq!(config.wards.len(), 2);
-        let mut invalid = lever.clone();
-        let invalid_config = invalid
-            .effects
-            .encounter
-            .as_mut()
-            .and_then(|e| e.phase.as_mut());
-        if let Some(EncounterPhase::WardWaves(waves)) = invalid_config {
-            waves.thresholds.reverse();
-        }
-        assert!(!valid(&invalid));
-        let access = callbacks
-            .iter()
-            .find(|callback| callback.key.ends_with("/brainstealer-access"))
-            .ok_or("access binding")?;
-        assert!(access.is_read_only() && access.effects.scripted_teleport);
-        for key in [
-            "oteryn:quest-transition/too-hot/brainstealer-defeated",
-            "oteryn:quest-reward/too-hot-brainstealer-hand-in",
-        ] {
-            assert!(loaded.catalogue().transition(key).is_some(), "{key}");
-        }
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod encounter_deployment_tests {
-    #[test]
-    fn blood_brothers_deployments_require_an_admitted_world_write() -> Result<(), String> {
-        let callbacks = super::super::load()?;
-        let mut checked = 0;
-        for row in callbacks.into_iter().filter(|callback| {
-            callback.key.contains("blood-brothers-")
-                && callback.effects.encounter_deployment.is_some()
-        }) {
-            let mut document = serde_json::json!({"schema": 1, "callbacks": [row]});
-            super::super::parse(&document.to_string())?;
-            document["callbacks"][0]["requires_world_admission"] = serde_json::json!(false);
-            assert!(super::super::parse(&document.to_string()).is_err());
-            checked += 1;
-        }
-        assert!(checked >= 2);
-        Ok(())
-    }
-
-    #[test]
-    fn blood_brothers_native_catalogue_has_the_ash_and_crest_transitions() -> Result<(), String> {
-        let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
-            .map_err(|error| format!("{error:?}"))?;
-        for row in crate::quest::reward_callbacks::load_for(loaded.catalogue())?
-            .into_iter()
-            .filter(|row| row.key.contains("questpc7-blood-brothers-"))
-        {
-            let transition = loaded.catalogue().transition(&row.key).ok_or(&row.key)?;
-            assert_eq!(transition.completes, row.key.ends_with("report-10"));
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]

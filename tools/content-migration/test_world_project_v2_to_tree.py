@@ -376,8 +376,11 @@ def test_package_tree_contract():
     reference = json.loads(
         (ROOT / "content/world/definitions/reference.json").read_text()
     )
+    from market_ware_item_profiles import LATEST
     from validate_world_project_v2_to_tree import source_qualified_item_references
 
+    latest = sorted(map(int, json.loads((ROOT / LATEST).read_bytes())["items"]))
+    assert len(latest) == 73
     expected_items = source_qualified_item_references(reference, ROOT)
     legacy_items = [
         row for row in reference["records"] if row["identity"]["family"] == "Item"
@@ -422,6 +425,14 @@ def test_package_tree_contract():
             # LF train: the initial Rootthing corpse stages.
             48402,
             48397,
+            # Global client Market wares in client-item-admissions.json.
+            53009,
+            *range(53174, 53193),
+            53287,
+            53288,
+            53423,
+            54755,
+            *latest,
         )
     ], "only the exact source-qualified reference extensions are admitted"
     # Replaying an extension with a changed semantic fact must refuse, not normalize it.
@@ -466,7 +477,10 @@ def test_package_tree_contract():
     try:
         source_qualified_item_references(tampered, ROOT)
     except ValueError as error:
-        assert str(error) == "CRYSTAL_ORDINARY_DOOR_REFERENCE_CHANGED:oteryn:item.tibia.i39934"
+        assert (
+            str(error)
+            == "CRYSTAL_ORDINARY_DOOR_REFERENCE_CHANGED:oteryn:item.tibia.i39934"
+        )
     else:
         raise AssertionError("changed Crystal door reference accepted")
     tampered = copy.deepcopy(reference)
@@ -500,7 +514,7 @@ def test_package_tree_contract():
         family: sum(row["identity"]["family"] == family for row in reference["records"])
         for family in creature_families
     }
-    assert family_counts['Creature'] == 2_138
+    assert family_counts["Creature"] == 2_138
     # One Crystal 201189f8 star-herb handler extends the frozen129 conversion cohort.
     # The alternate tainted-antler key was a duplicate of the same whole-stack transform.
     conversion_keys = {
@@ -510,32 +524,43 @@ def test_package_tree_contract():
         ]
     }
     assert "oteryn:item-conversion.tainted-souls-antler-talisman" in conversion_keys
-    assert "oteryn:item-conversion.tainted-souls-sacred-antler-talisman" in conversion_keys
+    assert (
+        "oteryn:item-conversion.tainted-souls-sacred-antler-talisman" in conversion_keys
+    )
     assert "oteryn:item-conversion.tainted-antler-talisman" not in conversion_keys
-    assert lock["family_counts"] == {
-        "Item": len(expected_items),
-        "Mount": 252,  # Exact source-qualified extensions above.
-        **family_counts,
-        "Document": 1609,
-        "Encounter.Raid": json.loads(
-            (ROOT / "content/encounters/raids/index.json").read_text()
-        )["record_count"],
-        "NPC": 1296,
-        "Dialogue": 859,
-        "Service.Trade": 342,  # 329 and the 13 gold shops only the client capture knows.
-        "Service.Travel": 59,
-        "Service.Bank": 2,
-        "Service.Promotion": 7,
-        "Service.Blessing": 10,
+    assert (
+        lock["family_counts"]
+        == {
+            "Item": len(expected_items),
+            "Mount": 252,  # Exact source-qualified extensions above.
+            **family_counts,
+            "Document": 1609,
+            "Encounter.Raid": json.loads(
+                (ROOT / "content/encounters/raids/index.json").read_text()
+            )["record_count"],
+            "NPC": 1296,
+            "Dialogue": 859,
+            "Service.Trade": 342,  # 329 and the 13 gold shops only the client capture knows.
+            "Service.Travel": 59,
+            "Service.Bank": 2,
+            "Service.Promotion": 7,
+            "Service.Blessing": 10,
+            "Encounter": 108,
+            "Charm": 25,
+            "Proficiency": 443,
+            "RewardClaim": source_claim_count,
+            "StarterKit": 1,
+            "item_conversion": 136,  # q115 adds the Thornfire prepared bucket and Roshamuul three; then the cookie tray fill.
+            **{family: value["records"] for family, value in quest_families.items()},
+        }
+    )
+    assert lock["source_binding_counts"] == {
+        "Item": 476,
+        "Mount": 252,
+        "Creature": 2_155,
         "Encounter": 108,
-        "Charm": 25,
-        "Proficiency": 443,
-        "RewardClaim": source_claim_count,
-        "StarterKit": 1,
-        "item_conversion": 136,  # q115 adds the Thornfire prepared bucket and Roshamuul three; then the cookie tray fill.
-        **{family: value["records"] for family, value in quest_families.items()},
+        "NPC": 2747,
     }
-    assert lock["source_binding_counts"] == {"Item": 476, "Mount": 252, "Creature": 2_155, "Encounter": 108, "NPC": 2747}
     assert lock["editor_entry_counts"] == {"Item": 165, "Mount": 252}
 
     paths = [row["path"] for row in manifest["managed_files"]]

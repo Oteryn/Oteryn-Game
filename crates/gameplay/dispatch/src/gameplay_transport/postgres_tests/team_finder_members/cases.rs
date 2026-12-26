@@ -166,27 +166,33 @@ async fn replay_result(
     // answered before resolving the original now-unknown opaque handle.
     let mut view = SessionTeamFinderView::default();
     assert_eq!(
-        owner
-            .team_finder_members_command(
-                peer.admitted,
-                command_id,
-                command_type,
-                original,
-                &mut view,
-            )
-            .await,
+        super::support::as_command(owner, async || {
+            owner
+                .team_finder_members_command(
+                    peer.admitted,
+                    command_id,
+                    command_type,
+                    original,
+                    &mut view,
+                )
+                .await
+        })
+        .await?,
         Some((true, Vec::new()))
     );
     assert_eq!(
-        owner
-            .team_finder_members_command(
-                peer.admitted,
-                command_id,
-                command_type,
-                changed,
-                &mut view,
-            )
-            .await,
+        super::support::as_command(owner, async || {
+            owner
+                .team_finder_members_command(
+                    peer.admitted,
+                    command_id,
+                    command_type,
+                    changed,
+                    &mut view,
+                )
+                .await
+        })
+        .await?,
         Some((false, Vec::new()))
     );
     assert_eq!(h.count("game_team_finder_member_receipts").await?, before);
@@ -269,7 +275,9 @@ pub(super) async fn drive(
     };
     advertise(&mut leader_peer, listing).await?;
     if case == Case::Notices {
-        leader_peer.expect_notice("The team listing was updated.").await?;
+        leader_peer
+            .expect_notice("The team listing was updated.")
+            .await?;
     }
     assert_eq!(h.count("game_team_finder_active_listings").await?, 1);
     let listings = browse(&mut member_peer).await?;
@@ -315,11 +323,17 @@ pub(super) async fn drive(
         Case::LapsedApplicant => {
             advertise(
                 &mut other_peer,
-                LeaderListing { target: TeamTarget::Quest(7), ..listing },
-            ).await?;
+                LeaderListing {
+                    target: TeamTarget::Quest(7),
+                    ..listing
+                },
+            )
+            .await?;
             // Replacing the page discards the handle used for the original request.
             member_peer
-                .query(TeamFinderQuery::Browse { after: Some(handle) })
+                .query(TeamFinderQuery::Browse {
+                    after: Some(handle),
+                })
                 .await?;
             expire_applicant();
             let rows = browse(&mut member_peer).await?;
@@ -334,9 +348,15 @@ pub(super) async fn drive(
                 CommandStatus::Accepted,
             )
             .await?;
-            assert_eq!(member_status(h, &characters[0], &characters[1]).await?, None);
+            assert_eq!(
+                member_status(h, &characters[0], &characters[1]).await?,
+                None
+            );
             durable_replay(h, owner, &member_peer, request_id, &request_payload, handle).await?;
-            assert_eq!(member_status(h, &characters[0], &characters[1]).await?, None);
+            assert_eq!(
+                member_status(h, &characters[0], &characters[1]).await?,
+                None
+            );
             member_peer
                 .action(
                     wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
@@ -346,16 +366,40 @@ pub(super) async fn drive(
                 .await?;
         }
         Case::Notices => {
-            leader_peer.expect_notice("There is a new request to join your team.").await?;
-            member_peer.expect_notice("Your request to join the team was sent.").await?;
+            leader_peer
+                .expect_notice("There is a new request to join your team.")
+                .await?;
+            member_peer
+                .expect_notice("Your request to join the team was sent.")
+                .await?;
 
-            advertise(&mut leader_peer, LeaderListing { max_level: 121, ..listing }).await?;
-            leader_peer.expect_notice("The team listing was updated.").await?;
-            member_peer.expect_notice("The team listing was updated.").await?;
+            advertise(
+                &mut leader_peer,
+                LeaderListing {
+                    max_level: 121,
+                    ..listing
+                },
+            )
+            .await?;
+            leader_peer
+                .expect_notice("The team listing was updated.")
+                .await?;
+            member_peer
+                .expect_notice("The team listing was updated.")
+                .await?;
 
-            member_action(&mut member_peer, MemberAction::Cancel { leader: handle }, CommandStatus::Accepted).await?;
-            leader_peer.expect_notice("A request to join your team was withdrawn.").await?;
-            member_peer.expect_notice("Your request to join the team was withdrawn.").await?;
+            member_action(
+                &mut member_peer,
+                MemberAction::Cancel { leader: handle },
+                CommandStatus::Accepted,
+            )
+            .await?;
+            leader_peer
+                .expect_notice("A request to join your team was withdrawn.")
+                .await?;
+            member_peer
+                .expect_notice("Your request to join the team was withdrawn.")
+                .await?;
         }
         Case::Request => {
             let count = h.count("game_team_finder_member_receipts").await?;
@@ -679,15 +723,18 @@ pub(super) async fn drive(
             assert_eq!(h.count("game_party_invitations").await?, 0);
             let mut reset_view = SessionTeamFinderView::default();
             assert_eq!(
-                owner
-                    .team_finder_members_command(
-                        leader_peer.admitted,
-                        refused_id,
-                        wire::COMMAND_TYPE_TEAM_FINDER_LEADER_ACTION,
-                        &refused_payload,
-                        &mut reset_view,
-                    )
-                    .await,
+                super::support::as_command(owner, async || {
+                    owner
+                        .team_finder_members_command(
+                            leader_peer.admitted,
+                            refused_id,
+                            wire::COMMAND_TYPE_TEAM_FINDER_LEADER_ACTION,
+                            &refused_payload,
+                            &mut reset_view,
+                        )
+                        .await
+                })
+                .await?,
                 Some((false, Vec::new())),
                 "a retained capacity refusal stays refused after capacity becomes free"
             );
@@ -817,15 +864,18 @@ pub(super) async fn drive(
             let query =
                 wire::encode_query(TeamFinderQuery::Browse { after: None }).map_err(debug)?;
             assert_eq!(
-                owner
-                    .team_finder_members_command(
-                        stale,
-                        900,
-                        wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
-                        &query,
-                        &mut view
-                    )
-                    .await,
+                super::support::as_command(owner, async || {
+                    owner
+                        .team_finder_members_command(
+                            stale,
+                            900,
+                            wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
+                            &query,
+                            &mut view,
+                        )
+                        .await
+                })
+                .await?,
                 Some((false, Vec::new()))
             );
             assert_eq!(

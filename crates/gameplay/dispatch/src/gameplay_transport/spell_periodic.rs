@@ -559,7 +559,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .any(|instance| {
                 instance.provenance().lineage.is_some()
-                    && (crate::gameplay_transport::pvp_live::is_poison_arrow(instance.provenance())
+                    && (crate::gameplay_transport::pvp_live::is_player_hit(instance.provenance())
                         || instance
                             .provenance()
                             .source

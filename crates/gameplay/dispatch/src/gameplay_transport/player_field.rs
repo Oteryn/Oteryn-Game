@@ -473,10 +473,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 continue;
             }
-            let poison_arrow =
-                crate::gameplay_transport::pvp_live::is_poison_arrow(&tick.provenance);
+            let player_hit = crate::gameplay_transport::pvp_live::is_player_hit(&tick.provenance);
             if agony
-                || !poison_arrow && tick.provenance.source_kind
+                || !player_hit && tick.provenance.source_kind
                     != oteryn_gameplay_foundation::foundation::condition::ConditionSourceKind::Field
             {
                 return Err(DurabilityError::Unavailable);
@@ -490,7 +489,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 || historical.source_catalog_digest != read.content_digest()
                 || historical.source_scope_generation
                     != read.fence().scope_ownership_generation.get()
-                || !poison_arrow
+                || !player_hit
                     && !tick
                         .provenance
                         .source
@@ -519,7 +518,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 None
             };
             let Some((source, source_session, fence)) = current_source else {
-                if poison_arrow {
+                if player_hit {
                     continue;
                 }
                 // A departed caster cannot grant PvP authority or attribution. The
@@ -568,7 +567,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 continue;
             };
-            if poison_arrow
+            if player_hit
                 && tick.provenance.source.as_deref()
                     != Some(crate::spell::combat_execution::actor_atom(source.actor).as_str())
             {
@@ -712,7 +711,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             }
             // Crystal ConditionDamage::doDamage applies the PvP split and field
             // modifiers only to conditions created by a field.
-            let magnitude = if poison_arrow {
+            let magnitude = if player_hit {
                 amount
             } else {
                 let magnitude =

@@ -6,10 +6,22 @@ use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-pub const QUESTLINE: &str = "oteryn:quest-progress/quest/u9_4/liquid_black_quest/questline";
-pub const VISITOR: &str = "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor";
-pub const START: &str = "oteryn:quest-transition/liquid-black/visitor-start";
-pub const ACCESS: &str = "oteryn:quest-transition/liquid-black/machine-access";
+use crate::quest::mechanic_facts::facts;
+
+facts!(
+    "../../../../../content/quests/mechanic-facts/liquid-black.json",
+    pub QUESTLINE: str = questline,
+    pub VISITOR: str = visitor,
+    pub START: str = start,
+    pub ACCESS: str = access,
+    SCRUTINON: str = scrutinon,
+    SPECTULUS: str = spectulus,
+    LIQUID_BLACK_QUEST: str = liquid_black_quest,
+    LIQUID_BLACK_SEASHELL: str = liquid_black_seashell,
+    LIQUID_BLACK_SHORTCUT_EAST: str = liquid_black_shortcut_east,
+    STARTED: i64 = started,
+    MACHINE_READY: i64 = machine_ready,
+);
 const DIALOGUE: &str = include_str!("../../../../../content/dialogues/liquid-black.json");
 const STATE: &str = include_str!("../../../../../content/quests/liquid-black-npc-state.json");
 const PIN: &str = "201189f871d23597b82caf88fd611454a2ddefb8";
@@ -24,8 +36,8 @@ impl Npc {
     #[must_use]
     pub fn from_key(key: &str) -> Option<Self> {
         match key {
-            "oteryn:npc.scrutinon" => Some(Self::Scrutinon),
-            "oteryn:npc.spectulus" => Some(Self::Spectulus),
+            SCRUTINON => Some(Self::Scrutinon),
+            SPECTULUS => Some(Self::Spectulus),
             _ => None,
         }
     }
@@ -102,7 +114,7 @@ pub fn choose(
             } else if topic == Some(Topic::ScrutinonVisitor) && contains(&message, "visitor") {
                 Some(Choice {
                     reply: Some(Reply::ScrutinonVisitor),
-                    transition: (questline < 1).then_some(START),
+                    transition: (questline < STARTED).then_some(START),
                     topic: None,
                 })
             } else {
@@ -113,9 +125,9 @@ pub fn choose(
             if super::quests_2_focus::intercepts(&message) {
                 return None;
             }
-            if contains(&message, "machine") && visitor == 3 {
+            if contains(&message, "machine") && visitor == MACHINE_READY {
                 reply(Reply::SpectulusMachine, Some(Topic::Spectulus21))
-            } else if contains(&message, "yes") && visitor == 3 {
+            } else if contains(&message, "yes") && visitor == MACHINE_READY {
                 match topic {
                     Some(Topic::Spectulus21) => {
                         reply(Reply::SpectulusYes21, Some(Topic::Spectulus22))
@@ -290,14 +302,13 @@ pub(super) fn extend(
 }
 
 pub(super) fn retain_predecessor(next: &mut super::QuestStateCatalogue) -> Result<(), String> {
-    let quest = "oteryn:quest.liquid_black_quest";
+    let quest = LIQUID_BLACK_QUEST;
     let callbacks = super::world_callbacks::load()?;
     let mut additions = BTreeSet::new();
     for callback in callbacks.iter().filter(|callback| {
         matches!(
             callback.key.as_str(),
-            "oteryn:quest-callback/liquid-black-seashell"
-                | "oteryn:quest-callback/liquid-black-shortcut-east"
+            LIQUID_BLACK_SEASHELL | LIQUID_BLACK_SHORTCUT_EAST
         )
     }) {
         if callback.has_item_reward() {

@@ -31,7 +31,9 @@
 use super::floor_catalogue::{ITEM, OBJECT, TERRAIN};
 mod door_displacement;
 mod house;
-pub use door_displacement::{prepare_quest_door_displacement, prepare_quest_door_opening};
+pub use door_displacement::{
+    DoorOccupant, prepare_quest_door_displacement, prepare_quest_door_opening,
+};
 mod source_scene;
 pub use source_scene::{
     SceneEvacuation, SceneOccupants, SourceSceneRelocation, prepare_source_scene,

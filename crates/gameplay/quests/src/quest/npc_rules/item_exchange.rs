@@ -1,18 +1,21 @@
 //! Closed, reusable storage-and-plain-item source plans. Durable owners supply custody.
 use super::*;
+use crate::quest::rule_bindings::NPC_RULES;
 use std::collections::BTreeSet;
 
-const BIGFOOT: &str = "oteryn:quest.bigfoot_s_burden_quest";
-const GNOMERAL: &str = "oteryn:npc.gnomeral";
-const MATCHMAKER_ACCEPT: &str = "oteryn:quest-npc/bigfoot_s_burden_quest/gnomeral/branch-77-4-1-1";
+const BIGFOOT: &str = NPC_RULES.bigfoot;
+const GNOMERAL: &str = NPC_RULES.gnomeral;
+const MATCHMAKER_ACCEPT: &str = NPC_RULES.matchmaker_accept;
+
+const WAGER: u64 = NPC_RULES.wager;
 
 fn bigfoot_daily_contact(npc: &str) -> bool {
-    matches!(npc, GNOMERAL | "oteryn:npc.commander_stone")
+    [GNOMERAL, NPC_RULES.commander].contains(&npc)
 }
 
 /// Crystal gnomeral.lua:85 chooses one of the seven crystal appearances.
 pub(in crate::quest) fn matchmaker_target(draw: u8) -> Option<u16> {
-    (draw < 7).then(|| 15809 + u16::from(draw))
+    (draw < NPC_RULES.crystals).then(|| NPC_RULES.first_crystal + u16::from(draw))
 }
 
 impl NpcRuleCatalog {
@@ -48,12 +51,12 @@ impl NpcRuleCatalog {
                     } => {
                         keys.insert(item.clone());
                         // An item can qualify a topic without being consumed.
-                        items |= matches!(npc, "oteryn:npc.eshaya" | "oteryn:npc.noodles");
+                        items |= [NPC_RULES.eshaya, NPC_RULES.noodles].contains(&npc);
                     }
                     NpcRuleGuard::Money {
-                        amount: 5,
+                        amount: WAGER,
                         include_bank: true,
-                    } if rule.key == "oteryn:quest-npc/postman/olrik/roll" => {}
+                    } if rule.key == NPC_RULES.olrik_roll => {}
                     NpcRuleGuard::ItemTotal {
                         items: ingredients, ..
                     } => {
@@ -68,9 +71,9 @@ impl NpcRuleCatalog {
             for effect in &rule.effects {
                 match effect {
                     NpcRuleEffect::GnomallyRenown { .. }
-                        if rule.quest == BIGFOOT && npc == "oteryn:npc.gnomally" =>
+                        if rule.quest == BIGFOOT && npc == NPC_RULES.gnomally =>
                     {
-                        keys.insert("oteryn:item.tibia.i16128".into());
+                        keys.insert(NPC_RULES.token.into());
                         items = true;
                     }
                     NpcRuleEffect::Set { .. }
@@ -104,9 +107,9 @@ impl NpcRuleCatalog {
                         items = true;
                     }
                     NpcRuleEffect::TakeMoney {
-                        amount: 5,
+                        amount: WAGER,
                         include_bank: true,
-                    } if rule.key == "oteryn:quest-npc/postman/olrik/roll" => {
+                    } if rule.key == NPC_RULES.olrik_roll => {
                         items = true;
                     }
                     NpcRuleEffect::TakeAllItems { items: ingredients } => {
@@ -150,7 +153,7 @@ impl NpcRuleCatalog {
                     )
                 })
                 .collect(),
-            money: if npc == "oteryn:npc.olrik" { 5 } else { 0 },
+            money: if npc == NPC_RULES.olrik { WAGER } else { 0 },
             ..NpcInventorySnapshot::default()
         })
     }
@@ -183,7 +186,7 @@ impl NpcRuleCatalog {
                     resolutions.insert(
                         MATCHMAKER_ACCEPT.into(),
                         vec![NpcRuleEffect::Set {
-                            track: "oteryn:quest-progress/quest/u9_60/bigfoots_burden/matchmaker_id_needed".into(),
+                            track: NPC_RULES.matchmaker.into(),
                             value: i64::from(target),
                         }],
                     );
