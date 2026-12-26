@@ -1093,7 +1093,9 @@
       "event": "item_move_projection_failed",
       "level": "warn",
       "span": false,
-      "fields": ["stage"],
+      "fields": [
+        "stage"
+      ],
       "codes": [],
       "note": "An inventory, corpse or container refresh failed after a known item move commit. The committed result remains authoritative."
     },
@@ -1503,7 +1505,11 @@
       "event": "quick_loot_refused",
       "level": "warn",
       "span": false,
-      "fields": ["reason", "command_id", "server_sequence"],
+      "fields": [
+        "reason",
+        "command_id",
+        "server_sequence"
+      ],
       "codes": [],
       "note": "Typed Quick Loot owner refusal. Server sequence is the next result sequence at the time of refusal."
     },
@@ -2236,7 +2242,11 @@
       "event": "use_relocation_published",
       "level": "info",
       "span": false,
-      "fields": ["command_id", "relocation_seq", "use_result_seq"],
+      "fields": [
+        "command_id",
+        "relocation_seq",
+        "use_result_seq"
+      ],
       "codes": [],
       "note": "Successful relocating USE writes. relocation_seq is the last sequence in the relocation publication, including negotiated map updates. use_result_seq is the following command result."
     },
@@ -2273,6 +2283,121 @@
       "fields": [],
       "codes": [],
       "note": "With background_save off the store refused the used charges of a weapon, so they are dropped. The weapon keeps a few charges too many."
+    },
+    {
+      "event": "quest_script_credit_lost",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A credit of a quest script is not owed any more: the row refused it at the last settlement, or its random draw had no number."
+    },
+    {
+      "event": "quest_script_death_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest script could not lay down the body of its player."
+    },
+    {
+      "event": "quest_script_debt_lost",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason",
+        "count"
+      ],
+      "codes": [],
+      "note": "A debt of a quest script ended unpaid at the end of a session: the session owned its character no more, or a worn item could not be changed."
+    },
+    {
+      "event": "quest_script_exchange_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest script could not change a worn item because the store failed."
+    },
+    {
+      "event": "quest_script_exchange_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason",
+        "from",
+        "to"
+      ],
+      "codes": [],
+      "note": "A quest script may not change a worn item: the item definition or the character fence is missing."
+    },
+    {
+      "event": "quest_script_form_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest script could not change the form of a creature."
+    },
+    {
+      "event": "quest_script_heal_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest script could not heal a creature."
+    },
+    {
+      "event": "quest_script_items_lost",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest script could not place its items because it got no command."
+    },
+    {
+      "event": "quest_script_key_missing",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "file",
+        "script",
+        "key"
+      ],
+      "codes": [],
+      "note": "A mechanic table names a quest key that the quest content does not have; the script does nothing."
+    },
+    {
+      "event": "quest_script_move_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest script could not move an actor."
+    },
+    {
+      "event": "quest_script_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest script did not start because its table of waiting steps or triggers is full."
     }
   ]
 }
