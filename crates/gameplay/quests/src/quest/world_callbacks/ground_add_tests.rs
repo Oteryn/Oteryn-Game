@@ -147,3 +147,35 @@ fn a_wrong_offering_is_refused() {
         assert!(read(wrong).is_err(), "{field}");
     }
 }
+
+#[test]
+fn the_three_pillars_take_three_different_foods_and_open_the_desert_door() -> Result<(), String> {
+    let pillars: Vec<_> = all()
+        .filter(|rule| rule.key.contains("/darashia-pillar-"))
+        .collect();
+    assert_eq!(pillars.len(), 3);
+    let keys: Vec<_> = pillars.iter().map(|rule| rule.key.as_str()).collect();
+    let eaten = "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/eaten_food";
+    let callbacks = super::super::load().map_err(|error| error.to_string())?;
+    let gate = callbacks
+        .iter()
+        .find(|callback| callback.key.ends_with("/secret-library/desert-door-5"))
+        .and_then(|door| door.storage.iter().find(|gate| gate.track == eaten))
+        .ok_or("desert door gate")?;
+    let mut values: BTreeMap<_, _> = pillars[0]
+        .tracks()
+        .into_iter()
+        .map(|key| (key, 0))
+        .collect();
+    for (offered, due) in [(1, false), (2, false), (3, true), (3, true)] {
+        for rule in &pillars {
+            assert_eq!(distinct_keys(rule), keys);
+        }
+        assert_eq!(pillars[0].apply(&mut values), due);
+        assert_eq!(values[eaten], offered);
+    }
+    assert!((gate.minimum..=gate.maximum).contains(&values[eaten]));
+    let basin = rules().map_err(|error| error.to_string())?;
+    assert!(basin.iter().all(|rule| distinct_keys(rule).is_empty()));
+    Ok(())
+}
