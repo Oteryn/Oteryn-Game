@@ -1,0 +1,24 @@
+{
+  "reopen": [
+    2146,
+    2148,
+    3945,
+    44530
+  ],
+  "silvered": 22059,
+  "capture_effect": 45,
+  "jaw": 3482,
+  "feroxa": [
+    "oteryn:creature.feroxa",
+    "oteryn:creature.feroxa2",
+    "oteryn:creature.feroxa3",
+    "oteryn:creature.feroxa4",
+    "oteryn:creature.feroxa5"
+  ],
+  "damaging_health": 50000,
+  "damage": 1000,
+  "spent": 22074,
+  "blood_effect": 1,
+  "block_effect": 4,
+  "spike_interval_ms": 2000
+}

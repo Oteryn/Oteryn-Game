@@ -27,8 +27,48 @@ mod occupied;
 pub(super) mod thalassara_access;
 mod timira_waves;
 
-const CRADLE_BATTLE_LEVER: &str = "oteryn:quest-callback/cradle-of-monsters-battle-lever";
-const PIRATE_LOWER_DECK: &str = "oteryn:quest-callback/authored-pirate-voyage/lower-deck";
+use oteryn_gameplay_quests::quest::world_callbacks::cradle::KEY as CRADLE_BATTLE_LEVER;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EncounterAccess<'a> {
+    pirate_lower_deck: &'a str,
+    boreth: &'a str,
+    oberon: &'a str,
+    killing_bosses: &'a str,
+    library_stage: &'a str,
+    monument_open: &'a str,
+    library_access: &'a str,
+    finale: &'a str,
+    crackler_reply: &'a str,
+    sanctum_reply: &'a str,
+    maior: [i64; 2],
+    phosphorus: [i64; 2],
+    timira: [i64; 2],
+    minimum_kills: i64,
+    minimum_stage: i64,
+    defeated: Vec<&'a str>,
+    completed: i64,
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ACCESS: std::sync::LazyLock<EncounterAccess<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/encounter-access.json"
+    ))
+    .expect("invalid embedded encounter-access")
+});
+
+#[test]
+fn loads_encounter_access() {
+    assert!(
+        [ACCESS.maior, ACCESS.phosphorus, ACCESS.timira]
+            .iter()
+            .all(|[min, max]| min <= max)
+            && !ACCESS.defeated.is_empty()
+    );
+}
 
 pub(super) struct PreparedPhase {
     phase: Option<super::super::encounter_phases::ActivePhase>,
@@ -668,7 +708,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         creature: &str,
         position: MovementLocalPosition,
     ) -> bool {
-        let boreth = creature == "oteryn:creature.boreth";
+        let boreth = creature == ACCESS.boreth;
         if !boreth
             && !self
                 .states
@@ -1701,7 +1741,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let retire_abandoned_visit = cradle
             || native_party_lever
             || callback.key == moonsnow::ENTRY
-            || callback.key == PIRATE_LOWER_DECK
+            || callback.key == ACCESS.pirate_lower_deck
             || callback.key == super::pythius_portal::FIGHT
             || super::cook_quest::recycles_visit(&callback.key);
         if preflight && retire_abandoned_visit {
@@ -2034,12 +2074,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let thalassara = oteryn_gameplay_quests::quest::make_believe::THALASSARA;
         if let Some((track, lower, upper)) = [
-            (maior_room, thalassara, 8, 18),
-            (phosphorus_room, thalassara, 10, 18),
-            (timira_lever, world_callbacks::timira_group::STORY, 9, 9),
+            (maior_room, thalassara, ACCESS.maior),
+            (phosphorus_room, thalassara, ACCESS.phosphorus),
+            (
+                timira_lever,
+                world_callbacks::timira_group::STORY,
+                ACCESS.timira,
+            ),
         ]
         .into_iter()
-        .find_map(|(matches, track, lower, upper)| matches.then_some((track, lower, upper)))
+        .find_map(|(matches, track, [lower, upper])| matches.then_some((track, lower, upper)))
         {
             let Ok(sessions) = self.states.quest_sessions.lock() else {
                 return UseDisposition::Rejected;
@@ -2078,25 +2122,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        if encounter.phase == Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::SecretLibrary)
+        if encounter.phase
+            == Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::SecretLibrary)
             && !self.states.quest_sessions.lock().is_ok_and(|sessions| {
                 players.iter().all(|(_, session, _)| {
-                    sessions.get(session).and_then(|state| state.copy.as_ref()).is_some_and(|copy| {
-                        let tracks = copy.tracks();
-                        if callback.key.ends_with("/oberon") {
-                            return tracks.get("oteryn:quest-progress/quest/u11_80/the_secret_library/falcon_bastion/killing_bosses")
-                                .is_some_and(|&value| value >= 5)
-                                || tracks.get("oteryn:quest-progress/chosen/secret-library/stage").is_some_and(|&value| value >= 7);
-                        }
-                        let open = tracks.get("oteryn:quest-progress/quest/u11_80/the_secret_library/library/monument_open") == Some(&1)
-                            || tracks.get("oteryn:quest-progress/chosen/secret-library/access") == Some(&1);
-                        open && (!callback.key.ends_with("/finale") || [
-                            "oteryn:quest-progress/quest/u11_80/the_secret_library/library/ghulosh_defeated",
-                            "oteryn:quest-progress/quest/u11_80/the_secret_library/library/gorzindel_defeated",
-                            "oteryn:quest-progress/quest/u11_80/the_secret_library/library/lokathmor_defeated",
-                            "oteryn:quest-progress/quest/u11_80/the_secret_library/library/mazzinor_defeated",
-                        ].iter().all(|key| tracks.get(*key) == Some(&1)))
-                    })
+                    sessions
+                        .get(session)
+                        .and_then(|state| state.copy.as_ref())
+                        .is_some_and(|copy| {
+                            let tracks = copy.tracks();
+                            if callback.key.ends_with(ACCESS.oberon) {
+                                return tracks
+                                    .get(ACCESS.killing_bosses)
+                                    .is_some_and(|&value| value >= ACCESS.minimum_kills)
+                                    || tracks
+                                        .get(ACCESS.library_stage)
+                                        .is_some_and(|&value| value >= ACCESS.minimum_stage);
+                            }
+                            let open = tracks.get(ACCESS.monument_open) == Some(&ACCESS.completed)
+                                || tracks.get(ACCESS.library_access) == Some(&ACCESS.completed);
+                            open && (!callback.key.ends_with(ACCESS.finale)
+                                || ACCESS
+                                    .defeated
+                                    .iter()
+                                    .all(|key| tracks.get(*key) == Some(&ACCESS.completed)))
+                        })
                 })
             })
         {
@@ -2287,7 +2337,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             self.states
                 .chat
-                .push_quest_feedback(session, "You need at least 4 players to this mission.");
+                .push_quest_feedback(session, ACCESS.crackler_reply);
             return UseDisposition::Rejected;
         }
         if preflight {
@@ -2894,7 +2944,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 for &(_, session) in &entry.visit.participants {
                     self.states
                         .chat
-                        .push_quest_feedback(session, "The way to the inner sanctum is open.");
+                        .push_quest_feedback(session, ACCESS.sanctum_reply);
                 }
             }
         }
