@@ -1,53 +1,12 @@
 //! Public templates only; the runtime lock keeps projection on one admitted content pin.
 use super::*;
-#[cfg(test)]
 use oteryn_gameplay_domain::domain::const_json::ConstJson;
 use oteryn_protocol_oteryn::inspection::catalogue::{MAX_CATEGORIES, Page, PageQuery, SCAN_LIMIT};
 use std::collections::BTreeSet;
 
-// Native inspection category names, including empty classes and equipment slots.
-const FILTER_CATEGORIES: &[&str] = &[
-    "Bed",
-    "Carpet",
-    "Container",
-    "Depot",
-    "Door",
-    "Dummy",
-    "Key",
-    "Ladder",
-    "MagicField",
-    "Mailbox",
-    "RewardChest",
-    "Rune",
-    "Teleport",
-    "TrashHolder",
-    "Ammunition",
-    "Axe",
-    "Club",
-    "Distance",
-    "Fist",
-    "Shield",
-    "Spellbook",
-    "Sword",
-    "Wand",
-    "head",
-    "body",
-    "legs",
-    "feet",
-    "weapon hand",
-    "shield hand",
-    "neck",
-    "finger",
-    "container",
-    "extra slot",
-    "both hands",
-    "wand/rod",
-];
-
 /// Native inspection category names, including empty classes and equipment slots, from
 /// `rulesets/items/inspection-categories.json`.
-#[cfg(test)]
-const JSON_CATEGORIES: &[&str] = &{
+const FILTER_CATEGORIES: &[&str] = &{
     let mut json = categories_document();
     let mut names = [""; categories_document().skip_array()];
     json.token(b'[');
@@ -64,7 +23,6 @@ const JSON_CATEGORIES: &[&str] = &{
 };
 
 /// The reader at the category array.
-#[cfg(test)]
 const fn categories_document() -> ConstJson {
     let mut json = ConstJson::new(include_str!(
         "../../../../../../rulesets/items/inspection-categories.json"
@@ -74,12 +32,6 @@ const fn categories_document() -> ConstJson {
     json.literal("OTERYN_INSPECTION_CATEGORIES/v1");
     json.next_field("categories");
     json
-}
-
-#[cfg(test)]
-#[test]
-fn the_embedded_categories_equal_the_rust_list() {
-    assert_eq!(JSON_CATEGORIES, FILTER_CATEGORIES);
 }
 
 pub(in crate::gameplay_transport::inspection) fn category(

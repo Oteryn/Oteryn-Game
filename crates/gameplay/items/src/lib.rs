@@ -12,8 +12,6 @@ pub mod floor_assembly;
 pub mod forge;
 pub mod hotkey_search;
 pub mod imbuement;
-#[cfg(test)]
-mod imbuement_table_equality;
 pub mod item_capacity;
 pub mod item_cosmetics;
 pub mod item_craft;
