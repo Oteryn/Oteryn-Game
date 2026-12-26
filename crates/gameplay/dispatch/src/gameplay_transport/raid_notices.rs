@@ -5,13 +5,13 @@
 use super::ChannelPlayerLimit;
 use super::ComposedFreshAdmission;
 use super::connection::{AdmittedSession, FreshAdmissionAuthority};
-use crate::durability::raid_runner::{CommittedRaidAction, CommittedRaidStep, RaidStepIdentity};
+use crate::durability::raid_runner::{CommittedRaidStep, RaidStepIdentity};
 #[cfg(test)]
 use crate::foundation::{ChannelRuntimeV1, GameSessionId, RuntimeScopeRefV1};
-use crate::map::boot::BundleCollisionIndexExt;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_encounter_rules::raid::MAX_ANNOUNCEMENTS;
+#[cfg(test)]
 use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 #[cfg(test)]
 use oteryn_protocol_oteryn::zones_nologout::ServerNotification;
@@ -36,64 +36,15 @@ pub use oteryn_gameplay_dispatch_quests::gameplay_transport::raid_notices::{
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn acknowledge_raid_notice(&self, identity: RaidStepIdentity) -> Result<(), ()> {
-        if identity.channel != self.channel_id {
-            return Err(());
-        }
-        self.states.server_messages.acknowledge(identity)
+        self.quests().acknowledge_raid_notice(identity)
     }
 
     pub(super) fn acknowledge_raid_notice_end(&self, identity: RaidStepIdentity) -> Result<(), ()> {
-        if identity.channel != self.channel_id {
-            return Err(());
-        }
-        self.states.server_messages.acknowledge_end(identity)
+        self.quests().acknowledge_raid_notice_end(identity)
     }
 
     pub(super) async fn broadcast_raid_notice(&self, step: &CommittedRaidStep) -> Result<(), ()> {
-        let CommittedRaidAction::Announcement { text, advance } = &step.action else {
-            return Err(());
-        };
-        let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
-            self.movement_cells().index()
-        else {
-            return Err(());
-        };
-        let message = if *advance {
-            ServerMessage::Advance(text.clone())
-        } else {
-            ServerMessage::Warning(text.clone())
-        };
-        // The effect is proven with no guard held. Its publication is idempotent
-        // by step, and the acknowledgement that follows proves the owner again.
-        let pending = self
-            .root
-            .prove_raid_effect(
-                self.holder,
-                step,
-                self.world_id,
-                self.reset_epoch,
-                index.map().overlay.base().digest(),
-            )
-            .await
-            .map_err(|_| ())?
-            .is_some();
-        let runtime = self.runtime.lock().await;
-        runtime.owner_fence().map_err(|_| ())?;
-        let binding = runtime.binding();
-        if binding.world_id() != self.world_id
-            || binding.channel_id() != Some(self.channel_id)
-            || step.identity.channel != self.channel_id
-            || binding.scope_generation() != step.identity.generation
-        {
-            return Err(());
-        }
-        if pending {
-            self.states
-                .server_messages
-                .publish(step.identity, message)
-                .map_err(|_| ())?;
-        }
-        Ok(())
+        self.quests().broadcast_raid_notice(step).await
     }
 }
 

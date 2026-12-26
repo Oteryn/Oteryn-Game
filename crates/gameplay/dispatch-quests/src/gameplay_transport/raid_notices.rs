@@ -2,13 +2,17 @@
 //! selected server-message domain. A durable step is acknowledged only after
 //! one atomic publication to the currently connected recipient snapshot.
 
+use crate::durability::raid_runner::{CommittedRaidAction, CommittedRaidStep, RaidStepIdentity};
 use crate::foundation::{
     ChannelRuntimeV1, GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration,
 };
+use crate::gameplay_transport::host::{QuestHost, QuestOwner};
+use crate::map::boot::BundleCollisionIndexExt;
 #[cfg(any(test, feature = "test-support"))]
 use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::SelectedCapabilities;
 use oteryn_gameplay_dispatch_core::gameplay_transport::player_limit::ChannelPlayerLimit;
 use oteryn_gameplay_dispatch_core::gameplay_transport::raid_notices::ServerMessageHub;
+use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 #[cfg(any(test, feature = "test-support"))]
 use oteryn_protocol_oteryn::zones_nologout::ServerNotification;
 use std::sync::Arc;
@@ -130,5 +134,71 @@ impl ChannelMessages {
         generation: u64,
     ) -> Option<ServerNotification> {
         self.0.take_notification(session, generation)
+    }
+}
+
+impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    #[allow(clippy::result_unit_err)]
+    pub fn acknowledge_raid_notice(&self, identity: RaidStepIdentity) -> Result<(), ()> {
+        if identity.channel != self.channel_id {
+            return Err(());
+        }
+        self.states.server_messages.acknowledge(identity)
+    }
+
+    #[allow(clippy::result_unit_err)]
+    pub fn acknowledge_raid_notice_end(&self, identity: RaidStepIdentity) -> Result<(), ()> {
+        if identity.channel != self.channel_id {
+            return Err(());
+        }
+        self.states.server_messages.acknowledge_end(identity)
+    }
+
+    #[allow(clippy::result_unit_err)]
+    pub async fn broadcast_raid_notice(&self, step: &CommittedRaidStep) -> Result<(), ()> {
+        let CommittedRaidAction::Announcement { text, advance } = &step.action else {
+            return Err(());
+        };
+        let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+            self.host.movement_cells().index()
+        else {
+            return Err(());
+        };
+        let message = if *advance {
+            ServerMessage::Advance(text.clone())
+        } else {
+            ServerMessage::Warning(text.clone())
+        };
+        // The effect is proven with no guard held. Its publication is idempotent
+        // by step, and the acknowledgement that follows proves the owner again.
+        let pending = self
+            .root
+            .prove_raid_effect(
+                self.holder,
+                step,
+                self.world_id,
+                self.reset_epoch,
+                index.map().overlay.base().digest(),
+            )
+            .await
+            .map_err(|_| ())?
+            .is_some();
+        let runtime = self.runtime.lock().await;
+        runtime.owner_fence().map_err(|_| ())?;
+        let binding = runtime.binding();
+        if binding.world_id() != self.world_id
+            || binding.channel_id() != Some(self.channel_id)
+            || step.identity.channel != self.channel_id
+            || binding.scope_generation() != step.identity.generation
+        {
+            return Err(());
+        }
+        if pending {
+            self.states
+                .server_messages
+                .publish(step.identity, message)
+                .map_err(|_| ())?;
+        }
+        Ok(())
     }
 }

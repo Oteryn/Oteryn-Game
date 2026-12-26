@@ -5576,12 +5576,15 @@ dependencies = [
  "oteryn-gameplay-encounters",
  "oteryn-gameplay-entities",
  "oteryn-gameplay-items",
+ "oteryn-gameplay-monster-ai",
  "oteryn-gameplay-quests",
  "oteryn-gameplay-world",
  "oteryn-gameplay-world-change",
  "oteryn-protocol-oteryn",
+ "oteryn-simulation-determinism",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
 ]
 
