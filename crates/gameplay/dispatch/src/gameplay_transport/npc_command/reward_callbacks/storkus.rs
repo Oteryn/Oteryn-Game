@@ -2,13 +2,6 @@
 use super::*;
 use oteryn_gameplay_quests::quest::classic_talk;
 
-pub(super) const NPC: &str = "oteryn:npc.storkus";
-pub(super) const QUESTLINE: &str =
-    "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline";
-pub(super) const DUST: &str =
-    "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/storkus_vampiredust";
-pub(super) const COLLECTION_TOPIC: u16 = 1;
-
 pub(super) fn track(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
@@ -51,7 +44,7 @@ pub(super) fn keyword(
     .find(|word| {
         classic_talk::contains(text, word)
             && (*word != DUST_COLLECTION.token
-                || track(admission, command, QUESTLINE)
+                || track(admission, command, DUST_COLLECTION.questline)
                     .is_some_and(|value| value >= DUST_COLLECTION.stage))
     })
 }
@@ -97,9 +90,16 @@ pub(super) fn collection_prompt(
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct DustCollection<'a> {
+pub(super) struct DustCollection<'a> {
+    pub(super) npc: &'a str,
+    pub(super) questline: &'a str,
+    pub(super) dust: &'a str,
+    pub(super) collection_topic: u16,
+    pub(super) collection_stage: i64,
+    pub(super) minimum_saved: i64,
+    pub(super) maximum_saved: i64,
     dust_item: &'a str,
-    mission: &'a str,
+    pub(super) mission: &'a str,
     token: &'a str,
     confirm: &'a str,
     stage: i64,
@@ -107,7 +107,7 @@ struct DustCollection<'a> {
 
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
-static DUST_COLLECTION: std::sync::LazyLock<DustCollection<'static>> =
+pub(super) static DUST_COLLECTION: std::sync::LazyLock<DustCollection<'static>> =
     std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!(
             "../../../../../../../content/npcs/storkus-collection.json"
@@ -118,4 +118,5 @@ static DUST_COLLECTION: std::sync::LazyLock<DustCollection<'static>> =
 #[test]
 fn loads_dust_collection() {
     assert!(!DUST_COLLECTION.token.is_empty());
+    assert!(DUST_COLLECTION.minimum_saved <= DUST_COLLECTION.maximum_saved);
 }

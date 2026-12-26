@@ -1,4 +1,11 @@
 {
+  "npc": "oteryn:npc.storkus",
+  "questline": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+  "dust": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/storkus_vampiredust",
+  "collection_topic": 1,
+  "collection_stage": 6,
+  "minimum_saved": 1,
+  "maximum_saved": 20,
   "dust_item": "oteryn:item.tibia.i5905",
   "mission": "mission",
   "token": "vampire lord token",

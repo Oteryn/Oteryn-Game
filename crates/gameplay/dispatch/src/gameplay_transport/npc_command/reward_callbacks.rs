@@ -496,7 +496,8 @@ pub(super) fn prepare(
         .filter(|offer| !(amount_prompt && offer.npc == context.2 && offer.keywords == ["items"]));
     let santa_story = context.2 == "oteryn:npc.ruprecht"
         && oteryn_gameplay_quests::quest::npc_rules::msg_contains(&raw_text, "santa claus");
-    let requests_offer = if matches!(context.2.as_str(), storkus::NPC | offer_topic::CYCLOPS) {
+    let collection = &*storkus::DUST_COLLECTION;
+    let requests_offer = if context.2 == collection.npc || context.2 == offer_topic::CYCLOPS {
         &text
     } else {
         &raw_text
@@ -819,10 +820,9 @@ pub(super) fn prepare(
                 }
                 let topic = if amulet
                     || text == "mission"
-                        && matches!(
-                            context.2.as_str(),
-                            oteryn_gameplay_quests::quest::classic_talk::ROTTIN | storkus::NPC
-                        ) {
+                        && context.2 == oteryn_gameplay_quests::quest::classic_talk::ROTTIN
+                    || text == collection.mission && context.2 == collection.npc
+                {
                     0
                 } else {
                     topic.number
@@ -973,9 +973,9 @@ pub(super) fn prepare(
                     }
                     // Crystal storkus.lua:121-141 displays 20 minus the saved counter
                     // for an empty deposit and resets the topic.
-                    if context.2 == storkus::NPC
-                        && topic == storkus::COLLECTION_TOPIC
-                        && let Some(saved) = track_value(storkus::DUST)
+                    if context.2 == collection.npc
+                        && topic == collection.collection_topic
+                        && let Some(saved) = track_value(collection.dust)
                         && let Some(facts) = inventory
                         && let Some(payment) = matching_stage
                             .clone()
@@ -1106,9 +1106,9 @@ pub(super) fn prepare(
                 }
                 let mut choice = offer.choice();
                 choice.transition.clone_from(&offer.transition);
-                if context.2 == storkus::NPC
-                    && text == "mission"
-                    && offer.next_topic == storkus::COLLECTION_TOPIC
+                if context.2 == collection.npc
+                    && text == collection.mission
+                    && offer.next_topic == collection.collection_topic
                 {
                     choice.reply = storkus::collection_prompt(&offer.reply, inventory?);
                 }
@@ -2035,7 +2035,7 @@ fn callback_keyword(
     if npc == grave_danger::NPC && grave_danger::matches_report(text) {
         return "report".into();
     }
-    if npc == storkus::NPC {
+    if npc == storkus::DUST_COLLECTION.npc {
         return storkus::keyword(admission, command, text)
             .unwrap_or_default()
             .into();
