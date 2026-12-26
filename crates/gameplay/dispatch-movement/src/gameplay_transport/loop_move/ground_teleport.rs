@@ -153,8 +153,11 @@ impl GroundDropProof<'_> {
                 return false;
             }
             let cells = &admission.movement_cells;
-            let Some(at) = super::super::bundle_map_position(&mut runtime, cells, self.actor)
-            else {
+            let Some(at) = super::super::bundle_map_position::bundle_map_position(
+                &mut runtime,
+                cells,
+                self.actor,
+            ) else {
                 return false;
             };
             let base = at.map.overlay.base();

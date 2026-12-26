@@ -758,6 +758,10 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::task_board_lane_after_kills(self).await
     }
 
+    fn activity_connection(&self, session: GameSessionId) -> Option<AdmittedSession> {
+        self.activity_runtimes.connection(session)
+    }
+
     async fn at_locker(&self, actor: ExactActorRef, fence: CurrentCharacterItemFence) -> bool {
         super::inbox_container::at_locker(self, actor, fence).await
     }

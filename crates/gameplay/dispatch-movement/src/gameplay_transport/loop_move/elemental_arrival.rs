@@ -299,7 +299,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             CommandId::new(command.command_id).ok()?,
         );
         let map = self.host.bundle_map()?;
-        let weights = NativeItemWeights(native).for_admission(self);
+        let weights = NativeItemWeights(native).for_admission(&self.0);
         let corpse = match self
             .root
             .item_loop_elemental_corpse(
@@ -342,8 +342,11 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             if runtime.content_pin().map_revision_digest() != map_digest {
                 return Some(Ok(Err(LoopMoveRefusal::Stale)));
             }
-            let actor_at =
-                super::super::bundle_map_position(&mut runtime, &self.movement_cells, actor)?;
+            let actor_at = super::super::bundle_map_position::bundle_map_position(
+                &mut runtime,
+                &self.movement_cells,
+                actor,
+            )?;
             if !in_reach(
                 (actor_at.at.x, actor_at.at.y, actor_at.at.floor),
                 (at.x, at.y, destination.floor),

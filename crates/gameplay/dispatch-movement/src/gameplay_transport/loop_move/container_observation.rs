@@ -95,7 +95,11 @@ async fn observe_loop_container(
             let pin = runtime.content_pin();
             let content_revision = sha256_revision(pin.server_artifact_digest());
             let placement_context = pin.frame_binding_digest().to_vec();
-            let at = super::bundle_map_position(&mut runtime, &admission.movement_cells, actor)?;
+            let at = super::bundle_map_position::bundle_map_position(
+                &mut runtime,
+                &admission.movement_cells,
+                actor,
+            )?;
             (
                 at.map.overlay.base().clone(),
                 (at.at.x, at.at.y, at.at.floor),

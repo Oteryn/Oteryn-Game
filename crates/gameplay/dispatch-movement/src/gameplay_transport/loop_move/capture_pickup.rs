@@ -103,9 +103,11 @@ pub(super) async fn pickup(
         {
             return refused(LoopMoveRefusal::Rejected);
         }
-        let Some(at) =
-            super::super::bundle_map_position(&mut runtime, &admission.movement_cells, actor)
-        else {
+        let Some(at) = super::super::bundle_map_position::bundle_map_position(
+            &mut runtime,
+            &admission.movement_cells,
+            actor,
+        ) else {
             return refused(LoopMoveRefusal::Stale);
         };
         if !in_reach(
@@ -123,7 +125,7 @@ pub(super) async fn pickup(
     let Some(catalogue) = &admission.quest_catalogue else {
         return refused(LoopMoveRefusal::Rejected);
     };
-    let weights = NativeItemWeights(native).for_pickup(admission, command.game_session_id);
+    let weights = NativeItemWeights(native).for_pickup(&admission.0, command.game_session_id);
     let reward = QuestRewardAdmission {
         selected_fish: None,
         native,
