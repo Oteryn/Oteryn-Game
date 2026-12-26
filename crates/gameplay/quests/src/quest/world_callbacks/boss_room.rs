@@ -619,6 +619,14 @@ pub enum BossAction {
         item: u16,
         for_ms: u32,
     },
+    /// A real item that the hurt creature loses on its tile. It is saved outside the monster
+    /// turn and then belongs to whoever takes it. The store admits only known creatures and
+    /// items.
+    Leave {
+        creature: String,
+        /// One of these, at random by weight.
+        items: Vec<BossItem>,
+    },
     /// Turn the object `from` of each tile of the place into `to`, and back after a random
     /// time of this range. `to` 0 takes the object away for that time.
     Turn {
@@ -642,6 +650,14 @@ pub enum BossAction {
         #[serde(default)]
         pick: u16,
     },
+}
+
+/// One entry of a random draw.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BossItem {
+    pub item: String,
+    pub weight: u16,
 }
 
 fn is_use(begins: &BossBegin) -> bool {
@@ -1268,6 +1284,13 @@ impl BossAction {
                 at.valid(known, here, in_room)
                     && *item > 0
                     && (1_000..=MAX_LIMIT_MS).contains(for_ms)
+            }
+            Self::Leave { creature, items } => {
+                here && named(creature)
+                    && (1..=32).contains(&items.len())
+                    && items
+                        .iter()
+                        .all(|entry| item_key(&entry.item) && entry.weight > 0)
             }
             Self::Turn {
                 at,

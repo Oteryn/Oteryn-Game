@@ -545,6 +545,9 @@ pub async fn serve_gameplay(
         authority.run_world_respawns(shutdown),
     ));
     let mut respawns_done = false;
+    let mut lost_items = Box::pin(DurabilityRoot::with_background_holder(
+        authority.run_lost_items(shutdown),
+    ));
     let mut owner_failed = false;
     let mut owner_watch = Box::pin(authority.run_owner_watch());
     let mut countdown = pin!(authority.run_server_save_countdown(shutdown));
@@ -652,8 +655,9 @@ pub async fn serve_gameplay(
         if !cycles_done && cycles.as_mut().poll(context).is_ready() {
             cycles_done = true;
         }
-        // Never ends.
+        // Neither ends.
         let _ = deaths.as_mut().poll(context);
+        let _ = lost_items.as_mut().poll(context);
         if !activities_done && activities.as_mut().poll(context).is_ready() {
             activities_done = true;
         }
@@ -673,6 +677,7 @@ pub async fn serve_gameplay(
     // its local child owners can be polled while the terminal SQL awaits.
     drop(respawns);
     drop(deaths);
+    drop(lost_items);
     if !saver_done {
         // Another part of the owner failed. What the players were shown is saved all the same, if
         // this owner still has the right to it. Nobody may hold a lock or a lane meanwhile.

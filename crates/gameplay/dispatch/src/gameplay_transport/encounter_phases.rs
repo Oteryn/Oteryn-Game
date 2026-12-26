@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 mod boss_room;
 use boss_room::RoomFight;
-pub(super) use boss_room::{Aim, DoorCall, ItemAnswer, ItemOffer, KillCharge};
+pub(super) use boss_room::{Aim, DoorCall, ItemAnswer, ItemOffer, KillCharge, LostItem};
 mod crackler_vortex;
 use crackler_vortex::CracklerRoom;
 mod cradle;
@@ -50,6 +50,8 @@ use room_deaths::RoomDeaths;
 
 const MAX_ENCOUNTERS: usize = 64;
 const DOOR_CALL_US: u64 = 60_000_000;
+/// So many lost items wait for a database that does not answer; later ones never exist.
+const MAX_LOST_ITEMS: usize = 256;
 // Crystal 201189f8 boss_lever.lua uses the configured fallback for Arbaziloth.
 // config.lua.dist sets bossDefaultTimeToDefeat to 20 minutes.
 const ARBAZILOTH_ATTEMPT_US: u64 = 20 * 60 * 1_000_000;
@@ -254,6 +256,8 @@ pub(super) struct Registry {
     kill_charges: Mutex<Vec<KillCharge>>,
     /// Players on the doors of open rooms, until each one's own turn answers.
     door_calls: Mutex<Vec<DoorCall>>,
+    /// Real items that hurt creatures lost, until the Channel's own task saves them.
+    lost_items: Mutex<Vec<LostItem>>,
     /// The deaths that may start the fight of an open room.
     omens: open_rooms::Omens,
 }
@@ -1804,6 +1808,13 @@ fn tick_phases(
                     // A call whose player left the server has nobody who takes it.
                     waiting.retain(|call| now_us < call.at_us.saturating_add(DOOR_CALL_US));
                     waiting.extend(calls);
+                }
+                let lost = fight.take_lost_items();
+                if !lost.is_empty()
+                    && let Ok(mut waiting) = states.encounter_phases.lost_items.lock()
+                    && waiting.len() < MAX_LOST_ITEMS
+                {
+                    waiting.extend(lost);
                 }
                 let cues = std::mem::take(&mut fight.cues);
                 stage::publish(&phase.cells, runtime, phase.key, cues);

@@ -11,8 +11,8 @@ use oteryn_gameplay_entities::carrier::OwnerDamageCommand;
 use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_gameplay_quests::quest::world_callbacks::boss_room::{
-    BossAction, BossCharge, BossCondition, BossHealth, BossKeep, BossMove, BossPlace, BossRefusal,
-    BossRoom, BossRule, BossTool, BossWhen, MAX_FIGHT_CREATURES, interned,
+    BossAction, BossCharge, BossCondition, BossHealth, BossItem, BossKeep, BossMove, BossPlace,
+    BossRefusal, BossRoom, BossRule, BossTool, BossWhen, MAX_FIGHT_CREATURES, interned,
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::collections::{BTreeMap, BTreeSet};
@@ -68,6 +68,17 @@ pub(in crate::gameplay_transport) struct DoorCall {
     /// The start of the fight behind the door.
     fight: u64,
     door: usize,
+}
+
+/// A real item that a hurt creature lost, until the Channel's own task saved it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::gameplay_transport) struct LostItem {
+    pub(in crate::gameplay_transport) actor: ExactActorRef,
+    pub(in crate::gameplay_transport) creature: &'static str,
+    pub(in crate::gameplay_transport) item: &'static str,
+    pub(in crate::gameplay_transport) at: MovementLocalPosition,
+    /// Names this one loss of the creature.
+    pub(in crate::gameplay_transport) hit: u64,
 }
 
 /// What a fight takes back by itself when its time is over.
@@ -247,6 +258,7 @@ pub(super) struct RoomFight {
     /// Players on a door that still wait for their answer, and until when.
     asked: Vec<(GameSessionId, u64)>,
     calls: Vec<DoorCall>,
+    lost_items: Vec<LostItem>,
     deadline: u64,
     empty_since: Option<u64>,
     won: bool,
@@ -331,6 +343,7 @@ impl RoomFight {
             timed: Vec::new(),
             asked: Vec::new(),
             calls: Vec::new(),
+            lost_items: Vec::new(),
             deadline: now_us.saturating_add(u64::from(room.limit_ms) * 1_000),
             empty_since: None,
             won: false,
@@ -937,6 +950,11 @@ impl RoomFight {
             call.key = key;
         }
         calls
+    }
+
+    /// The items that the creatures of this fight lost since the last call.
+    pub(super) fn take_lost_items(&mut self) -> Vec<LostItem> {
+        std::mem::take(&mut self.lost_items)
     }
 
     /// Bring an admitted player through the door, or send a refused one back. The words of
@@ -1999,6 +2017,20 @@ impl RoomFight {
                     self.cues.push(Cue::Say(*speaker, talk, interned(text)));
                 }
             }
+            BossAction::Leave { creature, items } => {
+                if let Some(at) = turn.place
+                    && let Some(&actor) = self.actors(creature).first()
+                    && let Some(item) = self.draw(items)
+                {
+                    self.lost_items.push(LostItem {
+                        actor,
+                        creature: interned(creature),
+                        item: interned(item),
+                        at,
+                        hit: turn.run,
+                    });
+                }
+            }
             BossAction::Cry { at, text, yell } => {
                 // A line needs a speaker, although only its place is shown.
                 let speaker = turn
@@ -2505,6 +2537,20 @@ impl RoomFight {
         }
     }
 
+    fn draw<'a>(&mut self, items: &'a [BossItem]) -> Option<&'a str> {
+        let total: u64 = items.iter().map(|entry| u64::from(entry.weight)).sum();
+        self.sequence = self.sequence.wrapping_add(1);
+        let mut left = mix(self.sequence).checked_rem(total)?;
+        for entry in items {
+            let weight = u64::from(entry.weight);
+            if left < weight {
+                return Some(&entry.item);
+            }
+            left -= weight;
+        }
+        None
+    }
+
     fn roll(&mut self, [low, high]: [u32; 2]) -> u32 {
         self.sequence = self.sequence.wrapping_add(1);
         let span = u64::from(high.saturating_sub(low)) + 1;
@@ -2947,6 +2993,13 @@ impl Registry {
             phase.participants.push(member);
         }
         welcome
+    }
+
+    /// Take the items that hurt creatures lost and that are not saved yet.
+    pub(in crate::gameplay_transport) fn take_lost_items(&self) -> Vec<LostItem> {
+        self.lost_items
+            .lock()
+            .map_or_else(|_| Vec::new(), |mut lost| std::mem::take(&mut *lost))
     }
 
     /// Take the cooldowns this session owes for bosses it helped to kill.
