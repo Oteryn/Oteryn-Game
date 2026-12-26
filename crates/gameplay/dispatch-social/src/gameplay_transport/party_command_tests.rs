@@ -1,6 +1,8 @@
-use super::super::connection::{FirstEntryOutcome, SessionContinuity};
 use super::*;
 use crate::foundation::{ChannelId, GameSessionId, WorldId};
+use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
+    FirstEntryOutcome, SessionContinuity,
+};
 
 #[test]
 fn party_membership_handles_are_bounded_and_session_scoped()

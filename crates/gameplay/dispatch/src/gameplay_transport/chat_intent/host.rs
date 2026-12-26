@@ -2,11 +2,8 @@
 //! outside it, except in tests and in the registration macros.
 pub(in crate::gameplay_transport) use super::super::actor_spell::native_combat_cast::CastReads;
 pub(in crate::gameplay_transport) use super::super::actor_spell::{
-    ChannelSpellStates, SpellCastIntent, SpellCastOutcome, qualified_protection_zone,
+    ChannelSpellStates, SpellCastOutcome,
 };
-pub(in crate::gameplay_transport) use super::super::analyser_party::shared::Plan;
-pub(in crate::gameplay_transport) use super::super::analyser_party::{project, shared};
-pub(in crate::gameplay_transport) use super::super::appearance_change::observation::observe;
 pub(in crate::gameplay_transport) use super::super::attack::ChannelAttackStates;
 pub(in crate::gameplay_transport) use super::super::battle_instinct_status::actor_is_current;
 pub(in crate::gameplay_transport) use super::super::capabilities::OfferedCapability;
