@@ -57,7 +57,7 @@ use oteryn_gameplay_durability::durability::native_world_read::{
 };
 use oteryn_gameplay_entities::runtime_actor_carrier::PositionedActorsNear;
 use oteryn_gameplay_spell_rules::dispatch_plans::geometry as cast_plans;
-use oteryn_gameplay_spell_rules::dispatch_plans::geometry::TileFlags;
+pub(crate) use oteryn_gameplay_spell_rules::dispatch_plans::geometry::TileFlags;
 use oteryn_gameplay_spell_rules::dispatch_plans::ordinary_combat::is_source_self;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;

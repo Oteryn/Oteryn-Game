@@ -18,9 +18,8 @@ use crate::gameplay_transport::pvp_live::PreparedPvpTarget;
 use crate::spell::cast::PlayerSpellState;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::SelectedSwing;
-use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::{
-    Consumption, RangedDamage, RangedLoadout, ScriptedArrow,
-};
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::{Consumption, ScriptedArrow};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::{RangedDamage, RangedLoadout};
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{ActorAttack, target_facts};
 use oteryn_gameplay_durability::durability::native_world_read::{
     NativeWorldReadError, PreparedProjectileMap,
