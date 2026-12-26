@@ -951,15 +951,13 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "use",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32761,
-            "y": 32630,
-            "floor": -7
-          },
-          "ordinal": 1,
-          "appearance": 20450
-        }
+        "position": {
+          "x": 32761,
+          "y": 32630,
+          "floor": -7
+        },
+        "action": 46315,
+        "appearance": 20450
       },
       "lever": null,
       "reversible": false,
@@ -996,15 +994,13 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "use",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32700,
-            "y": 32244,
-            "floor": -9
-          },
-          "ordinal": 1,
-          "appearance": 5131
-        }
+        "position": {
+          "x": 32700,
+          "y": 32244,
+          "floor": -9
+        },
+        "action": 46318,
+        "appearance": 5131
       },
       "lever": null,
       "reversible": false,
@@ -1038,15 +1034,13 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "use",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32700,
-            "y": 32255,
-            "floor": -9
-          },
-          "ordinal": 1,
-          "appearance": 5131
-        }
+        "position": {
+          "x": 32700,
+          "y": 32255,
+          "floor": -9
+        },
+        "action": 46318,
+        "appearance": 5131
       },
       "lever": null,
       "reversible": false,
@@ -1080,15 +1074,13 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "use",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32700,
-            "y": 32275,
-            "floor": -8
-          },
-          "ordinal": 1,
-          "appearance": 5131
-        }
+        "position": {
+          "x": 32700,
+          "y": 32275,
+          "floor": -8
+        },
+        "action": 46318,
+        "appearance": 5131
       },
       "lever": null,
       "reversible": false,
@@ -1122,15 +1114,13 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "use",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32719,
-            "y": 32264,
-            "floor": -8
-          },
-          "ordinal": 1,
-          "appearance": 5122
-        }
+        "position": {
+          "x": 32719,
+          "y": 32264,
+          "floor": -8
+        },
+        "action": 46320,
+        "appearance": 5122
       },
       "lever": null,
       "reversible": false,
@@ -1167,15 +1157,13 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "use",
       "selector": {
-        "native": {
-          "position": {
-            "x": 33088,
-            "y": 32388,
-            "floor": -8
-          },
-          "ordinal": 1,
-          "appearance": 1660
-        }
+        "position": {
+          "x": 33088,
+          "y": 32388,
+          "floor": -8
+        },
+        "action": 46318,
+        "appearance": 1660
       },
       "lever": null,
       "reversible": false,
@@ -1209,15 +1197,13 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "use",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32606,
-            "y": 32629,
-            "floor": -9
-          },
-          "ordinal": 1,
-          "appearance": 5287
-        }
+        "position": {
+          "x": 32606,
+          "y": 32629,
+          "floor": -9
+        },
+        "action": 46318,
+        "appearance": 5287
       },
       "lever": null,
       "reversible": false,
@@ -1254,15 +1240,13 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "use",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32671,
-            "y": 32652,
-            "floor": -7
-          },
-          "ordinal": 1,
-          "appearance": 1698
-        }
+        "position": {
+          "x": 32671,
+          "y": 32652,
+          "floor": -7
+        },
+        "action": 46318,
+        "appearance": 1698
       },
       "lever": null,
       "reversible": false,
@@ -5899,15 +5883,12 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "step_in",
       "selector": {
-        "native": {
-          "position": {
-            "x": 33619,
-            "y": 32526,
-            "floor": -15
-          },
-          "ordinal": 3,
-          "appearance": 1949
-        }
+        "position": {
+          "x": 33619,
+          "y": 32526,
+          "floor": -15
+        },
+        "appearance": 1949
       },
       "lever": null,
       "reversible": false,
@@ -5941,15 +5922,12 @@
       "quest": "oteryn:quest.the_dream_courts_quest.dream_scar",
       "trigger": "step_in",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32211,
-            "y": 32081,
-            "floor": -15
-          },
-          "ordinal": 3,
-          "appearance": 1949
-        }
+        "position": {
+          "x": 32211,
+          "y": 32081,
+          "floor": -15
+        },
+        "appearance": 1949
       },
       "lever": null,
       "reversible": false,
@@ -6933,15 +6911,12 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "step_in",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32014,
-            "y": 31946,
-            "floor": -13
-          },
-          "ordinal": 2,
-          "appearance": 29979
-        }
+        "position": {
+          "x": 32014,
+          "y": 31946,
+          "floor": -13
+        },
+        "appearance": 29979
       },
       "lever": null,
       "reversible": false,
@@ -6974,15 +6949,12 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "step_in",
       "selector": {
-        "native": {
-          "position": {
-            "x": 33695,
-            "y": 32191,
-            "floor": -5
-          },
-          "ordinal": 2,
-          "appearance": 29979
-        }
+        "position": {
+          "x": 33695,
+          "y": 32191,
+          "floor": -5
+        },
+        "appearance": 29979
       },
       "lever": null,
       "reversible": false,
@@ -7015,15 +6987,12 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "step_in",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32066,
-            "y": 31949,
-            "floor": -13
-          },
-          "ordinal": 5,
-          "appearance": 29980
-        }
+        "position": {
+          "x": 32066,
+          "y": 31949,
+          "floor": -13
+        },
+        "appearance": 29980
       },
       "lever": null,
       "reversible": false,
@@ -7056,15 +7025,12 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "step_in",
       "selector": {
-        "native": {
-          "position": {
-            "x": 33688,
-            "y": 32111,
-            "floor": -5
-          },
-          "ordinal": 1,
-          "appearance": 29980
-        }
+        "position": {
+          "x": 33688,
+          "y": 32111,
+          "floor": -5
+        },
+        "appearance": 29980
       },
       "lever": null,
       "reversible": false,
@@ -7097,15 +7063,12 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "step_in",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32016,
-            "y": 32037,
-            "floor": -13
-          },
-          "ordinal": 2,
-          "appearance": 25049
-        }
+        "position": {
+          "x": 32016,
+          "y": 32037,
+          "floor": -13
+        },
+        "appearance": 25049
       },
       "lever": null,
       "reversible": false,
@@ -7154,15 +7117,12 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "step_in",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32055,
-            "y": 32001,
-            "floor": -13
-          },
-          "ordinal": 2,
-          "appearance": 25049
-        }
+        "position": {
+          "x": 32055,
+          "y": 32001,
+          "floor": -13
+        },
+        "appearance": 25049
       },
       "lever": null,
       "reversible": false,
@@ -7211,15 +7171,12 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "step_in",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32041,
-            "y": 32022,
-            "floor": -14
-          },
-          "ordinal": 2,
-          "appearance": 25056
-        }
+        "position": {
+          "x": 32041,
+          "y": 32022,
+          "floor": -14
+        },
+        "appearance": 25056
       },
       "lever": null,
       "reversible": false,
@@ -7252,15 +7209,12 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "step_in",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32042,
-            "y": 31922,
-            "floor": -15
-          },
-          "ordinal": 1,
-          "appearance": 25056
-        }
+        "position": {
+          "x": 32042,
+          "y": 31922,
+          "floor": -15
+        },
+        "appearance": 25056
       },
       "lever": null,
       "reversible": false,
@@ -7293,15 +7247,12 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "step_in",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32043,
-            "y": 31954,
-            "floor": -15
-          },
-          "ordinal": 1,
-          "appearance": 25058
-        }
+        "position": {
+          "x": 32043,
+          "y": 31954,
+          "floor": -15
+        },
+        "appearance": 25058
       },
       "lever": null,
       "reversible": false,
@@ -7498,15 +7449,12 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "step_in",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32208,
-            "y": 32091,
-            "floor": -13
-          },
-          "ordinal": 3,
-          "appearance": 25055
-        }
+        "position": {
+          "x": 32208,
+          "y": 32091,
+          "floor": -13
+        },
+        "appearance": 25055
       },
       "lever": null,
       "reversible": false,
@@ -7539,15 +7487,12 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "step_in",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32203,
-            "y": 32078,
-            "floor": -14
-          },
-          "ordinal": 2,
-          "appearance": 25057
-        }
+        "position": {
+          "x": 32203,
+          "y": 32078,
+          "floor": -14
+        },
+        "appearance": 25057
       },
       "lever": null,
       "reversible": false,
@@ -7580,15 +7525,12 @@
       "quest": "oteryn:quest.the_dream_courts_quest",
       "trigger": "step_in",
       "selector": {
-        "native": {
-          "position": {
-            "x": 32217,
-            "y": 32071,
-            "floor": -14
-          },
-          "ordinal": 2,
-          "appearance": 25049
-        }
+        "position": {
+          "x": 32217,
+          "y": 32071,
+          "floor": -14
+        },
+        "appearance": 25049
       },
       "lever": null,
       "reversible": false,

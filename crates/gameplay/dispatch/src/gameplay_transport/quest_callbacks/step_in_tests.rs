@@ -239,12 +239,60 @@ const GUARDED_TELEPORT_GATES: &[(&str, Position)] = &[
         position(33743, 32778, -7),
     ),
     (
+        "oteryn:quest-callback/dream-courts/nexus-rubble",
+        position(33619, 32526, -15),
+    ),
+    (
+        "oteryn:quest-callback/dream-courts/nightmare-portal",
+        position(32211, 32081, -15),
+    ),
+    (
+        "oteryn:quest-callback/dream-courts/portal-05",
+        position(32014, 31946, -13),
+    ),
+    (
         "oteryn:quest-callback/dream-courts/portal-06",
         position(33695, 32191, -5),
     ),
     (
+        "oteryn:quest-callback/dream-courts/portal-07",
+        position(32066, 31949, -13),
+    ),
+    (
         "oteryn:quest-callback/dream-courts/portal-08",
         position(33688, 32111, -5),
+    ),
+    (
+        "oteryn:quest-callback/dream-courts/portal-09",
+        position(32016, 32037, -13),
+    ),
+    (
+        "oteryn:quest-callback/dream-courts/portal-10",
+        position(32055, 32001, -13),
+    ),
+    (
+        "oteryn:quest-callback/dream-courts/portal-11",
+        position(32041, 32022, -14),
+    ),
+    (
+        "oteryn:quest-callback/dream-courts/portal-12",
+        position(32042, 31922, -15),
+    ),
+    (
+        "oteryn:quest-callback/dream-courts/portal-13",
+        position(32043, 31954, -15),
+    ),
+    (
+        "oteryn:quest-callback/dream-courts/portal-18",
+        position(32208, 32091, -13),
+    ),
+    (
+        "oteryn:quest-callback/dream-courts/portal-19",
+        position(32203, 32078, -14),
+    ),
+    (
+        "oteryn:quest-callback/dream-courts/portal-20",
+        position(32217, 32071, -14),
     ),
     (
         "oteryn:quest-callback/hero-shared-maxxen-exit",
@@ -277,6 +325,14 @@ const GUARDED_TELEPORT_GATES: &[(&str, Position)] = &[
     (
         "oteryn:quest-callback/secret-library/asura-gallery-return",
         position(32886, 32772, -9),
+    ),
+    (
+        "oteryn:quest-callback/secret-library/museum-entry",
+        position(33246, 32107, -8),
+    ),
+    (
+        "oteryn:quest-callback/secret-library/museum-return",
+        position(33246, 32098, -8),
     ),
     (
         "oteryn:quest-callback/too-hot/brainstealer-access",
