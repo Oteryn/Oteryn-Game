@@ -395,3 +395,26 @@ fn resolved_world_owner_preserves_exact_binding_and_rejects_weaker_aliases() -> 
     );
     Ok(())
 }
+
+/// A World callback may protect a track that a shipped NPC, kill or item transition of the same
+/// quest also writes. Such a transition stays admissible, or its quest stops at that stage.
+#[test]
+fn every_shipped_transition_outside_the_world_keeps_its_tracks() -> Result<(), String> {
+    let source = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = source.catalogue();
+    let callbacks = world_callbacks::load_for(catalogue)?;
+    let world: BTreeSet<_> = callbacks.iter().map(|callback| &callback.key).collect();
+    let refused: Vec<_> = catalogue
+        .transitions
+        .values()
+        .filter(|transition| !world.contains(&transition.key))
+        .filter_map(|transition| {
+            validate_resolved_world(catalogue, transition, false, &callbacks)
+                .err()
+                .map(|error| format!("{}: {error}", transition.key))
+        })
+        .collect();
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+    Ok(())
+}

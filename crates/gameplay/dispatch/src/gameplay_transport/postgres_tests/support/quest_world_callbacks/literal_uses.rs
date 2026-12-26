@@ -208,11 +208,19 @@ fn exercise_case(
                 (callback.quest.as_str(), storage.track.as_str())
             };
             let seed = "oteryn:quest-transition/fixture/passage-stage";
+            // A main-era save may hold a track that its own callbacks write. The seed commits
+            // on a fixture track; the restored save below moves the value to the real one.
+            let restores_track = main_era_save && callback.effects.timed_item_placement.is_none();
+            let seeded_track = if restores_track {
+                "oteryn:quest-progress/fixture/passage-stage"
+            } else {
+                track
+            };
             let catalogue = std::sync::Arc::new(
                 QuestStateCatalogue::new(
                     "content-1",
                     vec![QuestTrack {
-                        key: track.into(),
+                        key: seeded_track.into(),
                         quest: quest.into(),
                         initial: -1,
                         min: -1,
@@ -223,7 +231,7 @@ fn exercise_case(
                         key: seed.into(),
                         quest: quest.into(),
                         effects: vec![QuestEffect {
-                            track: track.into(),
+                            track: seeded_track.into(),
                             from: QuestComparison::Between(-1, 13),
                             effect: QuestEffectKind::Set(stage),
                         }],
@@ -258,16 +266,16 @@ fn exercise_case(
                 crate::durability::quest_state::QuestTransitionOutcome::Committed(_)
             ));
             drop(slot);
-            if main_era_save && callback.effects.timed_item_placement.is_none() {
+            if restores_track {
                 let main = owner.quest_catalogue.as_deref().ok_or("main catalogue")?;
-                let active = main
-                    .with_fixture_transition(
-                        catalogue
-                            .transition(seed)
-                            .ok_or("fixture transition")?
-                            .clone(),
-                    )
-                    .map_err(debug)?;
+                let mut transition = catalogue
+                    .transition(seed)
+                    .ok_or("fixture transition")?
+                    .clone();
+                for effect in &mut transition.effects {
+                    effect.track = track.into();
+                }
+                let active = main.with_fixture_transition(transition).map_err(debug)?;
                 let (active, hash) =
                     if callback.quest == "oteryn:quest.children_of_the_revolution_quest" {
                         // The fully loaded deployed definition at 4740f9a8.
@@ -299,6 +307,9 @@ fn exercise_case(
                     .bind(hash.as_slice()).bind(&callback.quest).bind(character).execute(&mut *save).await?;
                 let receipt = sqlx::query("UPDATE game_character_quest_receipts SET pinned_content_revision='content-main-era', definition_hash=$1 WHERE quest_key=$2 AND character_id=encode($3,'hex')::uuid")
                     .bind(hash.as_slice()).bind(&callback.quest).bind(character).execute(&mut *save).await?;
+                let moved = sqlx::query("UPDATE game_character_quest_tracks SET track_key=$1 WHERE track_key=$2 AND character_id=encode($3,'hex')::uuid")
+                    .bind(track).bind(seeded_track).bind(character).execute(&mut *save).await?;
+                assert_eq!(moved.rows_affected(), 1);
                 assert_eq!(state.rows_affected(), 1);
                 assert_eq!(receipt.rows_affected(), 1);
                 save.commit().await?;
