@@ -1,62 +1,106 @@
 //! Crystal ff7ede59 data-global/lib/quests/svargrond_arena.lua and
 //! data-global/startup/tables/chest.lua:2307-2419; Canary 99902524 agrees.
-pub const FEES: [u64; 3] = [1_000, 5_000, 10_000];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Prize {
+    rank: u8,
+    category: u8,
+    roots: Vec<u16>,
+    contents: Vec<(u16, u32)>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    fees: [u64; 3],
+    centers: [(i32, i32); 10],
+    #[serde(borrow)]
+    opponents: [[&'a str; 10]; 3],
+    #[serde(borrow)]
+    achievements: [&'a str; 3],
+    rewards: [Prize; 12],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/arenas/svargrond.json"
+    ))
+    .expect("invalid embedded svargrond")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.centers.len(), 10);
+    assert!(
+        DATA.centers
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.centers[..i].iter().any(|other| other == row))
+    );
+    assert!(DATA.fees.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(
+        DATA.opponents
+            .iter()
+            .flatten()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        30
+    );
+    for r in &DATA.rewards {
+        assert_eq!(r.roots.len(), if r.category == 3 { 3 } else { 1 });
+    }
+    assert_eq!(
+        DATA.rewards
+            .iter()
+            .map(|r| (r.rank, r.category))
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        12
+    );
+}
+pub static FEES: std::sync::LazyLock<[u64; 3]> = std::sync::LazyLock::new(|| DATA.fees);
+
 pub const PIT_SECONDS: u32 = oteryn_protocol_oteryn::arena::SVARGROND_PIT_SECONDS as u32;
-pub const CENTERS: [(i32, i32); 10] = [
-    (32210, 31098),
-    (32196, 31098),
-    (32182, 31098),
-    (32168, 31098),
-    (32175, 31084),
-    (32189, 31084),
-    (32203, 31084),
-    (32196, 31070),
-    (32182, 31070),
-    (32189, 31057),
-];
-pub const KICK: (i32, i32, i16) = (32251, 31098, 6);
-pub const REWARD_ROOM: (i32, i32, i16) = (32222, 31080, 6);
+pub static CENTERS: std::sync::LazyLock<[(i32, i32); 10]> =
+    std::sync::LazyLock::new(|| DATA.centers);
+
+// Crystal ff7ede59 data-global/lib/quests/svargrond_arena.lua.
+// Dispatch uses these coordinates by value. The fixed numeric JSON array
+// is also a Rust array expression, so these bindings can remain const.
+const POINTS: [[i32; 3]; 2] =
+    include!("../../../../../../content/encounters/arenas/svargrond-exits.json");
+const fn point(index: usize) -> (i32, i32, i16) {
+    let [x, y, z] = POINTS[index];
+    assert!(z >= 0 && z <= 15);
+    let floor = z as i16;
+    (x, y, floor)
+}
+#[test]
+fn public_points_are_distinct_json_triples() -> Result<(), serde_json::Error> {
+    let points: [[i32; 3]; 2] = serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/arenas/svargrond-exits.json"
+    ))?;
+    assert_eq!(points, POINTS);
+    assert_eq!(
+        points
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        2
+    );
+    Ok(())
+}
+pub const KICK: (i32, i32, i16) = point(0);
+pub const REWARD_ROOM: (i32, i32, i16) = point(1);
 /// The fixed Svargrond quest roster for Greenhorn, Scrapper and Warlord.
 /// TibiaWiki BR revision 445729 confirms tier membership. The pinned Canary
 /// and Crystal arena tables agree on pit order.
-pub const OPPONENTS: [[&str; 10]; 3] = [
-    [
-        "frostfur",
-        "bloodpaw",
-        "bovinus",
-        "achad",
-        "colerian_the_barbarian",
-        "the_hairy_one",
-        "axeitus_headbanger",
-        "rocky",
-        "cursed_gladiator",
-        "orcus_the_cruel",
-    ],
-    [
-        "avalanche",
-        "kreebosh_the_exile",
-        "the_dark_dancer",
-        "the_hag",
-        "slim",
-        "grimgor_guteater",
-        "drasilla",
-        "spirit_of_earth",
-        "spirit_of_water",
-        "spirit_of_fire",
-    ],
-    [
-        "webster",
-        "darakan_the_executioner",
-        "norgle_glacierbeard",
-        "the_pit_lord",
-        "svoren_the_mad",
-        "the_masked_marauder",
-        "gnorre_chyllson",
-        "fallen_mooh_tah_master_ghar",
-        "deathbringer",
-        "the_obliverator",
-    ],
-];
+pub static OPPONENTS: std::sync::LazyLock<[[&'static str; 10]; 3]> =
+    std::sync::LazyLock::new(|| DATA.opponents);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reward {
@@ -71,40 +115,13 @@ pub fn reward(rank: u8, category: u8, choice: u8) -> Option<Reward> {
     {
         return None;
     }
-    let (root, contents): (u16, &[(u16, u32)]) = match (rank, category) {
-        (1, 1) => (
-            2856,
-            &[(2995, 1), (6570, 1), (6574, 1), (6569, 10), (7377, 1)],
-        ),
-        (2, 1) => (2856, &[(6569, 10), (7375, 1), (6574, 1), (7183, 1)]),
-        (3, 1) => (2856, &[(6569, 10), (6574, 1), (7372, 1), (5080, 1)]),
-        (1, 2) => (7342, &[(7364, 100), (7365, 100)]),
-        // A donor stack of 200 is delivered as two legal stacks of 100.
-        (2, 2) => (
-            7342,
-            &[
-                (7365, 100),
-                (3450, 100),
-                (3450, 100),
-                (11605, 1),
-                (11615, 1),
-            ],
-        ),
-        (3, 2) => (
-            7342,
-            &[(11603, 1), (11609, 1), (7443, 1), (7440, 1), (6528, 100)],
-        ),
-        (1, 3) => ([7392, 7380, 7406][usize::from(choice - 1)], &[]),
-        (2, 3) => ([7415, 7389, 7384][usize::from(choice - 1)], &[]),
-        (3, 3) => ([7429, 7434, 7390][usize::from(choice - 1)], &[]),
-        (1, 4) => (5807, &[]),
-        (2, 4) => (5806, &[]),
-        (3, 4) => (5805, &[]),
-        _ => return None,
-    };
+    let prize = DATA
+        .rewards
+        .iter()
+        .find(|row| row.rank == rank && row.category == category)?;
     Some(Reward {
-        root,
-        contents: contents.to_vec(),
+        root: *prize.roots.get(usize::from(choice - 1))?,
+        contents: prize.contents.clone(),
     })
 }
 
@@ -129,11 +146,8 @@ pub fn claim_key(rank: u8, category: u8) -> String {
     format!("oteryn:reward.svargrond-arena.{rank}.{category}")
 }
 
-pub const ACHIEVEMENTS: [&str; 3] = [
-    "oteryn:achievement/greenhorn",
-    "oteryn:achievement/scrapper",
-    "oteryn:achievement/warlord_of_svargrond",
-];
+pub static ACHIEVEMENTS: std::sync::LazyLock<[&'static str; 3]> =
+    std::sync::LazyLock::new(|| DATA.achievements);
 
 #[cfg(test)]
 mod tests {

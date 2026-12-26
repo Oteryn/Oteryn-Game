@@ -1,0 +1,31 @@
+{
+  "source": "Aqueduct animation: Crystal 201189f data/items/items.xml:67147-67173,67218-67243.",
+  "stages": [
+    [35949, 200000, 35950],
+    [35950, 1000, 35951],
+    [35951, 200000, 35952],
+    [35952, 1000, 35949],
+    [35969, 200000, 35970],
+    [35970, 1000, 35971],
+    [35971, 200000, 35972],
+    [35972, 1000, 35969]
+  ],
+  "transforms": [
+    [
+      "oteryn:item.tibia.i35949",
+      "oteryn:item.tibia.i35969"
+    ],
+    [
+      "oteryn:item.tibia.i35969",
+      "oteryn:item.tibia.i35949"
+    ],
+    [
+      "oteryn:item.tibia.i35951",
+      "oteryn:item.tibia.i35971"
+    ],
+    [
+      "oteryn:item.tibia.i35971",
+      "oteryn:item.tibia.i35951"
+    ]
+  ]
+}
