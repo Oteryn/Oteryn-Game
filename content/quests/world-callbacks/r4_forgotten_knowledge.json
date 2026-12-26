@@ -1539,6 +1539,60 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/forgotten-knowledge/lava-silus",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33396,
+          "y": 31129,
+          "floor": -9
+        },
+        "appearance": 1949
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33411,
+        "y": 31082,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/forgotten/father",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You haven't permission to use this teleport.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_lava_teleport.lua:1-38",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:137-142",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_strange_chalice.lua:106-113",
+        "content/quests/npc-callbacks/questpc7-programmes.json:1868-1888"
+      ],
+      "failure_teleport": {
+        "x": 33396,
+        "y": 31127,
+        "floor": -9
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport": 0
+      }
+    },
+    {
       "key": "oteryn:quest-callback/forgotten-knowledge/portal-death-entry",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "trigger": "step_in",
@@ -2080,6 +2134,405 @@
         "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
       },
       "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-reentry-lady-tenebris",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32332,
+          "y": 32094,
+          "floor": -7
+        },
+        "appearance": 10840
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32907,
+        "y": 32848,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:62-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:89-94",
+        "content/quests/missions/quest-state.json:1#forgotten_knowledge_quest"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-reentry-lloyd",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32332,
+          "y": 32094,
+          "floor": -7
+        },
+        "appearance": 10840
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32907,
+        "y": 32848,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:62-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:89-94",
+        "content/quests/missions/quest-state.json:1#forgotten_knowledge_quest"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-reentry-thorn-knight",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32332,
+          "y": 32094,
+          "floor": -7
+        },
+        "appearance": 10840
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32907,
+        "y": 32848,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:62-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:89-94",
+        "content/quests/missions/quest-state.json:1#forgotten_knowledge_quest"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-reentry-dragonking",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32332,
+          "y": 32094,
+          "floor": -7
+        },
+        "appearance": 10840
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32907,
+        "y": 32848,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:62-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:89-94",
+        "content/quests/missions/quest-state.json:1#forgotten_knowledge_quest"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-reentry-horror",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32332,
+          "y": 32094,
+          "floor": -7
+        },
+        "appearance": 10840
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32907,
+        "y": 32848,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/horror_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:62-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:89-94",
+        "content/quests/missions/quest-state.json:1#forgotten_knowledge_quest"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-reentry-time-guardian",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32332,
+          "y": 32094,
+          "floor": -7
+        },
+        "appearance": 10840
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32907,
+        "y": 32848,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/horror_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/time_guardian_killed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You don't have the permission to use this portal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:62-71",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:76-125",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport_item.lua:89-94",
+        "content/quests/missions/quest-state.json:1#forgotten_knowledge_quest"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_last": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/forgotten-knowledge/portal-last-return",

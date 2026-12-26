@@ -2,8 +2,44 @@
   "schema": 1,
   "runtime_enabled": true,
   "quest": "oteryn:quest.forgotten_knowledge_quest",
-  "tracks": [],
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/diamond_servant_counter",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/golden_servant_counter",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647
+    }
+  ],
   "rules": [
+    {
+      "creature": "oteryn:creature.diamond_servant_replica",
+      "transition": "oteryn:quest-transition/forgotten-knowledge/diamond-servant",
+      "define_transition": true,
+      "requires_damage": true,
+      "top_damage_only": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/diamond_servant_counter",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "add": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_replica_servants.lua:1-40",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2410-2411",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_servant_teleport.lua:16-25",
+        "content/quests/missions/quest-state.json:1#source_storage_width"
+      ]
+    },
     {
       "creature": "oteryn:creature.soul_of_dragonking_zyrtarch",
       "transition": "oteryn:quest-transition/forgotten-knowledge/dragonking",
@@ -24,6 +60,29 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-35",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:86-100",
         "content/quests/missions/quest-state.json:1#dragonking_killed"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.golden_servant_replica",
+      "transition": "oteryn:quest-transition/forgotten-knowledge/golden-servant",
+      "define_transition": true,
+      "requires_damage": true,
+      "top_damage_only": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/golden_servant_counter",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "add": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_replica_servants.lua:1-40",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2410-2411",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_servant_teleport.lua:16-25",
+        "content/quests/missions/quest-state.json:1#source_storage_width"
       ]
     },
     {
