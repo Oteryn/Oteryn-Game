@@ -1,6 +1,62 @@
 //! Soulpit rules from Crystal `201189f871d23597b82caf88fd611454a2ddefb8`.
 //! Callers provide current actor, inventory and creature facts; this module grants no authority.
 
+crate::content_profile!(include_str!("../../../../../content/encounters/soulpit-arena.json"),
+    required_level: u32,
+    max_participants: usize,
+    wave_count: u8,
+    monsters_per_wave: usize,
+    time_limit_micros: u64,
+    spawn_delay_micros: u64,
+    wave_check_delay_micros: u64,
+    obelisk_inactive_source_id: u32,
+    obelisk_active_source_id: u32,
+    oppressor_interval_micros: u64,
+    oppressor_condition_micros: u64,
+    intense_hex_damage_dealt_percent: u8,
+    intense_hex_healing_received_percent: u8,
+    soulseal_auth_micros: u64,
+    arena_x: (i32,i32),
+    arena_y: (i32,i32),
+    obelisk_position: (u16,u16,i8),
+    boss_position: (u16,u16,i8),
+    exit_position: (u16,u16,i8),
+    arena_exit_position: (u16,u16,i8),
+);
+
+#[test]
+fn loads_soulpit_arena() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/encounters/soulpit-arena.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "required_level": PROFILE.required_level,
+            "max_participants": PROFILE.max_participants,
+            "wave_count": PROFILE.wave_count,
+            "monsters_per_wave": PROFILE.monsters_per_wave,
+            "time_limit_micros": PROFILE.time_limit_micros,
+            "spawn_delay_micros": PROFILE.spawn_delay_micros,
+            "wave_check_delay_micros": PROFILE.wave_check_delay_micros,
+            "obelisk_inactive_source_id": PROFILE.obelisk_inactive_source_id,
+            "obelisk_active_source_id": PROFILE.obelisk_active_source_id,
+            "oppressor_interval_micros": PROFILE.oppressor_interval_micros,
+            "oppressor_condition_micros": PROFILE.oppressor_condition_micros,
+            "intense_hex_damage_dealt_percent": PROFILE.intense_hex_damage_dealt_percent,
+            "intense_hex_healing_received_percent": PROFILE.intense_hex_healing_received_percent,
+            "soulseal_auth_micros": PROFILE.soulseal_auth_micros,
+            "arena_x": PROFILE.arena_x,
+            "arena_y": PROFILE.arena_y,
+            "obelisk_position": PROFILE.obelisk_position,
+            "boss_position": PROFILE.boss_position,
+            "exit_position": PROFILE.exit_position,
+            "arena_exit_position": PROFILE.arena_exit_position,
+        })
+    );
+    Ok(())
+}
+
 mod encounter;
 mod items;
 mod passages;
@@ -24,36 +80,36 @@ use super::forge_creature::ForgeCreature;
 use super::map_position::TilePos;
 
 // data-global/lib/others/soulpit.lua:31-84,132-140.
-pub const REQUIRED_LEVEL: u32 = 8;
-pub const MAX_PARTICIPANTS: usize = 5;
-pub const WAVE_COUNT: u8 = 4;
-pub const MONSTERS_PER_WAVE: usize = 7;
-pub const ARENA_X: std::ops::RangeInclusive<i32> = 32362..=32390;
-pub const ARENA_Y: std::ops::RangeInclusive<i32> = 31132..=31153;
-pub const TIME_LIMIT_MICROS: u64 = 600_000_000;
-pub const SPAWN_DELAY_MICROS: u64 = 4_000_000;
-pub const WAVE_CHECK_DELAY_MICROS: u64 = 4_500_000;
-pub const OBELISK_INACTIVE_SOURCE_ID: u32 = 47367;
-pub const OBELISK_ACTIVE_SOURCE_ID: u32 = 47379;
+pub const REQUIRED_LEVEL: u32 = PROFILE.required_level;
+pub const MAX_PARTICIPANTS: usize = PROFILE.max_participants;
+pub const WAVE_COUNT: u8 = PROFILE.wave_count;
+pub const MONSTERS_PER_WAVE: usize = PROFILE.monsters_per_wave;
+pub const ARENA_X: std::ops::RangeInclusive<i32> = PROFILE.arena_x.0..=PROFILE.arena_x.1;
+pub const ARENA_Y: std::ops::RangeInclusive<i32> = PROFILE.arena_y.0..=PROFILE.arena_y.1;
+pub const TIME_LIMIT_MICROS: u64 = PROFILE.time_limit_micros;
+pub const SPAWN_DELAY_MICROS: u64 = PROFILE.spawn_delay_micros;
+pub const WAVE_CHECK_DELAY_MICROS: u64 = PROFILE.wave_check_delay_micros;
+pub const OBELISK_INACTIVE_SOURCE_ID: u32 = PROFILE.obelisk_inactive_source_id;
+pub const OBELISK_ACTIVE_SOURCE_ID: u32 = PROFILE.obelisk_active_source_id;
 pub const OBELISK_POSITION: TilePos = TilePos {
-    x: 32375,
-    y: 31157,
-    floor: -8,
+    x: PROFILE.obelisk_position.0,
+    y: PROFILE.obelisk_position.1,
+    floor: PROFILE.obelisk_position.2,
 };
 pub const BOSS_POSITION: TilePos = TilePos {
-    x: 32376,
-    y: 31144,
-    floor: -8,
+    x: PROFILE.boss_position.0,
+    y: PROFILE.boss_position.1,
+    floor: PROFILE.boss_position.2,
 };
 pub const EXIT_POSITION: TilePos = TilePos {
-    x: 32373,
-    y: 31158,
-    floor: -8,
+    x: PROFILE.exit_position.0,
+    y: PROFILE.exit_position.1,
+    floor: PROFILE.exit_position.2,
 };
 pub const ARENA_EXIT_POSITION: TilePos = TilePos {
-    x: 32375,
-    y: 31153,
-    floor: -8,
+    x: PROFILE.arena_exit_position.0,
+    y: PROFILE.arena_exit_position.1,
+    floor: PROFILE.arena_exit_position.2,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -394,10 +450,10 @@ pub fn enrage_retained_percent(health: u64, maximum: u64) -> Result<u8, SoulpitE
 }
 
 // soulpit.lua:118-120; soulpit_{opressor,powerless,intensehex}.lua.
-pub const OPPRESSOR_INTERVAL_MICROS: u64 = 2_000_000;
-pub const OPPRESSOR_CONDITION_MICROS: u64 = 3_000_000;
-pub const INTENSE_HEX_DAMAGE_DEALT_PERCENT: u8 = 50;
-pub const INTENSE_HEX_HEALING_RECEIVED_PERCENT: u8 = 50;
+pub const OPPRESSOR_INTERVAL_MICROS: u64 = PROFILE.oppressor_interval_micros;
+pub const OPPRESSOR_CONDITION_MICROS: u64 = PROFILE.oppressor_condition_micros;
+pub const INTENSE_HEX_DAMAGE_DEALT_PERCENT: u8 = PROFILE.intense_hex_damage_dealt_percent;
+pub const INTENSE_HEX_HEALING_RECEIVED_PERCENT: u8 = PROFILE.intense_hex_healing_received_percent;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OppressorSpell {
@@ -428,4 +484,4 @@ pub fn soulseal_cost(stars: u8) -> Result<u16, SoulpitError> {
     }
     Ok((u16::from(stars) + 1) * 10)
 }
-pub const SOULSEAL_AUTH_MICROS: u64 = 10_000_000;
+pub const SOULSEAL_AUTH_MICROS: u64 = PROFILE.soulseal_auth_micros;
