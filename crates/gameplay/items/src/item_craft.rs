@@ -115,14 +115,13 @@ pub fn fishing_conversion(
     if tool.production_key != FISHING_ROD
         || bait.production_key != WORM
         || !is_water(&water.production_key)
-        || matches!(
-            water.production_key.as_str(),
-            "oteryn:item.tibia.i13988" | "oteryn:item.tibia.i13989" | "oteryn:item.tibia.i9582"
-        )
+        || crate::fishing::special_source(&water.production_key)
     {
         return None;
     }
-    let output = native.item_policy_for_source_id(3578)?.record();
+    let output = native
+        .item_policy_for_source_id(crate::fishing::fish_id())?
+        .record();
     (output.production_definition.production_key == FISH).then(|| CookingConversion {
         recipe: "oteryn:fishing.global.standard".into(),
         outputs: vec![(

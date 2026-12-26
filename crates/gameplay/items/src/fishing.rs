@@ -48,7 +48,7 @@ pub fn mechanical_sewer_attempt(
         return MechanicalSewerAttempt::NotHandled;
     }
     if !caught {
-        return if (1..=10).contains(&shock_roll) {
+        return if (1..=FISHING_SITES.shock).contains(&shock_roll) {
             MechanicalSewerAttempt::Shocked
         } else {
             MechanicalSewerAttempt::Miss
@@ -63,12 +63,73 @@ pub fn mechanical_sewer_attempt(
     MechanicalSewerAttempt::Caught { after }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FishingSites<'a> {
+    special_sources: [&'a str; 3],
+    ice: u16,
+    hole: u16,
+    dirty_loot: u16,
+    fish: u16,
+    mechanical_fish: u16,
+    corpse: u16,
+    mechanical_key: &'a str,
+    ice_key: &'a str,
+    sewer_x: [u16; 2],
+    sewer_y: [u16; 2],
+    sewer_floor: i8,
+    shock: u32,
+    dirty_water: [u16; 2],
+    dirty_spent: [u16; 2],
+    ice_decay: (u32, i64),
+    recovery_ms: i64,
+    desert_fish_max: u32,
+    mechanical_sandfish_max: u32,
+    rabbit: (u16, u16, u16, u32),
+    ice_threshold: u32,
+    ice_yield: (u16, u32),
+    marble_yield: (u16, u32),
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static FISHING_SITES: std::sync::LazyLock<FishingSites<'static>> = std::sync::LazyLock::new(|| {
+    let data: FishingSites =
+        serde_json::from_str(include_str!("../../../../content/items/fishing-sites.json"))
+            .expect("invalid fishing-sites content");
+    assert_eq!(format!("oteryn:item.tibia.i{}", data.fish), FISH);
+    assert!(
+        data.sewer_x[0] <= data.sewer_x[1]
+            && data.sewer_y[0] <= data.sewer_y[1]
+            && data.dirty_water[0] <= data.dirty_water[1]
+            && data.dirty_spent[0] <= data.dirty_spent[1]
+            && data.ice_decay.1 > 0
+            && data.recovery_ms > 0
+            && data.ice_threshold <= 100_000
+            && data.desert_fish_max <= 100_000
+            && data.mechanical_sandfish_max <= 100_000
+    );
+    data
+});
+
+#[test]
+fn loads_fishing_sites() {
+    std::sync::LazyLock::force(&FISHING_SITES);
+}
+
+pub(crate) fn fish_id() -> u32 {
+    u32::from(FISHING_SITES.fish)
+}
+pub(crate) fn special_source(key: &str) -> bool {
+    FISHING_SITES.special_sources.contains(&key)
+}
+
 /// Crystal mechanical_fishing.lua:85-97,203-248.
 pub fn is_yalahar_sewer_water(target: u16, x: u16, y: u16, floor: i8) -> bool {
     MECHANICAL_FISHING_WATER.contains(&target)
-        && (32736..=32854).contains(&x)
-        && (31142..=31260).contains(&y)
-        && floor == -8
+        && (FISHING_SITES.sewer_x[0]..=FISHING_SITES.sewer_x[1]).contains(&x)
+        && (FISHING_SITES.sewer_y[0]..=FISHING_SITES.sewer_y[1]).contains(&y)
+        && floor == FISHING_SITES.sewer_floor
 }
 
 /// Selects the catch and bait rules for the exact rod and water source.
@@ -120,10 +181,18 @@ impl WaterFishing {
             (3483 | 9306, DESERT_FISHING_SPENT | DESERT_FISHING_WATER) if projected_desert => Spent,
             (3483, DESERT_FISHING_SPENT) => Desert,
             (9306, DESERT_FISHING_WATER) => MechanicalDesert,
-            (3483 | 9306, 7236) => Ice,
-            (3483 | 9306, 12561..=12563) => Dirty,
-            (3483, 12560) => DirtyLoot,
-            (3483 | 9306, 12558..=12560) => Spent,
+            (3483 | 9306, id) if id == FISHING_SITES.ice => Ice,
+            (3483 | 9306, id)
+                if (FISHING_SITES.dirty_water[0]..=FISHING_SITES.dirty_water[1]).contains(&id) =>
+            {
+                Dirty
+            }
+            (3483, id) if id == FISHING_SITES.dirty_loot => DirtyLoot,
+            (3483 | 9306, id)
+                if (FISHING_SITES.dirty_spent[0]..=FISHING_SITES.dirty_spent[1]).contains(&id) =>
+            {
+                Spent
+            }
             (9306, 4609..=4614 | 4809..=4814 | 21314) => Spent,
             (9306, target) if in_sewer_water && MECHANICAL_FISHING_WATER.contains(&target) => {
                 MechanicalSewer
@@ -148,9 +217,9 @@ impl WaterFishing {
         }
         let (after, yield_item) = match self {
             Ordinary | Spent => return None,
-            DirtyLoot => (12560, Some(dirty_water_loot(loot)?)),
+            DirtyLoot => (FISHING_SITES.dirty_loot, Some(dirty_water_loot(loot)?)),
             Ice => (
-                7237,
+                FISHING_SITES.hole,
                 Some(match loot {
                     1..=1_000 => 7158,
                     1_001..=4_000 => 3580,
@@ -168,11 +237,16 @@ impl WaterFishing {
             ),
             Desert => (
                 DESERT_FISHING_WATER,
-                Some(if loot > 96_000 { SANDFISH } else { 3578 }),
+                Some(if loot > FISHING_SITES.desert_fish_max {
+                    SANDFISH
+                } else {
+                    FISHING_SITES.fish
+                }),
             ),
-            MechanicalDesert | ProjectedDesert => {
-                (DESERT_FISHING_SPENT, (loot <= 1_000).then_some(SANDFISH))
-            }
+            MechanicalDesert | ProjectedDesert => (
+                DESERT_FISHING_SPENT,
+                (loot <= FISHING_SITES.mechanical_sandfish_max).then_some(SANDFISH),
+            ),
             MechanicalSewer | MechanicalWater => {
                 let MechanicalSewerAttempt::Caught { after } =
                     mechanical_sewer_attempt(target, true, true, true, 100)
@@ -181,7 +255,11 @@ impl WaterFishing {
                 };
                 (
                     after,
-                    Some(if self == MechanicalSewer { 9307 } else { 3578 }),
+                    Some(if self == MechanicalSewer {
+                        FISHING_SITES.mechanical_fish
+                    } else {
+                        FISHING_SITES.fish
+                    }),
                 )
             }
         };
@@ -194,13 +272,13 @@ impl WaterFishing {
 
     pub fn decay(self, target: u16) -> Vec<(u32, i64)> {
         match self {
-            Self::Ice => vec![(7200, 900_000)],
+            Self::Ice => vec![FISHING_SITES.ice_decay],
             Self::MechanicalDesert | Self::ProjectedDesert => vec![(
                 u32::from(DESERT_FISHING_WATER),
                 i64::from(DESERT_FISHING_RECOVERY_MS),
             )],
             Self::Dirty | Self::MechanicalSewer | Self::MechanicalWater => {
-                vec![(u32::from(target), 1_200_000)]
+                vec![(u32::from(target), FISHING_SITES.recovery_ms)]
             }
             Self::Ordinary | Self::Desert | Self::DirtyLoot | Self::Spent => Vec::new(),
         }
@@ -228,12 +306,14 @@ pub const fn rabbit_skinning_knife(tool: u16) -> bool {
 
 /// Only provenance-bound corpses may use the quest rabbit recipe.
 pub fn corpse_skinning_rule(tool: u16, corpse: u16) -> Option<(GatheringTarget, GatheringYield)> {
-    if corpse == 4301 && rabbit_skinning_knife(tool) {
+    if corpse == FISHING_SITES.rabbit.0 && rabbit_skinning_knife(tool) {
         return Some((
-            GatheringTarget::Corpse { spent_item: 4302 },
+            GatheringTarget::Corpse {
+                spent_item: FISHING_SITES.rabbit.1,
+            },
             GatheringYield {
-                item: 12172,
-                threshold: 25_000,
+                item: FISHING_SITES.rabbit.2,
+                threshold: FISHING_SITES.rabbit.3,
             },
         ));
     }
@@ -304,8 +384,8 @@ pub fn gathering_rule(tool: u16, target: u16) -> Option<(GatheringTarget, Gather
             return Some((
                 GatheringTarget::Corpse { spent_item: 0 },
                 GatheringYield {
-                    item: 10429,
-                    threshold: 60_000,
+                    item: FISHING_SITES.marble_yield.0,
+                    threshold: FISHING_SITES.marble_yield.1,
                 },
             ));
         }
@@ -321,25 +401,29 @@ pub fn gathering_rule(tool: u16, target: u16) -> Option<(GatheringTarget, Gather
                 GatheringTarget::Ice { spent_item: next },
                 GatheringYield {
                     item: next,
-                    threshold: 22_344,
+                    threshold: FISHING_SITES.ice_threshold,
                 },
             ));
         }
-        (3483, 7236) => {
+        (3483, id) if id == FISHING_SITES.ice => {
             return Some((
-                GatheringTarget::FishingWater { spent_item: 7237 },
+                GatheringTarget::FishingWater {
+                    spent_item: FISHING_SITES.hole,
+                },
                 GatheringYield {
-                    item: 7158,
-                    threshold: 1_000,
+                    item: FISHING_SITES.ice_yield.0,
+                    threshold: FISHING_SITES.ice_yield.1,
                 },
             ));
         }
-        (9306, 7236) => {
+        (9306, id) if id == FISHING_SITES.ice => {
             return Some((
-                GatheringTarget::FishingWater { spent_item: 7237 },
+                GatheringTarget::FishingWater {
+                    spent_item: FISHING_SITES.hole,
+                },
                 GatheringYield {
-                    item: 7158,
-                    threshold: 1_000,
+                    item: FISHING_SITES.ice_yield.0,
+                    threshold: FISHING_SITES.ice_yield.1,
                 },
             ));
         }
@@ -347,7 +431,7 @@ pub fn gathering_rule(tool: u16, target: u16) -> Option<(GatheringTarget, Gather
             return Some((
                 GatheringTarget::FishingWater { spent_item: target },
                 GatheringYield {
-                    item: 9307,
+                    item: FISHING_SITES.mechanical_fish,
                     threshold: 100_000,
                 },
             ));
@@ -469,7 +553,7 @@ pub fn catches(skill: u16, roll: u32) -> bool {
 /// Only its ice-hole gathering slice is admitted for the mechanical rod here.
 pub fn accepts_fishing_rod(tool_key: &str, water_key: &str) -> bool {
     (tool_key == FISHING_ROD && is_water(water_key))
-        || (tool_key == "oteryn:item.tibia.i9306" && water_key == "oteryn:item.tibia.i7236")
+        || (tool_key == FISHING_SITES.mechanical_key && water_key == FISHING_SITES.ice_key)
 }
 
 pub fn is_water(production_key: &str) -> bool {
@@ -1004,7 +1088,7 @@ fn fishing_sources_corpse_rolls_match_each_rods_donor_tiers() {
     }
 }
 pub fn is_fishing_corpse(tool: u16, target: u16) -> bool {
-    matches!((tool, target), (3483 | 9306, 9582))
+    matches!(tool, 3483 | 9306) && target == FISHING_SITES.corpse
 }
 
 /// Crystal data-crystal/scripts/actions/tools/fishing.lua:3-7,17-38 and
