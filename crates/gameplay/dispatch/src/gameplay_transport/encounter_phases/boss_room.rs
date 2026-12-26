@@ -25,7 +25,6 @@ const MAX_DUE: usize = 256;
 const AGAIN_US: u64 = 1_000_000;
 /// So often a failing step is tried before the fight goes on without it.
 const MAX_TRIES: u8 = 10;
-const MAX_KILL_CHARGES_PER_DEATH: usize = 64;
 /// How long a door waits for the cooldown of a player before it asks again.
 const DOOR_US: u64 = 30_000_000;
 
@@ -414,7 +413,8 @@ impl RoomFight {
     }
 
     /// The cooldowns that this death of a boss writes: for everyone who damaged it, or for
-    /// the players `present` in the boss room.
+    /// the players `present` in the boss room. The Channel bounds their number, and each one's
+    /// own turn writes his charge, so nobody waits for the others.
     pub(super) fn kill_charges(
         &self,
         target: ExactActorRef,
@@ -441,7 +441,6 @@ impl RoomFight {
         owing
             .iter()
             .filter(|player| everyone || shares.iter().any(|share| share.session == Some(player.1)))
-            .take(MAX_KILL_CHARGES_PER_DEATH)
             .map(|player| KillCharge {
                 session: player.1,
                 boss: interned(&fight.boss_key),

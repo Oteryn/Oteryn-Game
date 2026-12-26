@@ -141,6 +141,22 @@ fn deathstrike_waits_behind_the_charged_crystals() -> Result<(), CarrierError> {
     let owed = fight.fight.kill_charges(boss, &[], &fight.party[..1]);
     assert_eq!(owed.len(), 1);
     assert_eq!(owed[0].cooldown_s, 72_000);
+    // A full Channel in the room pays in full.
+    let crowd = (0..500_u16)
+        .map(|index| {
+            let [high, low] = index.to_be_bytes();
+            GameSessionId::decode(&[1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, high, low])
+                .map(|session| (fight.party[0].0, session))
+                .map_err(|_| CarrierError::PlanConflict)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let charged: BTreeSet<_> = fight
+        .fight
+        .kill_charges(boss, &[], &crowd)
+        .into_iter()
+        .map(|charge| charge.session)
+        .collect();
+    assert_eq!(charged.len(), crowd.len());
     assert!(fight.tick(282)?);
     assert!(!fight.told("You have one minute to loot the boss and leave the room."));
     assert!(fight.tick(1_799)?, "the half hour goes on");
