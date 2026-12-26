@@ -11,8 +11,8 @@ use crate::foundation::{
 };
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_domain::domain::soulpit::{
-    ARENA_X, ARENA_Y, BossAbility, EncounterEffect, EncounterPhase, MONSTERS_PER_WAVE,
-    SPAWN_DELAY_MICROS, SoulpitStack, TIME_LIMIT_MICROS, wave_stacks,
+    ARENA_X, ARENA_Y, BOSS_POSITION, BossAbility, EncounterEffect, EncounterPhase,
+    MONSTERS_PER_WAVE, SPAWN_DELAY_MICROS, SoulpitStack, TIME_LIMIT_MICROS, wave_stacks,
 };
 use oteryn_gameplay_entities::carrier::soulpit::{
     SoulpitDeathFacts, SoulpitOppressorCast, SoulpitWaveActor, SoulpitWaveRequest,
@@ -235,11 +235,11 @@ fn retain_wave_plan(
     for (ordinal, stack) in stacks.into_iter().enumerate() {
         positions[ordinal] = if stack == SoulpitStack::Boss {
             Some(MovementLocalPosition {
-                x: 32376,
-                y: 31144,
+                x: i32::from(BOSS_POSITION.x),
+                y: i32::from(BOSS_POSITION.y),
                 floor,
             })
-        } else if eligible.len() == 638 {
+        } else if eligible.len() == ARENA_X.count() * ARENA_Y.count() {
             // Preserve existing deterministic decisions when the full rectangle
             // is source-qualified; this is the same uniform distribution.
             Some(MovementLocalPosition {

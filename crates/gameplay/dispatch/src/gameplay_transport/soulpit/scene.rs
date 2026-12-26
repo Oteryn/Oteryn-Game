@@ -116,7 +116,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .read_actor_position(actor)
                 .map_err(|_| ())?
                 .position();
-            if at.floor != 8 || at.y != 31151 || !(32373..=32377).contains(&at.x) {
+            let first = arena::entry_destination(0).map_err(|_| ())?;
+            if at.floor != -i16::from(first.floor)
+                || at.y != i32::from(first.y)
+                || !matches!(usize::try_from(at.x.saturating_sub(i32::from(first.x))), Ok(slot) if slot < arena::MAX_PARTICIPANTS)
+            {
                 return Err(());
             }
             positions.push((
@@ -124,7 +128,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::map::overlay::TilePos {
                     x: u16::try_from(at.x).map_err(|_| ())?,
                     y: u16::try_from(at.y).map_err(|_| ())?,
-                    floor: -8,
+                    floor: first.floor,
                 },
             ));
         }
@@ -184,21 +188,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         use crate::map::boot::BundleCollisionIndexExt as _;
         let map = index.map();
-        let tile = crate::map::view::compose_tile(
-            &map.overlay,
-            &map.facts,
-            crate::map::overlay::TilePos {
-                x: 32375,
-                y: 31157,
-                floor: -8,
-            },
-        )
-        .map_err(|_| ())?
-        .ok_or(())?;
+        let tile =
+            crate::map::view::compose_tile(&map.overlay, &map.facts, arena::OBELISK_POSITION)
+                .map_err(|_| ())?
+                .ok_or(())?;
+        let inactive = u16::try_from(arena::OBELISK_INACTIVE_SOURCE_ID).map_err(|_| ())?;
+        let active_id = u16::try_from(arena::OBELISK_ACTIVE_SOURCE_ID).map_err(|_| ())?;
         let mut glyphs = tile
             .entries
             .iter()
-            .filter(|entry| matches!(entry.facts.appearance_id, 47367 | 47379));
+            .filter(|entry| [inactive, active_id].contains(&entry.facts.appearance_id));
         let glyph = glyphs.next().ok_or(())?;
         if glyphs.next().is_some() {
             return Err(());
@@ -206,7 +205,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let crate::map::view::EntrySource::Base { placement_key, .. } = glyph.source else {
             return Err(());
         };
-        let target = if active { 47379 } else { 47367 };
+        let target = if active { active_id } else { inactive };
         if glyph.facts.appearance_id == target {
             return Ok(());
         }

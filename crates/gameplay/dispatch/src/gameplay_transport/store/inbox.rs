@@ -2,7 +2,6 @@
 use super::{ComposedFreshAdmission, gameplay_fence, uuid_bytes, wire};
 use crate::gameplay_transport::connection::AdmittedSession;
 
-const GOLD_POUCH_KEY: &str = "oteryn:item.tibia.i23721";
 
 pub(super) async fn project(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -70,7 +69,7 @@ pub(super) async fn project(
             continue;
         }
         // The Gold Pouch never leaves the Store Inbox, so it is no claim.
-        if definition == GOLD_POUCH_KEY {
+        if definition == INBOX_ITEMS.gold_pouch_key {
             continue;
         }
         if let (Some(fulfilment_unit_id), Some(item_id)) = (
@@ -96,4 +95,24 @@ pub(super) async fn project(
         }
     }
     Some(page)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InboxItems<'a> {
+    gold_pouch_key: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static INBOX_ITEMS: std::sync::LazyLock<InboxItems<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/items/store-inbox.json"
+    ))
+    .expect("invalid store-inbox content")
+});
+
+#[test]
+fn loads_inbox_items() {
+    assert!(!INBOX_ITEMS.gold_pouch_key.is_empty());
 }

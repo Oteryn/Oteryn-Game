@@ -24,7 +24,7 @@ fn rules() -> wire::EntryRules {
     wire::EntryRules {
         required_level: crate::domain::soulpit::REQUIRED_LEVEL,
         time_limit_seconds: (crate::domain::soulpit::TIME_LIMIT_MICROS / 1_000_000) as u32,
-        authorization_ms: 10_000,
+        authorization_ms: (crate::domain::soulpit::SOULSEAL_AUTH_MICROS / 1000) as u32,
     }
 }
 fn refused(reason: &str) -> TaskBoardReply {
@@ -210,7 +210,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     c.iter().any(|(a, p, s)| {
                         *a == actor && *s == Some(admitted.game_session_id) && {
                             let p = p.position();
-                            (p.x, p.y, p.floor) == (32375, 31158, 8)
+                            (p.x, p.y, p.floor) == SOULPIT_STATIONS.leader
                         }
                     })
                 })
@@ -364,7 +364,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if result.disposition
                             == oteryn_protocol_oteryn::world_object::UseDisposition::NotPossible =>
                     {
-                        refused("The Soulpit is currently unavailable. Refresh the catalogue and try again.")
+                        refused(SOULPIT_STATIONS.refusal)
                     }
                     Ok(_) => refused(
                         "Entry refused: check level, seals and room capacity, then refresh; no payment committed",
@@ -453,4 +453,27 @@ fn soulseal_fights_admit_common_and_uncommon_occurrences() -> Result<(), String>
         .map_err(debug)?
         .join()
         .map_err(|_| "Soulseal eligibility scenario panicked".to_owned())?
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::gameplay_transport) struct SoulpitStations<'a> {
+    pub(in crate::gameplay_transport) leader: (i32, i32, i16),
+    refusal: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::gameplay_transport) static SOULPIT_STATIONS: std::sync::LazyLock<
+    SoulpitStations<'static>,
+> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/soulpit-stations.json"
+    ))
+    .expect("invalid soulpit-stations content")
+});
+
+#[test]
+fn loads_soulpit_stations() {
+    assert!(SOULPIT_STATIONS.leader.2 > 0);
 }
