@@ -2,26 +2,14 @@
 //!
 //! These values choose and shape a swing. Each durable write that follows, such as the shot
 //! payment or a kill, keeps its own fence and reads its own rows again.
-use super::super::owner_copy::{Note, QuiverCopy, TalismanCopy};
+use super::super::owner_copy::{QuiverCopy, TalismanCopy};
 use super::*;
-use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::owner_watch::proficiency_stamp;
 use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::gameplay_transport::connection::AdmissionRefusal::{Rejected, Unavailable};
 use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, pinned_index};
-
-pub(super) struct SwingInputs {
-    /// The state of the copies these values belong to.
-    pub(super) note: Note,
-    pub(super) worn: Arc<MovementEquipmentSnapshot>,
-    pub(super) quiver: Arc<Vec<EquippedItem>>,
-    talisman: Option<Arc<BountyTalismanSnapshot>>,
-    /// The live tracks of the session hold every stored track.
-    pub(super) tracked: bool,
-    /// The worn equipment was read for this swing, not taken from the copies.
-    pub(super) equipment_read: bool,
-}
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::swing_inputs::SwingInputs;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The swing inputs of a session whose copies are proven, without a read when every copy is

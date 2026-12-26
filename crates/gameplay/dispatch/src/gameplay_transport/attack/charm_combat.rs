@@ -1,124 +1,34 @@
 //! Charm consumers at the existing attack, leech and source damage seams.
 use super::*;
+#[cfg(test)]
 use sha2::Digest;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::charm_combat::source_vitals;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::charm_combat::{select_spell_critical};
-pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::charm_combat::{bonuses};
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::charm_combat::bonuses;
 
-pub(in crate::gameplay_transport) const CARNAGE_KEY: &str = "oteryn:charm.carnage";
+#[cfg(test)]
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_progression::charm_effects::CharmResult;
+#[cfg(test)]
 use oteryn_gameplay_progression::charm_effects::{
-    CharmCatalogueRead, CharmEffectOutcome, CharmHitSource, CharmHookEvent, CharmOutcome,
+    CharmCatalogueRead, CharmEffectOutcome, CharmHookEvent, CharmOutcome,
 };
 
+#[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::charm_combat::{effect, evaluate};
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::charm_combat::evaluate_event_category;
-
-#[derive(Clone, Copy)]
-pub(super) enum AutoAttackTarget {
-    Primary,
-    AreaSecondary,
-    CleaveExtension,
-}
-
-impl AutoAttackTarget {
-    pub(super) fn classify(extension: bool, has_area: bool) -> Self {
-        match (extension, has_area) {
-            (false, _) => Self::Primary,
-            (true, true) => Self::AreaSecondary,
-            (true, false) => Self::CleaveExtension,
-        }
-    }
-
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the exact actor, occurrence and race stay explicit"
-    )]
-    pub(super) fn outcomes(
-        self,
-        states: &ChannelSpellStates,
-        runtime: &ChannelRuntimeV1,
-        catalogue: &dyn CharmCatalogueRead,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        race: &str,
-        root: &GameplayDecisionRoot,
-        occurrence: DecisionOccurrenceId,
-        event: impl FnOnce(CharmHitSource) -> CharmHookEvent,
-    ) -> Vec<CharmOutcome> {
-        let source = match self {
-            Self::Primary => CharmHitSource::CharacterAttack,
-            Self::AreaSecondary => CharmHitSource::CharacterAutoAttackOffTarget,
-            Self::CleaveExtension => return Vec::new(),
-        };
-        evaluate(
-            states,
-            runtime,
-            catalogue,
-            actor,
-            session,
-            race,
-            root,
-            occurrence,
-            event(source),
-        )
-    }
-}
-
-/// W22b: the loot owner's Gut Charm bonus on `race`, in hundredths of a percent; 0 without one.
-/// Gut has no trigger roll, so the death's occurrence only keys the evaluation.
-#[allow(clippy::too_many_arguments)]
-pub(in crate::gameplay_transport) fn gut_bonus_hundredths(
-    states: &ChannelSpellStates,
-    runtime: &ChannelRuntimeV1,
-    catalogue: &dyn CharmCatalogueRead,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    race: &str,
-    root: &GameplayDecisionRoot,
-    occurrence: DecisionOccurrenceId,
-) -> u32 {
-    evaluate(
-        states,
-        runtime,
-        catalogue,
-        actor,
-        session,
-        race,
-        root,
-        occurrence,
-        CharmHookEvent::CreatureLoot,
-    )
-    .iter()
-    .find_map(|outcome| match effect(outcome) {
-        Some(CharmEffectOutcome::CreatureProductBonus { percent }) => Some(percent.hundredths()),
-        _ => None,
-    })
-    .unwrap_or(0)
-}
-
-/// The committed hit's passive contributions. Melee cleaves suppress ordinary leech.
-/// Callers supply any eligible D186 charm outcomes.
-pub(in crate::gameplay_transport) fn committed_hit_bonuses(
-    offence: &mut oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence,
-    outcomes: &[CharmOutcome],
-    cleave: bool,
-) {
-    let ordinary = (offence.life_leech, offence.mana_leech);
-    // Eligibility uses the original installed skill. Zeroing it first would
-    // also suppress the two D186 secondary-target charm exceptions.
-    bonuses(offence, outcomes);
-    if cleave {
-        offence.life_leech = offence.life_leech.saturating_sub(ordinary.0);
-        offence.mana_leech = offence.mana_leech.saturating_sub(ordinary.1);
-    }
-}
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::charm_combat::committed_hit_bonuses;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::charm_combat::gut_bonus_hundredths;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::charm_combat::{AutoAttackTarget};
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]

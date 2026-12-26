@@ -37,6 +37,7 @@ mod familiar_cast;
 mod house_transfer;
 #[path = "movement_equipment.rs"]
 mod movement_equipment;
+#[cfg(test)]
 pub(in crate::gameplay_transport) use familiar_cast::{FamiliarActorEnd, FamiliarLogoutSave};
 #[cfg(test)]
 pub(in crate::gameplay_transport) use familiar_cast::{
@@ -52,7 +53,6 @@ pub(in crate::gameplay_transport) mod native_combat_cast;
 mod parameter_cast;
 #[cfg(test)]
 pub(super) use parameter_cast::FIND_FIEND_RETRY_BARRIER;
-pub(super) use parameter_cast::is_find_fiend;
 #[path = "player_field.rs"]
 pub(in crate::gameplay_transport) mod player_field;
 #[path = "spell_timer_callbacks.rs"]
@@ -67,7 +67,6 @@ pub(in crate::gameplay_transport) use native_combat_cast::{
         current_revision as current_rune_revision, source_context as rune_source_context,
     },
 };
-pub(in crate::gameplay_transport) use world_item_cast::grants_items;
 #[path = "spell_periodic.rs"]
 mod spell_periodic;
 #[path = "training_save.rs"]
@@ -91,17 +90,17 @@ use oteryn_simulation_determinism::{
 use sha2::{Digest, Sha256};
 
 use super::spell_cooldowns::CooldownCommit;
-use crate::ability::creature_bite::CreatureBiteVitals;
 use crate::ability::{AbilityOccurrence, RevisionSet};
-#[cfg(test)]
-#[allow(unused_imports)]
-use crate::durability::character_death::PlayerDeathOccurrence;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::spell::SpellBook;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::spell::cast::CharacterCastFacts;
-use crate::spell::cast::{CastContext, PlayerSpellState, cast};
+#[cfg(test)]
+use crate::spell::cast::PlayerSpellState;
+use crate::spell::cast::{CastContext, cast};
+use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::cargo_disguise_cast_gate;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::cast_condition_gate;
 
 /// `SPELL-RL-01`: cast inputs applied per actor per Channel owner work cycle. [`cast_in_channel`]
 /// is that work item and takes exactly one intent; the serve loop reads no further command of the
@@ -157,37 +156,6 @@ pub(super) fn fresh_cast_stopped(
         || owner.states.chat.muted_cast(session, now).is_some()
         || condition_gated_cast(runtime, states, owner.spells, actor, session, intent, now)
             .is_some()
-}
-
-pub(super) fn cast_condition_gate(
-    runtime: &ChannelRuntimeV1,
-    actor: ExactActorRef,
-    game_session_id: GameSessionId,
-    state: &PlayerSpellState,
-    spell: &crate::spell::SpellDefinition,
-    now: SemanticTimeMicros,
-) -> Option<oteryn_gameplay_domain::domain::condition::ConditionGate> {
-    let slot = runtime
-        .actor_conditions(actor, Some(game_session_id))
-        .ok()
-        .and_then(|store| crate::spell::cast::store_condition_gate(store, spell, now).err());
-    let own = crate::spell::cast::condition_gate(state, spell, now).err();
-    let cargo_crate = cargo_disguise_cast_gate(state, now);
-    own.into_iter().chain(slot).chain(cargo_crate).min()
-}
-
-fn cargo_disguise_cast_gate(
-    state: &PlayerSpellState,
-    now: SemanticTimeMicros,
-) -> Option<oteryn_gameplay_domain::domain::condition::ConditionGate> {
-    use oteryn_gameplay_domain::domain::condition::{ConditionGate, ConflictKey};
-
-    let gate = ConditionGate::Powerless;
-    state
-        .owned_conditions()
-        .active_at(ConflictKey::Gate(gate), now.get())
-        .filter(|effect| effect.definition().key() == super::quest_callbacks::CARGO_CRATE_DISGUISE)
-        .map(|_| gate)
 }
 
 /// One cast of `intent` by the admitted actor, as one Channel-owner work item under the runtime
@@ -315,5 +283,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::drome_modifi
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::hex;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{ChannelSpellStates, PendingSpellMarker, SpellCastOutcome};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{NonPlayerFieldContact, NonPlayerFieldOrigin, native_public_death_cause};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{NonPlayerFieldContact, NonPlayerFieldOrigin};
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_public_death_cause;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{PENDING_TRAINING, qualified_protection_zone};
