@@ -12,6 +12,45 @@ mod ground_fixture;
 #[cfg(test)]
 mod personal_event_tests;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WriterFacts {
+    iceberg_world: &'static str,
+    iceberg: &'static str,
+    crossing: &'static str,
+    patrol: &'static str,
+    first: &'static str,
+    third: &'static str,
+    fire: &'static str,
+    fire_entry: &'static str,
+    fire_world: &'static str,
+    hoard: &'static str,
+    lumberjack: &'static str,
+    chip: &'static str,
+    clearing: &'static str,
+    lumberjack_world: &'static str,
+    spike: &'static str,
+    chest: &'static str,
+    brooch: &'static str,
+    entered: &'static str,
+    redeemed: &'static str,
+}
+
+// These embedded selectors are required for both admission and receipt replay.
+#[allow(clippy::expect_used)]
+static WRITER: std::sync::LazyLock<WriterFacts> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/native-facts/transition-writer.json"
+    ))
+    .expect("invalid quest writer facts")
+});
+
+#[test]
+fn quest_writer_facts_load() {
+    assert_ne!(WRITER.iceberg, WRITER.fire);
+    assert_ne!(WRITER.crossing, WRITER.patrol);
+}
+
 /// Empty donor missions stay unavailable. Selected personal programmes and
 /// surveys require their exact canonical operation and physical cause; live
 /// Premium, map/reset and native placement evidence still belongs to consume.
@@ -52,30 +91,25 @@ fn unavailable_personal_event(
     if native_death
         && callback.is_none()
         && matches!(cause, QuestCause::CreatureDeath(_))
-        && transition.world_change.as_deref() == Some("raid:porthope.chakoya_iceberg")
-        && transition.quest == "oteryn:quest.authored.chakoya_iceberg_mini_world_change"
+        && transition.world_change.as_deref() == Some(WRITER.iceberg_world)
+        && transition.quest == WRITER.iceberg
     {
         return false;
     }
-    let (required_world, completes) = match (transition.quest.as_str(), transition.key.as_str()) {
-        (
-            "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
-            "oteryn:quest-callback/q115/chakoya-iceberg/s2/crossing",
-        ) => (Some("raid:porthope.chakoya_iceberg"), false),
-        (
-            "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
-            "oteryn:quest-callback/q115/chakoya-iceberg/s4/record-patrol",
-        ) => (None, true),
-        (
-            "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
-            "oteryn:quest-callback/m01b/chakoya-iceberg-mini-world-change/s1/entry"
-            | "oteryn:quest-callback/m01b/chakoya-iceberg-mini-world-change/s3/entry",
-        ) => (None, false),
-        (
-            "oteryn:quest.authored.fire_from_the_earth_mini_world_change",
-            "oteryn:quest-callback/m01b/fire-from-the-earth-mini-world-change/s1/entry",
-        ) => (Some("fire_from_the_earth"), false),
-        _ => return true,
+    let (required_world, completes) = if transition.quest == WRITER.iceberg {
+        if transition.key == WRITER.crossing {
+            (Some(WRITER.iceberg_world), false)
+        } else if transition.key == WRITER.patrol {
+            (None, true)
+        } else if transition.key == WRITER.first || transition.key == WRITER.third {
+            (None, false)
+        } else {
+            return true;
+        }
+    } else if transition.quest == WRITER.fire && transition.key == WRITER.fire_entry {
+        (Some(WRITER.fire_world), false)
+    } else {
+        return true;
     };
     if !world_context || !matches!(cause, QuestCause::Step(_)) {
         return true;
@@ -120,8 +154,9 @@ impl DurabilityRoot {
             .flat_map(|bindings| &bindings.quests)
             .flat_map(|quest| &quest.stages)
             .find_map(|stage| match &stage.trigger {
-                oteryn_gameplay_quests::quest::authored_bindings::Trigger::Collect { collection }
-                    if collection.key == transition_key => Some(collection),
+                oteryn_gameplay_quests::quest::authored_bindings::Trigger::Collect {
+                    collection,
+                } if collection.key == transition_key => Some(collection),
                 _ => None,
             })
         else {
@@ -757,8 +792,9 @@ impl DurabilityRoot {
         let reward_callbacks =
             oteryn_gameplay_quests::quest::reward_callbacks::resolved_callbacks(&catalogue)
                 .map_err(|_| CharacterProgressionError::InvalidInput)?;
-        let world_callbacks = oteryn_gameplay_quests::quest::world_callbacks::resolved_callbacks(&catalogue)
-            .map_err(|_| CharacterProgressionError::InvalidInput)?;
+        let world_callbacks =
+            oteryn_gameplay_quests::quest::world_callbacks::resolved_callbacks(&catalogue)
+                .map_err(|_| CharacterProgressionError::InvalidInput)?;
         // Every quest writer holds this future, so the transaction stays on the heap.
         Box::pin(self.commit_quest_inner_resolved(
             authority,
@@ -864,8 +900,11 @@ impl DurabilityRoot {
             )
             || oteryn_gameplay_quests::quest::source_deaths::rule(&request.transition_key)
                 .is_some()
-            || oteryn_gameplay_quests::quest::native_kills::counter_for(&catalogue, &request.transition_key)
-                .is_some();
+            || oteryn_gameplay_quests::quest::native_kills::counter_for(
+                &catalogue,
+                &request.transition_key,
+            )
+            .is_some();
         if native_key != native.is_some()
             || native
                 .as_ref()
@@ -884,8 +923,12 @@ impl DurabilityRoot {
                 .transition_key
                 .starts_with("oteryn:quest-transition/native-kill/")
             || request.transition_key.starts_with("oteryn:quest-npc/")
-            || request.transition_key.starts_with(oteryn_gameplay_quests::quest::capture_pickup::TRANSITION_PREFIX)
-            || oteryn_gameplay_quests::quest::committed_actions::owns_transition(&request.transition_key)
+            || request
+                .transition_key
+                .starts_with(oteryn_gameplay_quests::quest::capture_pickup::TRANSITION_PREFIX)
+            || oteryn_gameplay_quests::quest::committed_actions::owns_transition(
+                &request.transition_key,
+            )
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
@@ -1051,15 +1094,21 @@ impl DurabilityRoot {
             && world_callbacks.iter().any(|callback| {
                 callback.key == request.transition_key
                     && callback.effects.shared_ritual.is_some()
-                    && catalogue.transition(&request.transition_key).is_some_and(|transition| {
-                        oteryn_gameplay_quests::quest::world_callbacks::primary_transition(callback)
+                    && catalogue
+                        .transition(&request.transition_key)
+                        .is_some_and(|transition| {
+                            oteryn_gameplay_quests::quest::world_callbacks::primary_transition(
+                                callback,
+                            )
                             .is_ok_and(|expected| expected == *transition)
-                    })
+                        })
             });
-        let awash_pump = context.is_some() && world_callbacks.iter().any(|callback| {
-            callback.key == request.transition_key
-                && oteryn_gameplay_quests::quest::world_contributions::pump_coal(callback).is_some()
-        });
+        let awash_pump = context.is_some()
+            && world_callbacks.iter().any(|callback| {
+                callback.key == request.transition_key
+                    && oteryn_gameplay_quests::quest::world_contributions::pump_coal(callback)
+                        .is_some()
+            });
         if reward_callback.is_none()
             && !awash_pump
             && world_handover.is_none()
@@ -1077,14 +1126,21 @@ impl DurabilityRoot {
                 .map_err(|_| CharacterProgressionError::InvalidInput)?;
         if (request.transition_key
             == super::super::world_event::changes::counters::benevola::HANDOVER)
-            != matches!(world_handover, Some((_, super::super::world_event::Handover::Benevola(_))))
-            || request.transition_key.starts_with(oteryn_gameplay_quests::quest::autumn_vintage::PREFIX)
-            != matches!(&world_handover, Some((_, super::super::world_event::Handover::Vintage(input))) if input.transition() == request.transition_key)
+            != matches!(
+                world_handover,
+                Some((_, super::super::world_event::Handover::Benevola(_)))
+            )
+            || request
+                .transition_key
+                .starts_with(oteryn_gameplay_quests::quest::autumn_vintage::PREFIX)
+                != matches!(&world_handover, Some((_, super::super::world_event::Handover::Vintage(input))) if input.transition() == request.transition_key)
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
         if matches!(request.cause, QuestCause::GroundAdd(_))
-            || request.transition_key.starts_with(oteryn_gameplay_quests::quest::world_callbacks::ground_add::TRANSITION_PREFIX)
+            || request.transition_key.starts_with(
+                oteryn_gameplay_quests::quest::world_callbacks::ground_add::TRANSITION_PREFIX,
+            )
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
@@ -1146,7 +1202,8 @@ impl DurabilityRoot {
             || matches!(request.cause, QuestCause::MonsterStep(_))
             || oteryn_gameplay_quests::quest::world_callbacks::escort::rules()
                 .map_err(|_| CharacterProgressionError::InvalidInput)?
-                .iter().any(|rule| rule.transition == request.transition_key)
+                .iter()
+                .any(|rule| rule.transition == request.transition_key)
             || matches!(request.cause, QuestCause::SourceThink(_)) && !area_input
             || source_action.is_some()
                 && ((context.is_some() && !soul_step)
@@ -1270,7 +1327,8 @@ impl DurabilityRoot {
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
-        let scenario_binding = super::super::world_event::scenario::binding(&request.transition_key)?;
+        let scenario_binding =
+            super::super::world_event::scenario::binding(&request.transition_key)?;
         if scenario_binding.is_some() && context.is_none() && reward_admission.is_none() {
             return Err(CharacterProgressionError::InvalidInput);
         }
@@ -1419,6 +1477,7 @@ impl DurabilityRoot {
             }
         }
         let reward_root = self.clone();
+        std::sync::LazyLock::force(&WRITER);
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
@@ -1548,7 +1607,7 @@ impl DurabilityRoot {
                             return Ok(Err(CharacterProgressionError::ConflictingOccurrence));
                         }
                         let mut committed = decode_receipt(&row)?;
-                        if request.transition_key == "oteryn:quest-callback/great-dragon-hunt-hoard"
+                        if request.transition_key == WRITER.hoard
                             && let QuestCause::Use(command) = request.cause {
                             let envelope: Option<Vec<u8>> = sqlx::query_scalar(
                                 "SELECT a.envelope FROM game_reward_claim_mint_receipts m
@@ -1608,10 +1667,10 @@ impl DurabilityRoot {
                             && oteryn_gameplay_quests::quest::reward_callbacks::primary_transition(row)
                                 .is_ok_and(|expected| expected == *transition)
                     });
-                    if transition.quest == "oteryn:quest.authored.lumberjack_mini_world_change"
-                        && ((personal_event_dialogue && request.transition_key.ends_with("/chip"))
-                            || request.transition_key == "oteryn:quest-callback/worldchg-m31/lumberjack/clearing")
-                        && !super::super::world_event::change_active(&mut tx, fence.runtime_scope.world_id(), "lumberjack").await? {
+                    if transition.quest == WRITER.lumberjack
+                        && ((personal_event_dialogue && request.transition_key.ends_with(WRITER.chip))
+                            || request.transition_key == WRITER.clearing)
+                        && !super::super::world_event::change_active(&mut tx, fence.runtime_scope.world_id(), WRITER.lumberjack_world).await? {
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
                     if !personal_event_dialogue && unavailable_personal_event(transition, request.cause, context.is_some(), callback.as_ref(),
@@ -2071,7 +2130,7 @@ impl DurabilityRoot {
                         tx.rollback().await?;
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
-                    if quest == "oteryn:quest.spike_task" {
+                    if quest == WRITER.spike {
                         super::storage::restore_spike_visits(&mut tx, character, &mut stored).await?;
                     }
                     // Resolve World authority before planning lifecycle-driven
@@ -2324,7 +2383,7 @@ impl DurabilityRoot {
                     // Keep the real personal before/after values for the collection receipt.
                     // The receipt trigger checks stock for the active reset epoch under its Channel key.
                     let shared_chest = callback.as_ref().is_some_and(|world|
-                        world.key == "oteryn:quest-callback/captain-iglues-left-chest");
+                        world.key == WRITER.chest);
                     let mut collection;
                     let evaluation = if shared_chest {
                         collection = transition.clone();
@@ -2430,11 +2489,11 @@ impl DurabilityRoot {
                         changes.retain(|change| change.before != change.after || (shared_organisms.is_some()
                             && change.track == oteryn_gameplay_quests::quest::native_kills::ORGANISMS));
                     }
-                    if request.transition_key == "oteryn:quest-callback/authored-within-the-tides/lovers-kusuma-brooch" {
+                    if request.transition_key == WRITER.brooch {
                         // The chest checks the active visit before handing out the brooch.
                         // Only room entry establishes the revision used by the kill fence.
                         changes.retain(|change| change.before != change.after
-                            || change.track != "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-entered");
+                            || change.track != WRITER.entered);
                     }
                     if oteryn_gameplay_quests::quest::make_believe::mimar_floor_portal(&request.transition_key) {
                         // The floor crossing updates its cooldown. Keep the story revision
@@ -2652,7 +2711,7 @@ impl DurabilityRoot {
                     }
                     if quest == oteryn_gameplay_quests::quest::bewitched::QUEST
                         && let Some(redemption) = changes.iter().find(|change|
-                            change.track.starts_with("oteryn:quest-progress/bewitched/redeemed-"))
+                            change.track.starts_with(WRITER.redeemed))
                         && !super::super::world_event::rounds::first_redemption_this_year(
                             &mut tx, now, redemption.before,
                         ).await?
@@ -2768,7 +2827,7 @@ impl DurabilityRoot {
                             std::iter::once(reward).chain(alternatives).nth(usize::try_from(index).map_err(|_| DurabilityError::InvalidStoredState)?)
                                 .ok_or(DurabilityError::InvalidStoredState)?
                         };
-                        if world.key == "oteryn:quest-callback/great-dragon-hunt-hoard" {
+                        if world.key == WRITER.hoard {
                             hoard_reward = Some(reward.item.clone());
                         }
                         if context.as_ref().is_none_or(|(_, world, _)| world.content_revision != revision)

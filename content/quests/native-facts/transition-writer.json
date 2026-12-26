@@ -1,0 +1,21 @@
+{
+  "iceberg_world": "raid:porthope.chakoya_iceberg",
+  "iceberg": "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+  "crossing": "oteryn:quest-callback/q115/chakoya-iceberg/s2/crossing",
+  "patrol": "oteryn:quest-callback/q115/chakoya-iceberg/s4/record-patrol",
+  "first": "oteryn:quest-callback/m01b/chakoya-iceberg-mini-world-change/s1/entry",
+  "third": "oteryn:quest-callback/m01b/chakoya-iceberg-mini-world-change/s3/entry",
+  "fire": "oteryn:quest.authored.fire_from_the_earth_mini_world_change",
+  "fire_entry": "oteryn:quest-callback/m01b/fire-from-the-earth-mini-world-change/s1/entry",
+  "fire_world": "fire_from_the_earth",
+  "hoard": "oteryn:quest-callback/great-dragon-hunt-hoard",
+  "lumberjack": "oteryn:quest.authored.lumberjack_mini_world_change",
+  "chip": "/chip",
+  "clearing": "oteryn:quest-callback/worldchg-m31/lumberjack/clearing",
+  "lumberjack_world": "lumberjack",
+  "spike": "oteryn:quest.spike_task",
+  "chest": "oteryn:quest-callback/captain-iglues-left-chest",
+  "brooch": "oteryn:quest-callback/authored-within-the-tides/lovers-kusuma-brooch",
+  "entered": "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-entered",
+  "redeemed": "oteryn:quest-progress/bewitched/redeemed-"
+}
