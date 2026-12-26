@@ -380,7 +380,16 @@ async fn lose_commit_answer(
     assert!(lost.is_err(), "the answer of the durable write is lost");
     let charge = async || owner.runtime.lock().await.live_creature_health(cannon);
     assert_eq!(charge().await, Some(health - 10));
-    assert!(owner.reconcile_source_boss(None).await);
+    // The connection of an unknown commit is closed first, and a pass that finds none yet leaves
+    // the use to the next one.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        assert!(owner.reconcile_source_boss(None).await);
+        if charge().await == Some(health) || std::time::Instant::now() > deadline {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     assert_eq!(charge().await, Some(health), "the spent Crystal counts");
     assert!(owner.reconcile_source_boss(None).await);
     let repeated = owner
