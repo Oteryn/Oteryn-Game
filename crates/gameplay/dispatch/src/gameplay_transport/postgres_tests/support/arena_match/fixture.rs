@@ -94,7 +94,7 @@ fn bundle_layout(
     bundle.manifest.palette[0].key = ground.into();
     bundle.manifest.palette[0].family = oteryn_world_bundle::bundle::Family::Item;
     bundle.manifest.palette[0].id = reference.get() - 1;
-    for source in [1841, 5022] {
+    for source in [1841, 5022, 2472] {
         let key = format!("oteryn:item.tibia.i{source}");
         let reference = native
             .item_index()
@@ -130,6 +130,28 @@ fn bundle_layout(
                 tile.x = at.0;
                 tile.y = at.1;
                 tiles.insert(at, tile);
+            }
+        }
+    }
+    // The scrapper's backpack and present chests, each with the tile beside it.
+    let chest_palette = u32::try_from(bundle.manifest.palette.len() - 1)?;
+    for (y, unique) in [(31061, 6226), (31058, 6225)] {
+        for x in [32231, 32232] {
+            let tile = tiles.entry((x, y, -7)).or_insert_with(|| {
+                let mut tile = bundle.sectors[0].tiles[0].clone();
+                tile.x = x;
+                tile.y = y;
+                tile
+            });
+            if x == 32231 {
+                tile.items.push(oteryn_world_bundle::sector::Item {
+                    palette: chest_palette,
+                    depth: 0,
+                    attrs: oteryn_world_bundle::sector::Attrs {
+                        unique: Some(unique),
+                        ..Default::default()
+                    },
+                });
             }
         }
     }

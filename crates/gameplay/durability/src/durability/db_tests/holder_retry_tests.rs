@@ -868,9 +868,13 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
         // Its operation budget must outlast the wait for background eligibility.
         let ticket = tokio::spawn({
             let root = root.clone();
-            async move { root.holder_waiter_by(deadline + super::ROOT_RECOVERY_WINDOW) }
+            async move {
+                let waiter = root.holder_waiter_by(deadline + super::ROOT_RECOVERY_WINDOW);
+                (super::holder_queue::current_owner(), waiter)
+            }
         });
-        let ticket = ticket.await?.ok_or("waiting owner's ticket")?;
+        let (ticket_owner, ticket) = ticket.await?;
+        let ticket = ticket.ok_or("waiting owner's ticket")?;
         assert!(root.pool.num_idle() > 0);
         let ordinary_turn = || -> Result<super::Turn, Box<dyn Error>> {
             let now = tokio::time::Instant::now();
@@ -927,6 +931,12 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
             ),
             "one background pass renews foreground preference"
         );
+        // The owner looks at the holder again, so the returns above do not count as offers that it
+        // left unanswered. How many of them are counted by now depends on the returning tasks.
+        root.holder_queue
+            .lock()
+            .map_err(|_| "holder queue")?
+            .attending(ticket_owner);
         assert_eq!(
             ordinary_turn()?,
             super::Turn::Kept,
