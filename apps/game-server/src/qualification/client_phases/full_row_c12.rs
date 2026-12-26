@@ -3158,14 +3158,14 @@ mod tests {
         };
         assert_eq!(
             read(
-                "before=37 after=40 critical=true element=physical committed=44 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=true element=physical committed=45 committed_hits=1",
+                SELECTED_BPS
             )?,
             CommittedDamage {
                 before: 37,
-                augmented: 40,
+                augmented: 41,
                 critical: true,
-                committed: 44
+                committed: 45
             },
         );
         assert_eq!(
@@ -3180,61 +3180,61 @@ mod tests {
                 committed: 37
             },
         );
-        assert!(read("before=37 after=40", 1_000).is_err());
+        assert!(read("before=37 after=41", SELECTED_BPS).is_err());
         assert!(
             read(
-                "before=37 after=40 critical=false element=physical committed=0 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=false element=physical committed=0 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=41 critical=false element=physical committed=41 committed_hits=1",
-                1_000
+                "before=37 after=42 critical=false element=physical committed=42 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
                 "before=37 after=37 critical=false element=physical committed=37 committed_hits=1",
-                1_000
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=40 critical=false element=physical committed=40 committed_hits=1",
+                "before=37 after=41 critical=false element=physical committed=41 committed_hits=1",
                 0
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=40 critical=false element=physical committed=37 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=false element=physical committed=37 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=40 critical=true element=physical committed=40 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=true element=physical committed=41 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=40 critical=false element=fire committed=40 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=false element=fire committed=41 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         let duplicate = format!(
-            "{MARKER}before=37 after=40 critical=false element=physical committed=40 committed_hits=1 augment_bps=1000
-{MARKER}before=37 after=40 critical=false element=physical committed=40 committed_hits=1 augment_bps=1000"
+            "{MARKER}before=37 after=41 critical=false element=physical committed=41 committed_hits=1 augment_bps={SELECTED_BPS}
+{MARKER}before=37 after=41 critical=false element=physical committed=41 committed_hits=1 augment_bps={SELECTED_BPS}"
         );
-        assert!(read_base_damage(duplicate.as_bytes(), MARKER, 1_000).is_err());
+        assert!(read_base_damage(duplicate.as_bytes(), MARKER, SELECTED_BPS).is_err());
         Ok(())
     }
 
