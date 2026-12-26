@@ -1,14 +1,25 @@
 //! Everything that the progression uses from the rest of the transport. The other files of this
 //! feature name no module outside it, except in tests.
 use crate::domain::premium::PremiumGate;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_use::{ItemUseError, ItemUseInventory};
+use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::foundation::ExactActorRef;
 use crate::foundation::{CommandRef, GameSessionId};
+use oteryn_gameplay_dispatch_core::gameplay_transport::SessionProgressionBinding;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency::WeaponProficiencyDispatch;
 use oteryn_protocol_oteryn::charm_progression::catalogue::Page;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
+use std::collections::HashMap;
 use std::future::Future;
+use std::sync::Arc;
 use tokio::sync::Mutex;
 
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::qualified_protection_zone;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::battle_instinct_status::actor_is_current;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::bundle_map_position::{
     BundleMapPosition, bundle_map_position,
@@ -24,6 +35,7 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::command_write:
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
     AdmittedSession, UseCommand, UseOutcome,
 };
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::death_protection::query_fence;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::guild_intent::GuildReply;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::{
     NativeItemWeights, pinned_index,
@@ -35,6 +47,9 @@ pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_trade_comm
     derived, unix_ms_now,
 };
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::UseReceipt;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::use_admission::rules_out;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::weapon_proficiency_receipt::house_origin;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{
     AdmissionRetryBudget, checkout_outcome, park_command,
 };
@@ -73,4 +88,38 @@ pub trait ProgressionHost: Sync {
         admitted: AdmittedSession,
         page: Page,
     ) -> impl Future<Output = GuildReply>;
+    /// Never held over an await.
+    fn proficiencies(&self)
+    -> &std::sync::Mutex<HashMap<GameSessionId, WeaponProficiencyDispatch>>;
+    fn attack(&self) -> &Mutex<ChannelAttackStates>;
+    fn command_controller_current(&self, admitted: AdmittedSession) -> impl Future<Output = bool>;
+    fn mark_use_receipt(&self, command: UseCommand, receipt: Option<UseReceipt>);
+    fn optional_spell_lane_permit(&self) -> impl Future<Output = Option<SpellLanePermit>>;
+    /// Whether no open trade holds the item.
+    fn player_trade_physical(&self, session: GameSessionId, item: Option<[u8; 16]>) -> bool;
+    fn progression_binding(&self, session: GameSessionId)
+    -> Option<Arc<SessionProgressionBinding>>;
+    fn save_weapon_proficiency(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+    ) -> impl Future<Output = TrainingSave>;
+    fn save_weapon_proficiency_with_budget(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> impl Future<Output = TrainingSave>;
+    /// The carried tree as this attempt first read it.
+    fn use_inventory(
+        &self,
+        fence: CurrentCharacterItemFence,
+    ) -> impl Future<Output = Result<Arc<ItemUseInventory>, ItemUseError>>;
+    fn wheel_removal_permitted(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> impl Future<Output = bool>;
 }

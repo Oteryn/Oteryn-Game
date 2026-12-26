@@ -4,20 +4,18 @@ use crate::spell::{SpellDefinition, owned_cast_facts::OwnedCastFacts};
 #[cfg(test)]
 use oteryn_gameplay_content::content::item_spell_augments::ItemSpellAugmentKind as K;
 
-impl super::super::task_board::host::ComposedFreshAdmission<'_, '_, '_> {
+impl<H: crate::gameplay_transport::host::ProgressionHost>
+    crate::gameplay_transport::host::ProgressionOwner<'_, '_, '_, '_, H>
+{
     /// Called under the cast's runtime/spell locks after its current equipment read.
-    pub(in crate::gameplay_transport) fn install_cast_proficiency(
-        &self,
-        spell: &SpellDefinition,
-        owned: &mut OwnedCastFacts,
-    ) {
+    pub fn install_cast_proficiency(&self, spell: &SpellDefinition, owned: &mut OwnedCastFacts) {
         let Some(catalogue) = &self.proficiency_catalogue else {
             return;
         };
         let Some(weapon) = owned.equipment().items.iter().find(|item| item.slot == 5) else {
             return;
         };
-        let Ok(sessions) = self.states.proficiencies.lock() else {
+        let Ok(sessions) = self.host.proficiencies().lock() else {
             return;
         };
         let Some(track) = sessions

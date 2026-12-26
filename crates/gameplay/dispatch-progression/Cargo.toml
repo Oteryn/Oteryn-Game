@@ -24,6 +24,8 @@ oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities" }
 oteryn-gameplay-items = { version = "=0.1.0", path = "../items" }
 oteryn-gameplay-progression = { version = "=0.1.0", path = "../progression" }
 oteryn-gameplay-quests = { version = "=0.1.0", path = "../quests" }
+oteryn-gameplay-social = { version = "=0.1.0", path = "../social" }
+oteryn-gameplay-spell = { version = "=0.1.0", path = "../spell" }
 oteryn-gameplay-world = { version = "=0.1.0", path = "../world" }
 oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../protocol-oteryn" }
 oteryn-simulation-determinism = { version = "=0.1.0", path = "../../simulation-determinism" }
