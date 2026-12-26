@@ -4,6 +4,8 @@ struct MovementAppearances {
     items: Vec<u16>,
     additional_items: Vec<u16>,
     static_surfaces: Vec<u16>,
+    seal_action: u16,
+    seal_text_limit: usize,
 }
 
 static MOVEMENT_APPEARANCES: std::sync::LazyLock<Result<MovementAppearances, serde_json::Error>> =
@@ -614,8 +616,13 @@ impl BundleFacts {
 }
 
 fn parchment_seal_attributes(attrs: &Attrs) -> bool {
+    let Ok(facts) = MOVEMENT_APPEARANCES.as_ref() else {
+        return false;
+    };
     attrs.count.is_none_or(|count| count == 1)
-        && attrs.action.is_none_or(|action| action == 104)
+        && attrs
+            .action
+            .is_none_or(|action| action == facts.seal_action)
         && attrs.unique.is_none()
         && attrs.door.is_none()
         && attrs.depot.is_none()
@@ -625,5 +632,5 @@ fn parchment_seal_attributes(attrs: &Attrs) -> bool {
         && attrs
             .text
             .as_ref()
-            .is_some_and(|text| !text.is_empty() && text.len() <= 7996)
+            .is_some_and(|text| !text.is_empty() && text.len() <= facts.seal_text_limit)
 }

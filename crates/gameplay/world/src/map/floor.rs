@@ -77,6 +77,42 @@ use {
     oteryn_gameplay_domain::domain::carrier_values::CarrierError,
 };
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DoomforgePortal {
+    source: (u16, u16, i8),
+    destination: (u16, u16, i8),
+    appearance: u16,
+}
+
+// Invalid embedded data must never produce partial rules.
+#[allow(clippy::expect_used)]
+static DOOMFORGE: std::sync::LazyLock<DoomforgePortal> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/movement/doomforge-portal.json"
+    ))
+    .expect("invalid movement/doomforge-portal")
+});
+
+#[test]
+fn doomforge_loads() {
+    assert!(DOOMFORGE.source != DOOMFORGE.destination && DOOMFORGE.appearance > 0);
+}
+
+// The quest's native facts reader validates the complete Koshei document.
+#[allow(clippy::expect_used)]
+static OPEN_COFFIN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| {
+    #[derive(serde::Deserialize)]
+    struct Coffin {
+        opened: u16,
+    }
+    serde_json::from_str::<Coffin>(include_str!(
+        "../../../../../content/quests/native-facts/koshei-amulet.json"
+    ))
+    .expect("missing Koshei coffin appearance")
+    .opened
+});
+
 /// Known immovable ladders selected from the authoritative object catalogue.
 pub fn is_ladder_appearance(appearance: u16) -> bool {
     super::ladder_catalogue::LADDERS
@@ -106,7 +142,7 @@ pub fn palette_mask(family: Family, key: &str) -> u8 {
     };
     // The timed Koshei coffin is a canonical Item state outside the static
     // floor catalogue. Crystal 201189f8 items.xml:223–226 gives it floorchange=down.
-    if family == Family::Item && appearance == 167 {
+    if family == Family::Item && appearance == *OPEN_COFFIN {
         return DOWN;
     }
     let lookup = |table: &[(u16, u8)]| {
@@ -212,11 +248,11 @@ impl FloorTable {
     }
 
     fn doomforge_portal(&self, at: TilePos) -> Option<u8> {
-        if (at.x, at.y, at.floor) != (34041, 32330, -14) {
+        if (at.x, at.y, at.floor) != DOOMFORGE.source {
             return None;
         }
         let &(ordinal, appearance) = self.teleport_sources.get(&at)?;
-        (appearance == 37000).then_some(ordinal)
+        (appearance == DOOMFORGE.appearance).then_some(ordinal)
     }
 
     /// How many tiles teleport.
@@ -618,9 +654,9 @@ fn is_doomforge_portal(cells: &NativeEntryMovementCells, cell: Cell) -> bool {
     // Crystal forge_teleport.lua returns a refused entrant to the source tile.
     // Keep the original position instead of committing movement onto the portal.
     pos(cell.0, cell.1, cell.2).is_some_and(|at| {
-        map.floors
-            .doomforge_portal(at)
-            .is_some_and(|ordinal| source_appearance(map, at, ordinal) == Some(37000))
+        map.floors.doomforge_portal(at).is_some_and(|ordinal| {
+            source_appearance(map, at, ordinal) == Some(DOOMFORGE.appearance)
+        })
     })
 }
 
@@ -884,11 +920,8 @@ fn destination(
                     (i32::from(at.x), i32::from(at.y), -i32::from(at.floor)),
                 )
             {
-                Some(TilePos {
-                    x: 34062,
-                    y: 32334,
-                    floor: -14,
-                })
+                let (x, y, floor) = DOOMFORGE.destination;
+                Some(TilePos { x, y, floor })
             } else {
                 current_teleport(cells, at)
             }
