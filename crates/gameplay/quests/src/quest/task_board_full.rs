@@ -22,8 +22,8 @@ pub use catalogue::{
 #[path = "task_board_elite.rs"]
 pub mod elite;
 
-pub const SOULSEALS: &str = "oteryn:taskboard/weekly/soulseals";
-pub const BOARD_REVISION: &str = "oteryn:taskboard/weekly/board-revision";
+pub const SOULSEALS: &str = super::DATA.soulseals;
+pub const BOARD_REVISION: &str = super::DATA.board_revision;
 /// Crystal iobountytasks.hpp:143; PR #2764 ANSWER 6543406906 rejects wrapping.
 pub const MAX_BOUNTY_POINTS: u32 = u32::MAX;
 /// Crystal ioweeklytasks.hpp:148; independent of the historical 1e9 track bound.

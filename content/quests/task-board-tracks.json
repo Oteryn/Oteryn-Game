@@ -1,0 +1,41 @@
+{
+  "quest": "oteryn:taskboard/weekly",
+  "selected": "oteryn:taskboard/weekly/selected",
+  "kills": "oteryn:taskboard/weekly/kills",
+  "points": "oteryn:taskboard/weekly/points",
+  "bounty_points": "oteryn:taskboard/bounty/points",
+  "elite_bounty_points": "oteryn:taskboard/bounty/elite-points",
+  "talisman_damage": "oteryn:taskboard/bounty/talisman/damage",
+  "talisman_life_leech": "oteryn:taskboard/bounty/talisman/life-leech",
+  "talisman_loot": "oteryn:taskboard/bounty/talisman/loot",
+  "talisman_bestiary": "oteryn:taskboard/bounty/talisman/bestiary",
+  "talisman_item": "oteryn:item.tibia.i51978",
+  "lockout_seconds": 604800,
+  "experience": 1850,
+  "task_points": 25,
+  "talisman_max_level": 355,
+  "soulseals": "oteryn:taskboard/weekly/soulseals",
+  "board_revision": "oteryn:taskboard/weekly/board-revision",
+  "tasks": [
+    [
+      "oteryn:creature.rat",
+      25
+    ],
+    [
+      "oteryn:creature.cave_rat",
+      25
+    ],
+    [
+      "oteryn:creature.rotworm",
+      30
+    ],
+    [
+      "oteryn:creature.wolf",
+      30
+    ],
+    [
+      "oteryn:creature.troll",
+      30
+    ]
+  ]
+}

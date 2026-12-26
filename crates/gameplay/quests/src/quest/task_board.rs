@@ -16,24 +16,60 @@ use super::{
     QuestTrack, QuestTransition,
 };
 
-pub const QUEST: &str = "oteryn:taskboard/weekly";
-pub const SELECTED: &str = "oteryn:taskboard/weekly/selected";
-pub const KILLS: &str = "oteryn:taskboard/weekly/kills";
-pub const POINTS: &str = "oteryn:taskboard/weekly/points";
-pub const BOUNTY_POINTS: &str = "oteryn:taskboard/bounty/points";
-pub const ELITE_BOUNTY_POINTS: &str = "oteryn:taskboard/bounty/elite-points";
-pub const TALISMAN_DAMAGE: &str = "oteryn:taskboard/bounty/talisman/damage";
-pub const TALISMAN_LIFE_LEECH: &str = "oteryn:taskboard/bounty/talisman/life-leech";
-pub const TALISMAN_LOOT: &str = "oteryn:taskboard/bounty/talisman/loot";
-pub const TALISMAN_BESTIARY: &str = "oteryn:taskboard/bounty/talisman/bestiary";
-pub const TALISMAN_ITEM: &str = "oteryn:item.tibia.i51978";
+// Public track constants are used in match patterns across crates.
+crate::quest::const_facts::facts!(include_str!("../../../../../content/quests/task-board-tracks.json"),
+    quest: Key,
+    selected: Key,
+    kills: Key,
+    points: Key,
+    bounty_points: Key,
+    elite_bounty_points: Key,
+    talisman_damage: Key,
+    talisman_life_leech: Key,
+    talisman_loot: Key,
+    talisman_bestiary: Key,
+    talisman_item: Key,
+    lockout_seconds: i64,
+    experience: i64,
+    task_points: i64,
+    talisman_max_level: i64,
+    soulseals: Key,
+    board_revision: Key,
+    tasks: [(Key,i64);5],
+);
+
+#[test]
+fn loads_board_tracks() -> Result<(), serde_json::Error> {
+    let source: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/quests/task-board-tracks.json"
+    ))?;
+    assert_eq!(source["tasks"], serde_json::json!(DATA.tasks));
+    assert!(
+        DATA.tasks
+            .iter()
+            .all(|(race, n)| race.starts_with("oteryn:creature.") && *n > 0)
+    );
+    Ok(())
+}
+
+pub const QUEST: &str = DATA.quest;
+pub const SELECTED: &str = DATA.selected;
+pub const KILLS: &str = DATA.kills;
+pub const POINTS: &str = DATA.points;
+pub const BOUNTY_POINTS: &str = DATA.bounty_points;
+pub const ELITE_BOUNTY_POINTS: &str = DATA.elite_bounty_points;
+pub const TALISMAN_DAMAGE: &str = DATA.talisman_damage;
+pub const TALISMAN_LIFE_LEECH: &str = DATA.talisman_life_leech;
+pub const TALISMAN_LOOT: &str = DATA.talisman_loot;
+pub const TALISMAN_BESTIARY: &str = DATA.talisman_bestiary;
+pub const TALISMAN_ITEM: &str = DATA.talisman_item;
 /// The weekly lockout of a claimed task, in database seconds.
-pub const LOCKOUT_SECONDS: i64 = 604_800;
+pub const LOCKOUT_SECONDS: i64 = DATA.lockout_seconds;
 /// The experience of one claim: the shared Beginner formula `25L²-75L+100` at level 10.
-pub const EXPERIENCE: i64 = 1_850;
+pub const EXPERIENCE: i64 = DATA.experience;
 /// Task points of one Beginner kill task (Canary and Crystal agree on 25).
-pub const TASK_POINTS: i64 = 25;
-pub const TALISMAN_MAX_LEVEL: i64 = 355;
+pub const TASK_POINTS: i64 = DATA.task_points;
+pub const TALISMAN_MAX_LEVEL: i64 = DATA.talisman_max_level;
 pub const TALISMAN_PATHS: [&str; 4] = [
     TALISMAN_DAMAGE,
     TALISMAN_LIFE_LEECH,
@@ -90,28 +126,18 @@ pub struct KillTask {
     pub required: i64,
 }
 
+const fn beginner(index: usize) -> KillTask {
+    let (race, required) = DATA.tasks[index];
+    KillTask { race, required }
+}
+
 /// `TASKBOARD1-RL-03`: the fixed Beginner board, tasks numbered from 1.
 pub const TASKS: [KillTask; 5] = [
-    KillTask {
-        race: "oteryn:creature.rat",
-        required: 25,
-    },
-    KillTask {
-        race: "oteryn:creature.cave_rat",
-        required: 25,
-    },
-    KillTask {
-        race: "oteryn:creature.rotworm",
-        required: 30,
-    },
-    KillTask {
-        race: "oteryn:creature.wolf",
-        required: 30,
-    },
-    KillTask {
-        race: "oteryn:creature.troll",
-        required: 30,
-    },
+    beginner(0),
+    beginner(1),
+    beginner(2),
+    beginner(3),
+    beginner(4),
 ];
 
 /// Task `number` (1-based).
