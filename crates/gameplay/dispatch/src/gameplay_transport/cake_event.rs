@@ -238,15 +238,22 @@ pub(super) fn apply_world_regeneration(
     let rate = crate::spell::food_regeneration::rate(vocation);
     // Crystal data/XML/vocations.xml:139,151 supplies the Cake condition's Monk intervals.
     let health_interval_ms = match (seasonal_percent, vocation) {
-        (None, Vocation::Monk) => 7_000,
-        (None, Vocation::ExaltedMonk) => 5_000,
+        (None, Vocation::Monk) => CAKE.monk_ms,
+        (None, Vocation::ExaltedMonk) => CAKE.exalted_monk_ms,
         _ => rate.health_period_ms,
     };
     let extra = |gain: u32, interval: u32| {
         if let Some(percent) = seasonal_percent.filter(|percent| *percent > 0) {
             (gain, interval.saturating_mul(100).div_ceil(percent))
         } else {
-            (if gain == 0 { 0 } else { (gain / 4).max(1) }, interval)
+            (
+                if gain == 0 {
+                    0
+                } else {
+                    (gain / CAKE.gain_divisor).max(1)
+                },
+                interval,
+            )
         }
     };
     let (health_gain, health_interval_ms) = extra(rate.health_amount, health_interval_ms);
@@ -845,6 +852,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CakeContent {
+    monk_ms: u32,
+    exalted_monk_ms: u32,
+    gain_divisor: u32,
+    golem: &'static str,
+    name: &'static str,
+    line: &'static str,
+
     bridge_floor: u16,
     bridge_z: i8,
     bridge_y: [u16; 2],
@@ -869,6 +883,7 @@ static CAKE: std::sync::LazyLock<CakeContent> = std::sync::LazyLock::new(|| {
         "../../../../../content/quests/cake-event.json"
     ))
     .expect("invalid quests/cake-event content");
+    assert!(content.gain_divisor > 0);
     assert!(
         content.tower_x[0] <= content.tower_x[1]
             && content.tower_y[0] <= content.tower_y[1]
@@ -883,4 +898,8 @@ static CAKE: std::sync::LazyLock<CakeContent> = std::sync::LazyLock::new(|| {
 #[test]
 fn load_cake_content() {
     assert!(!CAKE.errands.is_empty());
+}
+
+pub(super) fn extraction_speech() -> (&'static str, &'static str, &'static str) {
+    (CAKE.golem, CAKE.name, CAKE.line)
 }

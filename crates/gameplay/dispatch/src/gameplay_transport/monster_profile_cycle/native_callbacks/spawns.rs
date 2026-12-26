@@ -52,9 +52,9 @@ fn source_room(kind: Kind) -> Option<RoomKind> {
 }
 fn attempts(kind: Kind) -> usize {
     match kind {
-        Kind::Gaz => 7,
-        Kind::Mazoran | Kind::Plagirath | Kind::Razzagorn => 4,
-        Kind::Shulgrax => 8,
+        Kind::Gaz => SPAWNS.gaz_attempts,
+        Kind::Mazoran | Kind::Plagirath | Kind::Razzagorn => SPAWNS.room_attempts,
+        Kind::Shulgrax => SPAWNS.shulgrax_attempts,
         _ => 1,
     }
 }
@@ -824,6 +824,10 @@ fn emit_effects(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SpawnsContent {
+    gaz_attempts: usize,
+    room_attempts: usize,
+    shulgrax_attempts: usize,
+
     abilities: Vec<&'static str>,
     tenebris_room: &'static str,
     mazoran_summon_room: &'static str,

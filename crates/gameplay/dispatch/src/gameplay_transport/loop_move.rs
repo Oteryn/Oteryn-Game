@@ -346,7 +346,7 @@ impl LoopGroundOverlay {
                 use crate::content::ReferenceItemField;
                 use crate::durability::item_transfer::ItemStackClass;
 
-                let key = "oteryn:item.tibia.i2904";
+                let key = MOVEMENT_ITEMS.ground_push;
                 let revision = index.revision(key)?;
                 let definition = TypedDefinitionRef {
                     family: "Item".into(),
@@ -915,3 +915,26 @@ include!("loop_move/ground_projection.rs");
 include!("loop_move/item_movement.rs");
 include!("loop_move/movement_support.rs");
 include!("loop_move/container_observation.rs");
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MovementItemsContent {
+    ground_push: &'static str,
+    gold_pouch: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static MOVEMENT_ITEMS: std::sync::LazyLock<MovementItemsContent> = std::sync::LazyLock::new(|| {
+    let content: MovementItemsContent = serde_json::from_str(include_str!(
+        "../../../../../content/items/movement-roles.json"
+    ))
+    .expect("invalid items/movement-roles content");
+
+    content
+});
+
+#[test]
+fn load_movement_items_content() {
+    assert!(!MOVEMENT_ITEMS.ground_push.is_empty());
+}

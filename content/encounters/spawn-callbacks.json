@@ -53,5 +53,8 @@
       "oteryn:ability.spell.thorn_summon",
       14
     ]
-  ]
+  ],
+  "gaz_attempts": 7,
+  "room_attempts": 4,
+  "shulgrax_attempts": 8
 }

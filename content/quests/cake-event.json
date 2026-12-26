@@ -90,5 +90,11 @@
       7,
       43914
     ]
-  ]
+  ],
+  "monk_ms": 7000,
+  "exalted_monk_ms": 5000,
+  "gain_divisor": 4,
+  "golem": "oteryn:creature.cake_golem",
+  "name": "Cake Golem",
+  "line": "CRUNSH!"
 }
