@@ -179,8 +179,8 @@ pub(super) fn fee_change(
     let index = super::item_ref_admission::pinned_index(runtime, admission.active_generation)?;
     let fallback = crate::durability::item_mint::TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i2854".into(),
-        revision_ref: index.revision("oteryn:item.tibia.i2854")?.into(),
+        production_key: super::cyclopedia::backpack_key().into(),
+        revision_ref: index.revision(super::cyclopedia::backpack_key())?.into(),
     };
     let native = admission
         .active_generation

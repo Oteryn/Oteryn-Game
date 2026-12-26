@@ -94,10 +94,13 @@ impl EruptionPreludes {
                 0,
             )
             .map_err(|_| ())?;
-            let requested = u32::try_from(
-                oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(draw, 20_000, 30_000),
-            )
-            .map_err(|_| ())?;
+            let requested =
+                u32::try_from(oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(
+                    draw,
+                    ERUPTION.minimum,
+                    ERUPTION.maximum,
+                ))
+                .map_err(|_| ())?;
             let snapshot = runtime.companion_snapshot(master).map_err(|_| ())?;
             let _result = runtime
                 .commit_source_creature_heal_batch(
@@ -148,7 +151,7 @@ impl EruptionPreludes {
             .creature_profiles()
             .records
             .iter()
-            .find(|record| record.profile.target.key == "oteryn:creature.demon")
+            .find(|record| record.profile.target.key == ERUPTION.child)
             .ok_or(())?
             .profile
             .target;
@@ -207,4 +210,32 @@ impl EruptionPreludes {
         entry.complete = true;
         Ok(true)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EruptionContent {
+    child: &'static str,
+    minimum: i64,
+    maximum: i64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ERUPTION: std::sync::LazyLock<EruptionContent> = std::sync::LazyLock::new(|| {
+    let content: EruptionContent = serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/eruption-heal.json"
+    ))
+    .expect("invalid encounters/eruption-heal content");
+    assert!(
+        content.minimum >= 0
+            && content.minimum <= content.maximum
+            && u32::try_from(content.maximum).is_ok()
+    );
+    content
+});
+
+#[test]
+fn load_eruption_content() {
+    assert!(!ERUPTION.child.is_empty());
 }

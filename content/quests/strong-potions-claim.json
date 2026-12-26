@@ -1,0 +1,5 @@
+{
+  "claim": "oteryn:reward-claim.quest.u8_1.strong_potions.reward",
+  "track": "oteryn:quest-progress/authored/strong-potions/stage",
+  "minimum": 2
+}

@@ -160,10 +160,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         self.complete_consumable(command, receipt.disposition);
         if receipt.fresh && receipt.disposition == UseDisposition::Committed {
-            self.states.chat.push_quest_feedback(
-                command.game_session_id,
-                "Oh no! Your tool is jammed and can't be used for a minute.",
-            );
+            self.states
+                .chat
+                .push_quest_feedback(command.game_session_id, TERRAIN.jam);
         }
         Ok(outcome(receipt.disposition))
     }
@@ -478,10 +477,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             // The daily projector creates slime only on these dungeon ground entries.
             // Carrying the tool never authorizes unrelated map appearances or positions.
-            if definition.production_key == "oteryn:item.tibia.i12077"
-                && (!(33306..=33369).contains(&pos.x)
-                    || !(31847..=31919).contains(&pos.y)
-                    || pos.floor != -9
+            if definition.production_key == TERRAIN.slime_tool
+                && (!(TERRAIN.slime_x[0]..=TERRAIN.slime_x[1]).contains(&pos.x)
+                    || !(TERRAIN.slime_y[0]..=TERRAIN.slime_y[1]).contains(&pos.y)
+                    || pos.floor != TERRAIN.slime_floor
                     || before.terrain_kind
                         != Some(oteryn_world_bundle::bundle::TerrainKind::Ground)
                     || view::placement_of(key).is_none_or(|(_, ordinal)| ordinal != 0))
@@ -491,15 +490,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(action) = at.map.facts.terrain_tool_action(key) else {
                 return Ok(Some(outcome(UseDisposition::NothingToUse)));
             };
-            if state == 1791
-                && action == Some(40031)
+            if state == TERRAIN.rock
+                && action == Some(TERRAIN.action)
                 && pos
                     == (crate::map::overlay::TilePos {
-                        x: 32356,
-                        y: 32074,
-                        floor: -10,
+                        x: TERRAIN.x,
+                        y: TERRAIN.y,
+                        floor: TERRAIN.floor,
                     })
-                && definition.production_key == "oteryn:item.tibia.i3456"
+                && definition.production_key == TERRAIN.pick
             {
                 // The source's shared six-hit counter belongs to this Channel map,
                 // not to a Character's durable quest tracks. Command replay lives
@@ -520,7 +519,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     0,
                 )
                 .map_err(|_| JamRouteError::Failed)?;
-                let rolled = crate::spell::uniform_draw(draw, 31, 39);
+                let rolled =
+                    crate::spell::uniform_draw(draw, TERRAIN.damage_min, TERRAIN.damage_max);
                 let damage = states
                     .get(&runtime, actor, command.game_session_id)
                     .and_then(|state| {
@@ -588,7 +588,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let _ = super::super::primal_menace::spawn_creature(
                         self,
                         &mut runtime,
-                        "oteryn:creature.scarab",
+                        TERRAIN.sand_creature,
                         crate::foundation::MovementLocalPosition {
                             x: i32::from(pos.x),
                             y: i32::from(pos.y),
@@ -739,7 +739,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mutation = mutation.0;
         // The lane remains held until durable acknowledgement. The next clock/read recovers an
         // ambiguous commit from the same rows, so no speculative runtime mutation occurs.
-        let result = if mutation.tool_key == "oteryn:item.tibia.i12077" {
+        let result = if mutation.tool_key == TERRAIN.slime_tool {
             use crate::durability::character_progression::ExperienceAwardRequest;
             use crate::durability::terrain_tool::{TerrainExperience, voice_experience_occurrence};
             let Some(binding) = self.progression_binding(command.game_session_id) else {
@@ -974,20 +974,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // A quest's authored replacement is projected the same way, on a fresh USE
             // and during recovery.
             if skinning_replacements.contains(&(key, row.item))
-                || matches!(
-                    row.item,
-                    197 | 198
-                        | 306
-                        | 324
-                        | 330
-                        | 3699
-                        | 3700
-                        | 13842
-                        | 13843
-                        | 14029
-                        | 14031
-                        | 14032
-                )
+                || TERRAIN.terrain.contains(&row.item)
                 || u16::try_from(row.item)
                     .ok()
                     .and_then(oteryn_gameplay_world_change::fishing::site_for_appearance)
@@ -1047,10 +1034,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .unwrap_or(entry.facts.blocks_projectile),
                 ..entry.facts
             };
-            let gathering = matches!(
-                row.item,
-                4012 | 4325 | 4026 | 4063 | 4098 | 4138 | 7442 | 7444..=7446 | 7237 | 7200 | 12558..=12563
-            );
+            let gathering = TERRAIN.gathering.contains(&row.item);
             if gathering {
                 let Some(policy) = native
                     .item_policy_for_source_id(row.item)
@@ -1086,4 +1070,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TerrainContent {
+    jam: &'static str,
+    slime_tool: &'static str,
+    pick: &'static str,
+    sand_creature: &'static str,
+    slime_x: [u16; 2],
+    slime_y: [u16; 2],
+    slime_floor: i8,
+    rock: u32,
+    action: u16,
+    x: u16,
+    y: u16,
+    floor: i8,
+    damage_min: i64,
+    damage_max: i64,
+    terrain: Vec<u32>,
+    gathering: Vec<u32>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TERRAIN: std::sync::LazyLock<TerrainContent> = std::sync::LazyLock::new(|| {
+    let content: TerrainContent = serde_json::from_str(include_str!(
+        "../../../../../../content/interactions/terrain-use.json"
+    ))
+    .expect("invalid interactions/terrain-use content");
+    assert!(
+        content.damage_min <= content.damage_max
+            && content.slime_x[0] <= content.slime_x[1]
+            && content.slime_y[0] <= content.slime_y[1]
+    );
+    content
+});
+
+#[test]
+fn load_terrain_content() {
+    assert!(!TERRAIN.jam.is_empty());
 }

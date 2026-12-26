@@ -40,9 +40,6 @@ use oteryn_gameplay_domain::domain::equipment_policy_abi::{
 const EXTRA_SLOT: u8 = 10;
 /// Copies of one item that one press looks up in the database to know their tiers and times.
 const TIER_READS: usize = 4;
-/// Putting this ring on hurts, and its receipt says so once.
-const HURTS_ITS_WEARER: &str = "oteryn:item.tibia.i9393";
-
 impl Registered for CarriedItems {}
 
 impl EquipmentPolicyLookup for CarriedItems {
@@ -392,7 +389,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let left_to_its_owner = |item: &[u8; 16]| {
             definition(*item).is_none_or(|definition| {
-                definition.production_key == HURTS_ITS_WEARER
+                definition.production_key
+                    == crate::gameplay_transport::equipment_move::noxious_claw()
                     || content.changes_with_time(definition) && !runs_out(item)
             }) || worn.imbuements().iter().any(|row| row.item == *item)
                 || !self.states.player_trades.physical(session, Some(*item))

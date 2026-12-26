@@ -96,7 +96,7 @@ impl CallbackStageReaders for Readers<'_, '_, '_, '_> {
         // Canary/Crystal eruption_of_destruction_explosion.lua dereferences
         // master:addHealth before creating Demon or executing Combat. A missing
         // master aborts that one Lua event; it never grants explosion/removal.
-        if entry.source.creature_key() == "oteryn:creature.eruption_of_destruction"
+        if entry.source.creature_key() == CASTS.eruption_of_destruction
             && !entry.eruption_prelude_completed
             && !current_source_creature_role(runtime, entry.proposal.issuer)
                 .ok()
@@ -161,19 +161,8 @@ impl CallbackStageReaders for Readers<'_, '_, '_, '_> {
     }
 }
 fn callback(proposal: &ProfileAbilityProposal) -> bool {
-    matches!(
-        proposal.ability.key.as_str(),
-        crate::content::native_monster_callbacks::CANDY_HORROR_WAVE
-            | "oteryn:ability.spell.outburst_explode"
-            | "oteryn:ability.spell.energy_pulse_explosion"
-            | "oteryn:ability.spell.eruption_of_destruction_explosion"
-            | "oteryn:ability.creature.foam_stalker.field-fill-foamsplash"
-            | "oteryn:ability.spell.gaz_haragoth_death"
-            | "oteryn:ability.spell.tenebris_ultimate"
-            | "oteryn:ability.spell.plagirath_bog"
-            | "oteryn:ability.spell.rotthingshaper"
-            | "oteryn:ability.spell.rotthingwave"
-    )
+    proposal.ability.key.as_str() == crate::content::native_monster_callbacks::CANDY_HORROR_WAVE
+        || CASTS.abilities.contains(&proposal.ability.key.as_str())
 }
 impl NativeCasts {
     #[cfg(test)]
@@ -394,7 +383,7 @@ impl NativeCasts {
             )
             .map_err(|_| ())?;
         for plan in &plans {
-            if plan.source().creature_key == "oteryn:creature.eruption_of_destruction"
+            if plan.source().creature_key == CASTS.eruption_of_destruction
                 && current_source_creature_role(runtime, plan.proposal().issuer)
                     .ok()
                     .and_then(|role| role.intrinsic_master())
@@ -459,7 +448,7 @@ impl NativeCasts {
             if retry.contains(&plan.id()) || self.tenebris.blocks(plan) {
                 continue;
             }
-            if plan.source().creature_key == "oteryn:creature.lady_tenebris" {
+            if plan.source().creature_key == CASTS.lady_tenebris {
                 runtime
                     .set_native_tenebris_movement_locked(
                         native,
@@ -544,7 +533,7 @@ impl NativeCasts {
                                 }
                             }
                         }
-                        if source.creature_key() == "oteryn:creature.plagirath"
+                        if source.creature_key() == CASTS.plagirath
                             && let (Ok(from), Ok(Some(to))) = (
                                 runtime.read_actor_position(plan.proposal().issuer),
                                 plan.anchor_position(runtime),
@@ -559,7 +548,7 @@ impl NativeCasts {
                                 plan.proposal().issuer,
                                 from,
                                 to,
-                                15,
+                                CASTS.plagirath_missile,
                             )
                         {
                             cues.push((None, cue));
@@ -668,4 +657,29 @@ impl NativeCasts {
         }
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CastsContent {
+    #[serde(borrow)]
+    abilities: Vec<&'static str>,
+    eruption_of_destruction: &'static str,
+    lady_tenebris: &'static str,
+    plagirath: &'static str,
+    plagirath_missile: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CASTS: std::sync::LazyLock<CastsContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/cast-callbacks.json"
+    ))
+    .expect("invalid encounters/cast-callbacks content")
+});
+
+#[test]
+fn load_casts_content() {
+    assert!(!CASTS.abilities.is_empty());
 }

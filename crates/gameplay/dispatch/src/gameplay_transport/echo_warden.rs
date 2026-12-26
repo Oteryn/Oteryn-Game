@@ -15,7 +15,6 @@ use oteryn_simulation_determinism::{
 };
 use std::num::NonZeroU32;
 
-const PORTAL_KEY: &str = "oteryn:item.tibia.i54133";
 const PORTAL_MARKER: &[u8] = b"oteryn:echo-portal:v1:";
 
 /// Server-owned draws use the physical death occurrence and the admitted generation.
@@ -58,7 +57,7 @@ fn has_ground(
         .active_generation
         .and_then(|generation| generation.native_gameplay())
         .and_then(|native| native.item_index())
-        .and_then(|index| index.revision(PORTAL_KEY))
+        .and_then(|index| index.revision(drops::portal_key()))
         .is_none()
     {
         return false;
@@ -178,10 +177,10 @@ pub(super) fn append_portals(
     now_ms: u64,
 ) {
     let Some(index) = index else { return };
-    let Some(revision) = index.revision(PORTAL_KEY) else {
+    let Some(revision) = index.revision(drops::portal_key()) else {
         return;
     };
-    let Some(reference) = index.definition_ref("Item", PORTAL_KEY, revision) else {
+    let Some(reference) = index.definition_ref("Item", drops::portal_key(), revision) else {
         return;
     };
     for portal in runtime.echo_portals(now_ms) {
@@ -221,7 +220,7 @@ pub(super) fn portal_entry(entry: &AddedItem) -> Option<EntryFacts> {
     Some(EntryFacts {
         definition: MapDefinition::Item(reference),
         terrain_kind: None,
-        appearance_id: appearance_id(PORTAL_KEY, None),
+        appearance_id: appearance_id(drops::portal_key(), None),
         blocks_projectile: false,
         pickupable: false,
         bound: true,

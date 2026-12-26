@@ -28,13 +28,6 @@ impl From<ForgeCreature> for Source {
     }
 }
 
-// Guardian, Marksman, Sage, Mystic and Spiritualist, in Crystal's draw order.
-const IDS: [[u32; 5]; 3] = [
-    [44_602, 44_605, 44_608, 44_611, 49_371],
-    [44_603, 44_606, 44_609, 44_612, 49_372],
-    [44_604, 44_607, 44_610, 44_613, 49_373],
-];
-
 pub(super) fn roll(
     table: &CreatureRewardTable,
     digest: [u8; 32],
@@ -65,12 +58,13 @@ fn roll_with<T: Eq>(
     // Crystal, Global silent on exact chances and repeats.
     // 201189f8 data/libs/functions/gematelier.lua:10-45,68-86.
     let chances = match source {
-        Source::Influenced => [9_000, 0, 0],
-        Source::Fiendish => [3_000, 3_000, 9_000],
-        Source::Archfoe => [0, 9_000, 3_000],
+        Source::Influenced => GEMS.influenced,
+        Source::Fiendish => GEMS.fiendish,
+        Source::Archfoe => GEMS.archfoe,
     };
     let mut items: Vec<(T, u32)> = Vec::new();
-    for (tier, ((ids, chance), attempts)) in IDS.iter().zip(chances).zip([2_u64, 2, 1]).enumerate()
+    for (tier, ((ids, chance), attempts)) in
+        GEMS.ids.iter().zip(chances).zip(GEMS.attempts).enumerate()
     {
         if chance == 0 {
             continue;
@@ -150,7 +144,8 @@ mod tests {
                     Some(1)
                 }
             };
-            let expected: Vec<_> = IDS
+            let expected: Vec<_> = GEMS
+                .ids
                 .iter()
                 .zip(chances)
                 .zip([2, 2, 1])
@@ -191,8 +186,8 @@ mod tests {
         let gem = |id| {
             LootDefinitionRef::new("Item", format!("oteryn:item.tibia.i{id}"), "definition-r1")
         };
-        let lesser = gem(IDS[0][0]);
-        let regular = gem(IDS[1][0]);
+        let lesser = gem(GEMS.ids[0][0]);
+        let regular = gem(GEMS.ids[1][0]);
         append_corpse_gems(
             &mut table,
             death,
@@ -208,4 +203,29 @@ mod tests {
             Some((&lesser, 2))
         );
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GemsContent {
+    ids: [[u32; 5]; 3],
+    influenced: [usize; 3],
+    fiendish: [usize; 3],
+    archfoe: [usize; 3],
+    attempts: [u64; 3],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static GEMS: std::sync::LazyLock<GemsContent> = std::sync::LazyLock::new(|| {
+    let content: GemsContent =
+        serde_json::from_str(include_str!("../../../../../content/loot/gem-atelier.json"))
+            .expect("invalid loot/gem-atelier content");
+    assert!(content.attempts.iter().all(|&n| (1..=2).contains(&n)));
+    content
+});
+
+#[test]
+fn load_gems_content() {
+    assert!(GEMS.ids.iter().flatten().all(|&id| id > 0));
 }

@@ -941,7 +941,7 @@ async fn move_loop_item_attempt(
     }
     drop(ground_change);
     let refresh_terrain = touches_ground && matches!(committed, Ok(Ok(_)));
-    let parchment_removed = matches!(committed, Ok(Ok(_))) && pickup == Some((33063, 31624, -15));
+    let parchment_removed = matches!(committed, Ok(Ok(_))) && pickup == Some(parchment::position());
     if touches_ground && !matches!(committed, Ok(Err(_))) {
         admission.states.loop_ground.invalidate();
     }

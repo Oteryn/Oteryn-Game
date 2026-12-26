@@ -17,16 +17,15 @@ use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use oteryn_world_bundle::bundle::TerrainKind;
 
-const BRIDGE_FLOOR: u16 = 48227;
-
 fn bridge_item(pos: TilePos) -> Option<u16> {
-    if pos.floor != -7 || !(32052..=32059).contains(&pos.y) {
+    let c = &*CAKE;
+    if pos.floor != c.bridge_z || !(c.bridge_y[0]..=c.bridge_y[1]).contains(&pos.y) {
         return None;
     }
-    match pos.x {
-        33301..=33305 => Some(BRIDGE_FLOOR),
-        33300 | 33306 => Some(12113),
-        _ => None,
+    if (c.bridge_x[0]..=c.bridge_x[1]).contains(&pos.x) {
+        Some(c.bridge_floor)
+    } else {
+        c.edges.contains(&pos.x).then_some(c.edge_item)
     }
 }
 
@@ -36,7 +35,7 @@ pub(super) fn has_projected_bridge_floor(
     pos: TilePos,
     entries: &[ComposedEntry],
 ) -> bool {
-    if bridge_item(pos) != Some(BRIDGE_FLOOR) {
+    if bridge_item(pos) != Some(CAKE.bridge_floor) {
         return false;
     }
     let Some(original) = base.tile(pos.x, pos.y, pos.floor) else {
@@ -54,10 +53,10 @@ pub(super) fn has_projected_bridge_floor(
         else {
             return false;
         };
-        entry.facts.appearance_id == BRIDGE_FLOOR
+        entry.facts.appearance_id == CAKE.bridge_floor
             && entry.facts.terrain_kind == Some(TerrainKind::Ground)
             && matches!(entry.facts.definition, MapDefinition::Item(_))
-            && original.appearance(ordinal) != Some(BRIDGE_FLOOR)
+            && original.appearance(ordinal) != Some(CAKE.bridge_floor)
             && facts.object_revision(placement_key) != 0
     })
 }
@@ -239,15 +238,22 @@ pub(super) fn apply_world_regeneration(
     let rate = crate::spell::food_regeneration::rate(vocation);
     // Crystal data/XML/vocations.xml:139,151 supplies the Cake condition's Monk intervals.
     let health_interval_ms = match (seasonal_percent, vocation) {
-        (None, Vocation::Monk) => 7_000,
-        (None, Vocation::ExaltedMonk) => 5_000,
+        (None, Vocation::Monk) => CAKE.monk_ms,
+        (None, Vocation::ExaltedMonk) => CAKE.exalted_monk_ms,
         _ => rate.health_period_ms,
     };
     let extra = |gain: u32, interval: u32| {
         if let Some(percent) = seasonal_percent.filter(|percent| *percent > 0) {
             (gain, interval.saturating_mul(100).div_ceil(percent))
         } else {
-            (if gain == 0 { 0 } else { (gain / 4).max(1) }, interval)
+            (
+                if gain == 0 {
+                    0
+                } else {
+                    (gain / CAKE.gain_divisor).max(1)
+                },
+                interval,
+            )
         }
     };
     let (health_gain, health_interval_ms) = extra(rate.health_amount, health_interval_ms);
@@ -323,7 +329,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         super::item_look::typed_definition(index, reference)
             .and_then(|definition| item_id(&definition.production_key))
-            .is_some_and(|id| matches!(id, 12085 | 12086))
+            .is_some_and(|id| CAKE.edible.contains(&id))
     }
 
     /// Immutable source facts, never the current hidden/transformed stack, define
@@ -341,9 +347,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(entries.clone());
         }
-        let source_ids = [12085_u16, 12086, 12147, 12148, 12152, 12153, 12154, 12155];
-        let compact = source_ids
+        let compact = CAKE
+            .edible
             .into_iter()
+            .chain(CAKE.upper)
             .filter_map(|id| {
                 index
                     .definition_ref("Item", &format!("oteryn:item.tibia.i{id}"), "definition-r1")
@@ -384,11 +391,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     MapDefinition::Terrain(_) if bridge_item != 0 => 0,
                     _ => continue,
                 };
-                let upper = (4..=6).contains(&z)
-                    && (33287..=33330).contains(&x)
-                    && (32065..=32103).contains(&y)
-                    && matches!(id, 12147 | 12148 | 12152..=12155);
-                if bridge_item == 0 && !((z == 7 && matches!(id, 12085 | 12086)) || upper) {
+                let upper = (CAKE.tower_z[0]..=CAKE.tower_z[1]).contains(&z)
+                    && (CAKE.tower_x[0]..=CAKE.tower_x[1]).contains(&x)
+                    && (CAKE.tower_y[0]..=CAKE.tower_y[1]).contains(&y)
+                    && CAKE.upper.contains(&id);
+                if bridge_item == 0 && !((z == CAKE.edible_z && CAKE.edible.contains(&id)) || upper)
+                {
                     continue;
                 }
                 sources.push(CakeMapSource {
@@ -658,7 +666,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let definition = super::item_look::typed_definition(native.item_index()?, reference)?;
         let id = item_id(&definition.production_key)?;
-        if !matches!(id, 12085 | 12086) {
+        if !CAKE.edible.contains(&id) {
             return None;
         }
         if i32::from(resolved.pos.floor) != -i32::from(at.floor)
@@ -777,15 +785,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let id =
                 item_id(&super::item_look::typed_definition(index, reference)?.production_key)?;
-            if id == 8886 {
-                let expected = match (p.x, p.y, p.floor) {
-                    (32346, 31822 | 31823, 7) => 43910,
-                    (32350, 32275 | 32276, 7) => 43911,
-                    (33251, 31802 | 31803, 7) => 43912,
-                    (33191, 32397 | 32398, 7) => 43913,
-                    (32377, 32801 | 32802, 7) => 43914,
-                    _ => return None,
-                };
+            if id == CAKE.errand_marker {
+                let expected = CAKE.errands.iter().find_map(|&(x, ys, z, action)| {
+                    (x == p.x && ys.contains(&p.y) && z == p.floor).then_some(action)
+                })?;
                 let MapEntryKey::Base(key) = entry.source.key() else {
                     return None;
                 };
@@ -794,7 +797,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 return Some(id);
             }
-            matches!(id, 12090..=12095).then_some(id)
+            (CAKE.errand_items[0]..=CAKE.errand_items[1])
+                .contains(&id)
+                .then_some(id)
         });
         let Some(source) = source else { return };
         let Ok(Some(fence)) = self.current_quest_fence(session).await else {
@@ -842,4 +847,59 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             super::operator_event("cake_errand_step_transaction_failed");
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CakeContent {
+    monk_ms: u32,
+    exalted_monk_ms: u32,
+    gain_divisor: u32,
+    golem: &'static str,
+    name: &'static str,
+    line: &'static str,
+
+    bridge_floor: u16,
+    bridge_z: i8,
+    bridge_y: [u16; 2],
+    bridge_x: [u16; 2],
+    edges: [u16; 2],
+    edge_item: u16,
+    edible: [u16; 2],
+    upper: [u16; 6],
+    tower_z: [u8; 2],
+    tower_x: [u16; 2],
+    tower_y: [u16; 2],
+    errand_items: [u16; 2],
+    edible_z: u8,
+    errand_marker: u16,
+    errands: Vec<(i32, [i32; 2], i16, u16)>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CAKE: std::sync::LazyLock<CakeContent> = std::sync::LazyLock::new(|| {
+    let content: CakeContent = serde_json::from_str(include_str!(
+        "../../../../../content/quests/cake-event.json"
+    ))
+    .expect("invalid quests/cake-event content");
+    assert!(content.gain_divisor > 0);
+    assert!(
+        content.tower_x[0] <= content.tower_x[1]
+            && content.tower_y[0] <= content.tower_y[1]
+            && content.tower_z[0] <= content.tower_z[1]
+            && content.bridge_x[0] <= content.bridge_x[1]
+            && content.bridge_y[0] <= content.bridge_y[1]
+            && content.errand_items[0] <= content.errand_items[1]
+    );
+    content
+});
+
+#[test]
+fn load_cake_content() {
+    assert!(!CAKE.errands.is_empty());
+}
+
+pub(super) fn extraction_speech() -> (&'static str, &'static str, &'static str) {
+    (CAKE.golem, CAKE.name, CAKE.line)
 }

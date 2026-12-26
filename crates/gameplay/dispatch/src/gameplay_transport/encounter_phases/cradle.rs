@@ -7,12 +7,6 @@ use oteryn_gameplay_encounters::bosses::phase_controller::{
 use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;
 use oteryn_gameplay_quests::quest::world_callbacks::cradle as source;
 
-const CYCLE_US: u64 = 10_000_000;
-// Crystal items.xml:42075, duration=10.
-const PUDDLE_US: u64 = 10_000_000;
-const ATTEMPT_US: u64 = 1_200_000_000;
-const VICTORY_US: u64 = 60_000_000;
-const SHIELDS: u8 = 20;
 static ROLES: std::sync::LazyLock<[Role; 5]> = std::sync::LazyLock::new(|| {
     CRADLE
         .roles
@@ -32,14 +26,22 @@ struct CradleContent {
     bars: u16,
     goo: u16,
     container: &'static str,
+    phase: PhaseContent,
 }
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
 static CRADLE: std::sync::LazyLock<CradleContent> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
+    let content: CradleContent = serde_json::from_str(include_str!(
         "../../../../../../content/encounters/cradle.json"
     ))
-    .expect("invalid cradle content")
+    .expect("invalid cradle content");
+    let phase = &content.phase;
+    assert!(
+        phase.cycle_us > 0
+            && (1..100).contains(&phase.threshold)
+            && u16::from(phase.shields) * u16::from(phase.shield_percent) <= 100
+    );
+    content
 });
 const POST_COUNT: usize = 10;
 fn read_tile<'de, D: serde::Deserializer<'de>>(d: D) -> Result<TilePos, D::Error> {
@@ -108,13 +110,13 @@ impl MonsterFight {
             players,
             &[*boss, *a, *b, *c, *d],
             *doctor,
-            50,
+            CRADLE.phase.threshold,
         )?;
         runtime.set_encounter_movement_locked(*boss, true)?;
         runtime.set_encounter_damage_rule(
             *boss,
             EncounterDamageRule::Reduction {
-                percent: SHIELDS * 5,
+                percent: CRADLE.phase.shields * CRADLE.phase.shield_percent,
             },
         )?;
         Ok(Self {
@@ -123,12 +125,12 @@ impl MonsterFight {
             pending: Vec::new(),
             shells: [None; POST_COUNT],
             puddles: Vec::new(),
-            next_spawn: now.saturating_add(CYCLE_US),
-            deadline: now.saturating_add(ATTEMPT_US),
+            next_spawn: now.saturating_add(CRADLE.phase.cycle_us),
+            deadline: now.saturating_add(CRADLE.phase.attempt_us),
             victory_exit: None,
             bars: false,
             released: false,
-            shields: SHIELDS,
+            shields: CRADLE.phase.shields,
         })
     }
 
@@ -194,7 +196,7 @@ impl MonsterFight {
             .collect();
         if self.victors(runtime)?.is_some() {
             self.victory_exit
-                .get_or_insert(now.saturating_add(VICTORY_US));
+                .get_or_insert(now.saturating_add(CRADLE.phase.victory_us));
             self.clear(runtime, map, owner)?;
         }
         let due = self.victory_exit.unwrap_or(self.deadline);
@@ -219,7 +221,8 @@ impl MonsterFight {
             runtime.assert_actor_spell_unreserved(boss)?;
             project(map, owner, CRADLE.cage, CRADLE.bars, true, true)?;
             self.bars = false;
-            self.phase.open(runtime, self.shields * 5)?;
+            self.phase
+                .open(runtime, self.shields * CRADLE.phase.shield_percent)?;
             runtime.set_encounter_movement_locked(boss, false)?;
             self.released = true;
         }
@@ -246,7 +249,7 @@ impl MonsterFight {
             } else {
                 died_ms.saturating_mul(1_000)
             }
-            .saturating_add(PUDDLE_US);
+            .saturating_add(CRADLE.phase.puddle_us);
             if now >= expires || self.puddles.len() >= POST_COUNT * 2 {
                 continue;
             }
@@ -281,8 +284,8 @@ impl MonsterFight {
         }
 
         if now >= self.next_spawn {
-            let late = now.saturating_sub(self.next_spawn) % CYCLE_US;
-            self.next_spawn = now.saturating_add(CYCLE_US - late);
+            let late = now.saturating_sub(self.next_spawn) % CRADLE.phase.cycle_us;
+            self.next_spawn = now.saturating_add(CRADLE.phase.cycle_us - late);
             let health = runtime.companion_policy(CRADLE.container)?.maximum_health;
             for (index, ((x, y), slot)) in CRADLE
                 .posts
@@ -352,11 +355,11 @@ impl MonsterFight {
                 let _ = runtime.set_encounter_damage_rule(
                     actor,
                     EncounterDamageRule::Reduction {
-                        percent: self.shields * 5,
+                        percent: self.shields * CRADLE.phase.shield_percent,
                     },
                 );
                 // Crystal utils_definitions.hpp: CONST_ME_ORANGE_ENERGY_SPARK.
-                map.emit_movement_effect(pos, 177);
+                map.emit_movement_effect(pos, CRADLE.phase.effect);
             }
         }
     }
@@ -435,4 +438,22 @@ fn project(
     } else {
         Err(CarrierError::PlanConflict)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PhaseContent {
+    cycle_us: u64,
+    puddle_us: u64,
+    attempt_us: u64,
+    victory_us: u64,
+    shields: u8,
+    threshold: u8,
+    shield_percent: u8,
+    effect: u16,
+}
+
+#[test]
+fn load_phase_content() {
+    assert!(CRADLE.phase.puddle_us > 0 && CRADLE.phase.attempt_us > 0);
 }

@@ -95,7 +95,13 @@ pub(in crate::gameplay_transport) fn warden_scroll(
     table: &CreatureRewardTable,
     occurrence: [u8; 16],
 ) -> Option<LootDefinitionRef> {
-    let id = super::draw(runtime, occurrence, "ECHO_WARDEN_SCROLL", 53751, 53774)?;
+    let id = super::draw(
+        runtime,
+        occurrence,
+        "ECHO_WARDEN_SCROLL",
+        WARDEN.first_scroll,
+        WARDEN.last_scroll,
+    )?;
     table.admitted_source_item(id).cloned()
 }
 
@@ -111,10 +117,10 @@ pub(in crate::gameplay_transport) fn warden_catalyst(
         occurrence,
         "ECHO_WARDEN_CATALYST",
         0,
-        2,
+        WARDEN.catalysts.len() as u32 - 1,
     )?)
     .ok()?;
-    let id = *[54_266, 51_588, 51_589].get(index)?;
+    let id = *WARDEN.catalysts.get(index)?;
     table.admitted_source_item(id).cloned()
 }
 
@@ -181,4 +187,33 @@ mod tests {
             "fixture:unknown-source"
         );
     }
+}
+
+pub(super) fn portal_key() -> &'static str {
+    WARDEN.portal
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WardenContent {
+    first_scroll: u32,
+    last_scroll: u32,
+    catalysts: [u32; 3],
+    portal: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static WARDEN: std::sync::LazyLock<WardenContent> = std::sync::LazyLock::new(|| {
+    let content: WardenContent = serde_json::from_str(include_str!(
+        "../../../../../../content/loot/echo-warden.json"
+    ))
+    .expect("invalid loot/echo-warden content");
+    assert!(content.first_scroll <= content.last_scroll);
+    content
+});
+
+#[test]
+fn load_warden_content() {
+    assert!(!WARDEN.portal.is_empty());
 }

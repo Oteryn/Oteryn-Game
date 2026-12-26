@@ -1201,9 +1201,7 @@ async fn apply_noxious_claw_equip(
     let Some((slot, definition)) = &receipt.newly_equipped else {
         return;
     };
-    if wire_slot(*slot) != Some(EquipmentSlot::Ring)
-        || definition.production_key != "oteryn:item.tibia.i9393"
-    {
+    if wire_slot(*slot) != Some(EquipmentSlot::Ring) || definition.production_key != CLAW.item {
         return;
     }
     let mut runtime = admission.runtime.lock().await;
@@ -1223,7 +1221,7 @@ async fn apply_noxious_claw_equip(
     let Ok(roll) = deterministic_decision_u64(&root, event, "equipment.noxious-claw", 0) else {
         return;
     };
-    let Some(damage) = source_normal_draw(roll, 150, 200) else {
+    let Some(damage) = source_normal_draw(roll, CLAW.minimum, CLAW.maximum) else {
         return;
     };
     let now = crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
@@ -1254,15 +1252,14 @@ async fn apply_noxious_claw_equip(
         )
         && let Some(tile) = super::world_map::tile_pos(at.at)
     {
-        const DRAW_BLOOD: u16 = 1;
-        at.map.facts.emit_movement_effect(tile, DRAW_BLOOD);
+        at.map.facts.emit_movement_effect(tile, CLAW.effect);
     }
     let message = if deterministic_decision_u64(&root, event, "equipment.noxious-claw", 1)
         .is_ok_and(|roll| roll & 1 == 0)
     {
-        "The claw tightens around your wrist."
+        CLAW.tightens
     } else {
-        "The serpent's claw pricks your wrist!"
+        CLAW.pricks
     };
     admission
         .states
@@ -1363,4 +1360,35 @@ tokio::task_local! {
     );
     pub(in crate::gameplay_transport) static EQUIPMENT_ACK_LOSS: std::cell::Cell<bool>;
     pub(in crate::gameplay_transport) static EQUIPMENT_PUBLICATION_BUSY: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+pub(super) fn noxious_claw() -> &'static str {
+    CLAW.item
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClawContent {
+    item: &'static str,
+    tightens: &'static str,
+    pricks: &'static str,
+    minimum: u32,
+    maximum: u32,
+    effect: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CLAW: std::sync::LazyLock<ClawContent> = std::sync::LazyLock::new(|| {
+    let content: ClawContent = serde_json::from_str(include_str!(
+        "../../../../../content/items/noxious-claw.json"
+    ))
+    .expect("invalid items/noxious-claw content");
+    assert!(content.minimum <= content.maximum && content.maximum - content.minimum <= 30_000);
+    content
+});
+
+#[test]
+fn load_claw_content() {
+    assert!(!CLAW.item.is_empty());
 }

@@ -53,9 +53,9 @@ impl NativeGaz {
         now: u64,
     ) -> Result<(), ()> {
         if self.work.is_empty()
-            && !occurrences.iter().any(|o| {
-                runtime.matches_live_creature_identity(o.actor, b"oteryn:creature.gaz_haragoth")
-            })
+            && !occurrences
+                .iter()
+                .any(|o| runtime.matches_live_creature_identity(o.actor, GAZ.creature.as_bytes()))
         {
             return Ok(());
         }
@@ -106,8 +106,9 @@ impl NativeGaz {
             if snapshot.state.policy.definition_revision != source.parent().revision {
                 return Err(());
             }
-            let marker =
-                oteryn_gameplay_domain::domain::condition::ConflictKey::SpellRegeneration(88888);
+            let marker = oteryn_gameplay_domain::domain::condition::ConflictKey::SpellRegeneration(
+                GAZ.sub_id,
+            );
             if i128::from(snapshot.health) * 8 < i128::from(snapshot.maximum_health)
                 && runtime
                     .actor_conditions_at(occurrence.actor, None, now)
@@ -120,15 +121,15 @@ impl NativeGaz {
                     ConditionSource, ConditionSourceKind, ConditionValues,
                 };
                 let definition = ConditionDefinition::new(
-                    "source.monster.gaz.regeneration-marker.88888",
+                    GAZ.marker,
                     1,
                     ConditionValues::SpellRegeneration {
-                        duration_ms: 7000,
-                        sub_id: 88888,
+                        duration_ms: GAZ.duration_ms,
+                        sub_id: GAZ.sub_id,
                         health_gain: 0,
-                        health_interval_ms: 7000,
+                        health_interval_ms: GAZ.duration_ms,
                         mana_gain: 0,
-                        mana_interval_ms: 1000,
+                        mana_interval_ms: GAZ.mana_interval_ms,
                     },
                 )
                 .ok_or(())?;
@@ -183,7 +184,7 @@ impl NativeGaz {
                         Family::Heal,
                         key,
                         Some(occurrence.actor),
-                        SemanticTimeMicros::from_micros(now.checked_add(7_000_000).ok_or(())?),
+                        SemanticTimeMicros::from_micros(now.checked_add(GAZ.delay_us).ok_or(())?),
                     )
                     .map_err(|_| ())?;
                 let speech =
@@ -256,11 +257,11 @@ impl NativeGaz {
                             actor,
                             snapshot.state.policy.definition_key.clone(),
                             snapshot.maximum_health as u64,
-                            300000,
+                            GAZ.heal,
                         )],
                     )
                     .map_err(|_| ())?;
-                index.map().facts.emit_movement_effect(at, 13);
+                index.map().facts.emit_movement_effect(at, GAZ.effect);
                 spawns::emit_speech(room, vec![speech]);
             }
             self.timers
@@ -271,4 +272,33 @@ impl NativeGaz {
         }
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GazContent {
+    creature: &'static str,
+    marker: &'static str,
+    sub_id: u32,
+    duration_ms: u32,
+    mana_interval_ms: u32,
+    heal: u64,
+    delay_us: u64,
+    effect: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static GAZ: std::sync::LazyLock<GazContent> = std::sync::LazyLock::new(|| {
+    let content: GazContent = serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/gaz-callbacks.json"
+    ))
+    .expect("invalid encounters/gaz-callbacks content");
+    assert!(content.duration_ms > 0 && content.marker.ends_with(&content.sub_id.to_string()));
+    content
+});
+
+#[test]
+fn load_gaz_content() {
+    assert!(!GAZ.creature.is_empty());
 }

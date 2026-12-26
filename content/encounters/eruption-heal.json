@@ -1,0 +1,5 @@
+{
+  "child": "oteryn:creature.demon",
+  "minimum": 20000,
+  "maximum": 30000
+}

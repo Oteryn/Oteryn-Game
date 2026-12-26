@@ -69,12 +69,9 @@ impl SpellWorldReader for CurrentTarget<'_> {
             SourceDraw::Callback(stage) => (
                 stage.minimum(),
                 stage.maximum(),
-                matches!(
-                    stage.parent().entry().creature.key.as_str(),
-                    "oteryn:creature.gaz_haragoth"
-                        | "oteryn:creature.lady_tenebris"
-                        | "oteryn:creature.eruption_of_destruction"
-                ),
+                PHYSICAL
+                    .callback_damage
+                    .contains(&stage.parent().entry().creature.key.as_str()),
             ),
             SourceDraw::Omrafir(stage) => (stage.minimum(), stage.maximum(), false),
         };
@@ -107,22 +104,21 @@ impl SpellWorldReader for CurrentTarget<'_> {
             .iter()
             .find(|(actor, _)| *actor == target)?
             .1;
-        let result = match (&self.retained_caster, &self.source_draw) {
-            (Some(caster), Some(SourceDraw::Callback(stage))) => {
-                policy.apply_retained(runtime, issuer, target, now, magnitude, caster, stage)
-            }
-            (None, None)
-                if self.element.as_deref() == Some("life_drain")
-                    && runtime
-                        .companion_snapshot_including_dead(issuer)
-                        .is_ok_and(|source| {
-                            source.state.policy.definition_key == "oteryn:creature.mushroom"
-                        }) =>
-            {
-                policy.apply_registered_mushroom(runtime, issuer, target, now, magnitude)
-            }
-            _ => policy.apply(runtime, issuer, target, now, magnitude),
-        };
+        let result =
+            match (&self.retained_caster, &self.source_draw) {
+                (Some(caster), Some(SourceDraw::Callback(stage))) => {
+                    policy.apply_retained(runtime, issuer, target, now, magnitude, caster, stage)
+                }
+                (None, None)
+                    if self.element.as_deref() == Some("life_drain")
+                        && runtime.companion_snapshot_including_dead(issuer).is_ok_and(
+                            |source| source.state.policy.definition_key == PHYSICAL.mushroom,
+                        ) =>
+                {
+                    policy.apply_registered_mushroom(runtime, issuer, target, now, magnitude)
+                }
+                _ => policy.apply(runtime, issuer, target, now, magnitude),
+            };
         #[cfg(test)]
         if result.is_none()
             && matches!(&self.source_draw,Some(SourceDraw::Callback(stage)) if stage.parent().entry().creature.key == "oteryn:creature.foam_stalker")
@@ -412,7 +408,7 @@ pub(super) async fn execute_proposals(
             Ok(None) => &parent_source,
             Err(_) => continue,
         };
-        let phosphorus_curse = source.ability.key == "oteryn:ability.spell.phosphorus_curse";
+        let phosphorus_curse = source.ability.key == PHYSICAL.curse;
         // Keep the event's exact source qualification even though the current cycle
         // also supports ordinary conditions and composed monster attacks.
         if phosphorus_curse
@@ -533,7 +529,7 @@ fn apply_damage_spell(
     world: Option<&crate::map::boot::BundleMap>,
 ) -> Result<(), ()> {
     let mut spells = std::mem::take(&mut states.monster_spells);
-    let hunter_arrow = parent_source.ability.key == "oteryn:ability.creature.hunter.attack-2";
+    let hunter_arrow = parent_source.ability.key == PHYSICAL.hunter_arrow;
     let previous_cast = if hunter_arrow {
         spells.retained_activity_time(proposal.issuer, proposal.list, proposal.entry_index)
     } else {
@@ -682,7 +678,8 @@ fn capture_hunter_arrow<'a>(
             .ok()?
             .position(),
     )?;
-    let cue = CreatureVisualCue::missile(runtime, stamp, proposal.issuer, from, to, 3)?;
+    let cue =
+        CreatureVisualCue::missile(runtime, stamp, proposal.issuer, from, to, PHYSICAL.arrow)?;
     Some((&index.map().facts, cue))
 }
 
@@ -1938,4 +1935,30 @@ mod tests {
             .map_err(|_| "source constructor test thread panicked")??;
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PhysicalContent {
+    mushroom: &'static str,
+    curse: &'static str,
+    hunter_arrow: &'static str,
+
+    #[serde(borrow)]
+    callback_damage: Vec<&'static str>,
+    arrow: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PHYSICAL: std::sync::LazyLock<PhysicalContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/combat/physical-spells.json"
+    ))
+    .expect("invalid combat/physical-spells content")
+});
+
+#[test]
+fn load_physical_content() {
+    assert!(!PHYSICAL.callback_damage.is_empty());
 }
