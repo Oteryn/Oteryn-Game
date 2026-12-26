@@ -2,7 +2,7 @@
 
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_items_abi::SpellGroundTarget;
-#[cfg(any(test, feature = "test-support"))]
+
 #[derive(Debug)]
 pub struct PendingFieldRemoval {
     pub actor: crate::foundation::ExactActorRef,

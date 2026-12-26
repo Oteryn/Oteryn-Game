@@ -11,7 +11,9 @@
 use crate::durability::DurabilityError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ExactActorRef, GameSessionId};
-use crate::gameplay_transport::spell_access_facts::{AccessFactsError, CurrentSpellAccessOwner};
+use crate::gameplay_transport::spell_access_facts::{
+    AccessFactsError, CurrentSpellAccessOwner, owner_registration,
+};
 use crate::premium::{PremiumConsumer, TrustedNow};
 use crate::spell::owned_cast_facts::AccessProjections;
 use crate::spell::owned_cast_facts::{CastFactsBinding, CurrentProjection};
@@ -22,6 +24,9 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::spell_premium_coordinator
 };
 use std::future::Future;
 use std::sync::Arc;
+
+impl owner_registration::Registered for RegisteredSpellAccessOwner {}
+impl owner_registration::Registered for Arc<RegisteredSpellAccessOwner> {}
 
 /// The production clock owner: the kernel's NTP-disciplined clock and its maximum error
 /// (PREMIUM-ACTIVATION-0 §1.1), read at every use.
