@@ -93,1061 +93,23 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/authored-ferumbras-boss/mazoran",
-      "quest": "oteryn:quest.ferumbras_ascension_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 33593,
-          "y": 32643,
-          "floor": -14
-        },
-        "ordinal": 3,
-        "appearance": 8911
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "effects": {
-        "encounter": {
-          "minimum_level": 0,
-          "players": [
-            {
-              "from": {
-                "x": 33593,
-                "y": 32644,
-                "floor": -14
-              },
-              "to": {
-                "x": 33585,
-                "y": 32693,
-                "floor": -14
-              }
-            },
-            {
-              "from": {
-                "x": 33593,
-                "y": 32645,
-                "floor": -14
-              },
-              "to": {
-                "x": 33585,
-                "y": 32693,
-                "floor": -14
-              }
-            },
-            {
-              "from": {
-                "x": 33593,
-                "y": 32646,
-                "floor": -14
-              },
-              "to": {
-                "x": 33585,
-                "y": 32693,
-                "floor": -14
-              }
-            },
-            {
-              "from": {
-                "x": 33593,
-                "y": 32647,
-                "floor": -14
-              },
-              "to": {
-                "x": 33585,
-                "y": 32693,
-                "floor": -14
-              }
-            },
-            {
-              "from": {
-                "x": 33593,
-                "y": 32648,
-                "floor": -14
-              },
-              "to": {
-                "x": 33585,
-                "y": 32693,
-                "floor": -14
-              }
-            }
-          ],
-          "monsters": [
-            {
-              "position": {
-                "x": 33584,
-                "y": 32689,
-                "floor": -14
-              },
-              "creature": "oteryn:creature.mazoran"
-            }
-          ],
-          "room_min": {
-            "x": 33572,
-            "y": 32679,
-            "floor": -14
-          },
-          "room_max": {
-            "x": 33599,
-            "y": 32701,
-            "floor": -14
-          },
-          "phase": {
-            "room_deaths": {
-              "timeout_ms": 1800000,
-              "after_kill_ms": 60000,
-              "exit": {
-                "x": 33319,
-                "y": 32318,
-                "floor": -13
-              }
-            }
-          }
-        }
-      },
-      "sources": [
-        "oteryn-authored:ferumbras-ascension/boss/mazoran",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_mazoran.lua:1-57",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:504-507",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:38-43",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/authored-ferumbras-boss/plagirath",
-      "quest": "oteryn:quest.ferumbras_ascension_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 33229,
-          "y": 31499,
-          "floor": -13
-        },
-        "ordinal": 2,
-        "appearance": 8911
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "effects": {
-        "encounter": {
-          "minimum_level": 0,
-          "players": [
-            {
-              "from": {
-                "x": 33229,
-                "y": 31500,
-                "floor": -13
-              },
-              "to": {
-                "x": 33173,
-                "y": 31504,
-                "floor": -13
-              }
-            },
-            {
-              "from": {
-                "x": 33229,
-                "y": 31501,
-                "floor": -13
-              },
-              "to": {
-                "x": 33173,
-                "y": 31504,
-                "floor": -13
-              }
-            },
-            {
-              "from": {
-                "x": 33229,
-                "y": 31502,
-                "floor": -13
-              },
-              "to": {
-                "x": 33173,
-                "y": 31504,
-                "floor": -13
-              }
-            },
-            {
-              "from": {
-                "x": 33229,
-                "y": 31503,
-                "floor": -13
-              },
-              "to": {
-                "x": 33173,
-                "y": 31504,
-                "floor": -13
-              }
-            },
-            {
-              "from": {
-                "x": 33229,
-                "y": 31504,
-                "floor": -13
-              },
-              "to": {
-                "x": 33173,
-                "y": 31504,
-                "floor": -13
-              }
-            }
-          ],
-          "monsters": [
-            {
-              "position": {
-                "x": 33172,
-                "y": 31501,
-                "floor": -13
-              },
-              "creature": "oteryn:creature.plagirath"
-            }
-          ],
-          "room_min": {
-            "x": 33159,
-            "y": 31491,
-            "floor": -13
-          },
-          "room_max": {
-            "x": 33185,
-            "y": 31513,
-            "floor": -13
-          },
-          "phase": {
-            "room_deaths": {
-              "timeout_ms": 1800000,
-              "after_kill_ms": 60000,
-              "exit": {
-                "x": 33319,
-                "y": 32318,
-                "floor": -13
-              }
-            }
-          }
-        }
-      },
-      "sources": [
-        "oteryn-authored:ferumbras-ascension/boss/plagirath",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_plagirath.lua:1-57",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:492-495",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:20-25",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/authored-ferumbras-boss/ragiaz",
-      "quest": "oteryn:quest.ferumbras_ascension_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 33455,
-          "y": 32356,
-          "floor": -13
-        },
-        "ordinal": 2,
-        "appearance": 8911
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "effects": {
-        "encounter": {
-          "minimum_level": 0,
-          "players": [
-            {
-              "from": {
-                "x": 33456,
-                "y": 32356,
-                "floor": -13
-              },
-              "to": {
-                "x": 33482,
-                "y": 32339,
-                "floor": -13
-              }
-            },
-            {
-              "from": {
-                "x": 33457,
-                "y": 32356,
-                "floor": -13
-              },
-              "to": {
-                "x": 33482,
-                "y": 32339,
-                "floor": -13
-              }
-            },
-            {
-              "from": {
-                "x": 33458,
-                "y": 32356,
-                "floor": -13
-              },
-              "to": {
-                "x": 33482,
-                "y": 32339,
-                "floor": -13
-              }
-            },
-            {
-              "from": {
-                "x": 33459,
-                "y": 32356,
-                "floor": -13
-              },
-              "to": {
-                "x": 33482,
-                "y": 32339,
-                "floor": -13
-              }
-            },
-            {
-              "from": {
-                "x": 33460,
-                "y": 32356,
-                "floor": -13
-              },
-              "to": {
-                "x": 33482,
-                "y": 32339,
-                "floor": -13
-              }
-            }
-          ],
-          "monsters": [
-            {
-              "position": {
-                "x": 33481,
-                "y": 32334,
-                "floor": -13
-              },
-              "creature": "oteryn:creature.ragiaz"
-            },
-            {
-              "position": {
-                "x": 33476,
-                "y": 32331,
-                "floor": -13
-              },
-              "creature": "oteryn:creature.death_dragon"
-            },
-            {
-              "position": {
-                "x": 33476,
-                "y": 32340,
-                "floor": -13
-              },
-              "creature": "oteryn:creature.death_dragon"
-            },
-            {
-              "position": {
-                "x": 33487,
-                "y": 32340,
-                "floor": -13
-              },
-              "creature": "oteryn:creature.death_dragon"
-            },
-            {
-              "position": {
-                "x": 33488,
-                "y": 32331,
-                "floor": -13
-              },
-              "creature": "oteryn:creature.death_dragon"
-            }
-          ],
-          "room_min": {
-            "x": 33472,
-            "y": 32323,
-            "floor": -13
-          },
-          "room_max": {
-            "x": 33493,
-            "y": 32347,
-            "floor": -13
-          },
-          "phase": {
-            "room_deaths": {
-              "timeout_ms": 1800000,
-              "after_kill_ms": 60000,
-              "exit": {
-                "x": 33319,
-                "y": 32318,
-                "floor": -13
-              }
-            }
-          }
-        }
-      },
-      "sources": [
-        "oteryn-authored:ferumbras-ascension/boss/ragiaz",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_ragiaz.lua:1-59",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:496-499",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:14-19",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/authored-ferumbras-boss/razzagorn",
-      "quest": "oteryn:quest.ferumbras_ascension_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 33385,
-          "y": 32455,
-          "floor": -14
-        },
-        "ordinal": 2,
-        "appearance": 8911
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "effects": {
-        "encounter": {
-          "minimum_level": 0,
-          "players": [
-            {
-              "from": {
-                "x": 33386,
-                "y": 32455,
-                "floor": -14
-              },
-              "to": {
-                "x": 33419,
-                "y": 32467,
-                "floor": -14
-              }
-            },
-            {
-              "from": {
-                "x": 33387,
-                "y": 32455,
-                "floor": -14
-              },
-              "to": {
-                "x": 33419,
-                "y": 32467,
-                "floor": -14
-              }
-            },
-            {
-              "from": {
-                "x": 33388,
-                "y": 32455,
-                "floor": -14
-              },
-              "to": {
-                "x": 33419,
-                "y": 32467,
-                "floor": -14
-              }
-            },
-            {
-              "from": {
-                "x": 33389,
-                "y": 32455,
-                "floor": -14
-              },
-              "to": {
-                "x": 33419,
-                "y": 32467,
-                "floor": -14
-              }
-            },
-            {
-              "from": {
-                "x": 33390,
-                "y": 32455,
-                "floor": -14
-              },
-              "to": {
-                "x": 33419,
-                "y": 32467,
-                "floor": -14
-              }
-            }
-          ],
-          "monsters": [
-            {
-              "position": {
-                "x": 33422,
-                "y": 32467,
-                "floor": -14
-              },
-              "creature": "oteryn:creature.razzagorn"
-            }
-          ],
-          "room_min": {
-            "x": 33408,
-            "y": 32454,
-            "floor": -14
-          },
-          "room_max": {
-            "x": 33440,
-            "y": 32480,
-            "floor": -14
-          },
-          "phase": {
-            "room_deaths": {
-              "timeout_ms": 1800000,
-              "after_kill_ms": 60000,
-              "exit": {
-                "x": 33319,
-                "y": 32318,
-                "floor": -13
-              }
-            }
-          }
-        }
-      },
-      "sources": [
-        "oteryn-authored:ferumbras-ascension/boss/razzagorn",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_razzagorn.lua:1-50",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:500-503",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:26-31",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/authored-ferumbras-boss/shulgrax",
-      "quest": "oteryn:quest.ferumbras_ascension_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 33434,
-          "y": 32784,
-          "floor": -13
-        },
-        "ordinal": 2,
-        "appearance": 8911
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "effects": {
-        "encounter": {
-          "minimum_level": 0,
-          "players": [
-            {
-              "from": {
-                "x": 33434,
-                "y": 32785,
-                "floor": -13
-              },
-              "to": {
-                "x": 33485,
-                "y": 32790,
-                "floor": -13
-              }
-            },
-            {
-              "from": {
-                "x": 33434,
-                "y": 32786,
-                "floor": -13
-              },
-              "to": {
-                "x": 33485,
-                "y": 32790,
-                "floor": -13
-              }
-            },
-            {
-              "from": {
-                "x": 33434,
-                "y": 32787,
-                "floor": -13
-              },
-              "to": {
-                "x": 33485,
-                "y": 32790,
-                "floor": -13
-              }
-            },
-            {
-              "from": {
-                "x": 33434,
-                "y": 32788,
-                "floor": -13
-              },
-              "to": {
-                "x": 33485,
-                "y": 32790,
-                "floor": -13
-              }
-            },
-            {
-              "from": {
-                "x": 33434,
-                "y": 32789,
-                "floor": -13
-              },
-              "to": {
-                "x": 33485,
-                "y": 32790,
-                "floor": -13
-              }
-            }
-          ],
-          "monsters": [
-            {
-              "position": {
-                "x": 33485,
-                "y": 32786,
-                "floor": -13
-              },
-              "creature": "oteryn:creature.shulgrax"
-            }
-          ],
-          "room_min": {
-            "x": 33473,
-            "y": 32776,
-            "floor": -13
-          },
-          "room_max": {
-            "x": 33496,
-            "y": 32798,
-            "floor": -13
-          },
-          "phase": {
-            "room_deaths": {
-              "timeout_ms": 1800000,
-              "after_kill_ms": 60000,
-              "exit": {
-                "x": 33319,
-                "y": 32318,
-                "floor": -13
-              }
-            }
-          }
-        }
-      },
-      "sources": [
-        "oteryn-authored:ferumbras-ascension/boss/shulgrax",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_shulgrax.lua:1-56",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:516-519",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:44-49",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/authored-ferumbras-boss/tarbaz",
-      "quest": "oteryn:quest.ferumbras_ascension_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 33418,
-          "y": 32848,
-          "floor": -11
-        },
-        "ordinal": 3,
-        "appearance": 8911
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "effects": {
-        "encounter": {
-          "minimum_level": 0,
-          "players": [
-            {
-              "from": {
-                "x": 33418,
-                "y": 32849,
-                "floor": -11
-              },
-              "to": {
-                "x": 33459,
-                "y": 32848,
-                "floor": -11
-              }
-            },
-            {
-              "from": {
-                "x": 33418,
-                "y": 32850,
-                "floor": -11
-              },
-              "to": {
-                "x": 33459,
-                "y": 32848,
-                "floor": -11
-              }
-            },
-            {
-              "from": {
-                "x": 33418,
-                "y": 32851,
-                "floor": -11
-              },
-              "to": {
-                "x": 33459,
-                "y": 32848,
-                "floor": -11
-              }
-            },
-            {
-              "from": {
-                "x": 33418,
-                "y": 32852,
-                "floor": -11
-              },
-              "to": {
-                "x": 33459,
-                "y": 32848,
-                "floor": -11
-              }
-            },
-            {
-              "from": {
-                "x": 33418,
-                "y": 32853,
-                "floor": -11
-              },
-              "to": {
-                "x": 33459,
-                "y": 32848,
-                "floor": -11
-              }
-            }
-          ],
-          "monsters": [
-            {
-              "position": {
-                "x": 33459,
-                "y": 32844,
-                "floor": -11
-              },
-              "creature": "oteryn:creature.tarbaz"
-            }
-          ],
-          "room_min": {
-            "x": 33447,
-            "y": 32832,
-            "floor": -11
-          },
-          "room_max": {
-            "x": 33473,
-            "y": 32856,
-            "floor": -11
-          },
-          "phase": {
-            "room_deaths": {
-              "timeout_ms": 1800000,
-              "after_kill_ms": 60000,
-              "exit": {
-                "x": 33319,
-                "y": 32318,
-                "floor": -13
-              }
-            }
-          }
-        }
-      },
-      "sources": [
-        "oteryn-authored:ferumbras-ascension/boss/tarbaz",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_tarbaz.lua:1-49",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:512-515",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:8-13",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134",
-        "canary:04b83b512114bfd888000d6e1433ed8ecaec7c5b:data-otservbr-global/scripts/quests/ferumbras_ascension/actions_tarbaz.lua:15-18"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/authored-ferumbras-boss/the_lord_of_the_lice",
-      "quest": "oteryn:quest.ferumbras_ascension_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 33202,
-          "y": 31475,
-          "floor": -11
-        },
-        "ordinal": 2,
-        "appearance": 8911
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "effects": {
-        "encounter": {
-          "minimum_level": 0,
-          "players": [
-            {
-              "from": {
-                "x": 33201,
-                "y": 31475,
-                "floor": -11
-              },
-              "to": {
-                "x": 33215,
-                "y": 31470,
-                "floor": -12
-              }
-            },
-            {
-              "from": {
-                "x": 33197,
-                "y": 31475,
-                "floor": -11
-              },
-              "to": {
-                "x": 33215,
-                "y": 31470,
-                "floor": -12
-              }
-            },
-            {
-              "from": {
-                "x": 33198,
-                "y": 31475,
-                "floor": -11
-              },
-              "to": {
-                "x": 33215,
-                "y": 31470,
-                "floor": -12
-              }
-            },
-            {
-              "from": {
-                "x": 33199,
-                "y": 31475,
-                "floor": -11
-              },
-              "to": {
-                "x": 33215,
-                "y": 31470,
-                "floor": -12
-              }
-            },
-            {
-              "from": {
-                "x": 33200,
-                "y": 31475,
-                "floor": -11
-              },
-              "to": {
-                "x": 33215,
-                "y": 31470,
-                "floor": -12
-              }
-            }
-          ],
-          "monsters": [
-            {
-              "position": {
-                "x": 33220,
-                "y": 31460,
-                "floor": -12
-              },
-              "creature": "oteryn:creature.the_lord_of_the_lice"
-            }
-          ],
-          "room_min": {
-            "x": 33187,
-            "y": 31429,
-            "floor": -12
-          },
-          "room_max": {
-            "x": 33242,
-            "y": 31487,
-            "floor": -12
-          },
-          "phase": {
-            "room_deaths": {
-              "timeout_ms": 1200000,
-              "after_kill_ms": 60000,
-              "exit": {
-                "x": 33319,
-                "y": 32318,
-                "floor": -13
-              }
-            }
-          }
-        }
-      },
-      "sources": [
-        "oteryn-authored:ferumbras-ascension/boss/the_lord_of_the_lice",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_rat_lever.lua:1-23",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:524-527",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:2-7",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:63-66",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:config.lua.dist:659"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/authored-ferumbras-boss/zamulosh",
-      "quest": "oteryn:quest.ferumbras_ascension_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 33680,
-          "y": 32740,
-          "floor": -11
-        },
-        "ordinal": 3,
-        "appearance": 8911
-      },
-      "reversible": false,
-      "passages": [],
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "effects": {
-        "encounter": {
-          "minimum_level": 0,
-          "players": [
-            {
-              "from": {
-                "x": 33680,
-                "y": 32741,
-                "floor": -11
-              },
-              "to": {
-                "x": 33644,
-                "y": 32760,
-                "floor": -11
-              }
-            },
-            {
-              "from": {
-                "x": 33680,
-                "y": 32742,
-                "floor": -11
-              },
-              "to": {
-                "x": 33644,
-                "y": 32760,
-                "floor": -11
-              }
-            },
-            {
-              "from": {
-                "x": 33680,
-                "y": 32743,
-                "floor": -11
-              },
-              "to": {
-                "x": 33644,
-                "y": 32760,
-                "floor": -11
-              }
-            },
-            {
-              "from": {
-                "x": 33680,
-                "y": 32744,
-                "floor": -11
-              },
-              "to": {
-                "x": 33644,
-                "y": 32760,
-                "floor": -11
-              }
-            },
-            {
-              "from": {
-                "x": 33680,
-                "y": 32745,
-                "floor": -11
-              },
-              "to": {
-                "x": 33644,
-                "y": 32760,
-                "floor": -11
-              }
-            }
-          ],
-          "monsters": [
-            {
-              "position": {
-                "x": 33643,
-                "y": 32756,
-                "floor": -11
-              },
-              "creature": "oteryn:creature.zamulosh"
-            },
-            {
-              "position": {
-                "x": 33642,
-                "y": 32756,
-                "floor": -11
-              },
-              "creature": "oteryn:creature.zamulosh3"
-            },
-            {
-              "position": {
-                "x": 33644,
-                "y": 32756,
-                "floor": -11
-              },
-              "creature": "oteryn:creature.zamulosh3"
-            }
-          ],
-          "room_min": {
-            "x": 33634,
-            "y": 32749,
-            "floor": -11
-          },
-          "room_max": {
-            "x": 33654,
-            "y": 32765,
-            "floor": -11
-          },
-          "phase": {
-            "room_deaths": {
-              "timeout_ms": 1800000,
-              "after_kill_ms": 60000,
-              "exit": {
-                "x": 33319,
-                "y": 32318,
-                "floor": -13
-              }
-            }
-          }
-        }
-      },
-      "sources": [
-        "oteryn-authored:ferumbras-ascension/boss/zamulosh",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_zamulosh.lua:1-60",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:508-511",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:32-37",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
-      ]
-    },
-    {
       "key": "oteryn:quest-callback/authored-ferumbras-colour/54381",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33451,
+          "y": 32779,
+          "floor": -11
+        },
         "native": {
           "position": {
             "x": 33451,
             "y": 32779,
             "floor": -11
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": true,
@@ -1183,14 +145,19 @@
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33448,
+          "y": 32804,
+          "floor": -10
+        },
         "native": {
           "position": {
             "x": 33448,
             "y": 32804,
             "floor": -10
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": true,
@@ -1226,14 +193,19 @@
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33450,
+          "y": 32804,
+          "floor": -10
+        },
         "native": {
           "position": {
             "x": 33450,
             "y": 32804,
             "floor": -10
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": true,
@@ -1269,14 +241,19 @@
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33452,
+          "y": 32804,
+          "floor": -10
+        },
         "native": {
           "position": {
             "x": 33452,
             "y": 32804,
             "floor": -10
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": true,
@@ -1312,14 +289,19 @@
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33454,
+          "y": 32804,
+          "floor": -10
+        },
         "native": {
           "position": {
             "x": 33454,
             "y": 32804,
             "floor": -10
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": true,
@@ -1976,14 +958,19 @@
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33628,
+          "y": 32719,
+          "floor": -12
+        },
         "native": {
           "position": {
             "x": 33628,
             "y": 32719,
             "floor": -12
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": false,
@@ -4562,6 +3549,14 @@
               "blocked": true
             }
           ]
+        },
+        "magic": {
+          "position": {
+            "x": 33628,
+            "y": 32721,
+            "floor": -12
+          },
+          "effect": 38
         }
       },
       "success_message": "The room transforms into a completely different landscape.",
@@ -4571,25 +3566,32 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_corrupted.lua:1-426",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:308-313",
         "content/world/placements/region-z12-x131-y127.b3:1",
-        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1"
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
       ],
       "track_initials": {
         "oteryn:quest-progress/fa/habitat/count": 0
-      }
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
     },
     {
       "key": "oteryn:quest-callback/authored-ferumbras-habitat/desert",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33631,
+          "y": 32683,
+          "floor": -12
+        },
         "native": {
           "position": {
             "x": 33631,
             "y": 32683,
             "floor": -12
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": false,
@@ -7122,6 +6124,14 @@
               "blocked": true
             }
           ]
+        },
+        "magic": {
+          "position": {
+            "x": 33631,
+            "y": 32685,
+            "floor": -12
+          },
+          "effect": 38
         }
       },
       "success_message": "The room transforms into a completely different landscape.",
@@ -7131,25 +6141,32 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_desert.lua:1-405",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:290-295",
         "content/world/placements/region-z12-x131-y127.b3:1",
-        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1"
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
       ],
       "track_initials": {
         "oteryn:quest-progress/fa/habitat/count": 0
-      }
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
     },
     {
       "key": "oteryn:quest-callback/authored-ferumbras-habitat/dimension",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33631,
+          "y": 32719,
+          "floor": -12
+        },
         "native": {
           "position": {
             "x": 33631,
             "y": 32719,
             "floor": -12
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": false,
@@ -9743,6 +8760,14 @@
               "blocked": true
             }
           ]
+        },
+        "magic": {
+          "position": {
+            "x": 33631,
+            "y": 32721,
+            "floor": -12
+          },
+          "effect": 38
         }
       },
       "success_message": "The room transforms into a completely different landscape.",
@@ -9752,11 +8777,13 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_dimension.lua:1-441",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:314-319",
         "content/world/placements/region-z12-x131-y127.b3:1",
-        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1"
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
       ],
       "track_initials": {
         "oteryn:quest-progress/fa/habitat/count": 0
-      }
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
     },
     {
       "key": "oteryn:quest-callback/authored-ferumbras-habitat/entry-1",
@@ -9768,7 +8795,15 @@
           "y": 32624,
           "floor": -11
         },
-        "ordinal": 0
+        "native": {
+          "position": {
+            "x": 33666,
+            "y": 32624,
+            "floor": -11
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
       },
       "reversible": false,
       "passages": [],
@@ -9788,19 +8823,24 @@
         "y": 32651,
         "floor": -12
       },
-      "failure_message": "You have not proven your worth.",
+      "failure_message": "You not proven your worth. There is no escape for you here.",
       "track_initials": {
         "oteryn:quest-progress/fa/habitat/access": 0
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/habitat/entry-1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_habitats_access.lua:1-49",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2326-2332"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2326-2332",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
       ],
       "failure_teleport": {
         "x": 33666,
         "y": 32626,
         "floor": -11
+      },
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
       }
     },
     {
@@ -9813,7 +8853,15 @@
           "y": 32621,
           "floor": -11
         },
-        "ordinal": 0
+        "native": {
+          "position": {
+            "x": 33629,
+            "y": 32621,
+            "floor": -11
+          },
+          "appearance": 1949,
+          "ordinal": 2
+        }
       },
       "reversible": false,
       "passages": [],
@@ -9833,19 +8881,24 @@
         "y": 32651,
         "floor": -12
       },
-      "failure_message": "You have not proven your worth.",
+      "failure_message": "You not proven your worth. There is no escape for you here.",
       "track_initials": {
         "oteryn:quest-progress/fa/habitat/access": 0
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/habitat/entry-2",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_habitats_access.lua:1-49",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2326-2332"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2326-2332",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
       ],
       "failure_teleport": {
         "x": 33629,
         "y": 32623,
         "floor": -11
+      },
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
       }
     },
     {
@@ -9853,14 +8906,19 @@
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33631,
+          "y": 32665,
+          "floor": -12
+        },
         "native": {
           "position": {
             "x": 33631,
             "y": 32665,
             "floor": -12
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": false,
@@ -12465,6 +11523,14 @@
               "blocked": true
             }
           ]
+        },
+        "magic": {
+          "position": {
+            "x": 33631,
+            "y": 32667,
+            "floor": -12
+          },
+          "effect": 38
         }
       },
       "success_message": "The room transforms into a completely different landscape.",
@@ -12474,25 +11540,32 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_grass.lua:1-473",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:278-283",
         "content/world/placements/region-z12-x131-y127.b3:1",
-        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1"
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
       ],
       "track_initials": {
         "oteryn:quest-progress/fa/habitat/count": 0
-      }
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
     },
     {
       "key": "oteryn:quest-callback/authored-ferumbras-habitat/ice",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33631,
+          "y": 32701,
+          "floor": -12
+        },
         "native": {
           "position": {
             "x": 33631,
             "y": 32701,
             "floor": -12
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": false,
@@ -15113,6 +14186,14 @@
               "blocked": true
             }
           ]
+        },
+        "magic": {
+          "position": {
+            "x": 33631,
+            "y": 32703,
+            "floor": -12
+          },
+          "effect": 38
         }
       },
       "success_message": "The room transforms into a completely different landscape.",
@@ -15122,25 +14203,32 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_ice.lua:1-488",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:302-307",
         "content/world/placements/region-z12-x131-y127.b3:1",
-        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1"
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
       ],
       "track_initials": {
         "oteryn:quest-progress/fa/habitat/count": 0
-      }
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
     },
     {
       "key": "oteryn:quest-callback/authored-ferumbras-habitat/lever-1",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33628,
+          "y": 32616,
+          "floor": -11
+        },
         "native": {
           "position": {
             "x": 33628,
             "y": 32616,
             "floor": -11
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": true,
@@ -15174,14 +14262,19 @@
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33671,
+          "y": 32623,
+          "floor": -11
+        },
         "native": {
           "position": {
             "x": 33671,
             "y": 32623,
             "floor": -11
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": true,
@@ -15215,14 +14308,19 @@
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33628,
+          "y": 32683,
+          "floor": -12
+        },
         "native": {
           "position": {
             "x": 33628,
             "y": 32683,
             "floor": -12
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": false,
@@ -17791,6 +16889,14 @@
               "blocked": true
             }
           ]
+        },
+        "magic": {
+          "position": {
+            "x": 33628,
+            "y": 32685,
+            "floor": -12
+          },
+          "effect": 38
         }
       },
       "success_message": "The room transforms into a completely different landscape.",
@@ -17800,25 +16906,32 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_mushroom.lua:1-441",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:284-289",
         "content/world/placements/region-z12-x131-y127.b3:1",
-        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1"
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
       ],
       "track_initials": {
         "oteryn:quest-progress/fa/habitat/count": 0
-      }
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
     },
     {
       "key": "oteryn:quest-callback/authored-ferumbras-habitat/roshamuul",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33628,
+          "y": 32665,
+          "floor": -12
+        },
         "native": {
           "position": {
             "x": 33628,
             "y": 32665,
             "floor": -12
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": false,
@@ -20464,6 +19577,14 @@
               "blocked": true
             }
           ]
+        },
+        "magic": {
+          "position": {
+            "x": 33628,
+            "y": 32667,
+            "floor": -12
+          },
+          "effect": 38
         }
       },
       "success_message": "The room transforms into a completely different landscape.",
@@ -20473,25 +19594,32 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_roshamuul.lua:1-514",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:272-277",
         "content/world/placements/region-z12-x131-y127.b3:1",
-        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1"
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
       ],
       "track_initials": {
         "oteryn:quest-progress/fa/habitat/count": 0
-      }
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
     },
     {
       "key": "oteryn:quest-callback/authored-ferumbras-habitat/venom",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "use",
       "selector": {
+        "position": {
+          "x": 33628,
+          "y": 32701,
+          "floor": -12
+        },
         "native": {
           "position": {
             "x": 33628,
             "y": 32701,
             "floor": -12
           },
-          "ordinal": 2,
-          "appearance": 9125
+          "appearance": 9125,
+          "ordinal": 2
         }
       },
       "reversible": false,
@@ -23121,6 +22249,14 @@
               "blocked": true
             }
           ]
+        },
+        "magic": {
+          "position": {
+            "x": 33628,
+            "y": 32703,
+            "floor": -12
+          },
+          "effect": 38
         }
       },
       "success_message": "The room transforms into a completely different landscape.",
@@ -23130,11 +22266,13 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_venom.lua:1-497",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:296-301",
         "content/world/placements/region-z12-x131-y127.b3:1",
-        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1"
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
       ],
       "track_initials": {
         "oteryn:quest-progress/fa/habitat/count": 0
-      }
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
     },
     {
       "key": "oteryn:quest-callback/authored-ferumbras-notes/1",
@@ -23992,7 +23130,15 @@
           "y": 32650,
           "floor": -12
         },
-        "ordinal": 0
+        "native": {
+          "position": {
+            "x": 33637,
+            "y": 32650,
+            "floor": -12
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
       },
       "reversible": false,
       "passages": [],
@@ -24024,8 +23170,14 @@
       "sources": [
         "oteryn-authored:ferumbras-ascension/zamulosh/34313",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_zamulosh_teleport.lua:9-44",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2314-2325"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2314-2325",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "success_message": "What was wrong is not necessarily right now. Nevertheless you nade it further.",
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      }
     },
     {
       "key": "oteryn:quest-callback/authored-ferumbras-zamulosh/34314",
@@ -24037,7 +23189,15 @@
           "y": 32739,
           "floor": -12
         },
-        "ordinal": 0
+        "native": {
+          "position": {
+            "x": 33629,
+            "y": 32739,
+            "floor": -12
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
       },
       "reversible": false,
       "passages": [],
@@ -24075,8 +23235,15 @@
       "sources": [
         "oteryn-authored:ferumbras-ascension/zamulosh/34314",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_zamulosh_teleport.lua:9-44",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2314-2325"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2314-2325",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "success_message": "What was wrong is not necessarily right now. Nevertheless you nade it further.",
+      "requires_world_admission": true,
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      }
     }
   ]
 }

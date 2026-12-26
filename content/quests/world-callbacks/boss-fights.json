@@ -3392,7 +3392,8 @@
         },
         "appearance": 8911,
         "unique": null,
-        "action": null
+        "action": null,
+        "ordinal": 3
       },
       "lever": [
         8911,
@@ -3568,7 +3569,8 @@
         },
         "appearance": 8911,
         "unique": null,
-        "action": null
+        "action": null,
+        "ordinal": 2
       },
       "lever": [
         8911,
@@ -3744,7 +3746,8 @@
         },
         "appearance": 8911,
         "unique": null,
-        "action": null
+        "action": null,
+        "ordinal": 2
       },
       "lever": [
         8911,
@@ -3787,8 +3790,8 @@
             },
             {
               "from": {
-                "x": 33456,
-                "y": 32357,
+                "x": 33457,
+                "y": 32356,
                 "floor": -13
               },
               "to": {
@@ -3799,8 +3802,8 @@
             },
             {
               "from": {
-                "x": 33456,
-                "y": 32358,
+                "x": 33458,
+                "y": 32356,
                 "floor": -13
               },
               "to": {
@@ -3811,8 +3814,8 @@
             },
             {
               "from": {
-                "x": 33456,
-                "y": 32359,
+                "x": 33459,
+                "y": 32356,
                 "floor": -13
               },
               "to": {
@@ -3823,8 +3826,8 @@
             },
             {
               "from": {
-                "x": 33456,
-                "y": 32360,
+                "x": 33460,
+                "y": 32356,
                 "floor": -13
               },
               "to": {
@@ -4868,7 +4871,8 @@
         },
         "appearance": 8911,
         "unique": null,
-        "action": null
+        "action": null,
+        "ordinal": 2
       },
       "lever": [
         8911,
@@ -6562,7 +6566,8 @@
         },
         "appearance": 8911,
         "unique": null,
-        "action": null
+        "action": null,
+        "ordinal": 2
       },
       "lever": [
         8911,
@@ -7110,7 +7115,8 @@
         },
         "appearance": 8911,
         "unique": null,
-        "action": null
+        "action": null,
+        "ordinal": 3
       },
       "lever": [
         8911,
@@ -11029,7 +11035,8 @@
         },
         "appearance": 8911,
         "unique": null,
-        "action": null
+        "action": null,
+        "ordinal": 2
       },
       "lever": [
         8911,
@@ -11189,7 +11196,8 @@
                     ]
                   }
                 ]
-              }
+              },
+              "kill_cooldown_s": 158400
             }
           }
         }
@@ -14420,7 +14428,8 @@
         },
         "appearance": 8911,
         "unique": null,
-        "action": null
+        "action": null,
+        "ordinal": 3
       },
       "lever": [
         8911,
