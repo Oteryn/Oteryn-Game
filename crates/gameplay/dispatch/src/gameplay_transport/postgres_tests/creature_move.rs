@@ -215,7 +215,7 @@ fn scenario(crowded: bool) -> TestResult {
                     .borrow_movement_position()
                     .commit_cardinal(step, from.position())
                     .map_err(debug)?;
-                owner.clock_origin -= Duration::from_secs(2);
+                owner.owners.clock_origin -= Duration::from_secs(2);
             }
             let origin = pending.ok_or("due out-of-reach Rat melee")?;
             let now = owner.owner_now();

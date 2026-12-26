@@ -546,7 +546,7 @@ fn scenario_with_lost_ack(
                 ControlLossResult::Recorded
             );
             if equipped_checkpoint {
-                owner.clock_origin -= std::time::Duration::from_millis(60_001);
+                owner.owners.clock_origin -= std::time::Duration::from_millis(60_001);
             }
             use crate::gameplay_transport::resume::{PREPARE_TEST_BARRIER, PrepareTestBarrier};
             let barrier = std::sync::Arc::new(PrepareTestBarrier {
