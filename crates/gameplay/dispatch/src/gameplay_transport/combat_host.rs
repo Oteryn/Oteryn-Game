@@ -497,7 +497,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn wire_position_frame(&self, runtime: &ChannelRuntimeV1) -> Option<WirePositionFrame> {
-        ComposedFreshAdmission::wire_position_frame(self, runtime)
+        self.owners.wire_position_frame(runtime)
     }
 
     fn worn_item_used_up(&self, session: GameSessionId) {

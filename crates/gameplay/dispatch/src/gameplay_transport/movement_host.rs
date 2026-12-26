@@ -290,7 +290,7 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn wire_position_frame(&self, runtime: &ChannelRuntimeV1) -> Option<WirePositionFrame> {
-        ComposedFreshAdmission::wire_position_frame(self, runtime)
+        self.owners.wire_position_frame(runtime)
     }
 
     fn callback_content(&self) -> &[Callback] {
@@ -767,7 +767,7 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn commit_moved_imbuements(&self, session: GameSessionId, removed: &[[u8; 16]]) {
-        ComposedFreshAdmission::commit_moved_imbuements(self, session, removed);
+        self.owners.commit_moved_imbuements(session, removed);
     }
 
     fn equipment_move_imbuement_debits(
@@ -775,7 +775,7 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         removed: &[[u8; 16]],
     ) -> Vec<ImbuementElapsed> {
-        ComposedFreshAdmission::equipment_move_imbuement_debits(self, session, removed)
+        self.owners.equipment_move_imbuement_debits(session, removed)
     }
 
     async fn refresh_clock_equipment_effects(

@@ -5,7 +5,6 @@ pub mod attack;
 pub mod automatic_spell_progression;
 pub mod battle_metadata;
 pub mod combat_lock_fact;
-pub mod combat_occurrences;
 pub mod condition_persistence;
 pub mod condition_snapshots;
 pub mod creature_field;
