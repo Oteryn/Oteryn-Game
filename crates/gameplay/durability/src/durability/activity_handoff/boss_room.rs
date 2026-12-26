@@ -37,9 +37,9 @@ impl BossRoomDefinition {
     /// Global rule when opening a new fight without rewriting that publication
     /// or changing a deadline already committed to an admitted group.
     pub fn fight_time_limit_ms(&self) -> u64 {
-        if self.boss_key == "oteryn:boss.bakragore"
-            && self.boss_creature_key == "oteryn:creature.bakragore"
-            && self.room_template_key == "oteryn:room.rotten-blood-bakragore-source"
+        if self.boss_key == ROOM_RULES.bakragore_boss
+            && self.boss_creature_key == ROOM_RULES.bakragore_creature
+            && self.room_template_key == ROOM_RULES.bakragore_room
             && self.template_revision == "crystal-201189f"
         {
             // "Players have 25 minutes to finish this fight."
@@ -862,7 +862,7 @@ fn defeat_exit(
     minted: i64,
     after_kill_ms: i64,
 ) -> Result<Option<i64>> {
-    if boss == "oteryn:boss.herald_of_fire" && creature == "oteryn:creature.herald_of_fire" {
+    if boss == ROOM_RULES.herald_boss && creature == ROOM_RULES.herald_creature {
         return Ok(Some(deadline));
     }
     if after_kill_ms == 0 {
@@ -895,4 +895,43 @@ fn herald_victory_preserves_only_the_exact_rooms_original_timeout() -> Result<()
         Some(860000)
     );
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct RoomRules {
+    pub(in crate::durability) primal_minimum_level: u32,
+    pub(in crate::durability) herald_creature: &'static str,
+    pub(in crate::durability) herald_boss: &'static str,
+    pub(in crate::durability) outburst_creature: &'static str,
+    pub(in crate::durability) outburst_boss: &'static str,
+    pub(in crate::durability) bakragore_creature: &'static str,
+    pub(in crate::durability) bakragore_boss: &'static str,
+    pub(in crate::durability) hatred_creature: &'static str,
+    pub(in crate::durability) hatred_boss: &'static str,
+    pub(in crate::durability) primal_creature: &'static str,
+    pub(in crate::durability) primal_boss: &'static str,
+    pub(in crate::durability) bakragore_room: &'static str,
+    pub(in crate::durability) megalomania: &'static str,
+    pub(in crate::durability) first_dragon: &'static str,
+    pub(in crate::durability) dragon_quest: &'static str,
+    pub(in crate::durability) trials: &'static str,
+    pub(in crate::durability) defeat: &'static str,
+    pub(in crate::durability) hazard_award: &'static str,
+    pub(in crate::durability) dragon_counter: &'static str,
+    pub(in crate::durability) dragon_achievement: &'static str,
+    pub(in crate::durability) trials_required: i64,
+    pub(in crate::durability) hazard_level: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static ROOM_RULES: std::sync::LazyLock<RoomRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/encounters/bosses/room-gates.json"))
+        .expect("invalid encounters/bosses/room-gates.json")
+});
+
+#[test]
+fn loads_room_rules() {
+    assert!(ROOM_RULES.trials_required > 0 && ROOM_RULES.hazard_level > 0 && ROOM_RULES.trials != ROOM_RULES.defeat);
 }

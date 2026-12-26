@@ -1,4 +1,5 @@
 //! Publish only five pinned Rotten Blood recipes under current native authority.
+use crate::durability::activity_handoff::boss_room::ROOM_RULES;
 use super::*;
 impl ActivityHandoffOwner {
     pub async fn activate_outburst_boss_catalogue(
@@ -9,8 +10,8 @@ impl ActivityHandoffOwner {
         active: &crate::content::ActiveGeneration,
         template: &crate::content::bosses::activity_template::QualifiedActivityRoomTemplate,
     ) -> Result<bool> {
-        if template.boss_key() != "oteryn:boss.outburst"
-            || template.creature_key() != "oteryn:creature.outburst"
+        if template.boss_key() != ROOM_RULES.outburst_boss
+            || template.creature_key() != ROOM_RULES.outburst_creature
             || template.source_path()
                 != "data-global/scripts/quests/heart_of_destruction/actions_outburst_lever.lua"
             || template.source_sha256()

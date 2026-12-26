@@ -1,4 +1,5 @@
 //! Native death context is frozen at capture, then independently fenced in SQL.
+use crate::durability::activity_handoff::boss_room::ROOM_RULES;
 use super::*;
 use crate::durability::raid_runner::RaidCreatureIdentity;
 use crate::durability::character_equipment::{EquipmentSnapshot, EquippedItem};
@@ -257,7 +258,7 @@ impl NativeQuestDeath {
                 }
                 NativeDeathSource::HeraldInstance { .. } => {
                 self.definition_hash.is_none()
-                    && self.creature == "oteryn:creature.herald_of_fire"
+                    && self.creature == ROOM_RULES.herald_creature
                     && oteryn_gameplay_quests::quest::source_deaths::rule(&self.transition)
                         .is_some_and(|rule| rule.creature == self.creature && rule.top_damage_party)
             }
@@ -302,7 +303,7 @@ impl NativeQuestDeath {
                 && source.occurrence.scope_ownership_generation() == fence.scope_ownership_generation,
             NativeDeathSource::InstanceBoss { death, .. } => {
                 self.transition == "oteryn:quest-transition/native-kills/first-dragon-selected"
-                    && self.creature == "oteryn:creature.the_first_dragon"
+                    && self.creature == ROOM_RULES.first_dragon
                     && matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. })
                     && death.runtime_scope() == fence.runtime_scope
                     && death.scope_ownership_generation() == fence.scope_ownership_generation
@@ -564,7 +565,7 @@ impl NativeQuestDeath {
             } => Some((
                 death,
                 *died_at_unix_ms,
-                "oteryn:boss.herald_of_fire",
+                ROOM_RULES.herald_boss,
                 Some(source),
             )),
             _ => None,
@@ -646,7 +647,7 @@ impl NativeQuestDeath {
         let counter =
             oteryn_gameplay_quests::quest::native_kills::counter_for(catalogue, &self.transition)
                 .ok_or(DurabilityError::InvalidStoredState)?;
-        if counter.track == "oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/dragon_counter" {
+        if counter.track == ROOM_RULES.dragon_counter {
             // Each hoard collection advances this track, even after the achievement unlocks.
             let collected_since_death: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM game_character_quest_tracks
@@ -654,7 +655,7 @@ impl NativeQuestDeath {
                  AND committed_character_revision > $3::text::numeric)",
             )
             .bind(character.as_bytes().as_slice())
-            .bind("oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/achievement")
+            .bind(ROOM_RULES.dragon_achievement)
             .bind(self.observed_revision.to_string())
             .fetch_one(&mut **tx)
             .await?;

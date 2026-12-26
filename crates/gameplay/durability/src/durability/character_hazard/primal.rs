@@ -3,6 +3,7 @@
 //! Crystal 201189f, creaturescripts_the_primal_menace_killed.lua:3-18 and
 //! data/libs/systems/hazard.lua:116-126: contributors at the group's current
 //! minimum advance only when their selected level is their own maximum.
+use crate::durability::activity_handoff::boss_room::ROOM_RULES;
 use super::super::DurabilityError;
 use super::super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
@@ -15,7 +16,6 @@ use oteryn_gameplay_encounter_rules::hazard::unlocked_after_primal_menace;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
 
-const PRIMAL_MENACE: &str = "oteryn:creature.the_primal_menace";
 /// Crystal 201189f, data-global/scripts/quests/the_primal_ordeal/
 /// creaturescripts_the_primal_menace_killed.lua:10-12: completion is independent of Hazard gain.
 pub const PRIMAL_MENACE_KILLED_TRACK: &str =
@@ -43,7 +43,7 @@ pub async fn apply_hazard_kill_in_transaction(
     creature: &str,
     participants: &[(CurrentCharacterGameplayFence, bool)],
 ) -> Result<()> {
-    if creature != PRIMAL_MENACE {
+    if creature != ROOM_RULES.primal_creature {
         return Ok(());
     }
     let mut fences: Vec<_> = participants
@@ -123,7 +123,7 @@ async fn load_contributor(
 ) -> Result<Contributor> {
     let proven: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_party_kill_xp_receipts d JOIN game_party_kill_xp_members m USING(death_key) WHERE d.death_key=$1 AND d.creature_key=$2 AND m.character_id=encode($3,'hex')::uuid)",
-    ).bind(death_key).bind(PRIMAL_MENACE).bind(fence.character_id.as_bytes().as_slice())
+    ).bind(death_key).bind(ROOM_RULES.primal_creature).bind(fence.character_id.as_bytes().as_slice())
         .fetch_one(&mut **tx).await.map_err(DurabilityError::from)?;
     if !proven {
         return Err(CharacterProgressionError::AuthorityRejected);
@@ -217,7 +217,7 @@ async fn commit_contributor(
         { return Err(DurabilityError::InvalidStoredState.into()); }
     }
     // TibiaWiki's Royalty of Hazard requires the effective encounter level 11.
-    if minimum == 11 {
+    if minimum == ROOM_RULES.hazard_level {
         let occurrence = Sha256::new()
             .chain_update(fence.character_id.as_bytes())
             .chain_update(death_key)
@@ -225,7 +225,7 @@ async fn commit_contributor(
         super::super::account_achievement::grant_missing(
             tx,
             fence.character_id,
-            &["oteryn:achievement/royalty_of_hazard"],
+            &[ROOM_RULES.hazard_award],
             "oteryn:primal-menace-hazard",
             &occurrence,
         )

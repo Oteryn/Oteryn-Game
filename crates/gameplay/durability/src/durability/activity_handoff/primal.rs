@@ -1,4 +1,5 @@
 //! Publish only the pinned source Primal recipe under current native authority.
+use crate::durability::activity_handoff::boss_room::ROOM_RULES;
 use super::*;
 impl ActivityHandoffOwner {
     // The World origin pair joins the existing private-lobby proof inputs.
@@ -16,8 +17,8 @@ impl ActivityHandoffOwner {
             &crate::foundation::ChannelContentPin,
         )>,
     ) -> Result<bool> {
-        if template.boss_key() != "oteryn:boss.the_primal_menace"
-            || template.creature_key() != "oteryn:creature.the_primal_menace"
+        if template.boss_key() != ROOM_RULES.primal_boss
+            || template.creature_key() != ROOM_RULES.primal_creature
             || template.source_path()
                 != "data-global/scripts/actions/bosses_levers/the_primal_manace.lua"
             || template.source_sha256()
