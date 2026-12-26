@@ -64,3 +64,38 @@ BL-qleft2 at 15e604c05. Staged B rows are in 966682a24 `world-callbacks/boss-fig
 - `reward_callbacks.rs:823-869,2470-2491,2527-2540,2770` prevents combining the occupied cage exchange with a self target and prevents a consumption-only Lost Time capture. The Ice offering uses the donor's Formorgar door and tome checks on both turns. Compatibility with earlier saves remains for the coordinator. NPC rows cover the linked progression exchanges, not every incidental reply.
 - The donor calls its ten-minute reset with 26484/26483 → 26482 despite using 23814 → 23816 → 23815 at the interaction (`actions_plant.lua:415-435`). Reset restores the actual B3 soil. The one-minute bloom restores the map on expiry. Paired native tool rows share a selector, so they use the shared authored file where distinct selected tools are supported (`world_callbacks.rs:1670-1681,1876-1882`).
 - Rust paths above are relative to `crates/gameplay/quests/src/quest/` except `encounter_phases/shared_deaths.rs`, under `crates/gameplay/dispatch/src/gameplay_transport/`. Coordinates in the donor use positive depth. Callback floors use its negative.
+
+## Not expressible in quest_script
+
+BL-qs-forgotten. Positions here use map depth as above. “Blocks” means the missing rule prevents a player from advancing on that route, assuming the staged rooms are integrated. A missing restriction or an alternate staged fight mechanic alone counts as no. B is on the bl-s2-bosses branch. Callback names below follow `oteryn:quest-callback/`, creatures follow `oteryn:creature.`. The server lane owns the plants and cage.
+
+| Crystal source | Missing operation and integration point | Blocks |
+| --- | --- | --- |
+| actions_lantern.lua:16–28 | N:558,590 `oteryn:quest-reward/forgotten-knowledge/lantern-{light,extinguish}` travel with the player. Need a carried-use reply selected by distance <2 from 32891,31619,10 and recursive possession of 23733, plus silent reverse exchange. A map tool cannot intercept 23734 ↔ 23738. | No, the exchange works. |
+| actions_lost_time.lua:2–13 | Need to select the actual live `time_waster` anywhere, consume 23729 and remove that individual atomically without a reward. No fixed tile. | No, optional removal. |
+| actions_servants_mechanism.lua:6–34,45–58 | W:16272,16315 `questpc7-forgotten-replica-{diamond,golden}` at 32792/32840,32820,13. Each cleanup needs an independent 40% roll per `iron_servant_replica` in D:1454's rectangle. A fixed limit cannot sample individuals. An already active refusal needs speech at the used lever before the shared activation rejects it. | No, the shared counters and window already run. |
+| actions_time_machine.lua:9–24 | B3 25096 at 32871,32722,14 needs `oteryn:boss.the_time_guardian` readiness before moving from 32870,32723,14 to 32870,32724,15. A timer cannot read the admission clock. The existing USE validator requires a state write (effects.rs:2170–2178), absent here. | Yes, descent to UID 1071. |
+| creaturescripts_bosses_kill.lua:1–30 | K:44–223 and D:1204–1392 identify the contributors and *_killed keys. Need a death event writing now +20 h on every kill (+332 h for last_lore_killed) to each damaging player. Use the six B rooms below and W:16406 `questpc7-forgotten-lloyd-lever` at 32759,32867,14. Area credit cannot identify contributors. | No, positive kill proof exists. |
+| creaturescripts_bound_astral_power.lua:1–26 | B:2689 `boss-fight-last-lore-keeper` needs the top damager at `bound_astral_power` death, distance <7 from the four x31975/31995 y32839/32856 z15 anchors, shared AstralPowerCounter wrap at 4 to 1 and a 60 s AstralGlyph window. | No, B rotates powers. |
+| creaturescripts_corrupted_soul.lua:1–25 | B:14650 `boss-fight-zyrtarch` needs the live `corrupted_soul` death tile near 33358,31187,10. Create 23726 there, advance to 23727 then 23728 and schedule removal after 30 s on each repeat. No death trigger or dynamic position. | Yes, vortex formation. |
+| creaturescripts_distorted_source.lua:2–37 | B:2689 needs a think event for `the_distorted_astral_source` at the source swap (31987,32839,14). At ≥55000 HP reshield even under power, preserving glyph HP between 31986,32840,14 and 31989,32823,15. | No, B exposes the glyph. |
+| creaturescripts_dragon_egg.lua:24–74 | B:2242 `boss-fight-frozen-horror`, `dragon_egg` at 32269,31084,14. Need pre-death +1 HP and typed hit interception, healing → ice, fire → healing, full HP eruption with 4500 ice and a 20 s HP-preserving form swap. | No, B uses a timed swap. |
+| creaturescripts_replica_servants.lua:12–36 and movements_servant_teleport.lua:16–25 | D:1454, W:16358 `questpc7-forgotten-replica-portal` at 32815,32870,13. Keep global projection of 10840 AID 26665 but replace the personal window test in shared_deaths.rs:55–62 with persistent K counters. A script can check both tracks but cannot override an earlier denial. | Yes, saved counts alone cannot admit a returning player. |
+| creaturescripts_soulcatcher_summon.lua:2–11 | B:14650 needs an HP-change trigger on `soulcatcher` at ≤49999 HP and a 15% roll per hit to spawn `corrupted_soul` at 33358,31187,10. | Yes, supplies vortex kills. |
+| creaturescripts_thorn_knight_death.lua:1–22 | B:13367 `boss-fight-thorn-knight` starts at 32624,32880,14. Need the current death tile of `mounted_thorn_knight` and `the_shielded_thorn_knight` and a non-movable item filter 1 ms later. | No, E record 84 changes forms. |
+| creaturescripts_time_guardian_health.lua:2–7 | B:13564 `boss-fight-time-guardian` needs pre-death +1 HP on `the_time_guardian` (32977,31662,14) and `the_freezing_time_guardian` (32975,31664,13), excluding the blazing monster. | No, E record 96 handles swaps. |
+| movements_challenger.lua:1–32,42–64 and data-global/startup/tables/teleport.lua:336–360 | All six B3 1949 STEP entries below need the player's boss clock and separate success and refusal landings. No boss-ready check on STEP. UID 24882 has no destination entry. | Yes, staging access. |
+| movements_dragonking_vortex.lua:1–35,41–59 | B:14650 needs live 23728 step dispatch by actor, player travel to 33357,31183,11, 30 s return to 33358,31183,10 and removal of `dragonking_zyrtarch` at 33359,31182,12 if the soul died. The 15 s cleanup looks for 23912 at the step tile. No dynamic actor transfer or HP copy. | Yes, player access to the soul. |
+| movements_servant_teleport.lua:9–25 | W:16358 at 32815,32870,13 needs Lloyd readiness before the two counts, refusal to 32815,32872,13 with effects at both ends and distinct speech for insufficient credit. A failed require cannot route the actor or speak at the portal. | No, missing cooldown and refusal behavior. |
+| movements_teleport_tree.lua:9–18 | F:2676 `forgotten-knowledge/tree` at 32736,32117,10 already lands refusals at 32737,32117,10. Need SOUTH facing and effects on the failure path. No direction action or failure steps. | No, read-only guards and travel exist. |
+
+Challenger keys below use `oteryn:boss.` and correspond to B:2517,13367,14650,2242,13564,2689 respectively. Each row stays on its source floor except the Guardian success landing.
+
+| UID | Boss | B3 source | Admit | Refuse |
+| --- | --- | --- | --- | --- |
+| 1067 | lady_tenebris | 32915,31637,14 | 32903,31630,14 | 32915,31639,14 |
+| 1068 | the_enraged_thorn_knight | 32676,32888,14 | 32658,32885,14 | 32678,32888,14 |
+| 1069 | soul_of_dragonking_zyrtarch | 33408,31171,10 | 33391,31184,10 | 33407,31172,10 |
+| 1070 | melting_frozen_horror | 32316,31093,14 | 32302,31095,14 | 32318,31091,14 |
+| 1071 | the_time_guardian | 32849,32689,15 | 33026,31663,14 | 32849,32691,15 |
+| 1072 | the_last_lore_keeper | 32033,32859,14 | 32019,32851,14 | 32035,32859,14 |
