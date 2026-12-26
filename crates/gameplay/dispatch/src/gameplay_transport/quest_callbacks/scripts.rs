@@ -14,249 +14,33 @@ use crate::gameplay_transport::attack::in_protection_zone_rule;
 use crate::gameplay_transport::encounter_phases::KillCharge;
 use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
 use crate::map::facts::TimedSwapTile;
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_quests::quest::quest_scripts::LockScope;
 use oteryn_gameplay_quests::quest::quest_scripts::{
-    self, Action, Area, Check, Condition, Killers, LockScope, Otherwise, Script,
+    self, Action, Area, Check, Condition, Killers, Otherwise, Script,
 };
 use oteryn_gameplay_quests::quest::world_callbacks::boss_room::interned;
 use oteryn_protocol_oteryn::world_object::UseIntent;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+#[cfg(test)]
+#[allow(unused_imports)]
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Turn;
 
-const MAX_LOCKS: usize = 4_096;
-const MAX_RUNNING: usize = 1_024;
-const MAX_OWED: usize = 1_024;
-const MAX_PASSED: usize = 4_096;
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::MAX_OWED;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Scripts;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::{
+    Debt, Owed, Running, lock_key,
+};
+
 /// A credit that meets a busy Character or holder is tried again this often.
 const CREDIT_TRIES: u8 = 30;
 const SECOND_US: u64 = 1_000_000;
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum LockOwner {
-    Shared,
-    Tile(Position),
-    Player(GameSessionId),
-}
-
-type LockKey = (String, LockOwner);
-
-fn lock_key(lock: &str, scope: LockScope, turn: &Turn) -> LockKey {
-    let owner = match scope {
-        LockScope::Shared => LockOwner::Shared,
-        LockScope::Tile => LockOwner::Tile(turn.at),
-        LockScope::Player => turn
-            .session
-            .map_or(LockOwner::Tile(turn.at), LockOwner::Player),
-    };
-    (lock.to_owned(), owner)
-}
-
-#[derive(Clone)]
-struct Running {
-    script: &'static Script,
-    turn: Turn,
-    step: usize,
-    start_us: u64,
-    due_us: u64,
-}
-
-/// What a script owes a player.
-#[derive(Clone, Debug)]
-enum Debt {
-    Credit {
-        callback: String,
-        /// The player has to wear one of these, or nothing is asked.
-        wearing: &'static [String],
-    },
-    /// The first of these worn items becomes the second.
-    Exchange(&'static str, &'static str),
-    /// One of these worn items falls to the ground.
-    Drop(&'static [String]),
-}
-
-#[derive(Clone)]
-struct Owed {
-    debt: Debt,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    command: CommandRef,
-    tries: u8,
-    due_us: u64,
-}
-
-/// The conditions of this command hold, so its repeat is not asked again.
-struct Passed {
-    command: CommandRef,
-    callback: String,
-    ran: bool,
-    locks: Vec<(LockKey, u64)>,
-}
-
-#[derive(Default)]
-pub(super) struct Scripts {
-    locks: BTreeMap<LockKey, u64>,
-    running: Vec<Running>,
-    owed: BTreeMap<u64, Owed>,
-    passed: BTreeMap<GameSessionId, Passed>,
-    next: u64,
-    /// When each repeated script runs next, in the order of the rows.
-    repeats: Vec<u64>,
-    /// The hits that each `on.hurt` script knows of each creature.
-    pub(super) hits: Vec<(usize, ExactActorRef, u64)>,
-    /// The items that players wore when the `on.worn` scripts looked last.
-    pub(super) worn: BTreeSet<(GameSessionId, [u8; 16])>,
-    /// When the scripts that repeat while an item is worn run next, with the number of the row.
-    pub(super) worn_due: BTreeMap<(GameSessionId, [u8; 16], usize), u64>,
-    pub(super) look_due_us: u64,
-    /// The rows that nothing provides were written to the log.
-    pub(super) rows_checked: bool,
-}
-
-impl Scripts {
-    fn is_locked(&self, key: &LockKey, now_us: u64) -> bool {
-        self.locks.get(key).is_some_and(|until| *until > now_us)
-    }
-
-    fn lock(&mut self, key: LockKey, for_ms: u32, now_us: u64) -> u64 {
-        if for_ms == 0 {
-            self.locks.remove(&key);
-            return now_us;
-        }
-        if self.locks.len() >= MAX_LOCKS {
-            self.locks.retain(|_, until| *until > now_us);
-        }
-        let until = now_us.saturating_add(u64::from(for_ms) * 1_000);
-        self.locks.insert(key, until);
-        until
-    }
-
-    /// Room for the later steps of one more script.
-    fn accepts(&self, script: &Script) -> bool {
-        !script.is_delayed() || self.running.len() < MAX_RUNNING
-    }
-
-    fn knows(&self, callback: &str, turn: &Turn) -> bool {
-        turn.command().is_some_and(|command| {
-            self.passed
-                .get(&command.game_session_id())
-                .is_some_and(|passed| passed.command == command && passed.callback == callback)
-        })
-    }
-
-    /// Takes the locks of the trigger, so that a second player who comes before the commit finds
-    /// them.
-    fn pass<'a>(
-        &mut self,
-        callback: &str,
-        turn: &Turn,
-        scripts: impl Iterator<Item = &'a Script>,
-        now_us: u64,
-    ) {
-        let Some(command) = turn.command() else {
-            return;
-        };
-        let mut locks = Vec::new();
-        for (lock, scope, for_ms) in scripts.flat_map(Script::first_locks) {
-            let key = lock_key(lock, scope, turn);
-            let until = self.lock(key.clone(), for_ms, now_us);
-            locks.push((key, until));
-        }
-        if self.passed.len() >= MAX_PASSED {
-            self.passed.clear();
-        }
-        self.passed.insert(
-            command.game_session_id(),
-            Passed {
-                command,
-                callback: callback.to_owned(),
-                ran: false,
-                locks,
-            },
-        );
-    }
-
-    /// The row did not commit: its locks open again, unless somebody renewed them.
-    pub(super) fn fail(&mut self, callback: &str, turn: &Turn) {
-        if !self.knows(callback, turn) {
-            return;
-        }
-        let Some(passed) = turn
-            .session
-            .and_then(|session| self.passed.remove(&session))
-        else {
-            return;
-        };
-        for (key, until) in passed.locks {
-            if self.locks.get(&key) == Some(&until) {
-                self.locks.remove(&key);
-            }
-        }
-    }
-
-    /// Whether the steps after this commit still have to run.
-    fn first_run(&mut self, callback: &str, turn: &Turn) -> bool {
-        if !self.knows(callback, turn) {
-            return true;
-        }
-        turn.session
-            .and_then(|session| self.passed.get_mut(&session))
-            .is_none_or(|passed| !std::mem::replace(&mut passed.ran, true))
-    }
-
-    fn has_due(&self, now_us: u64) -> bool {
-        self.running.iter().any(|running| running.due_us <= now_us)
-    }
-
-    fn take_due(&mut self, now_us: u64) -> Vec<Running> {
-        let (due, waiting) = std::mem::take(&mut self.running)
-            .into_iter()
-            .partition(|running| running.due_us <= now_us);
-        self.running = waiting;
-        due
-    }
-
-    fn owe(&mut self, owed: Owed) -> bool {
-        if self.owed.len() >= MAX_OWED {
-            return false;
-        }
-        self.next = self.next.wrapping_add(1);
-        self.owed.insert(self.next, owed);
-        true
-    }
-
-    fn next_due_us(&self) -> Option<u64> {
-        let running = self.running.iter().map(|running| running.due_us);
-        running
-            .chain(self.owed.values().map(|owed| owed.due_us))
-            .chain(self.repeats.iter().copied())
-            .chain((self.look_due_us != 0).then_some(self.look_due_us))
-            .min()
-    }
-
-    /// The numbers of the repeated scripts that are due. The first call only starts the clock.
-    pub(super) fn take_repeats(&mut self, intervals_ms: &[u32], now_us: u64) -> Vec<usize> {
-        let next = |ms: u32| now_us.saturating_add(u64::from(ms) * 1_000);
-        if self.repeats.len() != intervals_ms.len() {
-            self.repeats = intervals_ms.iter().map(|ms| next(*ms)).collect();
-            return Vec::new();
-        }
-        let mut due = Vec::new();
-        for (number, (at, ms)) in self.repeats.iter_mut().zip(intervals_ms).enumerate() {
-            if *at <= now_us {
-                *at = next(*ms);
-                due.push(number);
-            }
-        }
-        due
-    }
-}
-
-impl PendingCallbacks {
-    pub(super) fn next_script_due_us(&self) -> Option<u64> {
-        self.scripts.lock().ok()?.next_due_us()
-    }
-}
 
 /// What the conditions look at.
 struct Look<'a> {

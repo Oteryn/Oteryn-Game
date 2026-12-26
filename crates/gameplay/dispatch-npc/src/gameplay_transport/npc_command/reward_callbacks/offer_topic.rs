@@ -1,32 +1,10 @@
 //! Source offers can explicitly restart a prompt from any conversation topic.
+use super::quest_dialogue::Context;
 use super::{GameSessionId, NpcHost, NpcOwner};
-use super::{Offer, quest_dialogue::Context};
 
-impl Offer {
-    pub(in crate::gameplay_transport::npc_command) fn cyclops_service_message(text: &str) -> bool {
-        let lower = text.to_ascii_lowercase();
-        CYCLOPS_SERVICES
-            .iter()
-            .any(|word| super::crystal_keyword(&lower, word))
-    }
-
-    pub(super) fn matches_topic(&self, current: u16) -> bool {
-        self.exclude_topic != Some(current) && (self.any_topic || self.topic == current)
-    }
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::reward_callbacks::offer_topic::CYCLOPS_SERVICES;
 
 pub(super) const CYCLOPS: &str = "oteryn:npc.a_sweaty_cyclops";
-
-const CYCLOPS_SERVICES: [&str; 8] = [
-    "uth'lokr",
-    "uth'kean",
-    "za'ralator",
-    "uth'prta",
-    "soul orb",
-    "melt",
-    "gear whell",
-    "amulet",
-];
 
 /// Crystal checks the unlocked smithing branches before the amulet service.
 pub(super) fn keyword(text: &str, unlocked: bool) -> &str {

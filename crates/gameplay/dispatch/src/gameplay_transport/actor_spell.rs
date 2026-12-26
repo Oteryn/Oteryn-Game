@@ -3,13 +3,11 @@
 //! are re-exported here, as `world_spatial` does; this module adds the Channel owner's per-actor
 //! vitals and cooldowns and the owner work item of one cast.
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::activity_transfer;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::novelty_item_owner;
 #[path = "actor_spell/shield_slam.rs"]
 mod shield_slam;
 #[path = "actor_spell/soul_war_torment.rs"]
 mod soul_war_torment;
-pub(in crate::gameplay_transport) use activity_transfer::PreparedActivitySpellStates;
 pub(in crate::gameplay_transport) use novelty_item_owner::NoveltyEffectRequest;
 pub use oteryn_protocol_oteryn::actor_spell::*;
 #[path = "actor_conditions.rs"]

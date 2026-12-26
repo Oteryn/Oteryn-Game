@@ -17,6 +17,11 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::court_warlock::PendingSourceBoss;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::court_warlock::{
+    PartyReservation, PublishingParty,
+};
+
 pub(super) type SourceBossMember = (
     ExactActorRef,
     MovementPositionSnapshot,
@@ -53,80 +58,6 @@ async fn retry_source_boss_reconcile<T>(
     }
 }
 
-#[derive(Default)]
-pub(super) struct PublishingParties {
-    reservations: std::sync::Mutex<Vec<PartyReservation>>,
-    finished: tokio::sync::Notify,
-}
-
-impl PublishingParties {
-    fn contains(&self, session: GameSessionId) -> Option<bool> {
-        let parties = self.reservations.lock().ok()?;
-        Some(
-            parties
-                .iter()
-                .any(|party| party.sessions.contains(&session)),
-        )
-    }
-}
-
-struct PartyReservation {
-    key: u64,
-    sessions: Vec<GameSessionId>,
-    encounter: Encounter,
-}
-
-struct PublishingParty {
-    parties: Arc<PublishingParties>,
-    key: u64,
-}
-
-impl Drop for PublishingParty {
-    fn drop(&mut self) {
-        self.parties
-            .reservations
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|party| party.key != self.key);
-        self.parties.finished.notify_waiters();
-    }
-}
-
-impl PendingCallbacks {
-    pub(in crate::gameplay_transport) fn source_boss_blocks_entry(
-        &self,
-        cell: crate::content::LogicalCell,
-    ) -> bool {
-        let Ok(floor) = i16::try_from(cell.z) else {
-            return false;
-        };
-        self.source_boss_reserves_position(MovementLocalPosition {
-            x: cell.x,
-            y: cell.y,
-            floor,
-        })
-    }
-
-    pub(in crate::gameplay_transport) fn source_boss_reserves_position(
-        &self,
-        position: MovementLocalPosition,
-    ) -> bool {
-        self.source_boss_parties
-            .reservations
-            .lock()
-            .map_or(true, |parties| {
-                parties.iter().any(|party| {
-                    super::encounter::room_contains(&party.encounter, position)
-                        || party
-                            .encounter
-                            .players
-                            .iter()
-                            .any(|pad| local(pad.from) == position)
-                })
-            })
-    }
-}
-
 fn source_boss_members(
     runtime: &ChannelRuntimeV1,
     encounter: &Encounter,
@@ -158,22 +89,6 @@ pub(super) struct SourceBossUse<'a> {
     pub(super) after: crate::map::view::EntryFacts,
     pub(super) cause: QuestCause,
     pub(super) lever: SourceBossLever,
-}
-
-pub(super) struct PendingSourceBoss {
-    admission: SourceBossReservation,
-    active: Weak<()>,
-    wire_command: Option<crate::foundation::CommandRef>,
-    staged: super::encounter::ReservedSourceBoss,
-    _party: PublishingParty,
-    projection: Option<crate::map::facts::SourceBossLeverProjection>,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    callback: Callback,
-    key: u64,
-    revision: u64,
-    after: crate::map::view::EntryFacts,
-    cause: QuestCause,
 }
 
 #[cfg(test)]

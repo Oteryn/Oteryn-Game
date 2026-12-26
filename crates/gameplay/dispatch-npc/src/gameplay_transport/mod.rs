@@ -9,5 +9,5 @@ pub mod npc_command;
 pub mod npc_shop;
 pub mod npc_talk;
 pub mod npc_trade_command;
-pub mod npc_travel;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_travel;
 pub mod npc_voice;

@@ -4,223 +4,26 @@
 //! grants, assignments or readiness, and never turns a source Channel pin into an
 //! activity template. Connection dispatch changes its composed owner as one unit.
 
-use super::{
-    ComposedFreshAdmission, channel_states::ChannelSessionStates, connection::AdmittedSession,
-};
-use crate::content::NativeEntryMovementCells;
+use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::DurabilityError;
 use crate::durability::runtime_scope_assignment::{
     AssignmentError, AssignmentState, RegistrationError, RuntimeScopeAssignment,
 };
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1};
+use crate::foundation::{ChannelRuntimeV1, GameSessionId, RuntimeScopeRefV1};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-mod lineage;
 pub(super) mod source_bundle;
-use lineage::{
-    ActivityConnectionLineage, advance_lineage, current_connection, prune_delivered_lineage,
-    same_connection,
-};
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::SharedOwner;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(super) struct ScopeKey {
-    tag: u8,
-    world: [u8; 16],
-    identity: [u8; 16],
-    generation: u64,
-}
-impl ScopeKey {
-    pub(super) fn new(scope: RuntimeScopeRefV1, generation: u64) -> Self {
-        let (tag, identity) = match scope {
-            RuntimeScopeRefV1::Channel { channel_id, .. } => (1, *channel_id.as_bytes()),
-            RuntimeScopeRefV1::Instance { instance_id, .. } => (2, instance_id),
-        };
-        Self {
-            tag,
-            world: *scope.world_id().as_bytes(),
-            identity,
-            generation,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ActivityTemplateKey {
-    pub key: String,
-    pub revision: String,
-}
-
-/// Channel assets borrow the real activation owner. Instance assets own their
-/// qualified room and fresh scoped bundle map through handoff and recovery.
-#[derive(Clone)]
-pub struct ActivityRuntimeAssets<'a> {
-    pub movement_cells: SharedOwner<'a, NativeEntryMovementCells>,
-    pub rooms: super::SeamRooms<'a>,
-}
-
-impl ActivityRuntimeAssets<'_> {
-    pub(super) fn movement_cells(&self) -> &NativeEntryMovementCells {
-        &self.movement_cells
-    }
-    pub(super) fn rooms(&self) -> &super::SeamRooms<'_> {
-        &self.rooms
-    }
-}
-
-/// The proposed runtime could not be registered under the current allocation,
-/// node, content and capability proofs. No runtime was published on this error.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ActivityRuntimeRegistrationError {
-    ContentUnavailable,
-    AuthorityRejected,
-}
-
-impl From<ActivityRuntimeRegistrationError>
-    for crate::durability::activity_handoff::ActivityRefusal
-{
-    fn from(error: ActivityRuntimeRegistrationError) -> Self {
-        match error {
-            ActivityRuntimeRegistrationError::ContentUnavailable => Self::ContentUnavailable,
-            ActivityRuntimeRegistrationError::AuthorityRejected => Self::AuthorityRejected,
-        }
-    }
-}
-
-impl std::fmt::Display for ActivityRuntimeRegistrationError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("activity runtime registration was refused")
-    }
-}
-
-impl std::error::Error for ActivityRuntimeRegistrationError {}
-
-#[derive(Clone)]
-pub(super) struct RegisteredRuntime<'a> {
-    pub(super) scope: RuntimeScopeRefV1,
-    pub(super) generation: u64,
-    pub(super) assignment_source_revision: u64,
-    pub(super) template: Option<ActivityTemplateKey>,
-    pub(super) runtime: SharedOwner<'a, tokio::sync::Mutex<ChannelRuntimeV1>>,
-    pub(super) door: SharedOwner<'a, tokio::sync::Mutex<crate::world_runtime::LocalObjectRuntime>>,
-    pub(super) states: Arc<ChannelSessionStates>,
-    pub(super) required_capabilities:
-        Arc<super::world_required_capabilities::BoundRequiredCapabilities>,
-    pub(super) lane: crate::durability::spell_owner_commit::SpellLane,
-    pub(super) assets: ActivityRuntimeAssets<'a>,
-}
-
-/// A committed connection successor. The pending record is retained until its
-/// exact source connection crosses the wire barrier; taking it is not authority.
-#[derive(Debug, Clone)]
-pub struct ActivityConnectionSwitch {
-    pub source: AdmittedSession,
-    pub destination: AdmittedSession,
-    pub payload: Vec<u8>,
-    pub movement_effect_start: Option<u64>,
-}
-
-#[derive(Default)]
-pub struct ActivityRuntimeRegistry<'a> {
-    pub(super) boss_rooms_after: Mutex<Option<[u8; 16]>>,
-    pub(super) departed_after:
-        Mutex<Option<crate::durability::activity_handoff::DepartedActivityCursor>>,
-    pub(super) departed_retirement_after: Mutex<Option<[u8; 16]>>,
-    pub(super) soulpit_after: std::sync::Mutex<Option<[u8; 16]>>,
-    pub(super) soulpit_transitions: tokio::sync::Mutex<()>,
-    soulpit_template:
-        Mutex<Option<&'a crate::content::soulpit_activity::QualifiedSoulpitActivityTemplate>>,
-    /// One source-script cache across this generation's derived room copies.
-    /// Values are detached helper DATA, never Player payloads or canonical KV/icons.
-    rotten_area_caches: Mutex<
-        HashMap<
-            super::monster_profile_cycle::rotten_area::CacheKey,
-            Arc<Mutex<super::monster_profile_cycle::rotten_area::SharedCache>>,
-        >,
-    >,
-    source_rooms: Mutex<HashMap<&'static str, &'a crate::content::QualifiedNativeEntryRoom>>,
-    templates: Mutex<
-        HashMap<
-            String,
-            &'a crate::content::bosses::activity_template::QualifiedActivityRoomTemplate,
-        >,
-    >,
-    runtimes: Mutex<HashMap<ScopeKey, RegisteredRuntime<'a>>>,
-    connections: Mutex<HashMap<GameSessionId, AdmittedSession>>,
-    pending: Mutex<HashMap<GameSessionId, ActivityConnectionSwitch>>,
-    pub(super) attempts: Mutex<
-        HashMap<
-            super::native_activity::ActivityAttemptKey,
-            Arc<tokio::sync::Mutex<super::native_activity::NativeActivityAttempt<'a>>>,
-        >,
-    >,
-    successors: Mutex<HashMap<GameSessionId, ActivityConnectionLineage>>,
-    // Only current offline successors retain account identity. Historical
-    // transport aliases are not an account directory and may be pruned.
-    offline_accounts: Mutex<
-        HashMap<
-            GameSessionId,
-            (
-                crate::durability::item_transfer::CurrentCharacterItemFence,
-                [u8; 16],
-            ),
-        >,
-    >,
-    pub(super) returns: Mutex<
-        HashMap<
-            super::native_activity_return::ActivityReturnAttemptKey,
-            Arc<tokio::sync::Mutex<super::native_activity_return::NativeActivityReturnAttempt<'a>>>,
-        >,
-    >,
-    /// Server recovery proposals survive SQL cancellation/unknown commit.
-    pub(super) departed_recoveries:
-        Mutex<HashMap<GameSessionId, crate::durability::activity_handoff::ActivityRecoveryRequest>>,
-    pub(super) recoveries:
-        Mutex<HashMap<Vec<u8>, Arc<super::activity_recovery_admission::NativeActivityRecovery>>>,
-    /// Serializes multi-owner handoff preparation, never ordinary gameplay.
-    pub(super) transitions: tokio::sync::Mutex<()>,
-    pub(super) changed: tokio::sync::Notify,
-}
-
-/// Only a later accepted command or an already terminal session can discard a
-/// definite refusal. Its native abort has completed and it owns no remaining
-/// physical, spell or kill-release token. Unknown and committed attempts are
-/// never selected by this policy.
-#[derive(Clone, Copy)]
-pub(super) enum ActivityRefusalPrune {
-    BeforeCommand {
-        session: GameSessionId,
-        connection_generation: u64,
-        command: u64,
-    },
-    Terminal(GameSessionId),
-}
-
-impl ActivityRefusalPrune {
-    pub(super) fn includes(
-        self,
-        session: GameSessionId,
-        generation: u64,
-        command: Option<u64>,
-    ) -> bool {
-        match self {
-            Self::BeforeCommand {
-                session: current,
-                connection_generation,
-                command: next,
-            } => {
-                session == current
-                    && generation <= connection_generation
-                    && command.is_some_and(|old| old < next)
-            }
-            Self::Terminal(current) => session == current,
-        }
-    }
-}
-
-include!("activity_runtime/registry.rs");
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
+    ActivityConnectionSwitch, ActivityRuntimeAssets, ActivityRuntimeRegistrationError,
+    ActivityRuntimeRegistry, ActivityTemplateKey,
+};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
+    ActivityRefusalPrune, RegisteredRuntime, ScopeKey,
+};
 
 include!("activity_runtime/transfer.rs");
 

@@ -1,6 +1,5 @@
 //! Closed native Benevola NPC callback; durable debit and recovery use existing owners.
 use super::*;
-use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::quest_state::QuestTransitionOutcome;
 use crate::durability::quest_world_callback::QuestWorldContext;
 use crate::durability::world_event::changes::counters::benevola::{
@@ -8,13 +7,8 @@ use crate::durability::world_event::changes::counters::benevola::{
 };
 use crate::foundation::{CommandId, CommandRef};
 
-#[derive(Clone)]
-pub(super) struct Pending {
-    source: BenevolaSource,
-    fence: CurrentCharacterItemFence,
-    opened: u64,
-    retained: Option<BenevolaHandover>,
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::benevola::Pending;
+
 pub(super) enum Step {
     Reply(&'static str),
     Commit(Box<Pending>),
@@ -404,25 +398,5 @@ pub(super) async fn resume<H: NpcHost>(
             unknown: true,
             ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
         }),
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl NpcConversations {
-    /// Fault injection retains exactly the original invocation after an ambiguous acknowledgement.
-    pub fn retain_benevola_for_test(
-        &self,
-        fence: CurrentCharacterItemFence,
-        handover: BenevolaHandover,
-    ) {
-        let session = handover.command.game_session_id();
-        if let Ok(mut sessions) = self.sessions.lock() {
-            sessions.entry(session).or_default().benevola = Some(Pending {
-                source: handover.source.clone(),
-                fence,
-                opened: 0,
-                retained: Some(handover),
-            });
-        }
     }
 }

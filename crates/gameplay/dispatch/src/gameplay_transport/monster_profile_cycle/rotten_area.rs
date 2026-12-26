@@ -20,10 +20,10 @@ use oteryn_gameplay_entities::carrier::runtime_actor_source_reservation::SourceA
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::rotten_area::{CohortProof, Effect, Job, Pending};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::rotten_area::SharedCache;
+use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::rotten_area::{
+    CohortProof, Effect, Job, Pending,
+};
 
-pub(in crate::gameplay_transport) type CacheKey = ([u8; 16], [u8; 32], u64);
 fn position(at: [i32; 3]) -> Option<RoomPosition> {
     Some(RoomPosition {
         x: at[0],

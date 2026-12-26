@@ -7,7 +7,6 @@ use crate::domain::hireling::{
     dialogue::{Action, Dialogue, Topic},
 };
 use crate::durability::house_hireling::{HirelingSnapshot, npc_identity};
-use oteryn_protocol_oteryn::npc_service::{MAX_OFFERS, NpcOffer, NpcTradeSide};
 use sha2::{Digest, Sha256};
 
 #[path = "hireling_services/purchase.rs"]
@@ -18,49 +17,16 @@ pub use purchase::PURCHASE_ACK_LOST;
 mod trade;
 pub use trade::{authorize_trade, resolve_trade};
 
-type Context = (u64, u64, String);
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::hireling_services::State;
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::hireling_services::{
+    Context, rejected,
+};
 
-#[derive(Clone)]
-pub(super) struct State {
-    context: Context,
-    pub(super) npc: EntityRef,
-    pub(super) viewer: ExactActorRef,
-    dialogue: Dialogue,
-    snapshot: HirelingSnapshot,
-    trade: Option<trade::Window>,
-    stash: bool,
-}
-
-fn rejected() -> NpcTalkOutcome {
-    NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-}
 fn unknown() -> NpcTalkOutcome {
     NpcTalkOutcome {
         unknown: true,
         ..rejected()
     }
-}
-
-pub(super) fn bank_selected(
-    owner: &NpcConversations,
-    session: GameSessionId,
-    context: &Context,
-) -> bool {
-    owner
-        .sessions
-        .lock()
-        .ok()
-        .and_then(|states| {
-            states
-                .get(&session)
-                .and_then(|state| state.hireling.as_ref())
-                .map(|state| {
-                    state.context == *context
-                        && state.dialogue.topic == Topic::Bank
-                        && state.snapshot.has_skill(Skill::Banker as u16)
-                })
-        })
-        .unwrap_or(false)
 }
 
 /// Returns `None` only to hand the already admitted Bank conversation to its native owner.

@@ -3,47 +3,6 @@ use super::*;
 use crate::map::facts::QuestCallbackProjection;
 use oteryn_gameplay_quests::quest::world_callbacks::TargetTransform;
 
-impl PendingCallbacks {
-    #[cfg(test)]
-    pub(in crate::gameplay_transport) fn reserved_target_for_test(
-        &self,
-        session: GameSessionId,
-    ) -> Option<u64> {
-        self.records.lock().ok()?.get(&session)?.projection_target
-    }
-
-    pub(super) fn release_unstaged_encounter(&self, session: GameSessionId) {
-        if let Ok(mut records) = self.records.lock()
-            && records
-                .get(&session)
-                .is_some_and(|record| record.participants.is_empty())
-        {
-            records.remove(&session);
-        }
-    }
-
-    /// An uncertain durable commit reserves both objects until its original cause settles.
-    pub(in crate::gameplay_transport) fn source_target_available(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        cause: &QuestCause,
-        key: u64,
-        target: u64,
-    ) -> bool {
-        self.records.lock().is_ok_and(|records| {
-            !records.values().any(|pending| {
-                !(pending.actor == actor && pending.session == session && pending.cause == *cause)
-                    && (pending.key == key
-                        || pending.key == target
-                        || pending
-                            .projection_target
-                            .is_some_and(|other| other == key || other == target))
-            })
-        })
-    }
-}
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The carried pair shares the existing callback writer and immutable USE receipt.
     #[allow(clippy::too_many_arguments)]

@@ -8,14 +8,15 @@
 //! next map view update (the connection loop refreshes it every 250 ms and after its own steps);
 //! the overlay stays empty (MAP track packets §1.2), so a commit sends no domain 2 delta.
 
-use super::command_write::current_command;
 #[cfg(test)]
 use super::connection::UseOutcome;
 #[cfg(test)]
 use super::world_map::MapViewSource;
 #[cfg(test)]
+#[allow(unused_imports)]
+use crate::foundation::ExactActorRef;
+#[cfg(test)]
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
-use crate::foundation::{CommandRef, ExactActorRef, GameSessionId};
 #[cfg(test)]
 use crate::map::overlay::{ChannelOverlay, TilePos};
 #[cfg(test)]
@@ -30,193 +31,15 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::map_door::{
     doorway_occupied, reachable, use_door, use_key_checked, use_owned_door,
 };
 
-/// `WORLDINT0-RL-02`: the per-actor `world_action` cooldown.
-pub(super) const WORLD_ACTION_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(200);
-/// The per-actor cooldown for a fresh World USE-WITH action.
-pub(super) const WORLD_USE_WITH_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(1);
-/// `WORLDINT0-RL-08`: world interactions admitted per Channel per owner turn.
-const WORLD_ACTIONS_PER_TURN: u32 = 512;
-/// Crystal 201189f config.lua.dist:469 and game.cpp:11325-11396: 500 - 10 ms.
-/// PR #2771 ANSWER6544165094 exempts the two read-only native panel projections.
-const WHEEL_EX_ACTION_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(490);
-
-/// One running clock: whose it is, when it started and the wire command that started it.
-#[derive(Debug)]
-struct Started<T> {
-    who: T,
-    at: std::time::Duration,
-    command: Option<CommandRef>,
-}
-
-/// Drops the clocks that ran out and tells whether `who` may act: `None` without a running
-/// clock, and otherwise whether the running clock belongs to this same command.
-fn running<T: PartialEq>(
-    clocks: &mut Vec<Started<T>>,
-    who: &T,
-    now: std::time::Duration,
-    cooldown: std::time::Duration,
-    command: Option<CommandRef>,
-) -> Option<bool> {
-    clocks.retain(|clock| now.saturating_sub(clock.at) < cooldown);
-    clocks
-        .iter()
-        .find(|clock| clock.who == *who)
-        .map(|clock| command.is_some() && clock.command == command)
-}
-
-/// The world-interaction admission gate of one Channel (`WORLD_INTERACTION0` §3.4): the
-/// `world_action` cooldown per actor, started at admission and kept after a refused act, and the
-/// per-owner-turn cap. A refused act is `EXHAUSTED`, queues nothing and changes nothing.
-///
-/// A command that met a busy database is parked and runs again from its start. It is still the
-/// one act that was admitted, so the clocks that it started itself do not refuse it.
-#[derive(Debug, Default)]
-pub struct WorldActionGate {
-    started: Vec<Started<ExactActorRef>>,
-    use_with_started: Vec<Started<ExactActorRef>>,
-    /// One shared ExAction clock for a session's fresh Wheel and Atelier mutations.
-    /// Kept separate from the existing 200 ms world-action and jewelry clocks.
-    wheel_mutations: Vec<Started<GameSessionId>>,
-    /// D3: necklace and ring equip clocks are independent of ordinary actions.
-    jewelry: Vec<(ExactActorRef, u8, std::time::Duration)>,
-    /// Interactions admitted since the owner's current turn began ([`Self::begin_turn`]).
-    admitted: u32,
-}
-
-impl WorldActionGate {
-    /// Called synchronously only after an immutable receipt lookup misses. Refused
-    /// fresh attempts keep the source interval, while an exhausted attempt does not
-    /// extend it. Exact replay and read-only panel projections never call this.
-    pub(super) fn admit_wheel_mutation(
-        &mut self,
-        session: crate::foundation::GameSessionId,
-        now: std::time::Duration,
-    ) -> bool {
-        let command = current_command();
-        if let Some(own) = running(
-            &mut self.wheel_mutations,
-            &session,
-            now,
-            WHEEL_EX_ACTION_COOLDOWN,
-            command,
-        ) {
-            return own;
-        }
-        self.wheel_mutations.push(Started {
-            who: session,
-            at: now,
-            command,
-        });
-        true
-    }
-
-    /// Canary 52550d5e game.cpp:4171-4190,4272-4278: jewelry refuses; other
-    /// hotkey slots wait for the shared action clock. Slot codes are the durable ABI.
-    pub(super) fn equip_delay(
-        &self,
-        actor: ExactActorRef,
-        slot: u8,
-        now: std::time::Duration,
-    ) -> Option<std::time::Duration> {
-        let at = if matches!(slot, 7 | 8) {
-            self.jewelry
-                .iter()
-                .find(|(who, kind, _)| *who == actor && *kind == slot)
-                .map(|(_, _, at)| *at)
-        } else {
-            self.started
-                .iter()
-                .find(|clock| clock.who == actor)
-                .map(|clock| clock.at)
-        }?;
-        (at + WORLD_ACTION_COOLDOWN)
-            .checked_sub(now)
-            .filter(|delay| !delay.is_zero())
-    }
-
-    /// Called only after the equipment receipt commits; refusals never start a timer.
-    pub(super) fn equip_committed(
-        &mut self,
-        actor: ExactActorRef,
-        slot: u8,
-        now: std::time::Duration,
-    ) {
-        if matches!(slot, 7 | 8) {
-            self.jewelry.retain(|(who, kind, at)| {
-                now.saturating_sub(*at) < WORLD_ACTION_COOLDOWN && (*who != actor || *kind != slot)
-            });
-            self.jewelry.push((actor, slot, now));
-        } else {
-            self.started.retain(|clock| {
-                now.saturating_sub(clock.at) < WORLD_ACTION_COOLDOWN && clock.who != actor
-            });
-            self.started.push(Started {
-                who: actor,
-                at: now,
-                command: None,
-            });
-        }
-    }
-
-    /// Starts a new owner turn: the Channel owner calls it once per owner pass
-    /// (`run_source_owner_cycles`), so the cap counts in the owner's own turns and not in
-    /// elapsed wall time (FND-03 defines no fixed quantum).
-    pub fn begin_turn(&mut self) {
-        self.admitted = 0;
-    }
-
-    /// Admits a fresh World USE-WITH using its one-second actor clock and the shared turn cap.
-    pub(super) fn admit_use_with(
-        &mut self,
-        actor: ExactActorRef,
-        now: std::time::Duration,
-    ) -> bool {
-        let command = current_command();
-        if let Some(own) = running(
-            &mut self.use_with_started,
-            &actor,
-            now,
-            WORLD_USE_WITH_COOLDOWN,
-            command,
-        ) {
-            return own;
-        }
-        if self.admitted >= WORLD_ACTIONS_PER_TURN {
-            return false;
-        }
-        self.admitted += 1;
-        self.use_with_started.push(Started {
-            who: actor,
-            at: now,
-            command,
-        });
-        true
-    }
-
-    /// Admits one `USE` of `actor` at owner-clock time `now`, or refuses it.
-    pub fn admit(&mut self, actor: ExactActorRef, now: std::time::Duration) -> bool {
-        let command = current_command();
-        if let Some(own) = running(
-            &mut self.started,
-            &actor,
-            now,
-            WORLD_ACTION_COOLDOWN,
-            command,
-        ) {
-            return own;
-        }
-        if self.admitted >= WORLD_ACTIONS_PER_TURN {
-            return false;
-        }
-        self.admitted += 1;
-        self.started.push(Started {
-            who: actor,
-            at: now,
-            command,
-        });
-        true
-    }
-}
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::map_door::WORLD_ACTIONS_PER_TURN;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::map_door::WorldActionGate;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::map_door::{
+    WORLD_ACTION_COOLDOWN, WORLD_USE_WITH_COOLDOWN,
+};
 
 #[cfg(test)]
 mod tests {

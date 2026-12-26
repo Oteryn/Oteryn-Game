@@ -1,45 +1,14 @@
-use super::{BankDialogueContext, GameSessionId, NpcConversations, NpcTalkIntent, NpcTalkOutcome};
+use super::{BankDialogueContext, NpcTalkIntent};
+#[cfg(test)]
+#[allow(unused_imports)]
+use super::{GameSessionId, NpcConversations};
 use crate::gameplay_transport::bank_npc::{self, BankNpcError, BankNpcIntent};
 use oteryn_gameplay_npc::bank_npc::BankAmountKind;
 use oteryn_protocol_oteryn::npc_service::{
     MAX_TALK_TEXT_BYTES, TRAVEL_CONFIRMATION_TIMEOUT_SECONDS,
 };
 
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct AmountPrompt {
-    pub kind: BankAmountKind,
-    pub context: BankDialogueContext,
-    pub catalogue_revision: u64,
-    pub opened_ms: u64,
-}
-
-impl NpcConversations {
-    pub(super) fn ask_bank_amount(
-        &self,
-        intent: &NpcTalkIntent,
-        prompt: AmountPrompt,
-    ) -> NpcTalkOutcome {
-        let line = match prompt.kind {
-            BankAmountKind::Deposit => "How much gold would you like to deposit?",
-            BankAmountKind::Withdraw => "How much gold would you like to withdraw?",
-        };
-        let Ok(mut sessions) = self.sessions.lock() else {
-            return NpcTalkOutcome::only(super::NpcIntentDisposition::Rejected);
-        };
-        let session = prompt.context.session;
-        sessions.entry(session).or_default().bank_amount = Some(prompt);
-        Self::bank_reply(intent, line.into())
-    }
-
-    pub(super) fn take_bank_amount(&self, session: GameSessionId) -> Option<AmountPrompt> {
-        self.sessions
-            .lock()
-            .ok()?
-            .get_mut(&session)?
-            .bank_amount
-            .take()
-    }
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::bank_dialogue::AmountPrompt;
 
 // The parser has already identified an amount error. Its verb selects the refusal.
 pub(super) fn inline_coin_amount_kind(text: &str) -> Option<BankAmountKind> {

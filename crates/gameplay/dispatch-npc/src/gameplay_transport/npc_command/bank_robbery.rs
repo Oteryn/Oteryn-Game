@@ -6,22 +6,6 @@ use crate::durability::world_event::bank_robbery::{
 };
 use crate::foundation::{CommandId, CommandRef};
 
-#[cfg(any(test, feature = "test-support"))]
-impl NpcConversations {
-    pub fn fixture_lose_robbery_ack(
-        &self,
-        session: GameSessionId,
-        command: u64,
-    ) -> Result<(), &'static str> {
-        let mut sessions = self.sessions.lock().map_err(|_| "sessions")?;
-        sessions
-            .get_mut(&session)
-            .ok_or("session")?
-            .interrupt_robbery_after_commit = Some(command);
-        Ok(())
-    }
-}
-
 pub(super) fn interested(key: &str) -> bool {
     banker_city(key).is_some()
 }

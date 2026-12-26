@@ -24,8 +24,6 @@ oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities" }
 oteryn-gameplay-items = { version = "=0.1.0", path = "../items" }
 oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../protocol-oteryn" }
 oteryn-simulation-determinism = { version = "=0.1.0", path = "../../simulation-determinism" }
-serde_json.workspace = true
-sha2.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

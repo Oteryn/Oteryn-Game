@@ -2,13 +2,7 @@
 use super::*;
 use oteryn_gameplay_world_change::counter::ordered_use::Outcome;
 
-#[derive(Clone, Copy)]
-pub(super) struct Pending {
-    scope: crate::foundation::RuntimeScopeRefV1,
-    epoch: u64,
-    command: CommandRef,
-    step: u8,
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::mummy::Pending;
 
 fn disposition(outcome: Option<Outcome>) -> UseDisposition {
     match outcome {

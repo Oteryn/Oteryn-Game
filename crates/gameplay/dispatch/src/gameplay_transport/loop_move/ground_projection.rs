@@ -803,28 +803,10 @@ async fn project_current_corpse_custody(
     Some(())
 }
 
-/// The 10-byte Ground cell codec of the item owner (x i32 BE, y i32 BE, floor i16 BE).
-fn ground_cell(x: i32, y: i32, floor: i16) -> Vec<u8> {
-    let mut cell = Vec::with_capacity(10);
-    cell.extend_from_slice(&x.to_be_bytes());
-    cell.extend_from_slice(&y.to_be_bytes());
-    cell.extend_from_slice(&floor.to_be_bytes());
-    cell
-}
-
 /// Same floor and Chebyshev distance <= 1 in the native frame.
 fn in_reach(actor: (i32, i32, i16), cell: (i32, i32, i16)) -> bool {
     oteryn_gameplay_items::reach::within_reach(
         (actor.0, actor.1, i32::from(actor.2)),
         (cell.0, cell.1, i32::from(cell.2)),
     )
-}
-
-fn sha256_revision(digest: [u8; 32]) -> String {
-    let mut revision = String::with_capacity(71);
-    revision.push_str("sha256:");
-    for byte in digest {
-        revision.push_str(&format!("{byte:02x}"));
-    }
-    revision
 }

@@ -21,6 +21,8 @@ use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use oteryn_world_bundle::bundle::TerrainKind;
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::cake_event::BonusSample;
+
 const BRIDGE_FLOOR: u16 = 48227;
 
 fn bridge_item(pos: TilePos) -> Option<u16> {
@@ -77,43 +79,6 @@ fn outcome(disposition: UseDisposition) -> UseOutcome {
 }
 fn item_id(key: &str) -> Option<u16> {
     key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
-}
-type CachedCakeMapSources = ([u8; 32], [u8; 32], Vec<CakeMapSource>);
-
-#[derive(Default)]
-pub(super) struct SourceCache(std::sync::Mutex<Option<CachedCakeMapSources>>);
-
-/// Shared by the Channel and its House residents. Periodic actor ticks only read it.
-#[derive(Default)]
-pub(super) struct BonusCache(
-    std::sync::Mutex<Option<BonusSample>>,
-    std::sync::Mutex<Option<(std::time::Instant, u32)>>,
-);
-
-struct BonusSample {
-    checked_at: std::time::Instant,
-    expires_at: Option<std::time::Instant>,
-}
-
-impl BonusCache {
-    fn publish(
-        &self,
-        checked_at: std::time::Instant,
-        bonus: Option<crate::durability::cake_event::CakeWorldBonus>,
-    ) {
-        if let Ok(mut cache) = self.0.lock()
-            && cache
-                .as_ref()
-                .is_none_or(|sample| sample.checked_at <= checked_at)
-        {
-            *cache = Some(BonusSample {
-                checked_at,
-                expires_at: bonus.and_then(|bonus| {
-                    checked_at.checked_add(std::time::Duration::from_millis(bonus.remaining_ms))
-                }),
-            });
-        }
-    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {

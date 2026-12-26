@@ -5302,6 +5302,7 @@ name = "oteryn-gameplay-dispatch-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "ed25519-dalek",
  "oteryn-error-codes",
  "oteryn-foundation",
  "oteryn-gameplay-admission-evidence",
@@ -5682,8 +5683,6 @@ dependencies = [
  "oteryn-gameplay-items",
  "oteryn-protocol-oteryn",
  "oteryn-simulation-determinism",
- "serde_json",
- "sha2",
  "tokio",
 ]
 

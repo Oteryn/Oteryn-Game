@@ -1,39 +1,80 @@
 //! Core part of `gameplay_transport::connection`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod appearance_change;
 pub mod authority;
 pub mod fast_reconnect_exchange;
 pub mod gameplay_idle;
 pub mod join_recovery;
 pub mod quest_log;
+pub mod routing;
+pub mod serve;
 
 use super::actor_spell::ActorVitals;
+use super::actor_spell::SpellCastDisposition;
+use super::actor_spell::SpellCastOutcome;
+use super::actor_spell::encode_spell_cast_result;
 use super::attack::CombatContinuity;
+use super::capabilities::CAPABILITY_ITEM_LOOK_V1;
 use super::capabilities::SelectedCapabilities;
 use super::container_view::ViewCommandWindow;
+use super::highscores::HighscoresReply;
+pub use super::item_look::LookReply;
 use super::item_look::LookWindow;
 use super::item_view::ItemViewContinuity;
+use super::item_view::ItemViewDelta;
+use super::item_view::OpenDecision;
 use super::npc_command::NpcContinuity;
+use super::npc_command::NpcUpdate;
+use super::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
 use super::world_spatial::StepDisposition;
 use super::world_spatial::WorldSpatialObservation;
+use super::world_spatial::encode_step_outcome;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::AuthenticatedTransportRefV1;
 use crate::foundation::ChannelId;
 use crate::foundation::CharacterId;
+use crate::foundation::CommandStatus;
 use crate::foundation::ExactActorRef;
 use crate::foundation::FoundationProtocolError;
 use crate::foundation::GameSessionId;
 use crate::foundation::WorldId;
+pub use crate::gameplay_transport::logout::LogoutReply;
+pub use authority::FreshAdmissionAuthority;
+pub use gameplay_idle::GameplayIdlePolicy;
 pub use gameplay_idle::GameplayIdleState;
 use oteryn_protocol_oteryn::achievement_notices::AchievementEarned;
 use oteryn_protocol_oteryn::achievement_notices::AchievementWatermark;
+use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+use oteryn_protocol_oteryn::attack::encode_attack_intent_result;
+use oteryn_protocol_oteryn::chat::ChatIntentResult;
+use oteryn_protocol_oteryn::chat::encode_chat_intent_result;
+use oteryn_protocol_oteryn::container_tree::ContainerViewOutcome;
 use oteryn_protocol_oteryn::encode_state_delta;
+use oteryn_protocol_oteryn::item_look::ItemLookRefusal;
+use oteryn_protocol_oteryn::item_look::ItemLookResult;
+use oteryn_protocol_oteryn::item_look::ItemLookSelection;
+use oteryn_protocol_oteryn::item_look::ItemLookTarget;
+use oteryn_protocol_oteryn::item_look::encode_item_look_result_for;
+use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1;
+use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+use oteryn_protocol_oteryn::item_view::ItemMoveSelection;
+use oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT;
+use oteryn_protocol_oteryn::logout::LogoutResult;
+use oteryn_protocol_oteryn::logout::encode_logout_result;
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+use oteryn_protocol_oteryn::npc_service::encode_npc_intent_result;
 use oteryn_protocol_oteryn::npc_service::{
     DELTA_TYPE_NPC_CONVERSATION_V1, NpcConversation, STATE_DOMAIN_NPC_CONVERSATION,
     encode_npc_conversation,
 };
+use oteryn_protocol_oteryn::world_object::CAPABILITY_WORLD_INTERACTION_V1;
 use oteryn_protocol_oteryn::world_object::MAX_GATE_MESSAGE_ID;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_object::encode_use_result;
 use quest_log::QuestLogContinuity;
+use quest_log::QuestLogDomain;
+use routing::Dispatch;
+pub use serve::discarded_guard_refusal;
 use std::future::Future;
 
 pub struct ConnectionTraceContext {

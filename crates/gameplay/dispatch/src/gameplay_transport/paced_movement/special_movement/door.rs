@@ -1,22 +1,13 @@
 use super::*;
 use crate::map::view::MapFacts as _;
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::door::DOORWAY_DOORS;
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::door::DepartedDoorway;
+
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static DIRECT_DOOR_GROUND_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-}
-
-/// The most doors one doorway tile carries in a pinned close.
-const DOORWAY_DOORS: usize = 4;
-
-/// M06-CLOSE: the doorway a committed movement departed, as it read at that commit: its
-/// position and the revision of each door on it. A close, immediate or deferred, acts on
-/// this identity only; a door toggled since keeps its later state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::gameplay_transport) struct DepartedDoorway {
-    pub(in crate::gameplay_transport) origin: MovementLocalPosition,
-    doors: [Option<(u64, u64)>; DOORWAY_DOORS],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,20 +16,6 @@ pub(in crate::gameplay_transport) enum DoorClose {
     Done,
     Parked,
     RetrySql,
-}
-
-impl DepartedDoorway {
-    pub(in crate::gameplay_transport) fn has_door(&self) -> bool {
-        self.doors.iter().any(Option::is_some)
-    }
-
-    fn revision(&self, key: u64) -> Option<u64> {
-        self.doors
-            .iter()
-            .flatten()
-            .find(|(door, _)| *door == key)
-            .map(|(_, revision)| *revision)
-    }
 }
 
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {

@@ -7,6 +7,8 @@ use crate::foundation::{CommandId, CommandRef, GameSessionId};
 use crate::gameplay_transport::host::{AdmittedSession, SocialHost, SocialOwner};
 use oteryn_protocol_oteryn::team_finder::{CAPABILITY_TEAM_FINDER_LEADER_V1, LeaderListing};
 
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::team_finder_leader::TeamFinderNotice;
+
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     /// Withholds the COMMIT reply of the Team Finder command with this id.
@@ -32,17 +34,17 @@ pub async fn commit(
     commit.await
 }
 
-/// Computed in the original transaction, before a COMMIT reply can be lost.
-#[derive(Clone)]
-pub struct TeamFinderNotice {
-    pub actor_text: &'static str,
-    pub peer_text: &'static str,
-    pub peers: Vec<team_finder::Target>,
-    pub legacy: Option<(crate::foundation::GameSessionId, &'static str)>,
+/// The delivery of a team finder notice, which reaches the social owner.
+pub trait TeamFinderNoticeDelivery: Sized {
+    fn publish(
+        self,
+        owner: &SocialOwner<'_, '_, '_, '_, impl SocialHost>,
+        admitted: AdmittedSession,
+    );
 }
 
-impl TeamFinderNotice {
-    pub fn publish(
+impl TeamFinderNoticeDelivery for TeamFinderNotice {
+    fn publish(
         self,
         owner: &SocialOwner<'_, '_, '_, '_, impl SocialHost>,
         admitted: AdmittedSession,

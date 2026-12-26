@@ -4,23 +4,12 @@ use crate::map::view::{EntrySource, compose_tile};
 use oteryn_gameplay_quests::quest::world_callbacks::GroundScene;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scene_items::movement::GroundSceneArrival;
+
 #[derive(Clone, Copy)]
 struct DownItem {
     key: Option<ItemKey>,
     appearance: u16,
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct GroundSceneArrival {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
-    entered: MovementPositionSnapshot,
-    frame: [u8; 32],
-    destination: Position,
-    scripted_teleport: bool,
-    effect: Option<u16>,
-    optional_pvp: Option<bool>,
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {

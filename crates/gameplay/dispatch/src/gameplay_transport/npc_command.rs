@@ -6,7 +6,7 @@ use super::connection::{AdmittedSession, UseCommand};
 use super::newhaven_travel::{NewhavenTravel, TravelOutcome};
 use super::npc_voice::NpcVoiceCycle;
 use super::owner_copy::OwnerCopies;
-use super::session_ingress::{SessionCommands, UseReceipt, WriteState};
+use super::session_ingress::{SessionCommands, UseReceipt};
 use super::timed_item_clock::ClockCheckpointError;
 use super::use_receipt_recovery::HouseCommandReceipt;
 use super::{ComposedFreshAdmission, QuestSession, SessionProgressionBinding};
@@ -24,15 +24,13 @@ use crate::foundation::{
 };
 use crate::map::boot::BundleMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
-use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::host::{
-    NpcCommands, NpcHost, NpcOwner,
-};
+use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::host::{NpcHost, NpcOwner};
 use oteryn_gameplay_domain::domain::premium::PremiumGate;
 use oteryn_gameplay_progression::atelier::AtelierState;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_protocol_oteryn::appearance as wire;
 use oteryn_protocol_oteryn::hireling::management::Reply;
-use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
+use oteryn_protocol_oteryn::npc_service::NpcTalkIntent;
 use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
@@ -49,70 +47,6 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             owners: self,
             host: self,
         })
-    }
-}
-
-// A method that calls one of the same name calls the inherent one.
-impl NpcCommands for SessionCommands {
-    fn first_dispatch(&self, command: CommandRef) -> bool {
-        SessionCommands::first_dispatch(self, command)
-    }
-
-    fn complete_hireling_summon(&self, command: CommandRef, active: bool) -> Option<()> {
-        SessionCommands::complete_hireling_summon(self, command, active)
-    }
-
-    fn complete_item_use(&self, command: CommandRef, disposition: UseDisposition) -> Option<()> {
-        SessionCommands::complete_item_use(self, command, disposition)
-    }
-
-    fn pending_reconciliation(&self, command: CommandRef) -> bool {
-        SessionCommands::pending_reconciliation(self, command)
-    }
-
-    fn reconcilable(&self, command: CommandRef) -> bool {
-        SessionCommands::reconcilable(self, command)
-    }
-
-    fn complete_npc(&self, command: CommandRef, disposition: NpcIntentDisposition) -> Option<()> {
-        SessionCommands::complete_npc(self, command, disposition)
-    }
-
-    fn original_terminalized(&self, command: CommandRef) -> bool {
-        SessionCommands::original_terminalized(self, command)
-    }
-
-    fn retain_quest_dialogue(
-        &self,
-        command: CommandRef,
-        local_chat: bool,
-        disposition: NpcIntentDisposition,
-    ) -> Option<()> {
-        SessionCommands::retain_quest_dialogue(self, command, local_chat, disposition)
-    }
-
-    fn set_use_receipt(&self, command: CommandRef, receipt: Option<UseReceipt>) {
-        SessionCommands::set_use_receipt(self, command, receipt);
-    }
-
-    fn record_write(&self, command: CommandRef, write: WriteState) {
-        SessionCommands::record_write(self, command, write);
-    }
-
-    fn pending_use_receipt(
-        &self,
-        session: GameSessionId,
-        original_fence: Option<CurrentCharacterItemFence>,
-    ) -> Option<Option<(CommandRef, Vec<u8>, UseReceipt)>> {
-        SessionCommands::pending_use_receipt(self, session, original_fence)
-    }
-
-    fn complete_packed_npc_trade(
-        &self,
-        command: CommandRef,
-        disposition: NpcIntentDisposition,
-    ) -> Option<()> {
-        SessionCommands::complete_packed_npc_trade(self, command, disposition)
     }
 }
 
@@ -533,7 +467,7 @@ pub(super) mod catalogue {
         use crate::foundation::ExactActorRef;
         use crate::gameplay_transport::ComposedFreshAdmission;
         use crate::gameplay_transport::npc_travel::TravelCapture;
-        pub use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::catalogue::teleport::DepartureProof;
+        pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::teleport::DepartureProof;
 
         pub(in crate::gameplay_transport) async fn commit(
             admission: &ComposedFreshAdmission<'_, '_, '_>,

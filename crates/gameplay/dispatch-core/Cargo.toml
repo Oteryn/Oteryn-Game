@@ -19,6 +19,7 @@ test-support = ["oteryn-gameplay-combat/test-support", "oteryn-gameplay-content/
 
 [dependencies]
 base64.workspace = true
+ed25519-dalek.workspace = true
 oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
 oteryn-foundation = { version = "=0.1.0", path = "../../foundation" }
 oteryn-gameplay-admission-evidence = { version = "=0.1.0", path = "../admission-evidence" }

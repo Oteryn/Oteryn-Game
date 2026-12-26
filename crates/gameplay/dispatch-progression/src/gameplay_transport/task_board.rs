@@ -12,6 +12,7 @@ use crate::gameplay_transport::host::{
     AdmittedSession, OfferedCapability, Part, ProgressionHost, ProgressionOwner, Whose,
     operator_event,
 };
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::task_board::CachedCatalogue;
 use oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction;
 use oteryn_protocol_oteryn::task_board as wire;
 
@@ -98,11 +99,6 @@ pub fn decode_action(payload: &[u8]) -> Option<(TaskBoardAction, bool)> {
         _ => return None,
     };
     Some((action, true))
-}
-
-pub struct CachedCatalogue {
-    native_digest: [u8; 32],
-    catalogue: Arc<TaskBoardCatalogue>,
 }
 
 #[cfg(any(test, feature = "test-support"))]

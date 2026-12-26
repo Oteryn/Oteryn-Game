@@ -10,11 +10,11 @@ use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::OfferedCapability;
 use crate::gameplay_transport::host::{AdmissionOwners, UseCommand, UseOutcome};
 use crate::gameplay_transport::host::{ProgressionHost, ProgressionOwner};
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::daily_reward::DailyRewardSessions;
 use oteryn_protocol_oteryn::daily_reward as wire;
 use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, append_command_refusal_detail};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
 
 // Catalog revisions can change rewards while the same claim intent remains replayable.
 const DAILY_CLAIM_BINDING_REVISION: &[u8] = b"oteryn:daily-rewards.r3";
@@ -23,9 +23,6 @@ const DAILY_CLAIM_BINDING_REVISION: &[u8] = b"oteryn:daily-rewards.r3";
 tokio::task_local! {
     pub static DAILY_CLAIM_WRITE_GENERATION: crate::foundation::ConnectionGeneration;
 }
-
-#[derive(Default)]
-pub struct DailyRewardSessions(std::sync::Mutex<BTreeMap<GameSessionId, (ExactActorRef, u64)>>);
 
 fn claim_refusal(selected_capabilities: &[u32], detail: RefusalDetail) -> Option<Vec<u8>> {
     let mut bytes = refusal(7)?;

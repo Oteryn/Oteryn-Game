@@ -2,7 +2,6 @@
 //! Conversation choices are transient; confirmed actions and refusals have durable receipts.
 use super::host::{NpcHost, NpcOwner, UseCommand};
 use super::*;
-use crate::domain::CharacterId;
 use crate::durability::quest_state::grizzly::NoGrizzlyPremium;
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome};
 use crate::foundation::{CommandId, CommandRef};
@@ -10,37 +9,9 @@ use oteryn_gameplay_quests::quest::grizzly_adams::{
     self as quest, GrizzlyAction, GrizzlyActor, GrizzlyState,
 };
 
-type Context = (u64, u64, String);
-
-#[derive(Clone, Default)]
-pub(super) struct Conversation {
-    context: Option<Context>,
-    topic: Topic,
-    pending: Option<Pending>,
-    /// No entitlement was left at the last delivery. Only this conversation earns one, so a
-    /// talk without a new action has nothing to read.
-    reward_settled: bool,
-}
-
-#[derive(Default, Clone, Debug, PartialEq, Eq)]
-enum Topic {
-    #[default]
-    None,
-    Start(u8),
-    CancelMenu,
-    Cancel(u8),
-    BossMenu,
-}
-
-#[derive(Clone)]
-struct Pending {
-    character: CharacterId,
-    cause: QuestCause,
-    actions: Vec<GrizzlyAction>,
-    intent: NpcTalkIntent,
-    reply: String,
-    context: Context,
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::grizzly::{
+    Context, Pending, Topic,
+};
 
 struct Reply {
     actions: Vec<GrizzlyAction>,

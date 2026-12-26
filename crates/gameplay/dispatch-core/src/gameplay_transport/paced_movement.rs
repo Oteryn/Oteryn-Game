@@ -1,6 +1,10 @@
 //! Core part of `gameplay_transport::paced_movement`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use crate::durability::HolderBusy;
+pub use blocking::BlockedStepLog;
+use std::sync::Mutex;
+use std::sync::Weak;
+pub mod blocking;
 pub mod special_movement;
 pub mod underwater_drown;
 
@@ -129,4 +133,187 @@ pub enum StepDrainError {
     HolderBusy(crate::durability::HolderBusy),
     /// Another drain is active, or the step's owner state is unavailable.
     Unavailable,
+}
+
+#[derive(Default)]
+pub struct StepPublications {
+    pub pending: std::sync::Mutex<Vec<PendingStepPublication>>,
+    pub active: std::sync::Mutex<Vec<(ExactActorRef, GameSessionId)>>,
+    pub drain_finished: tokio::sync::Notify,
+}
+
+impl StepPublications {
+    pub fn forget_session(&self, session: GameSessionId) {
+        if let Ok(mut pending) = self.pending.lock() {
+            pending.retain(|step| step.session != session);
+        }
+    }
+
+    /// A same-session resume takes over the character session's pending door closes: a
+    /// close is keyed by actor and character session, never by the transport it began on.
+    /// Its other phases belonged to the replaced transport and are dropped as before.
+    /// The caller holds the spell states that carry `generation`, so no drain interleaves.
+    /// Returns the blocked-source portal steps whose quest callback never ran, as
+    /// `(callback index, origin, entered)`: the replaced transport can no longer drain them,
+    /// so the caller returns the actor to its origin before control is restored.
+    pub fn resume(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+    ) -> Vec<(usize, MovementPositionSnapshot, MovementPositionSnapshot)> {
+        let mut stranded = Vec::new();
+        let Ok(mut pending) = self.pending.lock() else {
+            return stranded;
+        };
+        for step in pending
+            .iter_mut()
+            .filter(|step| step.actor == actor && step.session == session)
+        {
+            if step.generation != generation
+                && step.phase <= StepCallback::Quest
+                && let (Some((callback, _)), Some(origin)) = (step.blocked_callback, step.origin)
+            {
+                stranded.push((callback, origin, step.translated));
+                step.blocked_callback = None;
+            }
+            if step.generation != generation
+                && step.phase <= StepCallback::Door
+                && step.doorway.is_some()
+            {
+                step.kind = PublicationKind::DepartedDoor;
+                step.phase = StepCallback::Door;
+                step.generation = generation;
+                step.blocked_callback = None;
+            }
+        }
+        stranded
+    }
+}
+
+pub struct RewardStepReceipt {
+    pub deadline: Option<tokio::time::Instant>,
+    pub outcome: Mutex<Option<StepOutcome>>,
+}
+
+#[derive(Clone)]
+pub struct PendingStepPublication {
+    pub actor: ExactActorRef,
+    pub session: GameSessionId,
+    pub generation: u64,
+    pub origin: Option<MovementPositionSnapshot>,
+    pub translated: MovementPositionSnapshot,
+    pub at: MovementPositionSnapshot,
+    pub reward_receipt: Option<Weak<RewardStepReceipt>>,
+    pub blocked_callback: Option<(usize, u64)>,
+    pub kind: PublicationKind,
+    /// The departed doorway as it read at the commit; its close acts on this identity only.
+    pub doorway: Option<special_movement::DepartedDoorway>,
+    pub now: u64,
+    pub optional_pvp: Option<bool>,
+    pub phase: StepCallback,
+    /// The submitted Dawnport trial whose live install is still owed.
+    pub trial: Option<Box<super::vocation_choice::RetainedNpcVocation>>,
+}
+
+#[derive(Clone, Copy)]
+pub enum PublicationKind {
+    Step(StepDirection),
+    /// A USE's departed-door close deferred by a busy holder; it has no later phase.
+    DepartedDoor,
+}
+
+/// The phases in drain order.
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub enum StepCallback {
+    Local,
+    RottenMovement,
+    PersonalStepIn,
+    SourceWorld,
+    Primal,
+    Rotten,
+    Echo,
+    Door,
+    Citizen,
+    Soulpit,
+    Quest,
+    Grizzly,
+    Dawnport,
+    Cake,
+    Cyclopedia,
+    Speed,
+    Done,
+}
+
+impl StepPublications {
+    pub fn contains(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        self.pending.lock().is_ok_and(|pending| {
+            pending
+                .iter()
+                .any(|step| step.actor == actor && step.session == session)
+        })
+    }
+
+    /// Keep the trial about to commit on its STEP: a drain cancelled after the commit then
+    /// resumes with the live install. `false` when the STEP is gone.
+    pub fn retain_trial(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        trial: &super::vocation_choice::RetainedNpcVocation,
+    ) -> bool {
+        self.pending.lock().is_ok_and(|mut pending| {
+            pending
+                .iter_mut()
+                .find(|step| {
+                    step.actor == actor
+                        && step.session == session
+                        && step.phase == StepCallback::Dawnport
+                })
+                .map(|step| step.trial = Some(Box::new(trial.clone())))
+                .is_some()
+        })
+    }
+}
+
+impl PendingStepPublication {
+    /// A departed-door close is keyed by its character session: a control loss parks
+    /// it for the resume instead of dropping it with the lost transport.
+    pub fn parks_door_close(&self) -> bool {
+        self.doorway.is_some_and(|doorway| doorway.has_door())
+    }
+
+    pub fn same_step(&self, other: &Self) -> bool {
+        self.actor == other.actor
+            && self.session == other.session
+            && self.generation == other.generation
+            && self.translated == other.translated
+    }
+}
+
+impl channel_states::ChannelSessionStates {
+    pub fn door_storage_met(&self, session: GameSessionId, action: u16) -> bool {
+        self.quest_sessions.lock().ok().is_some_and(|sessions| {
+            sessions
+                .get(&session)
+                .and_then(|quest| quest.copy.as_ref())
+                .is_some_and(|copy| copy.meets_door_storage(action))
+        })
+    }
+
+    pub fn admits_door_requirement(
+        &self,
+        session: GameSessionId,
+        level: Option<u32>,
+        requirement: crate::map::door::DoorEntryRequirement,
+    ) -> bool {
+        use crate::map::door::DoorEntryRequirement;
+        match requirement {
+            DoorEntryRequirement::MissingAction => false,
+            // Crystal walkback.lua sends players and tutors back, but no staff above them.
+            DoorEntryRequirement::WalkBack => self.staff_world.is_staff(session),
+            DoorEntryRequirement::Level(required) => level.is_some_and(|level| level >= required),
+            DoorEntryRequirement::Storage(action) => self.door_storage_met(session, action),
+        }
+    }
 }

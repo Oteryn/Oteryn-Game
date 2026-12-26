@@ -9,108 +9,15 @@ use crate::foundation::{
 };
 use oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::drome_wave_opponent;
 use oteryn_protocol_oteryn::arena::{self as wire, DromeAction as A};
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-pub(super) mod modifiers;
 
-#[derive(Default)]
-pub(super) struct Drome {
-    /// Mechanics-only tests exercise the preexisting physical path without donor qualification.
-    #[cfg(test)]
-    pub(super) mechanics_test_context: std::sync::atomic::AtomicBool,
-    #[cfg(test)]
-    pub(super) mechanics_test_hazards: std::sync::atomic::AtomicBool,
-    #[cfg(test)]
-    pub(super) mechanics_test_native_pool: std::sync::atomic::AtomicBool,
-    command: tokio::sync::Mutex<()>,
-    live: Mutex<HashMap<GameSessionId, Live>>,
-}
 #[cfg(test)]
-impl Drome {
-    pub(in crate::gameplay_transport) fn test_exploding_corpses(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        session: GameSessionId,
-    ) -> Result<(), &'static str> {
-        modifiers::select_test_modifier(self, runtime, session,
-            oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::DromeModifier::ExplodingCorpses)
-    }
-    pub(in crate::gameplay_transport) fn test_somersault(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        session: GameSessionId,
-    ) -> Result<(), &'static str> {
-        modifiers::select_test_modifier(self, runtime, session,
-            oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::DromeModifier::Somersault)
-    }
-    /// Another participant's preparing battle gathered at `center`, as its own Enter leaves it.
-    pub(in crate::gameplay_transport) fn test_seed_preparing_battle(
-        &self,
-        session: GameSessionId,
-        actor: ExactActorRef,
-        center: MovementLocalPosition,
-        rotation: u32,
-    ) -> Result<(), &'static str> {
-        let battle = Battle {
-            modifiers: None,
-            rotation,
-            modifier_deaths: Vec::new(),
-            center,
-            opponents: Vec::new(),
-            wave: 0,
-            completed: 0,
-            clears: 0,
-            preparing: true,
-            deadline: Instant::now() + Duration::from_secs(u64::from(rules::PREPARATION_SECONDS)),
-            wave_deadline_ms: 0,
-            ended: false,
-        };
-        self.live.lock().map_err(|_| "Drome live owner")?.insert(
-            session,
-            Live {
-                actor,
-                run: [0x5e; 16],
-                origin: center,
-                battle: Arc::new(Mutex::new(battle)),
-                ended: false,
-                persisted: 0,
-                health: 0,
-                mana: 0,
-            },
-        );
-        Ok(())
-    }
-    pub(in crate::gameplay_transport) fn test_is_live(&self, session: GameSessionId) -> bool {
-        self.live
-            .lock()
-            .is_ok_and(|live| live.get(&session).is_some_and(|current| !current.ended))
-    }
-}
-struct Live {
-    actor: ExactActorRef,
-    run: [u8; 16],
-    origin: MovementLocalPosition,
-    battle: Arc<Mutex<Battle>>,
-    ended: bool,
-    persisted: u32,
-    health: u32,
-    mana: u32,
-}
-struct Battle {
-    modifiers: Option<modifiers::ModifierOwner>,
-    rotation: u32,
-    modifier_deaths: Vec<ExactActorRef>,
-    center: MovementLocalPosition,
-    opponents: Vec<ExactActorRef>,
-    wave: u32,
-    completed: u32,
-    clears: u32,
-    preparing: bool,
-    deadline: Instant,
-    wave_deadline_ms: u64,
-    ended: bool,
-}
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::Drome;
+use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::{Battle, Live};
+
+pub(super) mod modifiers;
 
 fn walkable(
     owner: &ComposedFreshAdmission<'_, '_, '_>,

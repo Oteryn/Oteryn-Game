@@ -3,89 +3,13 @@
 //! only and lives in Channel memory: a restart ends it.
 use super::*;
 use oteryn_gameplay_items::novelty_items::{
-    BURN_MS, BURNING_ROCKET, NoveltyEffects, SpecialFirework, special_firework,
+    BURN_MS, BURNING_ROCKET, NoveltyEffects, special_firework,
 };
 
-/// Rockets of one Channel at a time; a further one stays on its tile unused.
-const MAX_FIREWORKS: usize = 64;
-
-struct Firework {
-    at: TilePos,
-    rocket: &'static SpecialFirework,
-    /// The burning rocket on the map.
-    item: Option<u64>,
-    due_us: u64,
-}
-
-struct Effect {
-    due_us: u64,
-    at: TilePos,
-    id: u16,
-}
-
-#[derive(Default)]
-pub(super) struct Fireworks {
-    burning: Vec<Firework>,
-    effects: Vec<Effect>,
-}
-
-impl Fireworks {
-    fn next_due_us(&self) -> Option<u64> {
-        self.burning
-            .iter()
-            .map(|firework| firework.due_us)
-            .chain(self.effects.iter().map(|effect| effect.due_us))
-            .min()
-    }
-
-    /// Opens the rockets that burnt down and hands them out.
-    fn open(&mut self, now_us: u64, mut draw: impl FnMut() -> u8) -> Vec<Firework> {
-        let (open, burning): (Vec<_>, _) = std::mem::take(&mut self.burning)
-            .into_iter()
-            .partition(|firework| firework.due_us <= now_us);
-        self.burning = burning;
-        for firework in &open {
-            for spark in firework.rocket.sparks(&mut draw) {
-                let (Ok(x), Ok(y)) = (
-                    u16::try_from(i32::from(firework.at.x) + spark.dx),
-                    u16::try_from(i32::from(firework.at.y) + spark.dy),
-                ) else {
-                    continue;
-                };
-                self.effects.push(Effect {
-                    due_us: now_us.saturating_add(u64::from(spark.after_ms) * 1_000),
-                    at: TilePos {
-                        x,
-                        y,
-                        floor: firework.at.floor,
-                    },
-                    id: firework.rocket.effect,
-                });
-            }
-        }
-        open
-    }
-
-    fn due_effects(&mut self, now_us: u64) -> Vec<Effect> {
-        let (due, later) = std::mem::take(&mut self.effects)
-            .into_iter()
-            .partition(|effect| effect.due_us <= now_us);
-        self.effects = later;
-        due
-    }
-}
-
-impl PendingCallbacks {
-    pub(in crate::gameplay_transport) fn accepts_firework(&self) -> bool {
-        self.fireworks
-            .lock()
-            .is_ok_and(|fireworks| fireworks.burning.len() < MAX_FIREWORKS)
-    }
-
-    pub(in crate::gameplay_transport) fn next_firework_due_us(&self) -> Option<u64> {
-        self.fireworks.lock().ok()?.next_due_us()
-    }
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::fireworks::Firework;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::fireworks::Fireworks;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Runs once, after the receipt of the rocket settled; a replay settles nothing.

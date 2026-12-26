@@ -13,13 +13,8 @@ use oteryn_simulation_determinism::{
 };
 use sha2::{Digest, Sha256};
 
-#[derive(Clone)]
-pub(super) struct Pending {
-    character: crate::domain::CharacterId,
-    request: SantaPresentRequest,
-    intent: NpcTalkIntent,
-    context: (u64, u64, String),
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::seasonal::Pending;
+
 fn clear<H: NpcHost>(admission: &NpcOwner<'_, '_, '_, '_, H>, session: GameSessionId) {
     if let Ok(mut sessions) = admission.host.npc_conversations().sessions.lock()
         && let Some(state) = sessions.get_mut(&session)

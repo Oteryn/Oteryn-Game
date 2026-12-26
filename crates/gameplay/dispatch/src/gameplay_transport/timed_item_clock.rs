@@ -13,7 +13,6 @@ use std::collections::HashSet;
 
 use crate::durability::character_equipment::EquippedItem;
 use crate::spell::cast::EquippedWear;
-use oteryn_gameplay_domain::domain::timed_item::TIMEDITEM0B_RL_02_AMBIGUOUS_BOUND_MS;
 use std::collections::HashMap;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::timed_item_clock::ClockCheckpointError;
@@ -53,31 +52,6 @@ fn track_item<'a>(
         };
     }
     lane
-}
-
-impl ItemClock {
-    pub(super) fn begin_pending(&mut self, request: TimedRequest, debit_at: u64, now_ms: u64) {
-        self.pending = Some((request, debit_at));
-        self.pending_until_ms.store(
-            now_ms.saturating_add(TIMEDITEM0B_RL_02_AMBIGUOUS_BOUND_MS),
-            std::sync::atomic::Ordering::Release,
-        );
-    }
-
-    pub(super) fn clear_pending(&mut self) {
-        self.pending = None;
-        self.pending_until_ms
-            .store(0, std::sync::atomic::Ordering::Release);
-    }
-
-    fn qualified_wear(&self, item: [u8; 16]) -> Option<EquippedWear> {
-        Some(EquippedWear::new(
-            item,
-            self.started_at_ms,
-            self.deadline_ms?,
-            self.pending_until_ms.clone(),
-        ))
-    }
 }
 
 impl super::ComposedFreshAdmission<'_, '_, '_> {

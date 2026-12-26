@@ -81,10 +81,10 @@ impl<'a, 'f, 's> ComposedTestOwner<'a, 'f, 's> {
                     self.channel_id,
                 ),
                 coins: None,
+                states: (ChannelSessionStates::default()).into(),
             },
             analytics_spool: None,
             evidence: self.evidence,
-            states: (ChannelSessionStates::default()).into(),
             #[cfg(test)]
             test_step_wait_receipts: None,
             store: None,

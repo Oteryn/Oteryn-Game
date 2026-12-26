@@ -9,6 +9,7 @@ use crate::foundation::ChannelRuntimeV1;
 use crate::gameplay_transport::capabilities::{
     ITEM_VIEW_OFFERED_CAPABILITIES, OfferedCapability, PRODUCTION_OFFERED_CAPABILITIES,
 };
+pub use oteryn_gameplay_items::item_ref_admission::definition_ref;
 use oteryn_gameplay_items::item_ref_admission::{
     generation_inbox_item_facts, generation_item_facts,
 };

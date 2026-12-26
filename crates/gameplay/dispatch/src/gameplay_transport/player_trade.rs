@@ -20,12 +20,13 @@ use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::player_trade::TradeBook;
+use oteryn_gameplay_dispatch_core::gameplay_transport::player_trade::entity;
 pub(super) use oteryn_gameplay_dispatch_trade::gameplay_transport::player_trade::CheckError;
-pub use oteryn_gameplay_dispatch_trade::gameplay_transport::player_trade::TradeBook;
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_trade::gameplay_transport::player_trade::preflight;
 use oteryn_gameplay_dispatch_trade::gameplay_transport::player_trade::{
-    TradeHost, TradeOwner, TradeSpellStates, entity,
+    TradeHost, TradeOwner, TradeSpellStates,
 };
 use oteryn_protocol_oteryn::player_trade::{Intent, ResultCode, State};
 use oteryn_protocol_oteryn::world_spatial::StepDirection;

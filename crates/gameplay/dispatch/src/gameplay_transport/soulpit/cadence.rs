@@ -4,7 +4,8 @@ use super::super::{
     world_respawns::{log_respawn_owner_exit, stopping_first},
 };
 use super::handoff_owner::{
-    READ_RETRY_MICROS, SoulpitOwnerPassFailure, SoulpitWake, lock_owner_cycle,
+    NativeSoulpitOwner as _, READ_RETRY_MICROS, SoulpitOwnerPassFailure, SoulpitWake,
+    lock_owner_cycle,
 };
 use crate::monster_owner_cycle::respawn_job::RespawnExit;
 use oteryn_foundation::CancellationToken;

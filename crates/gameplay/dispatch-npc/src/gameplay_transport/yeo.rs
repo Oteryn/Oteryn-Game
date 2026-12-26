@@ -3,26 +3,15 @@ use super::super::npc_trade_command::{derived, occurrence};
 use super::host::{generation_item_facts, pinned_index};
 use super::*;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::npc_trade::yeo::{GLOO, NPC, POSITION};
 use crate::durability::npc_trade::{
     self, NpcTradeCause, NpcTradeCoins, NpcTradeOutcome, NpcTradeRequest, NpcTradeSide,
 };
 use crate::foundation::{CommandId, CommandRef};
-#[derive(Clone, PartialEq, Eq)]
-struct Source {
-    context: (u64, u64, String),
-    npc: EntityRef,
-    epoch: u64,
-    digest: [u8; 32],
-}
-#[derive(Clone)]
-pub(super) struct Pending {
-    source: Source,
-    fence: CurrentCharacterItemFence,
-    opened: u64,
-    request: Option<NpcTradeRequest>,
-}
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::yeo::Pending;
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::yeo::Source;
+
 pub(super) enum Step {
     Reply,
     Commit(Box<Pending>),
@@ -386,35 +375,5 @@ pub(super) async fn apply<H: NpcHost>(
                     .into(),
             )
         }
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl NpcConversations {
-    pub fn retain_yeo_request_for_test(
-        &self,
-        session: GameSessionId,
-        request: NpcTradeRequest,
-    ) -> bool {
-        let Ok(mut sessions) = self.sessions.lock() else {
-            return false;
-        };
-        let Some(pending) = sessions
-            .get_mut(&session)
-            .and_then(|state| state.yeo.as_mut())
-        else {
-            return false;
-        };
-        pending.request = Some(request);
-        true
-    }
-
-    pub fn yeo_request_for_test(&self, session: GameSessionId) -> Option<NpcTradeRequest> {
-        self.sessions
-            .lock()
-            .ok()?
-            .get(&session)?
-            .yeo_last_request
-            .clone()
     }
 }

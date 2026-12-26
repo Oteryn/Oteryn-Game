@@ -2,11 +2,11 @@
 use super::ComposedFreshAdmission;
 use super::connection::AdmittedSession;
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::team_finder_leader::TeamFinderNotice;
 use oteryn_gameplay_dispatch_social::gameplay_transport::team_finder_leader;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_social::gameplay_transport::team_finder_leader::STALL_TEAM_FINDER_COMMIT;
-pub(super) use oteryn_gameplay_dispatch_social::gameplay_transport::team_finder_leader::TeamFinderNotice;
 use oteryn_protocol_oteryn::team_finder::LeaderListing;
 
 macro_rules! authority_methods {

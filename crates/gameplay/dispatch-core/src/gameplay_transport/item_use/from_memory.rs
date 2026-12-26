@@ -3,7 +3,11 @@
 use super::*;
 use crate::durability::item_transfer::InventoryItem;
 use crate::durability::item_use::ItemUseInventory;
+pub use crate::gameplay_transport::item_use::SAVED_BEFORE_COMMAND;
+use std::sync::Mutex;
+use std::sync::PoisonError;
 use std::time::Duration;
+use tokio::time::Instant;
 
 /// How many moves of one actor memory answers in a second. A stored move takes a commit, so
 /// nobody ever made more; without a bound one player could fill the list of the Channel.
@@ -121,4 +125,46 @@ pub fn entry_of(carried: &ItemUseInventory, id: [u8; 16]) -> Option<&InventoryIt
         .chain(carried.nested.iter().map(|(_, entry)| entry))
         .map(|entry| &entry.item)
         .find(|item| item.item_instance_id == id)
+}
+
+/// How long the world bonuses of potions stand, and when they are too old to be used.
+const BONUS_FRESH: Duration = Duration::from_secs(30);
+
+const BONUS_LIMIT: Duration = Duration::from_secs(120);
+
+#[derive(Debug, Clone, Copy)]
+pub struct Bonus {
+    pub read: Instant,
+    pub vintage: bool,
+    pub colours: bool,
+}
+
+/// The world bonuses of potions on this Channel. A leaf lock.
+#[derive(Debug, Default)]
+pub struct PotionBonuses(Mutex<(Option<Instant>, Option<Bonus>)>);
+
+impl PotionBonuses {
+    pub fn known(&self, now: Instant) -> Option<Bonus> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .1
+            .filter(|bonus| now.saturating_duration_since(bonus.read) < BONUS_LIMIT)
+    }
+
+    /// True for the one caller that reads them now.
+    pub fn claim(&self, now: Instant) -> bool {
+        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let due = state
+            .0
+            .is_none_or(|asked| now.saturating_duration_since(asked) >= BONUS_FRESH);
+        if due {
+            state.0 = Some(now);
+        }
+        due
+    }
+
+    pub fn keep(&self, bonus: Bonus) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).1 = Some(bonus);
+    }
 }

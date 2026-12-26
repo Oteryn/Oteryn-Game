@@ -9,16 +9,7 @@ use crate::durability::npc_purchase::{
 };
 use crate::foundation::{CommandId, CommandRef};
 
-#[derive(Clone)]
-pub(super) struct PendingPurchase {
-    service: PremiumNpcService,
-    quest_stage: Option<QuestBlessingOffer>,
-    context: (u64, u64, String),
-    npc: EntityRef,
-    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-    opened: u64,
-    node: ([u8; 16], u64),
-}
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::premium_purchase::PendingPurchase;
 
 pub(super) enum Step {
     Reply(String),

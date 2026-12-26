@@ -1,10 +1,15 @@
 //! Core part of `gameplay_transport::timed_item_clock`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use super::timed_item::*;
 use crate::durability::CheckoutOutcome;
 use crate::durability::DurabilityError;
 use crate::durability::character_equipment::EquipmentError;
 use crate::durability::character_progression::CharacterProgressionError;
+use crate::durability::item_timed_runtime::TimedRequest;
 use crate::durability::item_timed_state::TimedWriteError;
+use crate::spell::cast::EquippedWear;
+use oteryn_gameplay_domain::domain::timed_item::TIMEDITEM0B_RL_02_AMBIGUOUS_BOUND_MS;
+use sha2::Digest;
 
 #[derive(Debug)]
 pub enum ClockCheckpointError {
@@ -98,5 +103,30 @@ impl ClockCheckpointError {
                 }
             }
         }
+    }
+}
+
+impl ItemClock {
+    pub fn begin_pending(&mut self, request: TimedRequest, debit_at: u64, now_ms: u64) {
+        self.pending = Some((request, debit_at));
+        self.pending_until_ms.store(
+            now_ms.saturating_add(TIMEDITEM0B_RL_02_AMBIGUOUS_BOUND_MS),
+            std::sync::atomic::Ordering::Release,
+        );
+    }
+
+    pub fn clear_pending(&mut self) {
+        self.pending = None;
+        self.pending_until_ms
+            .store(0, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn qualified_wear(&self, item: [u8; 16]) -> Option<EquippedWear> {
+        Some(EquippedWear::new(
+            item,
+            self.started_at_ms,
+            self.deadline_ms?,
+            self.pending_until_ms.clone(),
+        ))
     }
 }

@@ -345,42 +345,42 @@ pub async fn serve_gameplay(
             coins: owners
                 .coins
                 .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
+            states: std::sync::Arc::new(channel_states::ChannelSessionStates {
+                platform_enforcement_enabled: owners.platform_enforcement_enabled,
+                platform_jail_enabled,
+                // The node refuses an invalid value before it serves.
+                premium_scroll_grants_enabled: crate::platform_streams::enabled(
+                    crate::premium::scroll_grants::ENABLED_VAR,
+                    std::env::var_os(crate::premium::scroll_grants::ENABLED_VAR),
+                )
+                .unwrap_or(false),
+                // Like the revocation gate, an unreadable switch closes admission.
+                ip_ban_enabled: crate::platform_streams::enabled(
+                    crate::platform_streams::ip_ban::ENABLED_VAR,
+                    std::env::var_os(crate::platform_streams::ip_ban::ENABLED_VAR),
+                )
+                .unwrap_or(true),
+                security_revocation_stream_enabled: crate::platform_streams::enabled(
+                    crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR,
+                    std::env::var_os(crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR),
+                )
+                .unwrap_or(true),
+                casts,
+                bulletin_source: config.bulletin_source,
+                game_reconnect_key,
+                gameplay_idle_policy: owners.gameplay_idle_policy,
+                server_messages: drain.messages().hub_for_players(players),
+                spell_states: tokio::sync::Mutex::new(
+                    actor_spell::ChannelSpellStates::for_players(players),
+                ),
+                ..Default::default()
+            }),
         },
         analytics_spool: owners.analytics_spool,
         evidence: owners.evidence,
         #[cfg(test)]
         test_step_wait_receipts: None,
         activity_runtimes: Default::default(),
-        states: std::sync::Arc::new(channel_states::ChannelSessionStates {
-            platform_enforcement_enabled: owners.platform_enforcement_enabled,
-            platform_jail_enabled,
-            // The node refuses an invalid value before it serves.
-            premium_scroll_grants_enabled: crate::platform_streams::enabled(
-                crate::premium::scroll_grants::ENABLED_VAR,
-                std::env::var_os(crate::premium::scroll_grants::ENABLED_VAR),
-            )
-            .unwrap_or(false),
-            // Like the revocation gate, an unreadable switch closes admission.
-            ip_ban_enabled: crate::platform_streams::enabled(
-                crate::platform_streams::ip_ban::ENABLED_VAR,
-                std::env::var_os(crate::platform_streams::ip_ban::ENABLED_VAR),
-            )
-            .unwrap_or(true),
-            security_revocation_stream_enabled: crate::platform_streams::enabled(
-                crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR,
-                std::env::var_os(crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR),
-            )
-            .unwrap_or(true),
-            casts,
-            bulletin_source: config.bulletin_source,
-            game_reconnect_key,
-            gameplay_idle_policy: owners.gameplay_idle_policy,
-            server_messages: drain.messages().hub_for_players(players),
-            spell_states: tokio::sync::Mutex::new(actor_spell::ChannelSpellStates::for_players(
-                players,
-            )),
-            ..Default::default()
-        }),
         store: owners
             .store
             .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
