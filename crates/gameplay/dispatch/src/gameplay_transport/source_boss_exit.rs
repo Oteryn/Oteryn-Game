@@ -8,26 +8,9 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeS
 use oteryn_gameplay_entities::carrier::native_translation_events::CommittedMovementOccurrence;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_boss_exit::SourceBossExitProof;
-
-fn portal_tile(trigger: crate::content::LogicalCell) -> Option<crate::map::overlay::TilePos> {
-    Some(crate::map::overlay::TilePos {
-        x: u16::try_from(trigger.x).ok()?,
-        y: u16::try_from(trigger.y).ok()?,
-        floor: i8::try_from(trigger.z.checked_neg()?).ok()?,
-    })
-}
-
-fn has_portal(
-    map: &crate::map::boot::BundleMap,
-    tile: crate::map::overlay::TilePos,
-    appearance: u16,
-) -> bool {
-    use crate::map::view::MapFacts;
-    map.facts
-        .movement_items(tile)
-        .iter()
-        .any(|entry| entry.facts.appearance_id == appearance)
-}
+use oteryn_gameplay_dispatch_quests::gameplay_transport::source_boss_exit::{
+    has_portal, portal_tile,
+};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn record_activity_boss_defeat(

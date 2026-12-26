@@ -191,8 +191,8 @@ const INVENTORY: &[Worker] = &[
     Worker {
         name: "quest timers",
         owner: "drain_quest_timers_inner",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/quest_timer_cycle.rs",
-        line: 12,
+        source: "crates/gameplay/dispatch-quests/src/gameplay_transport/quest_timer_cycle.rs",
+        line: 14,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_timer_worker_liveness.rs",
             "quest_timer_worker_liveness_parks_refused_timer_and_commits_successor",
