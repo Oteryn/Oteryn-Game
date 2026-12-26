@@ -2570,7 +2570,10 @@ def w4_rootthing_outputs(root):
     import srx1_profile_updates
     import w4_content
     from build_full_spell_artifact import LIMITS, item_keys
-    from native_profile_composition import read_starting_loadout_profiles, require_item_record_bound
+    from native_profile_composition import (
+        read_starting_loadout_profiles,
+        require_item_record_bound,
+    )
     from starting_loadout_profiles import FRAGMENT
 
     manifest = json.loads((root / NATIVE_MANIFEST).read_bytes())

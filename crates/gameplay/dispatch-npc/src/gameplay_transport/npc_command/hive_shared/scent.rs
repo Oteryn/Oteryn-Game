@@ -1,5 +1,6 @@
 use super::quest_dialogue::{Choice, Topic};
 use crate::durability::DurabilityError;
+use crate::gameplay_transport::npc_command::dialogue::events::TEXT as LINES;
 use oteryn_gameplay_quests::quest::hive_access::{BUY, FAVOUR};
 use std::collections::BTreeMap;
 
@@ -18,25 +19,13 @@ pub(super) fn select(
 ) -> Result<Option<Choice>, DurabilityError> {
     let offered = topic.value.as_deref() == Some(BUY);
     let (transition, next_topic, reply) = match text {
-        "yes" if offered => (
-            Some(BUY.into()),
-            Topic::default(),
-            "Your scent will last seven days. You can always leave the inner rooms.",
-        ),
-        "no" if offered => (None, Topic::default(), "Very well."),
+        "yes" if offered => (Some(BUY.into()), Topic::default(), LINES.scent_treated),
+        "no" if offered => (None, Topic::default(), LINES.decline),
         _ if offer_keyword(text) => {
             if tracks.get(FAVOUR).copied().unwrap_or(0) < 50 {
-                (
-                    None,
-                    Topic::default(),
-                    "Complete missions to earn fifty Favour Points before buying the seven-day scent.",
-                )
+                (None, Topic::default(), LINES.scent_points)
             } else if !hive_open? {
-                (
-                    None,
-                    Topic::default(),
-                    "I can only treat your scent once the Hive starts opening.",
-                )
+                (None, Topic::default(), LINES.scent_closed)
             } else {
                 (
                     None,
@@ -44,7 +33,7 @@ pub(super) fn select(
                         value: Some(BUY.into()),
                         ..Topic::default()
                     },
-                    "For fifty Favour Points, your scent will let you pass the open Hive gates for seven days. Do you want the treatment?",
+                    LINES.scent_offer,
                 )
             }
         }

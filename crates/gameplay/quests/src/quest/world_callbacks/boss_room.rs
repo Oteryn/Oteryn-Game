@@ -1333,6 +1333,51 @@ impl BossAction {
     }
 }
 
+pub fn ugly_monster_callback() -> Result<Callback, String> {
+    let (_, document) = crate::r4_entries::R4_WORLD_CALLBACKS
+        .iter()
+        .find(|(name, _)| *name == "r4_boss_fights.json")
+        .ok_or("missing boss fight catalogue")?;
+    super::parse_entry(document)?
+        .into_iter()
+        .find(|row| row.key == "oteryn:quest-callback/boss-fight-ugly-monster")
+        .ok_or_else(|| "missing Ugly Monster callback".into())
+}
+
+/// The ground writer admits exactly the items in the fight's weighted leave action.
+pub fn ugly_monster_drops(creature: &str) -> Result<Vec<String>, String> {
+    let callback = ugly_monster_callback()?;
+    let Some(EncounterPhase::BossRoom(room)) = callback
+        .effects
+        .encounter
+        .as_ref()
+        .and_then(|e| e.phase.as_ref())
+    else {
+        return Err("missing Ugly Monster boss room".into());
+    };
+    let fight = room
+        .fight
+        .as_ref()
+        .filter(|fight| fight.boss == creature)
+        .ok_or("wrong Ugly Monster boss")?;
+    let mut drops = fight
+        .rules
+        .iter()
+        .flat_map(|rule| &rule.actions)
+        .filter_map(|action| match action {
+            BossAction::Leave {
+                creature: parent,
+                items,
+            } if parent == creature => Some(items),
+            _ => None,
+        });
+    let items = drops.next().ok_or("missing Ugly Monster drops")?;
+    if items.is_empty() || drops.next().is_some() {
+        return Err("invalid Ugly Monster leave actions".into());
+    }
+    Ok(items.iter().map(|item| item.item.clone()).collect())
+}
+
 #[cfg(test)]
 #[path = "boss_room_tests.rs"]
 mod tests;

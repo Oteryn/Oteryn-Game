@@ -49,3 +49,30 @@ impl NpcConversations {
             .clone()
     }
 }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct YeoBarter<'a> {
+    pub topics: [&'a str; 5],
+    pub success: &'a str,
+    pub confirm: &'a str,
+    pub prompt: &'a str,
+    pub gold: &'a str,
+    pub platinum: &'a str,
+    pub crystal: &'a str,
+    pub refusal: &'a str,
+    pub timeout_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static YEO_BARTER: std::sync::LazyLock<YeoBarter<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/yeo-barter.json"
+    ))
+    .expect("invalid yeo-barter content")
+});
+
+#[test]
+fn loads_yeo_barter() {
+    assert!(!YEO_BARTER.prompt.is_empty());
+}

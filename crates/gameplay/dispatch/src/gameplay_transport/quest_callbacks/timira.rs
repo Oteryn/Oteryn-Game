@@ -5,9 +5,9 @@ use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timira::Finale;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timira::Ending;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timira::TIMIRA_VICTORY;
 
 pub(super) const FIGHT: &str = "oteryn:quest-callback/authored-within-the-tides/timira-fight";
-const LEAVE_US: u64 = 60_000_000;
 
 pub(in crate::gameplay_transport) fn note_death(
     states: &ChannelSpellStates,
@@ -39,7 +39,7 @@ pub(in crate::gameplay_transport) fn note_death(
     let Ok(snapshot) = runtime.companion_snapshot_including_dead(target) else {
         return;
     };
-    let Some(until) = now.checked_add(LEAVE_US) else {
+    let Some(until) = now.checked_add(TIMIRA_VICTORY.leave_us) else {
         return;
     };
     ending.finale = Some(Finale {

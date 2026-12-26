@@ -2793,6 +2793,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33553,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -2842,7 +2847,8 @@
       },
       "track_initials": {
         "oteryn:quest-progress/quest/u12_00/the_dream_courts/burried_catedral/lake_word": 0
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33553-32559",
@@ -2857,6 +2863,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33553,
+          "y": 32559,
+          "floor": -15
         }
       },
       "lever": null,
@@ -2903,7 +2914,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33553-32560",
@@ -2918,6 +2930,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33553,
+          "y": 32560,
+          "floor": -15
         }
       },
       "lever": null,
@@ -2964,7 +2981,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33553-32561",
@@ -2979,6 +2997,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33553,
+          "y": 32561,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3025,7 +3048,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33553-32562",
@@ -3040,6 +3064,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33553,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3086,7 +3115,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33554-32558",
@@ -3101,6 +3131,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33554,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3147,7 +3182,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33554-32562",
@@ -3162,6 +3198,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33554,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3208,7 +3249,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33555-32558",
@@ -3223,6 +3265,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33555,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3269,7 +3316,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33555-32562",
@@ -3284,6 +3332,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33555,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3330,7 +3383,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33556-32558",
@@ -3345,6 +3399,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33556,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3391,7 +3450,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33557-32558",
@@ -3406,6 +3466,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33557,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3452,7 +3517,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33558-32558",
@@ -3467,6 +3533,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33558,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3513,7 +3584,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33559-32558",
@@ -3528,6 +3600,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33559,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3574,7 +3651,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33560-32558",
@@ -3589,6 +3667,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33560,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3635,7 +3718,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33561-32558",
@@ -3650,6 +3734,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33561,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3696,7 +3785,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33562-32558",
@@ -3711,6 +3801,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33562,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3757,7 +3852,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33563-32558",
@@ -3772,6 +3868,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33563,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3818,7 +3919,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33565-32558",
@@ -3833,6 +3935,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33565,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3879,7 +3986,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33565-32562",
@@ -3894,6 +4002,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33565,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -3940,7 +4053,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33566-32558",
@@ -3955,6 +4069,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33566,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4001,7 +4120,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33566-32562",
@@ -4016,6 +4136,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33566,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4062,7 +4187,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33567-32558",
@@ -4077,6 +4203,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33567,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4123,7 +4254,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33567-32559",
@@ -4138,6 +4270,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33567,
+          "y": 32559,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4184,7 +4321,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33567-32562",
@@ -4199,6 +4337,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33567,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4245,7 +4388,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33568-32558",
@@ -4260,6 +4404,11 @@
           },
           "ordinal": 1,
           "appearance": 10600
+        },
+        "position": {
+          "x": 33568,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4306,7 +4455,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33568-32559",
@@ -4321,6 +4471,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33568,
+          "y": 32559,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4367,7 +4522,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33568-32562",
@@ -4382,6 +4538,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33568,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4428,7 +4589,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33569-32558",
@@ -4443,6 +4605,11 @@
           },
           "ordinal": 1,
           "appearance": 10593
+        },
+        "position": {
+          "x": 33569,
+          "y": 32558,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4489,7 +4656,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33569-32559",
@@ -4504,6 +4672,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33569,
+          "y": 32559,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4550,7 +4723,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33569-32561",
@@ -4565,6 +4739,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33569,
+          "y": 32561,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4611,7 +4790,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lake-33569-32562",
@@ -4626,6 +4806,11 @@
           },
           "ordinal": 0,
           "appearance": 10592
+        },
+        "position": {
+          "x": 33569,
+          "y": 32562,
+          "floor": -15
         }
       },
       "lever": null,
@@ -4672,7 +4857,8 @@
           "minimum": 4,
           "maximum": 4
         }
-      }
+      },
+      "use_range": 7
     },
     {
       "key": "oteryn:quest-callback/dream-courts/lantern-32061-31937",

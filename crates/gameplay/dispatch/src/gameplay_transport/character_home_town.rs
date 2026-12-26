@@ -10,8 +10,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::character_home_town::Home
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::character_home_town::premium_area_town;
 
-/// Crystal 201189f8 `data-global/scripts/movements/teleport/adventurers_guild.lua:3-20`.
-const ADVENTURERS_GUILD_RETURN_ACTION: u16 = 4253;
+use oteryn_gameplay_dispatch_core::gameplay_transport::character_home_town::ADVENTURERS_GUILD_RETURN_ACTION;
 // Crystal src/utils/utils_definitions.hpp:66, CONST_ME_TELEPORT.
 pub(super) const TELEPORT_EFFECT: u16 = 11;
 

@@ -6,22 +6,41 @@ use super::*;
 use oteryn_gameplay_encounters::bosses::phase_controller::gates;
 use oteryn_gameplay_quests::quest::make_believe;
 
-const MINER: &str = "oteryn:creature.moonstone_miner";
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Excavation<'a> {
+    pub miner: &'a str,
+    pub miner_wave_us: u64,
+    pub crystal: &'a str,
+    pub miner_cells: [(i32, i32); 6],
+    pub upper_x: (i32, i32),
+    pub upper_y: (i32, i32),
+    pub lower_x: (i32, i32),
+    pub lower_y: (i32, i32),
+    pub charge: u16,
+    pub lower_floor: i16,
+    pub upper_floor: i16,
+    pub discharge: &'a str,
+}
 
-const MINER_WAVE_US: u64 = 12_000_000;
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static EXCAVATION: std::sync::LazyLock<Excavation<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/quests/mimar-excavation.json"
+    ))
+    .expect("invalid mimar-excavation content")
+});
 
-// The Crystal arena has walkable side platforms around the i20660 central void.
-const MINER_CELLS: [(i32, i32); 6] = [
-    (33859, 32686),
-    (33861, 32686),
-    (33860, 32688),
-    (33882, 32685),
-    (33881, 32686),
-    (33883, 32687),
-];
+#[test]
+fn loads_excavation() {
+    assert!(EXCAVATION.miner_wave_us > 0);
+}
 
 pub(super) fn upper_floor(at: MovementLocalPosition) -> bool {
-    at.floor == 14 && (33855..=33883).contains(&at.x) && (32677..=32699).contains(&at.y)
+    at.floor == EXCAVATION.upper_floor
+        && (EXCAVATION.upper_x.0..=EXCAVATION.upper_x.1).contains(&at.x)
+        && (EXCAVATION.upper_y.0..=EXCAVATION.upper_y.1).contains(&at.y)
 }
 
 pub struct Attempt {
@@ -94,7 +113,7 @@ impl Attempt {
         if self.roster_clock > now {
             return;
         }
-        self.roster_clock = now.saturating_add(MINER_WAVE_US);
+        self.roster_clock = now.saturating_add(EXCAVATION.miner_wave_us);
         // Keep a miner's generation until its corpse settlement releases it.
         // The corpse projection outlives the actor slot, which the next wave can reuse.
         self.miners.retain(|&actor| {
@@ -108,19 +127,26 @@ impl Attempt {
             self.battery.reset();
             return;
         }
-        let Ok(policy) = runtime.companion_policy(MINER) else {
+        let Ok(policy) = runtime.companion_policy(EXCAVATION.miner) else {
             return;
         };
         let health = policy.maximum_health;
-        for (x, y) in MINER_CELLS {
-            if self.miners.len() == MINER_CELLS.len() {
+        for (x, y) in EXCAVATION.miner_cells {
+            if self.miners.len() == EXCAVATION.miner_cells.len() {
                 break;
             }
-            let at = MovementLocalPosition { x, y, floor: 14 };
+            let at = MovementLocalPosition {
+                x,
+                y,
+                floor: EXCAVATION.upper_floor,
+            };
             if super::mimar_souls::arena_cell_free(at, runtime, cells, map)
-                && let Ok(actor) = runtime.admit_encounter_actor(MINER, health, at)
+                && let Ok(actor) = runtime.admit_encounter_actor(EXCAVATION.miner, health, at)
             {
-                if runtime.install_creature_policy(actor, MINER).is_ok() {
+                if runtime
+                    .install_creature_policy(actor, EXCAVATION.miner)
+                    .is_ok()
+                {
                     self.miners.push(actor);
                     creatures.push(actor);
                 } else {
@@ -157,7 +183,7 @@ impl Attempt {
         match charge {
             Charge::Loading(value) => runtime.set_mimar_cannon_charge(cannon, value)?,
             Charge::Firing => {
-                runtime.set_mimar_cannon_charge(cannon, 100)?;
+                runtime.set_mimar_cannon_charge(cannon, EXCAVATION.charge)?;
                 gates::unprotect(runtime, &[self.boss])?;
                 self.souls.open_custodian_gate();
             }

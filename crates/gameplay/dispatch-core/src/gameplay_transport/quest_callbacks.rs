@@ -1,5 +1,62 @@
 //! Core part of `gameplay_transport::quest_callbacks`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CallbackRoutes<'a> {
+    pub eroth_authored_mirror: &'a str,
+    pub orchid: &'a str,
+    pub fire_door: &'a str,
+    pub aster: &'a str,
+    pub palace_door: &'a str,
+    pub authored: &'a str,
+    pub supplemental: &'a str,
+    pub preferred: std::collections::BTreeMap<&'a str, &'a str>,
+    pub animals: Vec<&'a str>,
+    pub ape_pairs: std::collections::BTreeMap<&'a str, &'a str>,
+    pub chest_owners: std::collections::BTreeMap<&'a str, &'a str>,
+    pub ape_stage: &'a str,
+    pub inscription: &'a str,
+    pub sign: &'a str,
+    pub nightmare_entry: &'a str,
+    pub grave: &'a str,
+    pub frontier: &'a str,
+    pub spirithunters: &'a str,
+    pub hidden_threats: &'a str,
+    pub rookie_pile: &'a str,
+    pub spike_transform: &'a str,
+    pub shrine_reply: &'a str,
+    pub first_unique: u16,
+    pub last_unique: u16,
+    pub bear_actions: Vec<&'a str>,
+    pub bear_ordinal: u8,
+    pub ingresses: std::collections::BTreeMap<&'a str, u8>,
+    pub elevators: Vec<&'a str>,
+    pub elevator_appearances: [u16; 2],
+    pub desk: (u16, u16, i8),
+    pub desk_appearance: u16,
+    pub waterfalls: Vec<&'a str>,
+    pub waterfall_action: u16,
+    pub net_ordinal: u8,
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static ROUTES: std::sync::LazyLock<CallbackRoutes<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/callback-routes.json"
+    ))
+    .expect("invalid embedded callback-routes")
+});
+
+#[test]
+fn loads_callback_routes() {
+    assert!(
+        ROUTES.first_unique <= ROUTES.last_unique
+            && !ROUTES.ape_pairs.is_empty()
+            && CLEARING.min.floor == CLEARING.max.floor
+    );
+}
+
 pub mod annihilator;
 pub mod court_warlock;
 pub mod creature_effects;
@@ -65,10 +122,6 @@ pub fn callbacks() -> &'static [Callback] {
     world_callbacks::embedded_callbacks().unwrap_or_default()
 }
 
-// A shared native station may author disjoint stages. The session copy selects
-// a candidate only; the durable Quest owner rechecks every gate before effects.
-pub const EROTH_AUTHORED_MIRROR: &str = "oteryn:quest-callback/to-blind-the-enemy/mirror";
-
 pub fn tile(p: Position) -> TilePos {
     TilePos {
         x: p.x,
@@ -93,6 +146,45 @@ pub fn native(p: MovementLocalPosition) -> Option<TilePos> {
     })
 }
 
+pub struct MerchantClearing {
+    pub merchant: &'static str,
+    pub net: u16,
+    pub corpse: u16,
+    pub min: Position,
+    pub max: Position,
+}
+
+// Use the same Rottin Wood wave and loot selectors as the quest owner.
+#[allow(clippy::expect_used)]
+pub static CLEARING: std::sync::LazyLock<MerchantClearing> = std::sync::LazyLock::new(|| {
+    let rows = world_callbacks::embedded_callbacks().expect("invalid merchant callbacks");
+    let wave = rows
+        .iter()
+        .find(|row| row.starts_merchant_wave())
+        .expect("missing merchant wave");
+    let room = wave
+        .effects
+        .encounter
+        .as_ref()
+        .expect("missing merchant clearing");
+    let corpse = rows
+        .iter()
+        .find(|row| row.effects.loot_merchant)
+        .and_then(|row| row.selector.appearance)
+        .expect("missing merchant corpse");
+    MerchantClearing {
+        merchant: room
+            .monsters
+            .first()
+            .expect("missing merchant")
+            .creature
+            .as_str(),
+        net: wave.effects.place_item.expect("missing merchant net"),
+        corpse,
+        min: room.room_min,
+        max: room.room_max,
+    }
+});
 pub fn captured_merchant(
     map: &BundleMap,
     key: u64,
@@ -103,7 +195,7 @@ pub fn captured_merchant(
     }
     let (pos, id) = map.facts.movement_item(key)?;
     let entry = map.facts.movement_items(pos).into_iter().find(|entry| {
-        entry.source == EntrySource::Added(id) && entry.facts.appearance_id == 12189
+        entry.source == EntrySource::Added(id) && entry.facts.appearance_id == CLEARING.corpse
     })?;
     (!entry.facts.pickupable && !map.facts.house_tile(pos)).then_some((pos, entry.facts))
 }
@@ -283,9 +375,7 @@ pub fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     if let Some(matches) = super::world_respawns::timira_water::matches_shore(map, callback, key) {
         return matches;
     }
-    if let Some(variant) = callback
-        .key
-        .strip_prefix("oteryn:quest-callback/nightmare-isles-entry/")
+    if let Some(variant) = callback.key.strip_prefix(ROUTES.nightmare_entry)
         && !daily_world_gates::nightmare_entry_active(map, variant)
     {
         return false;
@@ -308,11 +398,12 @@ pub fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
         return false;
     }
     // Crystal actions_trap.lua bounds the encounter and its cleanup to this clearing.
-    if callback.effects.place_item == Some(12187)
-        && (ordinal != 0
-            || pos.floor != -7
-            || !(32651..=32668).contains(&pos.x)
-            || !(32178..=32190).contains(&pos.y))
+    if callback.effects.place_item.is_some()
+        && callback.effects.place_item == Some(CLEARING.net)
+        && (ordinal != ROUTES.net_ordinal
+            || pos.floor != CLEARING.min.floor
+            || !(CLEARING.min.x..=CLEARING.max.x).contains(&pos.x)
+            || !(CLEARING.min.y..=CLEARING.max.y).contains(&pos.y))
     {
         return false;
     }
@@ -323,15 +414,12 @@ pub fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     if callback.selector.target_definition.is_some() {
         return false;
     }
-    if matches!(
-        callback.key.as_str(),
-        oteryn_gameplay_quests::quest::barbarian_mead::AWAKE_BEAR
-            | "oteryn:quest-callback/barbarian-test/stun-bear"
-            | "oteryn:quest-callback/barbarian-test/hug-bear"
-    ) {
+    if callback.key == oteryn_gameplay_quests::quest::barbarian_mead::AWAKE_BEAR
+        || ROUTES.bear_actions.contains(&callback.key.as_str())
+    {
         // Bear actions are selected by the live form at the same source cell.
         // The original palette identity stays awake even during a stun.
-        return ordinal == 2
+        return ordinal == ROUTES.bear_ordinal
             && !map.facts.base_hidden(key)
             && callback
                 .selector
@@ -353,12 +441,7 @@ pub fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     }
     // These source-bound World ingresses retain no startup UID/AID in B3.
     // An appearance elsewhere in the stack cannot impersonate their source.
-    let source_ordinal = match callback.key.as_str() {
-        "oteryn:quest-callback/grimvale-full-moon-entry"
-        | "oteryn:quest-callback/mages-tower-entry" => Some(1),
-        "oteryn:quest-callback/mages-tower-exit" => Some(2),
-        _ => None,
-    };
+    let source_ordinal = ROUTES.ingresses.get(callback.key.as_str()).copied();
     if source_ordinal.is_some_and(|source| source != ordinal) {
         return false;
     }
@@ -394,7 +477,7 @@ pub fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     if let Some(binding) = &callback.selector.native {
         // Eroth's authored route shares the donor crystal's retained AID with
         // the legacy route. Require the exact source action and native placement.
-        let eroth_crystal = callback.key == EROTH_AUTHORED_MIRROR
+        let eroth_crystal = callback.key == ROUTES.eroth_authored_mirror
             && callback.selector.action.is_some_and(|action| {
                 map.facts
                     .quest_callback_matches(key, None, Some(action), Some(binding.appearance))
@@ -474,7 +557,7 @@ pub fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                                 || native_source_matches(map, callback, key, id, binding.appearance)
                                 || matches_legacy_chest_uid(map, callback, key, binding.appearance)
                                 // The grave retains its epitaph as a sparse map attribute.
-                                || (callback.key == "oteryn:quest-callback/demon-oak-reward-grave"
+                                || (callback.key == ROUTES.grave
                                     && !map.facts.base_hidden(key)
                                     && !map.facts.quest_callback_source_bound(key)
                                     && map.facts.quest_callback_matches(
@@ -558,20 +641,8 @@ pub fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     // and select the callback from its live appearance after each use.
     if callback
         .key
-        .strip_prefix("oteryn:quest-callback/authored-new-frontier/")
-        .is_some_and(|key| {
-            matches!(
-                key,
-                "mine-lift"
-                    | "mine-lift-reset"
-                    | "mine-return"
-                    | "mine-return-reset"
-                    | "route-to-zao"
-                    | "route-to-zao-reset"
-                    | "route-to-farmine"
-                    | "route-to-farmine-reset"
-            )
-        })
+        .strip_prefix(ROUTES.frontier)
+        .is_some_and(|key| ROUTES.elevators.contains(&key))
     {
         return selector.position
             == Some(Position {
@@ -593,7 +664,7 @@ pub fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                         .map(|(id, _)| *id)
                 })
                 .is_some_and(|id| {
-                    [2772, 2773].into_iter().any(|appearance| {
+                    ROUTES.elevator_appearances.into_iter().any(|appearance| {
                         map.facts.quest_callback_native_object(key, id, appearance)
                     }) && map
                         .facts
@@ -604,7 +675,7 @@ pub fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     // The graves around the Isle of the Kings keep the action id of the holy water
     // quest. The spirit meter measures the same stones by its own selected tool, so
     // the two owners never compete for one USE.
-    if callback.quest == "oteryn:quest.spirithunters_quest"
+    if callback.quest == ROUTES.spirithunters
         && selector.action.is_none()
         && let (Some(position), Some(expected), Some(appearance), Some(tool)) = (
             selector.position,

@@ -2,10 +2,10 @@
 use super::*;
 use oteryn_gameplay_encounters::bosses::goshnars_hatred::BurningForm;
 
-use crate::gameplay_transport::host::soul_war::hatred::HATRED;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(super) use crate::gameplay_transport::host::soul_war::hatred::HatredCallbacks;
+use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::hatred::BURNING_RULES;
 
 /// Same native-owner pass and original think batch as the real attack dispatcher.
 pub(super) fn drive(
@@ -25,9 +25,9 @@ pub(super) fn drive(
         {
             return Err(());
         }
-        let boss_present = runtime
-            .companion_snapshot(owner.boss)
-            .is_ok_and(|boss| boss.health > 0 && boss.state.policy.definition_key == HATRED);
+        let boss_present = runtime.companion_snapshot(owner.boss).is_ok_and(|boss| {
+            boss.health > 0 && boss.state.policy.definition_key == BURNING_RULES.hatred
+        });
         if !boss_present && !owner.removed {
             owner.remove_source_forms(runtime, states, native)?;
             return Ok(());
@@ -110,7 +110,7 @@ mod tests {
         runtime.install_companion_policies(native.policies().clone())?;
         let boss = runtime
             .spawn_arena_opponent(
-                HATRED,
+                BURNING_RULES.hatred,
                 MovementLocalPosition {
                     x: 33743,
                     y: 31596,

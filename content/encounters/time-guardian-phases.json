@@ -1,0 +1,27 @@
+{
+  "abilities": [
+    "oteryn:ability.spell.time_guardian",
+    "oteryn:ability.spell.time_guardiann"
+  ],
+  "alternate_first": [
+    32810,
+    32664,
+    14
+  ],
+  "alternate_second": [
+    32815,
+    32664,
+    14
+  ],
+  "first": [
+    32980,
+    31664,
+    13
+  ],
+  "second": [
+    32975,
+    31664,
+    13
+  ],
+  "return_us": 30000000
+}

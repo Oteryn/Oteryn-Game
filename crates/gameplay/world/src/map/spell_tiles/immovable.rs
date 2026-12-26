@@ -5,16 +5,15 @@
 
 use oteryn_world_bundle::sector::Attrs;
 
-mod catalogue {
-    include!("immovable_catalogue.rs");
-}
+#[path = "immovable_catalogue.rs"]
+mod catalogue;
 
 /// Unknown source identities remain blocked. A placement's unique id or action 100
 /// overrides source movability, just as Item::canBeMoved does in the donor.
 pub(in crate::map) fn flags(source_id: u32, attrs: &Attrs) -> [bool; 3] {
     let Some(mask) = usize::try_from(source_id)
         .ok()
-        .and_then(|id| catalogue::FLAGS.as_bytes().get(id))
+        .and_then(|id| catalogue::FLAGS.get(id))
         .filter(|value| (b'A'..=b'P').contains(value))
         .map(|value| value - b'A')
     else {

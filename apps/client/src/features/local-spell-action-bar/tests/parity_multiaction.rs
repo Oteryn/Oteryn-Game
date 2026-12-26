@@ -56,7 +56,7 @@ impl Stepper for CastReplies {
     }
 }
 
-const RUNE_DEFINITION: u32 = 18938;
+const RUNE_DEFINITION: u32 = 18939;
 const RUNE_SOURCE_ID: u32 = 3155;
 const OTHER_ITEM_DEFINITION: u32 = 256;
 

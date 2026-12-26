@@ -1,5 +1,6 @@
 //! Core part of `gameplay_transport::source_volatile_items`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+use super::primal_pods::POD_RULES;
 use super::world_spatial::ActorPosition;
 use super::world_spatial::ChannelEntity;
 use super::world_spatial::VisibleKind;
@@ -15,8 +16,6 @@ use sha2::Digest;
 use sha2::Sha256;
 use std::sync::Arc;
 use std::sync::Mutex;
-
-pub const POD: u16 = 39176;
 
 /// Expected physical projection identity only. This never proves a current
 /// actor, session, assignment or content activation: each producer checks its
@@ -89,7 +88,7 @@ pub fn tile(position: MovementLocalPosition) -> Option<TilePos> {
 
 impl SourceVolatileProjection {
     pub fn remove_pod(&self, position: MovementLocalPosition, key: u64) -> bool {
-        tile(position).is_some_and(|pos| self.facts.remove_movement_item(pos, key, POD))
+        tile(position).is_some_and(|pos| self.facts.remove_movement_item(pos, key, POD_RULES.pod))
     }
 
     pub fn entities(&self) -> Vec<ChannelEntity> {

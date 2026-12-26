@@ -1,11 +1,26 @@
 //! Source-specific Crystal death handoff. No general Encounter interpreter and no persistence.
 //! Consumers must implement their existing owner's mutation/publication contract.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/crystal-deaths.json",
+    weak_spot: Key,
+    lord_retro: Key,
+    herald_of_fire: Key,
+    speech: Key,
+    speaker: Key,
+}
+
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
 use oteryn_gameplay_entities::CreatureDeathOccurrenceKey;
 use oteryn_gameplay_entities::CurrentOwnerCombatDeath;
 use oteryn_gameplay_entities::MovementLocalPosition;
 use oteryn_gameplay_foundation::foundation::CharacterId;
 use oteryn_gameplay_foundation::foundation::ExactActorRef;
+
+pub const WEAK_SPOT: &str = FACTS.weak_spot;
+pub const HERALD: &str = FACTS.herald_of_fire;
+pub const WEAK_SPOT_SPEECH: &str = FACTS.speech;
+pub const WEAK_SPOT_NAME: &str = FACTS.speaker;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CrystalDeathSource {
@@ -16,9 +31,9 @@ pub enum CrystalDeathSource {
 impl CrystalDeathSource {
     fn from_owner_identity(key: &[u8]) -> Option<Self> {
         match key {
-            b"oteryn:creature.weak_spot" => Some(Self::WeakSpot),
-            b"oteryn:creature.lord_retro" => Some(Self::LordRetro),
-            b"oteryn:creature.herald_of_fire" => Some(Self::HeraldOfFire),
+            key if key == FACTS.weak_spot.as_bytes() => Some(Self::WeakSpot),
+            key if key == FACTS.lord_retro.as_bytes() => Some(Self::LordRetro),
+            key if key == FACTS.herald_of_fire.as_bytes() => Some(Self::HeraldOfFire),
             _ => None,
         }
     }
@@ -68,9 +83,7 @@ pub fn dispatch_crystal_committed_death(
     };
     let (death, position) = owner.projected_death(actor)?;
     Ok(Some(match source {
-        CrystalDeathSource::WeakSpot => {
-            consumers.weak_spot_speech(death, position, "The weak spot of the gates crashes!")
-        }
+        CrystalDeathSource::WeakSpot => consumers.weak_spot_speech(death, position, FACTS.speech),
         CrystalDeathSource::LordRetro => {
             consumers.lord_retro_outfits(death, &owner.damage_contributing_characters(actor)?)
         }

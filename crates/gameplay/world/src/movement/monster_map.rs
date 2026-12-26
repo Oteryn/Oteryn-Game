@@ -22,7 +22,7 @@ mod source_teleport_tests;
 mod source_walkable_tests;
 mod special_movement;
 pub use prepared::{PreparedMonsterMapRead, ReadPreparedMonsterMap};
-pub use special_movement::step_in as apply_committed_step_in;
+pub use special_movement::{JAW_TRAP, step_in as apply_committed_step_in};
 #[cfg(any(test, feature = "test-support"))]
 mod transaction_test_support;
 

@@ -11,9 +11,28 @@ use crate::foundation::NpcPlacementError;
 use crate::foundation::RuntimeScopeRefV1;
 use crate::foundation::ScopeOwnershipGeneration;
 
-const BOSS: &str = "oteryn:creature.timira_the_many_headed";
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimiraVictory<'a> {
+    pub boss: &'a str,
+    pub peaceful: &'a str,
+    pub leave_us: u64,
+}
 
-const PEACEFUL: &str = "oteryn:npc.timira";
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static TIMIRA_VICTORY: std::sync::LazyLock<TimiraVictory<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/timira-victory.json"
+        ))
+        .expect("invalid timira-victory content")
+    });
+
+#[test]
+fn loads_timira_victory() {
+    assert!(TIMIRA_VICTORY.leave_us > 0);
+}
 
 #[derive(Debug)]
 pub struct Ending {
@@ -39,7 +58,7 @@ impl Ending {
         let [boss] = *actors else {
             return Err(CarrierError::PlanConflict);
         };
-        if !runtime.matches_live_creature_identity(boss, BOSS.as_bytes()) {
+        if !runtime.matches_live_creature_identity(boss, TIMIRA_VICTORY.boss.as_bytes()) {
             return Err(CarrierError::CreatureTargetMismatch);
         }
         Ok(Self {
@@ -78,7 +97,7 @@ impl Ending {
                 floor,
                 direction: MovementFacing::South,
             };
-            let mut npc = runtime.place_dynamic_npc(PEACEFUL, placement);
+            let mut npc = runtime.place_dynamic_npc(TIMIRA_VICTORY.peaceful, placement);
             // When the roster is full, Timira can reuse her own slot after
             // the combat owner has settled the corpse and released its pin.
             if matches!(
@@ -88,7 +107,7 @@ impl Ending {
                 && !runtime.corpse_projection_pinned(self.boss)
                 && runtime.remove_encounter_actor(self.boss).is_ok()
             {
-                npc = runtime.place_dynamic_npc(PEACEFUL, placement);
+                npc = runtime.place_dynamic_npc(TIMIRA_VICTORY.peaceful, placement);
             }
             finale.npc = npc.ok();
         }

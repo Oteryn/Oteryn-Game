@@ -22,15 +22,7 @@ impl From<ActivityRefusal> for SoulWarCatalogueError {
 
 pub(super) use oteryn_protocol_oteryn::boss_encounter::soul_war_room_key as is_soul_war;
 fn source(key: &str) -> Option<Room> {
-    Some(match is_soul_war(key)? {
-        "oteryn:boss.goshnar_s_greed" => Room::GoshnarsGreed,
-        "oteryn:boss.goshnar_s_malice" => Room::GoshnarsMalice,
-        "oteryn:boss.goshnar_s_spite" => Room::GoshnarsSpite,
-        "oteryn:boss.goshnar_s_hatred" => Room::GoshnarsHatred,
-        "oteryn:boss.goshnar_s_cruelty" => Room::GoshnarsCruelty,
-        "oteryn:boss.goshnar_s_megalomania" => Room::GoshnarsMegalomania,
-        _ => return None,
-    })
+    super::rotten_blood_entry::soul_war_source(is_soul_war(key)?)
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Whether the actor stands in this boss's authenticated source room, by

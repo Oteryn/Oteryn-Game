@@ -37,7 +37,7 @@ impl TimedEncounter {
         participants: &[(ExactActorRef, GameSessionId)],
         now: u64,
     ) -> Option<Self> {
-        let reset_at = now.checked_add(super::annihilator::TRANSFER_AFTER_US)?;
+        let reset_at = now.checked_add(super::annihilator::transfer_after_us())?;
         Some(Self {
             callback: callback.clone(),
             key,

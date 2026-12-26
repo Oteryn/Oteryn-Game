@@ -1,7 +1,6 @@
 """Render the full-stack node and layer the v2 peers onto shared Platform composition."""
 
 import json
-from pathlib import Path
 
 
 def quote(value):

@@ -1,0 +1,13 @@
+{
+  "previous_pending": "The previous choice is still being checked.",
+  "confirmed_pending": "Your confirmed choice is being checked.",
+  "retry": "Please try again shortly.",
+  "welcome": "Welcome. Ask about a vocation when you are ready to choose.",
+  "farewell": "Farewell.",
+  "monk": "Monks follow a different path. I cannot confirm that choice here.",
+  "confirm": "Do you wish to become a {selected}? Say yes to confirm, or no to reconsider.",
+  "reconsider": "Take your time before choosing your vocation.",
+  "choose_first": "Choose a vocation before confirming.",
+  "pending": "Your choice is being checked.",
+  "choices": "You can choose knight, paladin, druid or sorcerer after reaching level 8."
+}

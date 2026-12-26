@@ -1,0 +1,17 @@
+{
+  "assassin": "oteryn:creature.assassin",
+  "transition": "oteryn:quest-transition/native-kills/top-of-the-city-assassins",
+  "npc": "oteryn:npc.jimmy",
+  "greeting": "Get him!!",
+  "x": [
+    32857,
+    32858
+  ],
+  "y": [
+    31379,
+    31384
+  ],
+  "kills": 3,
+  "floor": 6,
+  "stage": 1
+}

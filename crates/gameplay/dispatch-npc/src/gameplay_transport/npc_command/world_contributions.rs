@@ -5,6 +5,7 @@ use crate::durability::consume_transform::{
     CakeBakerContext, ConsumeTransformRequest, WorldContributionContext,
 };
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::events::TEXT as LINES;
 use oteryn_gameplay_world_change::owner::{ContributionBinding, contribution_for_npc};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
@@ -118,14 +119,16 @@ async fn committed_reply<H: NpcHost>(
             .get("funding")
             .and_then(serde_json::Value::as_u64)
             .unwrap_or(after);
-        format!(
-            "Thank you! You delivered {accepted} {}. ({funding}/{} total delivered)",
-            binding.keyword, binding.goal
-        )
+        LINES.world_contributions_delivered.render([
+            &accepted,
+            &binding.keyword,
+            &funding,
+            &binding.goal,
+        ])
     } else {
-        format!(
-            "Wonderful, thank you! You delivered {accepted} substance(s). ({after}/200 total delivered)"
-        )
+        LINES
+            .world_contributions_substances
+            .render([&accepted, &after])
     };
     let mut outcome = NpcConversations::bank_reply(intent, line);
     outcome.inventory_changed = true;
@@ -156,16 +159,25 @@ fn keyword(text: &str, needle: &str) -> bool {
             .match_indices(needle)
             .any(|(index, _)| index != 0 && lower.as_bytes()[index - 1].is_ascii_alphanumeric())
 }
+use crate::durability::raid_runner::cake::CAKE_BAKERS;
+
+#[test]
+fn cake_bakers_loads() {
+    assert!(
+        !CAKE_BAKERS.cities.is_empty()
+            && CAKE_BAKERS
+                .cities
+                .iter()
+                .all(|(_, value)| !value.is_empty())
+    );
+}
+
 fn city(key: &str) -> Option<&'static str> {
     // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:489-495.
-    Some(match key {
-        "oteryn:npc.benny_the_baker" => "Carlin",
-        "oteryn:npc.biff_the_baker" => "Thais",
-        "oteryn:npc.brian_the_baker" => "Edron",
-        "oteryn:npc.balduin_the_baker" => "Darashia",
-        "oteryn:npc.billy_the_baker" => "Liberty Bay",
-        _ => return None,
-    })
+    CAKE_BAKERS
+        .cities
+        .iter()
+        .find_map(|&(baker, city)| (key == baker).then_some(city))
 }
 pub(super) fn prepare<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,
@@ -295,13 +307,10 @@ pub(super) async fn apply<H: NpcHost>(
         let (substances, golems) =
             progress.map_or((0, 0), |progress| (progress.substances, progress.golems));
         let line = match step.topic {
-            Topic::Mass => format!(
-                "So far, {substances} of the 200 Sweet and Sugary Substances have been delivered here in {}.",
-                city(&step.context.2).unwrap_or("")
-            ),
-            Topic::Base => {
-                format!("So far, {golems} of the 200 Cake Golems have been lured to the machines.")
-            }
+            Topic::Mass => LINES
+                .world_contributions_progress
+                .render([&substances, &city(&step.context.2).unwrap_or("")]),
+            Topic::Base => LINES.world_contributions_golems.render([&golems]),
             _ => return rejected(),
         };
         return NpcConversations::bank_reply(&intent, line);
@@ -328,7 +337,7 @@ pub(super) async fn apply<H: NpcHost>(
     };
     let (item_key, equipment) = match contribution {
         Some(binding) => (binding.item.as_str(), &[][..]),
-        None => ("oteryn:item.tibia.i12143", inventory.equipment.as_slice()),
+        None => (CAKE_BAKERS.item, inventory.equipment.as_slice()),
     };
     let source = equipment
         .iter()
@@ -414,9 +423,9 @@ pub(super) async fn apply<H: NpcHost>(
             clear(admission, command.game_session_id);
             if let Some(binding) = contribution {
                 let line = if source.is_none() {
-                    format!("You don't have any {} in your backpack.", binding.keyword)
+                    LINES.world_contributions_missing.render([&binding.keyword])
                 } else {
-                    format!("I can't take any more {} right now.", binding.keyword)
+                    LINES.world_contributions_full.render([&binding.keyword])
                 };
                 return NpcConversations::bank_reply(&intent, line);
             }
@@ -440,11 +449,11 @@ pub(super) async fn apply<H: NpcHost>(
             };
             // Crystal biff_the_baker.lua:70-89: stage, carried count, then goal.
             let line = if progress.is_none_or(|progress| !progress.phase_one_active()) {
-                "I'm not collecting anything right now, but thanks for asking!"
+                LINES.world_contributions_inactive
             } else if source.is_none() {
-                "You don't have any Sweet and Sugary Substances on you. Go defeat some Cake Golems!"
+                LINES.world_contributions_empty
             } else if progress.is_some_and(|progress| progress.substances >= 200) {
-                "We already have all the substances we need, thank you though!"
+                LINES.world_contributions_complete
             } else {
                 return rejected();
             };

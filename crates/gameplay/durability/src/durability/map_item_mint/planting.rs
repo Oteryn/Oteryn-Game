@@ -1,5 +1,6 @@
 //! A picked-up planted pot retains the map owner's original absolute deadlines.
 use super::*;
+use crate::durability::item_loop_move::PLANTS;
 
 pub(super) async fn inherit_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -16,7 +17,14 @@ pub(super) async fn inherit_in_transaction(
     else {
         return Ok(());
     };
-    if !matches!(id, 324 | 330 | 14031 | 14032) {
+    if ![
+        u32::from(PLANTS.ordinary),
+        PLANTS.grown,
+        u32::from(PLANTS.ice),
+        PLANTS.ice_grown,
+    ]
+    .contains(&id)
+    {
         return Ok(());
     }
     let mut placement = request.base_bundle_digest.to_vec();

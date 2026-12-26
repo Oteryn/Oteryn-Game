@@ -403,17 +403,15 @@ pub(crate) async fn consume_soul_war_source_step(
     use super::spell_item_transaction::{
         assert_spell_item_scope_with_recovery, read_creature_scope_tile_in_transaction,
     };
-    let transition = match step.kind() {
-        SourceStepKind::SpiteFire => "oteryn:quest-transition/soul-war/source-items/spite-fire",
-        SourceStepKind::Remorse => "oteryn:quest-transition/soul-war/source-items/remorse",
-        SourceStepKind::Energy => return Ok(false),
-    };
+    if step.kind() == SourceStepKind::Energy {
+        return Ok(false);
+    }
     if !step.matches_context(context)
         || step.game_session_id() != fence.game_session_id
         || step.runtime_scope() != fence.runtime_scope
         || step.scope_generation() != fence.scope_ownership_generation
         || !matches!(request.cause, super::quest_state::QuestCause::SourceStep(_))
-        || request.transition_key != transition
+        || request.transition_key != step.kind().transition()
     {
         return Ok(false);
     }
@@ -506,13 +504,13 @@ pub(super) async fn consume_reward_inputs(
     keys.sort_unstable();
     keys.dedup();
     let rows=sqlx::query("SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item,c.location,c.kind,i.quantity,i.definition_production_key,(SELECT f.fluid_subtype FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id) AS fluid_subtype FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$4::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[])
-        AND (i.definition_production_key NOT IN ('oteryn:item.tibia.i4837','oteryn:item.tibia.i169')
+        AND (i.definition_production_key NOT IN ($5,$6)
              OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p
                 WHERE p.item_instance_id=i.item_instance_id
                   AND p.definition_production_key=i.definition_production_key
                   AND p.expires_at_unix_ms>floor(extract(epoch FROM statement_timestamp())*1000)::bigint))
         ORDER BY i.item_instance_id LIMIT 501 FOR UPDATE OF i")
-        .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&keys).bind(fish_id).fetch_all(&mut **tx).await?;
+        .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&keys).bind(fish_id).bind(QUEST_ITEMS.timed_reward).bind(QUEST_ITEMS.timed_trade).fetch_all(&mut **tx).await?;
     let selected_source = if let Some(use_) = carried_use {
         let selected = sqlx::types::Uuid::from_bytes(use_.source).to_string();
         let Some(row) = rows.iter().find(|row| {
@@ -1798,7 +1796,7 @@ pub(super) async fn consume_npc_inputs(
     let all_postman_bones = plan
         .selected_rule_keys
         .first()
-        .is_some_and(|key| key == "oteryn:quest-npc/postman/kevin/bones_complete");
+        .is_some_and(|key| key == QUEST_ITEMS.bones);
     let mut remaining = std::collections::BTreeMap::<(String, Option<u16>), i64>::new();
     for effect in &plan.effects {
         if let NpcRuleEffect::TakeItem {
@@ -1812,11 +1810,10 @@ pub(super) async fn consume_npc_inputs(
             *total = total
                 .checked_add(i64::from(*count))
                 .ok_or(DurabilityError::InvalidStoredState)?;
-            let renown_tokens = plan.selected_rule_keys.as_slice()
-                == ["oteryn:quest-npc/gnomally-renown/confirm"]
-                && item == "oteryn:item.tibia.i16128"
+            let renown_tokens = plan.selected_rule_keys.as_slice() == [QUEST_ITEMS.renown]
+                && item == QUEST_ITEMS.token
                 && subtype.is_none()
-                && *total <= 50_000;
+                && *total <= QUEST_ITEMS.renown_limit;
             if *total > 100 && !all_postman_bones && !renown_tokens {
                 return Ok(false);
             }
@@ -1825,10 +1822,12 @@ pub(super) async fn consume_npc_inputs(
     if remaining.is_empty() {
         return Ok(true);
     }
+    use super::quest_state::npc_program::hot_cuisine_m42::CLAIM_RULES;
     let cooking = plan.quest == oteryn_gameplay_quests::quest::hot_cuisine::QUEST
-        && plan.selected_rule_keys.first().is_some_and(|key| {
-            key.starts_with("oteryn:quest-npc/hot_cuisine_quest/jean_pierre/native-cook-")
-        });
+        && plan
+            .selected_rule_keys
+            .first()
+            .is_some_and(|key| key.starts_with(CLAIM_RULES.cook_prefix));
     if remaining.len() > if cooking { 16 } else { 8 } {
         return Ok(false);
     }
@@ -2201,3 +2200,69 @@ mod entry_postgres_tests;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use ground_stack::fixture_matches as fixture_ground_stack_matches;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct QuestItems {
+    pub(in crate::durability) timed_trade: &'static str,
+    pub(in crate::durability) soul_orb: &'static str,
+    carrot: &'static str,
+    koshei_corpse: &'static str,
+    fire_bug_source: [u16; 4],
+    pub(in crate::durability) bigfoot: &'static str,
+    pub(in crate::durability) elemental_spheres: &'static str,
+    pub(in crate::durability) renown: &'static str,
+    pub(in crate::durability) bones: &'static str,
+    pub(in crate::durability) frosty: &'static str,
+    pub(in crate::durability) gnomally: &'static str,
+    pub(in crate::durability) completionist: &'static str,
+    pub(in crate::durability) explorer: &'static str,
+    pub(in crate::durability) dragon_corpse: &'static str,
+    pub(in crate::durability) travora: &'static str,
+    pub(in crate::durability) ticket_track: &'static str,
+    pub(in crate::durability) ape_city: &'static str,
+    pub(in crate::durability) moss_recovery: &'static str,
+    pub(in crate::durability) moss_mission: &'static str,
+    pub(in crate::durability) token: &'static str,
+    pub(in crate::durability) melted_gold: &'static str,
+    pub(in crate::durability) timed_reward: &'static str,
+    pub(in crate::durability) kit: &'static str,
+    pub(in crate::durability) moss: &'static str,
+    pub(in crate::durability) helmets: [&'static str; 4],
+    pub(in crate::durability) premium_routes: [&'static str; 2],
+    pub(in crate::durability) holy_icon: u32,
+    pub(in crate::durability) renown_limit: i64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static QUEST_ITEMS: std::sync::LazyLock<QuestItems> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/quest-item-requirements.json"
+        ))
+        .expect("invalid items/quest-item-requirements.json")
+    });
+
+pub fn koshei_corpse() -> &'static str {
+    QUEST_ITEMS.koshei_corpse
+}
+pub fn frosty_npc() -> &'static str {
+    QUEST_ITEMS.frosty
+}
+
+pub fn dragon_corpse_quest() -> &'static str {
+    QUEST_ITEMS.dragon_corpse
+}
+
+#[test]
+fn loads_quest_items() {
+    assert!(
+        QUEST_ITEMS.holy_icon > 0
+            && QUEST_ITEMS.renown_limit > 0
+            && QUEST_ITEMS
+                .helmets
+                .iter()
+                .all(|key| key.starts_with("oteryn:item."))
+    );
+}

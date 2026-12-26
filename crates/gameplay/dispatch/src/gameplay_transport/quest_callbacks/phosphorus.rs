@@ -1,13 +1,14 @@
 //! The first Phosphorus encounter reacts to actual Rival deaths on the five native pedestals.
 use super::*;
 use crate::combat::CapturedRewardPrincipal;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::phosphorus::PASSAGES;
 mod hazards;
 use crate::content::NativeEntryMovementCells;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::phosphorus::rematches;
 use rematches::Battle;
 
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::phosphorus::Trial;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::phosphorus::{EXIT, admits_arena};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::phosphorus::{admits_arena};
 
 pub(in crate::gameplay_transport) fn note_death(
     states: &ChannelSpellStates,
@@ -54,7 +55,7 @@ pub(super) fn allows_step(
     callback: &str,
     now: u64,
 ) -> bool {
-    if Battle::from_passage(callback).is_none() && callback != EXIT {
+    if Battle::from_passage(callback).is_none() && callback != PASSAGES[3].0 {
         return true;
     }
     states.phosphorus_trial.lock().is_ok_and(|slot| {
@@ -70,7 +71,7 @@ pub(super) fn note_arrival(
     callback: &str,
     now: u64,
 ) {
-    if callback == EXIT {
+    if callback == PASSAGES[3].0 {
         hazards::clear(runtime, states, player.0, player.1);
         return;
     }

@@ -1,0 +1,18 @@
+{
+  "events": [
+    [
+      "oteryn:creature.minion_of_gaz_haragoth",
+      "MinionGazDeath"
+    ],
+    [
+      "oteryn:creature.corrupted_soul",
+      "CorruptedSoul"
+    ]
+  ],
+  "static_items": [
+    20121,
+    23726,
+    23727,
+    23728
+  ]
+}

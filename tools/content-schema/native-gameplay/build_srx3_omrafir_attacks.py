@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 PIN = '47dfd51f45280a59a1d3e50ba7edd573d7234446'
-BODY = 'b04eb7dd064605680425fce89d5fdb45bd6c40196536e278a177a26db05a6fc5'
+BODY = '25fe0dd8673848cf67b132e0c7f7940e3645aeeecbe9c448ad875c4d9ef01de3'
 EVENT_CHILD_BODY = '399f30eebede69bd7b2720fa4e07a1370b89a16f25846b1d3b8b15e05ba2c992'
 EVENT_CALLBACKS = {
  'data-otservbr-global/scripts/creaturescripts/monster/omrafir_explode.lua': 'bad7511af294bebc5a9d94345252d0ba03784172a73463d772be6350a467cbcf',

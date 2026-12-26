@@ -70,9 +70,9 @@ pub async fn after_tool(
     };
     let before = keys.len();
     keys.retain(|key| {
-        catalogue
-            .transition(key)
-            .is_none_or(|transition| transition.quest != "oteryn:quest.dragon_corpse_quest")
+        catalogue.transition(key).is_none_or(|transition| {
+            transition.quest != crate::durability::quest_world_callback::dragon_corpse_quest()
+        })
     });
     if keys.len() != before {
         owner

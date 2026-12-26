@@ -7,6 +7,47 @@ use oteryn_gameplay_quests::quest::world_callbacks::timira_water::ShoreUse;
 pub use oteryn_gameplay_quests::quest::world_callbacks::timira_water::matches_source;
 use oteryn_gameplay_quests::quest::world_callbacks::timira_water::shore_use;
 
+/// The water room of the bonus trial. Its own reader checks the other fields of this file.
+#[derive(serde::Deserialize)]
+pub struct WaterRoom {
+    #[serde(rename = "water_x")]
+    pub x: (u16, u16),
+    #[serde(rename = "water_y")]
+    pub y: (u16, u16),
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static WATER_ROOM: std::sync::LazyLock<WaterRoom> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/timira-bonus.json"
+    ))
+    .expect("invalid timira-bonus water room")
+});
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sparkles {
+    pub period_ms: u64,
+    pub visible_ms: u64,
+    pub existing: (u16, u16, i8),
+    pub empty: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static SPARKLES: std::sync::LazyLock<Sparkles> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/timira-sparkles.json"
+    ))
+    .expect("invalid timira-sparkles content")
+});
+
+#[test]
+fn loads_sparkles() {
+    assert!(SPARKLES.visible_ms < SPARKLES.period_ms);
+}
+
 pub(in crate::gameplay_transport) fn matches_shore(
     map: &BundleMap,
     callback: &Callback,
@@ -17,9 +58,9 @@ pub(in crate::gameplay_transport) fn matches_shore(
     let Some((at, ordinal)) = crate::map::view::placement_of(key) else {
         return Some(false);
     };
-    if at.floor != -10
-        || !(33777..=33801).contains(&at.x)
-        || !(32673..=32700).contains(&at.y)
+    if at.floor != SPARKLES.existing.2
+        || !(WATER_ROOM.x.0..=WATER_ROOM.x.1).contains(&at.x)
+        || !(WATER_ROOM.y.0..=WATER_ROOM.y.1).contains(&at.y)
         || map.facts.base_hidden(key)
         || map.facts.house_tile(at)
     {
@@ -40,6 +81,6 @@ pub(in crate::gameplay_transport) fn matches_shore(
         .map(|facts| facts.appearance_id);
     Some(appearance.is_some_and(|appearance| match action {
         ShoreUse::Fill { .. } => ordinal == 1 && SHORE.contains(&(at.x, at.y, appearance)),
-        ShoreUse::Empty => appearance != 39269,
+        ShoreUse::Empty => appearance != SPARKLES.empty,
     }))
 }

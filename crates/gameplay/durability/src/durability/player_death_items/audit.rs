@@ -173,7 +173,7 @@ fn check(
                 || bag.lifecycle != 1
                 || bag.key_number != 0
                 || definition.family != "Item"
-                || definition.production_key != super::REPLACEMENT_BAG
+                || definition.production_key != super::DEATH_ITEMS.replacement_bag
                 || definition.revision_ref != "definition-r1"
             {
                 return Err(AuditError::InvalidInput);

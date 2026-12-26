@@ -490,7 +490,7 @@ impl DurabilityRoot {
                         SELECT x.item_instance_id, 6::smallint, NULL::int, NULL::smallint
                           FROM game_item_character_inbox_locations x JOIN game_item_instances p USING(item_instance_id)
                          WHERE x.character_id=encode($1,'hex')::uuid AND x.world_id=encode($2,'hex')::uuid
-                           AND p.definition_production_key<>'oteryn:item.tibia.i23721'
+                           AND p.definition_production_key<>$5
                            -- An unclaimed Store delivery leaves the Inbox only through its CLAIM.
                            AND NOT EXISTS (
                                SELECT 1 FROM store_delivery_receipts r
@@ -515,7 +515,7 @@ impl DurabilityRoot {
                      ORDER BY t.kind, t.town_id, t.box_number, t.path
                      LIMIT $4"#)
                     .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(&key).bind(RETRIEVE_ITEMS_MAX)
-                    .fetch_all(&mut *tx).await?
+                    .bind(crate::durability::item_loop_move::CUSTODY_ITEMS.pouch).fetch_all(&mut *tx).await?
                 };
                 let mut candidates = Vec::with_capacity(rows.len());
                 for row in rows {

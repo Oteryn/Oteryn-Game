@@ -9,7 +9,7 @@ use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::echo_warden::{PORTAL_KEY, tile};
+use oteryn_gameplay_dispatch_core::gameplay_transport::echo_warden::{portal_key, tile};
 
 /// Server-owned draws use the physical death occurrence and the admitted generation.
 pub(super) fn draw(
@@ -43,7 +43,7 @@ fn has_ground(
         .active_generation
         .and_then(|generation| generation.native_gameplay())
         .and_then(|native| native.item_index())
-        .and_then(|index| index.revision(PORTAL_KEY))
+        .and_then(|index| index.revision(portal_key()))
         .is_none()
     {
         return false;

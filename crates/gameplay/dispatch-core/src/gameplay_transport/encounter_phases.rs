@@ -1,5 +1,38 @@
 //! Core part of `gameplay_transport::encounter_phases`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+// Crystal 201189f8 boss_lever.lua uses the configured fallback for Arbaziloth.
+// config.lua.dist sets bossDefaultTimeToDefeat to 20 minutes.
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhaseRules {
+    pub arbaziloth_fire: u16,
+    pub arbaziloth_exit: (i32, i32, i16),
+    pub arena_x: [u16; 2],
+    pub arena_y: [u16; 2],
+    pub arena_floor: i8,
+    pub shard_damage: u32,
+    pub ward_effect: u16,
+    pub portal: u16,
+    pub arbaziloth_minutes: u64,
+    pub library_minutes: u64,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+pub static PHASES: std::sync::LazyLock<PhaseRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/bosses/phase-rules.json"
+    ))
+    .expect("invalid embedded encounters/bosses/phase-rules.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_phases() {
+    assert!(PHASES.arena_x[0] <= PHASES.arena_x[1] && PHASES.arena_y[0] <= PHASES.arena_y[1]);
+}
+
 pub mod boss_room;
 pub mod crackler_vortex;
 pub mod cradle;
@@ -944,9 +977,9 @@ impl ActivePhase {
             let closed = crate::map::floor::BundleDoors(&index.map().facts);
             // Crystal 201189f8 arbaziloth_lever.lua, exit.
             let exit = MovementLocalPosition {
-                x: 34058,
-                y: 32403,
-                floor: 14,
+                x: PHASES.arbaziloth_exit.0,
+                y: PHASES.arbaziloth_exit.1,
+                floor: PHASES.arbaziloth_exit.2,
             };
             let proofs = players
                 .into_iter()
@@ -1053,13 +1086,19 @@ impl ActivePhase {
         };
         let map = index.map();
         // Crystal 201189f8 arbaziloth_fight.lua: bounded random search of walkable arena tiles.
-        let candidates: Vec<_> = (34026..=34040)
-            .flat_map(|x| (32324..=32340).map(move |y| TilePos { x, y, floor: -14 }))
+        let candidates: Vec<_> = (PHASES.arena_x[0]..=PHASES.arena_x[1])
+            .flat_map(|x| {
+                (PHASES.arena_y[0]..=PHASES.arena_y[1]).map(move |y| TilePos {
+                    x,
+                    y,
+                    floor: PHASES.arena_floor,
+                })
+            })
             .filter(|at| {
                 let candidate = MovementLocalPosition {
                     x: i32::from(at.x),
                     y: i32::from(at.y),
-                    floor: 14,
+                    floor: -i16::from(PHASES.arena_floor),
                 };
                 candidate != position
                     && placement(&self.cells, runtime, candidate)

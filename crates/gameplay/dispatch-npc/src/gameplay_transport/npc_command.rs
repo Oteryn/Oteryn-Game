@@ -11,7 +11,9 @@
 //! against the server catalogue and the connection commits it as one durable NPC trade
 //! (NPC-TRADE-1). Nothing here is durable.
 
+use crate::gameplay_transport::npc_command::dialogue::services::TEXT as LINES;
 use oteryn_gameplay_entities::rashid_schedule::RASHID_NPC_KEY;
+use oteryn_gameplay_npc::bank_npc::LINES as BANK_LINES;
 use oteryn_gameplay_npc::npc_talk::asks_to_trade_for;
 use oteryn_protocol_oteryn::npc_service::{
     NpcConversation, NpcConversationState, NpcIntentDisposition, NpcTalkIntent, NpcTradeIntent,
@@ -33,6 +35,11 @@ use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSession
 use host::{ChatRuntime, NpcCommands, NpcHost};
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::bank_coin_definitions;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::{
+    A_SWEATY_CYCLOPS, AMBASSADOR_MANOP, CAPTAIN_TIBERIUS, CAPTAIN_WAVERIDER, CLEDWYN,
+    DEFAULT_BACKPACK, ENPA_DEIA_PEMA, GNOME_TROOPER, JORGE, LUCIUS, RAPANAIO_BOAT,
+    RAPANAIO_ISLE_OF_EVIL, RASCALIO, VIOLA, VIOLA_ITEM, dialogue,
+};
 pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpdate};
 
 pub fn travel_failure_kind(
@@ -494,7 +501,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
     let parcel_site =
         service_context::npc_in_talk_range(&runtime, actor, session, intent.npc_actor)
             .filter(|npc| {
-                npc.key == "oteryn:npc.gnome_trooper"
+                npc.key == GNOME_TROOPER
                     && admission.host.chat().engaged(session) != Some(npc.actor)
                     && admission
                         .host
@@ -697,7 +704,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
     let context =
         conversations.current_npc(admission.host.chat(), &runtime, actor, session, &intent);
     if let Some((_, _, npc)) = &context
-        && npc == "oteryn:npc.a_sweaty_cyclops"
+        && npc == A_SWEATY_CYCLOPS
         && reward_callbacks::Offer::cyclops_service_message(&intent.text)
         && admission
             .host
@@ -715,12 +722,12 @@ pub async fn npc_bank_talk<H: NpcHost>(
         reward_callbacks::needs_facts(admission, actor, command, &intent, &runtime);
     if context
         .as_ref()
-        .is_some_and(|context| context.2 == "oteryn:npc.jimmy")
+        .is_some_and(|context| context.2 == jimmy::npc())
         && admission
             .host
             .chat()
             .npc_talk()
-            .and_then(|book| book.get("oteryn:npc.jimmy"))
+            .and_then(|book| book.get(jimmy::npc()))
             .is_some_and(|entry| entry.matches_greeting(&intent.text))
     {
         drop(runtime);
@@ -883,19 +890,13 @@ pub async fn npc_bank_talk<H: NpcHost>(
         &intent,
         &runtime,
         |context, _, _, _| {
-            if context.2 != "oteryn:npc.lucius" {
+            if context.2 != LUCIUS {
                 return None;
             }
             let reply = match intent.text.trim().to_ascii_lowercase().as_str() {
-                "event" | "mission" | "torch" => {
-                    "Take a magical torch from the fire basin to the southwest. It lasts a day. Renew each of the ten basins once and keep every light burning until the event ends."
-                }
-                "location" | "locations" => {
-                    "Look in Dwacatra, Hero Cave, the Magician Quarter, Morguthis Tomb, Drefia, the Forbidden Lands, Formorgar Glacier, Hellgate, the Plains of Havoc, and Ramoa."
-                }
-                "reward" | "lightbearer" => {
-                    "If the world succeeded, look for Fafnar's statue to the north for your participation reward. Those who renewed all ten may also use the southeast basin and the west basin."
-                }
+                "event" | "mission" | "torch" => LINES.npc_command_torch,
+                "location" | "locations" => LINES.npc_command_locations,
+                "reward" | "lightbearer" => LINES.npc_command_reward,
                 _ => return None,
             };
             Some(quest_dialogue::Choice {
@@ -1360,8 +1361,8 @@ pub async fn npc_bank_talk<H: NpcHost>(
                 state.bank_amount = Some(prompt);
             }
             return reply(match kind {
-                BankAmountKind::Deposit => "You do not have enough gold.".into(),
-                BankAmountKind::Withdraw => "There is not enough gold on your account.".into(),
+                BankAmountKind::Deposit => LINES.npc_command_deposit_gold.into(),
+                BankAmountKind::Withdraw => BANK_LINES.insufficient_balance.into(),
             });
         }
         Err(_) => return ordinary,
@@ -1458,12 +1459,12 @@ pub async fn npc_bank_talk<H: NpcHost>(
         return bank_balance::reply(&intent, preview.balance, preview.house_reserved);
     }
     if preview.junior {
-        return reply("You can use the bank once you have left the island.".into());
+        return reply(BANK_LINES.junior_account.into());
     }
     if let BankNpcIntent::Transfer { amount, .. } = &parsed
         && *amount > preview.balance
     {
-        return reply("There is not enough gold on your account.".into());
+        return reply(BANK_LINES.insufficient_balance.into());
     }
     if let Some(refusal) = preview.recipient_refusal {
         return reply(bank_npc::refusal_reply(refusal).into());
@@ -1486,12 +1487,12 @@ pub async fn npc_bank_talk<H: NpcHost>(
             BankNpcOperation::Deposit(preview.eligible_coins)
         }
         BankNpcIntent::DepositAll => {
-            return reply("You do not have enough gold in your backpack.".into());
+            return reply(BANK_LINES.insufficient_coins.into());
         }
         BankNpcIntent::Withdraw(amount) => BankNpcOperation::Withdraw(amount),
         BankNpcIntent::Transfer { amount, .. } => {
             let Some((recipient, name)) = preview.recipient else {
-                return reply("This player does not exist.".into());
+                return reply(BANK_LINES.unknown_recipient.into());
             };
             BankNpcOperation::Transfer {
                 amount,
@@ -1501,7 +1502,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
         }
     };
     if !matches!(operation, BankNpcOperation::Transfer { .. }) && coins.is_none() {
-        return reply("There is not enough room in your backpack.".into());
+        return reply(BANK_LINES.no_room.into());
     }
     let line = operation.prompt();
     let Ok(confirmation) =

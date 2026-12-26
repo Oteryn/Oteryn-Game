@@ -4,34 +4,78 @@ use super::Offer;
 use oteryn_gameplay_quests::quest::QuestStateCatalogue;
 use std::collections::BTreeMap;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OfferDialogue<'a> {
+    pub travora_topic: u16,
+    pub ticket: &'a str,
+    pub decline: &'a str,
+    pub zalamon: &'a str,
+    pub exact_phrase: &'a str,
+    pub travora_seller: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static OFFER_DIALOGUE: std::sync::LazyLock<OfferDialogue<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../../content/quests/offer-dialogue.json"
+        ))
+        .expect("invalid offer-dialogue content")
+    });
+
+#[test]
+fn loads_offer_dialogue() {
+    assert!(OFFER_DIALOGUE.travora_topic > 0);
+}
+
 // Every speaker has the same offer and cancellation. Their paid confirmation
 // remains the separate source-authored reward callback.
-const TRAVORA_SELLERS: &[&str] = &[
-    "oteryn:npc.captain_bluebear",
-    "oteryn:npc.captain_breezelda",
-    "oteryn:npc.captain_fearless",
-    "oteryn:npc.captain_greyhound",
-    "oteryn:npc.captain_pelagia",
-    "oteryn:npc.captain_seagull",
-    "oteryn:npc.captain_seahorse",
-    "oteryn:npc.captain_sinbeard",
-    "oteryn:npc.captain_waverider",
-    "oteryn:npc.charles",
-    "oteryn:npc.jack_fate",
-    "oteryn:npc.karith",
-    "oteryn:npc.petros",
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TravoraTickets {
+    #[serde(rename = "schema")]
+    _schema: u16,
+    #[serde(rename = "tracks")]
+    _tracks: serde::de::IgnoredAny,
+    callbacks: Vec<oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback>,
+}
+// Invalid embedded callbacks are a build defect. Tiberius has separate dialogue.
+#[allow(clippy::expect_used)]
+static TRAVORA_SELLERS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+    let tickets: TravoraTickets = serde_json::from_str(include_str!(
+        "../../../../../../../content/quests/npc-callbacks/travora-tickets.json"
+    ))
+    .expect("invalid Travora tickets");
+    let mut sellers: Vec<_> = tickets
+        .callbacks
+        .into_iter()
+        .map(|row| row.npc)
+        .filter(|npc| npc != crate::gameplay_transport::npc_command::CAPTAIN_TIBERIUS)
+        .collect();
+    sellers.sort_unstable();
+    sellers
+});
+#[test]
+fn shared_ticket_sellers_are_complete_and_sorted() {
+    assert_eq!(TRAVORA_SELLERS.len(), 13);
+    assert!(TRAVORA_SELLERS.windows(2).all(|w| w[0] < w[1]));
+}
 
 impl Offer {
     pub fn matches_npc(&self, npc: &str) -> bool {
         self.npc == npc
             || self.shared_with.as_deref() == Some(npc)
-            || (self.shared_travora_ticket_dialogue && TRAVORA_SELLERS.contains(&npc))
+            || (self.shared_travora_ticket_dialogue
+                && TRAVORA_SELLERS
+                    .binary_search_by(|key| key.as_str().cmp(npc))
+                    .is_ok())
     }
 
     pub fn valid_travora_sharing(&self) -> bool {
         !self.shared_travora_ticket_dialogue
-            || (self.npc == "oteryn:npc.captain_breezelda"
+            || (self.npc == OFFER_DIALOGUE.travora_seller
                 && self.shared_with.is_none()
                 && self.transition.is_none()
                 && !self.any_topic
@@ -41,8 +85,12 @@ impl Offer {
                 && !self.source_dialogue
                 && self.reward_order.is_none()
                 && match (self.topic, self.next_topic) {
-                    (0, 3810) => self.keywords == ["ticket"],
-                    (3810, 0) => self.keywords == ["no"],
+                    (0, topic) if topic == OFFER_DIALOGUE.travora_topic => {
+                        self.keywords == [OFFER_DIALOGUE.ticket]
+                    }
+                    (topic, 0) if topic == OFFER_DIALOGUE.travora_topic => {
+                        self.keywords == [OFFER_DIALOGUE.decline]
+                    }
                     _ => false,
                 })
     }
@@ -56,7 +104,7 @@ impl Offer {
             return false;
         }
         if self.crystal_keyword {
-            if self.npc == "oteryn:npc.zalamon" && text == "wrath mission" {
+            if self.npc == OFFER_DIALOGUE.zalamon && text == OFFER_DIALOGUE.exact_phrase {
                 return self.keywords.iter().any(|word| word == text);
             }
             self.keywords

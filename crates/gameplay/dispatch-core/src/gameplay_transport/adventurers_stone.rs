@@ -11,8 +11,26 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Mutex;
 
-/// How long a Guild exit that could not move its player keeps running.
-const EXIT_RUNS_FOR: std::time::Duration = std::time::Duration::from_secs(15);
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TravelContent {
+    pub refusal: &'static str,
+    pub exit_seconds: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static TRAVEL: std::sync::LazyLock<TravelContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/movement/stone-travel.json"
+    ))
+    .expect("invalid movement/stone-travel content")
+});
+
+#[test]
+fn load_travel_content() {
+    assert!(!TRAVEL.refusal.is_empty() && TRAVEL.exit_seconds > 0);
+}
 
 // Prevent periodic captures of the old position between the durable write and its live install.
 // A travel whose outcome is not proven keeps its record, including when the operation is
@@ -63,7 +81,7 @@ impl GuildStoneMoves {
         let since = *exits
             .entry(session)
             .or_insert_with(tokio::time::Instant::now);
-        let again = since.elapsed() < EXIT_RUNS_FOR;
+        let again = since.elapsed() < std::time::Duration::from_secs(TRAVEL.exit_seconds);
         if !again {
             exits.remove(&session);
         }

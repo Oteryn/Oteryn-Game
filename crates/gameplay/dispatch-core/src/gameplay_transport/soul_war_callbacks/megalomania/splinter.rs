@@ -2,8 +2,6 @@
 
 use super::*;
 
-const LESSER: &str = "oteryn:creature.lesser_splinter_of_madness";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PreparedSplinter {
     pub actor: ExactActorRef,
@@ -26,7 +24,7 @@ pub fn next(
         .source_registered_creature_census()
         .map_err(|_| ())?
     {
-        if source_actor(runtime, native, actor).as_deref() != Some(LESSER) {
+        if source_actor(runtime, native, actor).as_deref() != Some(realm::LESSER) {
             continue;
         }
         if let Some(due_us) = runtime.soul_war_splinter_due_us(actor).map_err(|_| ())? {

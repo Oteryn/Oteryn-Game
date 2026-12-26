@@ -1,0 +1,17 @@
+{
+  "drops": [
+    [
+      "oteryn:item.tibia.i54640",
+      5,
+      200000
+    ],
+    [
+      "oteryn:item.tibia.i54651",
+      15,
+      3000
+    ]
+  ],
+  "sigil_minimum": 25,
+  "base_ppm": 12500,
+  "step_ppm": 500
+}

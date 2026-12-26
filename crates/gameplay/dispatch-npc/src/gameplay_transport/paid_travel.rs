@@ -2,7 +2,8 @@
 use super::*;
 use crate::content::npc_catalogue::travel::TravelRoute;
 use crate::durability::item_fee_burn::{FeeBurnCause, FeeBurnRequest, FeeChangeFacts};
-use crate::durability::npc_travel::{PaidTravelRequest, TravelRefusal};
+use crate::durability::npc_travel::{PaidTravelRequest, TRAVEL_RULES, TravelRefusal};
+use crate::gameplay_transport::npc_command::dialogue::services::TEXT as LINES;
 use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::npc_service::{NpcConversation, NpcConversationState};
 use oteryn_simulation_determinism::SemanticTimeMicros;
@@ -24,47 +25,28 @@ fn open_conversation(npc: EntityRef) -> NpcConversation {
 
 fn departure_line(route: &TravelRoute) -> &'static str {
     if route.is_transfer_platform() {
-        "Log out on the departure platform when you are ready for your world transfer."
-    } else if matches!(
-        route.service.as_str(),
-        "oteryn:service.travel.harlow" | "oteryn:service.travel.harlow_vengoth"
-    ) {
-        "Okay. Enjoy."
+        LINES.paid_travel_platform
+    } else if [TRAVEL_RULES.harlow, TRAVEL_RULES.harlow_return].contains(&route.service.as_str()) {
+        LINES.paid_travel_harlow
     } else {
-        "Set the sails!"
+        LINES.paid_travel_sails
     }
 }
 
 fn refusal(intent: &NpcTalkIntent, cause: TravelRefusal) -> npc_command::NpcTalkOutcome {
     let line = match cause {
-        TravelRefusal::HoneymoonIneligible => "Sorry, not possible.",
-        TravelRefusal::SinbeardCheese => {
-            "Scarab cheese? You smell like dragon breath! Get off my boat at once!"
-        }
-        TravelRefusal::UnavailableRoute => "I'm sorry but I don't sail there.",
-        TravelRefusal::PremiumRequired => {
-            "I'm sorry, but you need a premium account in order to travel."
-        }
-        TravelRefusal::ScarabCheese { carpet: true } => {
-            "Ugh... What is that stench? Cough! Cough! Not scarab cheese! Get out of here!"
-        }
-        TravelRefusal::ScarabCheese { carpet: false } => {
-            "That cheese of yours stinks! Please leave!"
-        }
-        TravelRefusal::CombatBlocked => {
-            "First get rid of those blood stains! You are not going to ruin my vehicle!"
-        }
-        TravelRefusal::Exhausted => {
-            "Sorry, but you need to wait three seconds before travel again."
-        }
-        TravelRefusal::ArrivalPending => "You cannot travel while another arrival is pending.",
-        TravelRefusal::StaleQuote => {
-            "The offer has expired. Please ask for your destination again."
-        }
-        TravelRefusal::TransferRestricted => {
-            "Before you transfer, you must clear any red or black skull, give up guild leadership and close your Tibia Coin market offers."
-        }
-        TravelRefusal::InsufficientFunds => "You don't have enough money.",
+        TravelRefusal::HoneymoonIneligible => LINES.paid_travel_honeymoon,
+        TravelRefusal::SinbeardCheese => LINES.paid_travel_sinbeard,
+        TravelRefusal::UnavailableRoute => LINES.paid_travel_unavailable,
+        TravelRefusal::PremiumRequired => LINES.paid_travel_premium,
+        TravelRefusal::ScarabCheese { carpet: true } => LINES.paid_travel_cheese,
+        TravelRefusal::ScarabCheese { carpet: false } => LINES.paid_travel_stench,
+        TravelRefusal::CombatBlocked => LINES.paid_travel_blood,
+        TravelRefusal::Exhausted => LINES.paid_travel_wait,
+        TravelRefusal::ArrivalPending => LINES.paid_travel_arrival,
+        TravelRefusal::StaleQuote => LINES.paid_travel_expired,
+        TravelRefusal::TransferRestricted => LINES.paid_travel_transfer,
+        TravelRefusal::InsufficientFunds => LINES.paid_travel_funds,
     };
     npc_command::NpcConversations::bank_reply(intent, line.into())
 }
@@ -239,7 +221,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 return ordinary;
             };
             if entry.travel_routes.is_empty()
-                || (context.2 == "oteryn:npc.rascalio"
+                || (context.2 == crate::gameplay_transport::npc_command::RASCALIO
                     && npc_command::service_context::live_npc(
                         &runtime,
                         actor,
@@ -247,7 +229,8 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                         intent.npc_actor,
                     )
                     .is_none_or(|npc| {
-                        (npc.position.x, npc.position.y, npc.position.floor) != (32259, 31643, 7)
+                        (npc.position.x, npc.position.y, npc.position.floor)
+                            != TRAVEL_RULES.rascalio_cell
                     }))
             {
                 return ordinary;
@@ -262,7 +245,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             {
                 return npc_command::NpcConversations::reply_with_state(
                     intent,
-                    "Oh well.".into(),
+                    LINES.paid_travel_decline_transfer.into(),
                     NpcConversationState::Open,
                 );
             }
@@ -326,11 +309,11 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 };
             }
             let mut routes = entry.travel_routes.clone();
-            if context.2 == "oteryn:npc.captain_waverider" {
+            if context.2 == crate::gameplay_transport::npc_command::CAPTAIN_WAVERIDER {
                 routes.retain(|route| {
                     let cell = match route.route.key.as_str() {
-                        "travora" => (32346, 32859, -7),
-                        "travora_treasure_hunt_island" => (32043, 32931, -7),
+                        key if key == TRAVEL_RULES.ticket_route => TRAVEL_RULES.ticket_cell,
+                        key if key == TRAVEL_RULES.treasure_route => TRAVEL_RULES.treasure_cell,
                         _ => return true,
                     };
                     npc_command::service_context::at_placement(
@@ -356,7 +339,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             .as_ref()
             .is_some_and(|prompt| prompt.route.crystal_callback)
             && contains_whole_keyword(&text, "yes");
-        let remembered = if context.2 == "oteryn:npc.captain_tiberius"
+        let remembered = if context.2 == crate::gameplay_transport::npc_command::CAPTAIN_TIBERIUS
             && (text == "passage"
                 || routes
                     .iter()
@@ -438,18 +421,14 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 prompts.insert(session, prompt);
                 return npc_command::NpcConversations::reply_with_state(
                     intent,
-                    "So, it's time for the big question: DO YOU REALLY WANT TO LEAVE THIS WORLD?"
-                        .into(),
+                    LINES.paid_travel_leave_world.into(),
                     NpcConversationState::Confirming,
                 );
             }
             if prompt.introduce_passage {
                 prompt.introduce_passage = false;
                 prompt.opened = received_at.get();
-                let line = format!(
-                    "I could do that, it's not far from here. I don't run a charity organisation, though. Tell you what. Give me {} gold pieces, and me and my boat are yours for the trip. Okay?",
-                    prompt.fare
-                );
+                let line = LINES.paid_travel_charter.render([&prompt.fare]);
                 let Ok(mut prompts) = self.host.newhaven_travel().paid_prompts.lock() else {
                     return ordinary;
                 };
@@ -460,8 +439,8 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                     NpcConversationState::Confirming,
                 );
             }
-            if prompt.route.service == "oteryn:service.travel.jack_fate"
-                && prompt.route.route.key == "thais"
+            if prompt.route.service == TRAVEL_RULES.jack_fate
+                && prompt.route.route.key == TRAVEL_RULES.storm_route
             {
                 // Crystal 201189f8, npc/jack_fate.lua:86–99. The warning and the
                 // second confirmation are part of the same fenced conversation.
@@ -476,7 +455,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                     prompts.insert(session, prompt);
                     return npc_command::NpcConversations::reply_with_state(
                         intent,
-                        "A tropical storm may wreck the ship. Do you still want to sail?".into(),
+                        LINES.paid_travel_storm.into(),
                         NpcConversationState::Confirming,
                     );
                 };
@@ -491,10 +470,10 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                     // Tibia's Goroma passage starts at level 20. Apply the
                     // quest's Premium gate only to the shipwreck branch.
                     let mut wreck_route = prompt.route.clone();
-                    wreck_route.route.min_level = Some(20);
+                    wreck_route.route.min_level = Some(TRAVEL_RULES.wreck_level);
                     wreck_route.route.premium = true;
                     let destination = &mut wreck_route.route.destination;
-                    (destination.x, destination.y, destination.floor) = (32161, 32558, 6);
+                    (destination.x, destination.y, destination.floor) = TRAVEL_RULES.wreck_cell;
                     let Ok(Some(current)) = self.current_quest_fence(session).await else {
                         return refusal(intent, TravelRefusal::StaleQuote);
                     };
@@ -561,24 +540,20 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                     };
                 }
             };
-            let harlow = route.service == "oteryn:service.travel.harlow";
-            let introduce_passage = harlow && text.contains("vengoth");
+            let harlow = route.service == TRAVEL_RULES.harlow;
+            let introduce_passage = harlow && text.contains(TRAVEL_RULES.introduction_route);
             let line = if route.is_transfer_platform() {
-                "You meet all in-game requirements for a character world transfer. Have you also paid in the Store and set the character and world in your account on the Tibia website?".into()
+                LINES.paid_travel_transfer_check.into()
             } else if introduce_passage {
-                "So you are saying you're looking for someone to take you to Vengoth?".into()
+                LINES.paid_travel_vengoth.into()
             } else if harlow {
-                format!("Want me to bring you to Vengoth again for {fare} gold?")
+                LINES.paid_travel_return_fare.render([&fare])
             } else if route.accepts_sail_pass() && fare == 0 {
-                format!(
-                    "Your Sail Pass will cover the trip to {}. Do you wish to set sail?",
-                    route.display_name()
-                )
+                LINES.paid_travel_sail_pass.render([&route.display_name()])
             } else {
-                format!(
-                    "Do you seek a passage to {} for {fare} gold?",
-                    route.display_name()
-                )
+                LINES
+                    .paid_travel_passage
+                    .render([&route.display_name(), &fare])
             };
             let runtime = self.runtime.lock().await;
             if self
@@ -826,8 +801,10 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             super::super::npc_command::host::pinned_index(&runtime, self.active_generation)?;
         let backpack = crate::durability::item_mint::TypedDefinitionRef {
             family: "Item".into(),
-            production_key: "oteryn:item.tibia.i2854".into(),
-            revision_ref: index.revision("oteryn:item.tibia.i2854")?.into(),
+            production_key: crate::gameplay_transport::npc_command::DEFAULT_BACKPACK.into(),
+            revision_ref: index
+                .revision(crate::gameplay_transport::npc_command::DEFAULT_BACKPACK)?
+                .into(),
         };
         drop(runtime);
         let native = self.active_generation?.native_gameplay()?;

@@ -10,6 +10,7 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::actor_spell::native_combat_cast::cast_reads::CastReads;
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::SOUL_ROOMS;
 use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::qualifies_source;
 use oteryn_gameplay_entities::carrier::soul_war_player_source::{
     CurrentSoulWarPlayerSourceProof, SoulWarPlayerSourceFacts, SoulWarPlayerSourceOrigin,
@@ -80,12 +81,12 @@ pub fn realm(
         (x0..=x1).contains(&p.x) && (y0..=y1).contains(&p.y) && (z0..=z1).contains(&p.floor)
     };
     [
-        ((33982, 30981, 9, 34051, 31110, 11), Realm::Brachiodemon),
-        ((33873, 30994, 8, 33968, 31150, 9), Realm::BonySeaDevil),
-        ((33814, 31819, 3, 33907, 31920, 7), Realm::CloakOfTerror),
+        (SOUL_ROOMS.brachiodemon, Realm::Brachiodemon),
+        (SOUL_ROOMS.bony_sea_devil, Realm::BonySeaDevil),
+        (SOUL_ROOMS.cloak_of_terror, Realm::CloakOfTerror),
         // Accepted Q2a repairs the donor's reversed Rotten Wasteland x corners.
-        ((33901, 30986, 11, 33980, 31105, 12), Realm::BranchyCrawler),
-        ((33877, 31164, 9, 33991, 31241, 13), Realm::ManyFaces),
+        (SOUL_ROOMS.branchy_crawler, Realm::BranchyCrawler),
+        (SOUL_ROOMS.many_faces, Realm::ManyFaces),
     ]
     .into_iter()
     .find_map(|(bounds, kind)| inside(bounds).then_some(kind))

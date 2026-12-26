@@ -1,13 +1,22 @@
 //! Source admission for The Monster.
 use super::{Callback, Position};
 
-pub const KEY: &str = "oteryn:quest-callback/cradle-of-monsters-battle-lever";
-pub const BOSS: &str = "oteryn:boss.the_monster";
-pub const EXIT: Position = Position {
-    x: 33810,
-    y: 32587,
-    floor: -12,
-};
+crate::quest::const_facts::facts!(include_str!("../../../../../../content/quests/cradle-party.json"),
+    key: Key, boss: Key, exit: Position, players: u16, actors: [(u16,u16,Key);5],
+);
+pub const KEY: &str = DATA.key;
+pub const BOSS: &str = DATA.boss;
+pub const EXIT: Position = DATA.exit;
+
+#[test]
+fn loads_cradle_party() -> Result<(), serde_json::Error> {
+    let parsed: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/cradle-party.json"
+    ))?;
+    assert_eq!(parsed["actors"], serde_json::json!(DATA.actors));
+    assert!(DATA.players > 0);
+    Ok(())
+}
 pub(super) const SOURCE: &str =
     include_str!("../../../../../../content/quests/world-callbacks/cradle-of-monsters.json");
 
@@ -24,21 +33,19 @@ pub(super) fn expand(callback: &mut Callback) -> Result<(), String> {
         return Err("Cradle staging pad".into());
     };
     let leader = leader.clone();
-    for offset in 1..5 {
+    for offset in 1..DATA.players {
         let mut player = leader.clone();
         player.from.x -= offset;
         room.players.push(player);
     }
-    for (x, y, name) in [
-        (33834, 32589, "antenna"),
-        (33840, 32589, "antenna"),
-        (33834, 32593, "antenna"),
-        (33840, 32593, "antenna"),
-        (33838, 32591, "doctor_marrow"),
-    ] {
+    for (x, y, name) in DATA.actors {
         room.monsters.push(super::effects::EncounterMonster {
             alternatives: Vec::new(),
-            position: Position { x, y, floor: -12 },
+            position: Position {
+                x,
+                y,
+                floor: EXIT.floor,
+            },
             creature: format!("oteryn:creature.{name}"),
         });
     }

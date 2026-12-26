@@ -19,6 +19,7 @@
     "cities": [
       {
         "key": "thais",
+        "bankers": ["oteryn:npc.naji", "oteryn:npc.suzy"],
         "weight": 1,
         "robber": "oteryn:creature.jesse_the_wicked",
         "cell": [
@@ -54,6 +55,7 @@
       },
       {
         "key": "carlin",
+        "bankers": ["oteryn:npc.eva"],
         "weight": 1,
         "robber": "oteryn:creature.robby_the_reckless",
         "cell": [
@@ -89,6 +91,7 @@
       },
       {
         "key": "venore",
+        "bankers": ["oteryn:npc.rokyn"],
         "weight": 1,
         "robber": "oteryn:creature.mornenion",
         "cell": [
@@ -100,6 +103,7 @@
       },
       {
         "key": "ab_dendriel",
+        "bankers": ["oteryn:npc.finarfin"],
         "weight": 1,
         "robber": "oteryn:creature.elvira_hammerthrust",
         "cell": [

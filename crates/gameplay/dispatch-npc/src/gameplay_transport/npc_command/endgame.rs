@@ -11,6 +11,7 @@ use crate::durability::quest_state::soul_war::{SoulWarCommand, SoulWarCommandOut
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::services::TEXT as LINES;
 use oteryn_gameplay_quests::quest::rotten_blood::{CleanseMode, RottenBloodRefusal};
 use oteryn_gameplay_quests::quest::soul_war_dialogue::{self as soul_dialogue, Reply as SoulReply};
 mod payment;
@@ -40,30 +41,56 @@ pub(super) struct Step {
 
 fn topic_line(topic: Topic) -> &'static str {
     match topic {
-        Topic::SoulTask => "Will you face my fettered vices? Say yes to accept this task.",
-        Topic::RottenCleanse => {
-            "Choose regular to remove regular taints, or all to remove every taint."
-        }
-        Topic::ConfirmCleanse(CleanseMode::Regular) => {
-            "Remove your regular taints and retain your final taint? Say yes or no."
-        }
-        Topic::ConfirmCleanse(CleanseMode::All) => {
-            "Remove all your Rotten Blood taints? Say yes or no."
-        }
-        Topic::TorkadaTime => {
-            "Our expedition has an important mission for the inquisition. Ask about the mission."
-        }
-        Topic::TorkadaMission => "Will you carry out our mission? Say yes or no.",
-        Topic::SacrificeQuest => {
-            "Offer bloody tears at the sacrificial altar, or ask me about a detour."
-        }
-        Topic::SacrificeDetour => "The detour costs 5000000 gold pieces. Are you willing to pay?",
-        Topic::SacrificeConfirm => "Confirm the payment of 5000000 gold pieces. Say yes or no.",
+        Topic::SoulTask => LINES.endgame_soul_task,
+        Topic::RottenCleanse => LINES.endgame_cleanse,
+        Topic::ConfirmCleanse(CleanseMode::Regular) => LINES.endgame_regular,
+        Topic::ConfirmCleanse(CleanseMode::All) => LINES.endgame_all_taints,
+        Topic::TorkadaTime => LINES.endgame_expedition,
+        Topic::TorkadaMission => LINES.endgame_mission,
+        Topic::SacrificeQuest => LINES.endgame_sacrifice,
+        Topic::SacrificeDetour => LINES.endgame_detour,
+        Topic::SacrificeConfirm => LINES.endgame_confirm,
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EndgameContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    flickering_soul: &'static str,
+    bloodshade_rotten: &'static str,
+    torkada: &'static str,
+    bloodshade_sacrifice: &'static str,
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ENDGAME: std::sync::LazyLock<EndgameContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/endgame-speakers.json"
+    ))
+    .expect("invalid endgame content")
+});
+
+#[test]
+fn endgame_content_invariants() {
+    let speakers = [
+        ENDGAME.flickering_soul,
+        ENDGAME.bloodshade_rotten,
+        ENDGAME.torkada,
+        ENDGAME.bloodshade_sacrifice,
+    ];
+    assert_eq!(
+        speakers
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        4
+    );
+}
+
 fn choose(npc: &str, text: &str, topic: Option<Topic>) -> Option<(Option<Topic>, Action)> {
-    if npc == "oteryn:npc.flickering_soul" {
+    if npc == ENDGAME.flickering_soul {
         // Source text must be present before any durable action is selected.
         soul_dialogue::reply(SoulReply::TaskOffer)?;
         return Some(
@@ -78,10 +105,10 @@ fn choose(npc: &str, text: &str, topic: Option<Topic>) -> Option<(Option<Topic>,
         );
     }
     if matches!(text, "no" | "bye") && topic.is_some() {
-        return Some((None, Action::Reply("Very well.")));
+        return Some((None, Action::Reply(LINES.endgame_decline)));
     }
     match npc {
-        "oteryn:npc.bloodshade_rotten" => match text {
+        npc if npc == ENDGAME.bloodshade_rotten => match text {
             "quest" => Some((None, Action::Commit(Mutation::RottenAcknowledge))),
             "taints" | "cleanse" | "purify" => Some((
                 Some(Topic::RottenCleanse),
@@ -104,7 +131,7 @@ fn choose(npc: &str, text: &str, topic: Option<Topic>) -> Option<(Option<Topic>,
             },
             _ => None,
         },
-        "oteryn:npc.torkada" => match text {
+        npc if npc == ENDGAME.torkada => match text {
             // Rotten Blood Quest/Spoiler, curid 102953, oldid 1107075, Method.
             "expedition" | "time" => Some((
                 Some(Topic::TorkadaTime),
@@ -120,7 +147,7 @@ fn choose(npc: &str, text: &str, topic: Option<Topic>) -> Option<(Option<Topic>,
             "mission" | "access" => Some((None, Action::Torkada(None))),
             _ => None,
         },
-        "oteryn:npc.bloodshade_sacrifice" => match text {
+        npc if npc == ENDGAME.bloodshade_sacrifice => match text {
             "quest" => Some((
                 Some(Topic::SacrificeQuest),
                 Action::Reply(topic_line(Topic::SacrificeQuest)),
@@ -272,10 +299,7 @@ fn soul_reply(
     result: &SoulWarCommandOutcome,
 ) -> NpcTalkOutcome {
     if result.result.is_err() {
-        return NpcConversations::bank_reply(
-            intent,
-            "You have not yet completed the task required for this reward.".into(),
-        );
+        return NpcConversations::bank_reply(intent, LINES.endgame_reward_locked.into());
     }
     source_soul_reply(
         intent,
@@ -290,15 +314,15 @@ fn soul_reply(
 fn rotten_reply(intent: &NpcTalkIntent, result: &RottenBloodOutcome) -> NpcTalkOutcome {
     let line = match result {
         RottenBloodOutcome::Committed(_) | RottenBloodOutcome::AlreadyCommitted(_) => {
-            "Your chosen Rotten Blood taints have been cleansed."
+            LINES.endgame_cleansed
         }
         RottenBloodOutcome::Refused(RottenBloodRefusal::CleanseCooldown { .. }) => {
-            "Your next cleansing is still on cooldown."
+            LINES.endgame_cooldown
         }
         RottenBloodOutcome::Refused(RottenBloodRefusal::NothingToCleanse) => {
-            "You have no taints of that kind to cleanse."
+            LINES.endgame_no_taints
         }
-        RottenBloodOutcome::Refused(_) => "You do not meet the requirements for this cleansing.",
+        RottenBloodOutcome::Refused(_) => LINES.endgame_ineligible,
     };
     NpcConversations::bank_reply(intent, line.into())
 }
@@ -328,10 +352,10 @@ fn acknowledgement_reply(
 ) -> NpcTalkOutcome {
     let line = match result {
         QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_) => {
-            "Defeat all four children of the rotten blood to open the path to Bakragore."
+            LINES.endgame_bakragore
         }
         QuestTransitionOutcome::Refused(_) | QuestTransitionOutcome::ObligationClosed => {
-            "Complete your offerings before undertaking this quest."
+            LINES.endgame_offerings
         }
     };
     NpcConversations::bank_reply(intent, line.into())
@@ -431,10 +455,7 @@ pub(super) async fn apply<H: NpcHost>(
             };
             if level < oteryn_gameplay_quests::quest::rotten_blood::REQUIRED_LEVEL {
                 clear(admission, command.game_session_id);
-                return NpcConversations::bank_reply(
-                    &intent,
-                    "You need at least level 250 to start our mission.".into(),
-                );
+                return NpcConversations::bank_reply(&intent, LINES.endgame_mission_level.into());
             }
             let state = match admission
                 .root
@@ -449,9 +470,7 @@ pub(super) async fn apply<H: NpcHost>(
             } else {
                 return NpcConversations::bank_reply(
                     &intent,
-                    topic
-                        .map_or("Ask about our time here, then our mission.", topic_line)
-                        .into(),
+                    topic.map_or(LINES.endgame_ask_time, topic_line).into(),
                 );
             }
         }
@@ -511,15 +530,14 @@ pub(super) async fn apply<H: NpcHost>(
                 4 => Mutation::RottenAcknowledge,
                 5 => {
                     clear(admission, command.game_session_id);
-                    return NpcConversations::bank_reply(&intent,
-                        "You have already started this quest. Ask me about taints if you seek cleansing.".into());
+                    return NpcConversations::bank_reply(
+                        &intent,
+                        LINES.endgame_quest_started.into(),
+                    );
                 }
                 _ => {
                     clear(admission, command.game_session_id);
-                    return NpcConversations::bank_reply(
-                        &intent,
-                        "Complete your offerings before undertaking this quest.".into(),
-                    );
+                    return NpcConversations::bank_reply(&intent, LINES.endgame_offerings.into());
                 }
             }
         }
@@ -622,18 +640,13 @@ pub(super) async fn apply<H: NpcHost>(
                 .await
                 .map(|outcome| match outcome {
                     QuestTransitionOutcome::Committed(_)
-                    | QuestTransitionOutcome::AlreadyCommitted(_) => NpcConversations::bank_reply(
-                        &intent,
-                        "Your mission has begun. Seek the ancient temple in the Drefian ruins."
-                            .into(),
-                    ),
+                    | QuestTransitionOutcome::AlreadyCommitted(_) => {
+                        NpcConversations::bank_reply(&intent, LINES.endgame_mission_started.into())
+                    }
                     QuestTransitionOutcome::Refused(_)
                         if mutation == Mutation::RottenRestoreDoor =>
                     {
-                        NpcConversations::bank_reply(
-                            &intent,
-                            "You have already accepted this mission.".into(),
-                        )
+                        NpcConversations::bank_reply(&intent, LINES.endgame_mission_accepted.into())
                     }
                     QuestTransitionOutcome::Refused(_)
                     | QuestTransitionOutcome::ObligationClosed => rejected(),
@@ -751,11 +764,7 @@ pub async fn resume<H: NpcHost>(
             .await
             .map(|result| {
                 result.map(|_| {
-                    NpcConversations::bank_reply(
-                        &intent,
-                        "Your mission has begun. Seek the ancient temple in the Drefian ruins."
-                            .into(),
-                    )
+                    NpcConversations::bank_reply(&intent, LINES.endgame_mission_started.into())
                 })
             }),
         Mutation::RottenAcknowledge => admission
@@ -767,10 +776,8 @@ pub async fn resume<H: NpcHost>(
             )
             .await
             .map(|result| {
-                result.map(|_| {
-                    NpcConversations::bank_reply(&intent,
-            "Defeat all four children of the rotten blood to open the path to Bakragore.".into())
-                })
+                result
+                    .map(|_| NpcConversations::bank_reply(&intent, LINES.endgame_bakragore.into()))
             }),
         Mutation::RottenPurchase => match payment {
             Some(payment) => admission

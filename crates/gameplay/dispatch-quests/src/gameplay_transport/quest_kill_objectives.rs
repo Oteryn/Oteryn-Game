@@ -12,6 +12,10 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_kill_objectives::{
 use oteryn_gameplay_quests::quest::{death_objectives, kill_objectives as rules};
 use std::sync::Arc;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/creatures/principal-objective.json"),
+    scarlett: Key,
+);
+
 pub fn capture(
     runtime: &mut ChannelRuntimeV1,
     queue: &KillSettlementQueue,
@@ -149,9 +153,7 @@ pub fn capture_grave_objectives(
     for snapshot in sessions {
         // The Grave Danger knight hook owns contributor credit. Scarlett
         // keeps her separate Cobra objective's principal eligibility.
-        if rule.creature == "oteryn:creature.scarlett_etzel"
-            && snapshot.actor != entry.facts.principal.actor
-        {
+        if rule.creature == PROFILE.scarlett && snapshot.actor != entry.facts.principal.actor {
             continue;
         }
         if party.is_none_or(|party| party.contains(&(snapshot.actor, snapshot.session)))

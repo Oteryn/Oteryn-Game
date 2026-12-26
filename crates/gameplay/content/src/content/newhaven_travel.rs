@@ -6,30 +6,49 @@ pub enum NewhavenRoute {
     Seagull,
 }
 
+mod source {
+
+    include!(concat!(env!("OUT_DIR"), "/newhaven_routes.rs"));
+}
+use source::DEPARTURES;
 impl NewhavenRoute {
     pub fn for_npc(npc: &str) -> Option<Self> {
         match npc {
-            "oteryn:npc.anna" => Some(Self::Anna),
-            "oteryn:npc.a_seagull" => Some(Self::Seagull),
+            value if value == DEPARTURES[0].0 => Some(Self::Anna),
+            value if value == DEPARTURES[1].0 => Some(Self::Seagull),
             _ => None,
         }
     }
     pub const fn key(self) -> &'static str {
         match self {
-            Self::Anna => "targuna",
-            Self::Seagull => "rookgaard",
+            Self::Anna => DEPARTURES[0].1,
+            Self::Seagull => DEPARTURES[1].1,
         }
     }
     pub const fn destination(self) -> (i32, i32, i16) {
         match self {
-            Self::Anna => (31938, 31928, 7),
-            Self::Seagull => (32097, 32219, 7),
+            Self::Anna => DEPARTURES[0].2,
+            Self::Seagull => DEPARTURES[1].2,
         }
     }
     pub const fn min_level(self) -> u32 {
         match self {
-            Self::Anna => 8,
-            Self::Seagull => 0,
+            Self::Anna => DEPARTURES[0].3,
+            Self::Seagull => DEPARTURES[1].3,
         }
+    }
+}
+
+#[test]
+fn newhaven_routes_loads() {
+    for (npc, key, destination, level) in DEPARTURES {
+        assert_eq!(
+            NewhavenRoute::for_npc(npc).map(|route| (
+                route.key(),
+                route.destination(),
+                route.min_level()
+            )),
+            Some((key, destination, level))
+        );
     }
 }

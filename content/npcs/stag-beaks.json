@@ -1,0 +1,11 @@
+{
+  "hartford": "oteryn:npc.guard_captain_hartford",
+  "stage": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+  "beaks": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/harpy_beaks",
+  "harpies": [
+    "oteryn:creature.night_harpy",
+    "oteryn:creature.day_night_harpy"
+  ],
+  "tool": "oteryn:item.tibia.i52677",
+  "beak": "oteryn:item.tibia.i52632"
+}

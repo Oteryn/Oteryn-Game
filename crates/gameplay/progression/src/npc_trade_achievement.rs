@@ -9,6 +9,23 @@
 //! skips a held key, so neither source grants twice. Every other Crystal NPC `addAchievement` is
 //! gated by quest state the NPC holds, not by the trade.
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/achievements/trade.json"),
+    trades: [(Key,Key);1],
+);
+
+#[test]
+fn loads_trade() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../content/achievements/trade.json"))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "trades": PROFILE.trades,
+        })
+    );
+    Ok(())
+}
+
 /// The committed trade's source kind; the event id is the trade's TransactionId.
 pub const SOURCE_KIND: &str = "oteryn:npc-trade";
 
@@ -17,7 +34,7 @@ pub const SOURCE_KIND: &str = "oteryn:npc-trade";
 pub const OPEN_SOURCE_KIND: &str = "oteryn:npc-trade-open";
 
 /// (NPC, key).
-const TRADES: [(&str, &str); 1] = [("oteryn:npc.yasir", "oteryn:achievement/si_ariki")];
+const TRADES: [(&str, &str); 1] = PROFILE.trades;
 
 /// The keys opening a trade window with, or a committed trade with, `npc_key` earns.
 pub fn keys(npc_key: &str) -> Vec<&'static str> {

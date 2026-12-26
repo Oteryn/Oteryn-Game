@@ -1,0 +1,88 @@
+{
+  "eroth_authored_mirror": "oteryn:quest-callback/to-blind-the-enemy/mirror",
+  "orchid": "oteryn:quest-callback/engenc/asura/orchid/entry",
+  "fire_door": "oteryn:quest-callback/engenc/asura/s3/door",
+  "aster": "oteryn:quest-callback/authored-within-the-tides/aster-entry",
+  "palace_door": "oteryn:quest-callback/engenc/asura/s4/door",
+  "authored": "oteryn:quest-callback/authored-ape-city-",
+  "supplemental": "oteryn:quest-callback/ape-city-",
+  "preferred": {
+    "oteryn:quest-callback/paradox-skulls": "oteryn:quest-callback/paradox-tower/native-skulls",
+    "oteryn:quest-callback/elvenbane-mirror-crystal": "oteryn:quest-callback/to-blind-the-enemy/mirror",
+    "oteryn:quest-callback/threatened-dreams-poacher-discovery-32949": "oteryn:quest-callback/authored-threatened-dreams/wolf-tent",
+    "oteryn:quest-callback/threatened-dreams-poacher-discovery-32950": "oteryn:quest-callback/authored-threatened-dreams/wolf-tent",
+    "oteryn:quest-callback/threatened-dreams-poacher-discovery-32951": "oteryn:quest-callback/authored-threatened-dreams/wolf-tent"
+  },
+  "animals": [
+    "hyena",
+    "lizard",
+    "scorpion",
+    "snake"
+  ],
+  "ape_pairs": {
+    "deepest-catacombs": "catacombs-amphora-gate",
+    "gate": "wall-1040",
+    "exit-gate": "wall-1041",
+    "holy-hair": "holy-hair",
+    "lever-1": "lever-1",
+    "lever-2": "lever-2",
+    "lever-3": "lever-3",
+    "lever-4": "lever-4",
+    "lever-5": "lever-5",
+    "lever-6": "lever-6"
+  },
+  "chest_owners": {
+    "oteryn:quest-callback/outlaw-camp-treasure": "oteryn:quest-callback/authored-outlaw-camp-s3-treasure",
+    "oteryn:quest-callback/paradox-tower/talons": "oteryn:quest-callback/paradox-claim-talon"
+  },
+  "ape_stage": "oteryn:quest-progress/chosen/ape-city/stage",
+  "inscription": "oteryn:quest-callback/authored-lions-rock-inscription-",
+  "sign": "oteryn:quest-callback/tibia-tales/lion-sign-",
+  "nightmare_entry": "oteryn:quest-callback/nightmare-isles-entry/",
+  "grave": "oteryn:quest-callback/demon-oak-reward-grave",
+  "frontier": "oteryn:quest-callback/authored-new-frontier/",
+  "spirithunters": "oteryn:quest.spirithunters_quest",
+  "hidden_threats": "oteryn:quest-callback/hidden-threats/",
+  "rookie_pile": "oteryn:quest-callback/rookie-stone-pile-",
+  "spike_transform": "oteryn:quest-callback/spike/transform-",
+  "shrine_reply": "Your shrine reward is earned. Make room and capacity in your backpack and use this shrine again to collect it.",
+  "first_unique": 22001,
+  "last_unique": 22004,
+  "bear_actions": [
+    "oteryn:quest-callback/barbarian-test/stun-bear",
+    "oteryn:quest-callback/barbarian-test/hug-bear"
+  ],
+  "bear_ordinal": 2,
+  "ingresses": {
+    "oteryn:quest-callback/grimvale-full-moon-entry": 1,
+    "oteryn:quest-callback/mages-tower-entry": 1,
+    "oteryn:quest-callback/mages-tower-exit": 2
+  },
+  "elevators": [
+    "mine-lift",
+    "mine-lift-reset",
+    "mine-return",
+    "mine-return-reset",
+    "route-to-zao",
+    "route-to-zao-reset",
+    "route-to-farmine",
+    "route-to-farmine-reset"
+  ],
+  "elevator_appearances": [
+    2772,
+    2773
+  ],
+  "desk": [
+    32743,
+    32689,
+    -10
+  ],
+  "desk_appearance": 27881,
+  "waterfalls": [
+    "oteryn:quest-callback/waterfall-cliff",
+    "oteryn:quest-callback/waterfall-cave-entry",
+    "oteryn:quest-callback/waterfall-cave-exit"
+  ],
+  "waterfall_action": 50022,
+  "net_ordinal": 0
+}

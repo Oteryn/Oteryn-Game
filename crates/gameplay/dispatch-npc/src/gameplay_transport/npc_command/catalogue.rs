@@ -11,6 +11,7 @@ use oteryn_gameplay_quests::quest::npc_rules::{NpcRuleCatalog, NpcRuleEffect, Np
 use std::sync::Arc;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::Context;
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::DIALOGUE_ROUTES;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::catalogue::{
     Conversation, DelayedEnd, DialogueDamage, Pending,
 };
@@ -48,10 +49,10 @@ pub(super) fn awaiting_renown_amount(
     session: GameSessionId,
     context: &Context,
 ) -> bool {
-    context.2 == "oteryn:npc.gnomally"
+    context.2 == DIALOGUE_ROUTES.gnomally
         && conversations.sessions.lock().is_ok_and(|sessions| {
             matches!(sessions.get(&session).and_then(|state| state.catalogue.as_ref()),
-                Some(Pending::Topic(topic)) if topic.context == *context && topic.topic == 122)
+                Some(Pending::Topic(topic)) if topic.context == *context && topic.topic == DIALOGUE_ROUTES.renown_topic)
         })
 }
 
@@ -62,7 +63,7 @@ pub(super) fn awaiting_gnomally_amount(
     npc: EntityRef,
 ) -> bool {
     matches!(&state.catalogue, Some(Pending::Topic(p))
-        if p.context == *context && p.actor == actor && p.npc == npc && p.topic == 122)
+        if p.context == *context && p.actor == actor && p.npc == npc && p.topic == DIALOGUE_ROUTES.renown_topic)
 }
 
 /// The paid decline consumes the same source topic as the original dialogue.
@@ -403,10 +404,7 @@ pub(super) fn prepare<H: NpcHost>(
         message: intent.text.clone(),
         topic: if greeting {
             0
-        } else if matches!(
-            context.2.as_str(),
-            "oteryn:npc.rapanaio" | "oteryn:npc.scutty"
-        ) {
+        } else if [DIALOGUE_ROUTES.rapanaio, DIALOGUE_ROUTES.scutty].contains(&context.2.as_str()) {
             i32::from(state.quest_dialogue.topic(&context).number)
         } else if context.2 == super::isle_of_evil::BOAT {
             // The authored Isle dialogue owns the seven preceding confirmations.
@@ -501,16 +499,16 @@ pub(super) fn prepare<H: NpcHost>(
     .ok()
     .flatten();
     if teleport.as_ref().is_some_and(|p| {
-        !matches!(
-            p.source.quest.as_str(),
-            "oteryn:quest.in_service_of_yalahar_quest"
-                | "oteryn:quest.the_ape_city_quest"
-                | oteryn_gameplay_quests::quest::isle_of_evil::QUEST
-                | "oteryn:quest.the_hunt_for_the_sea_serpent"
-                | "oteryn:quest.the_paradox_tower_quest"
-                | "oteryn:quest.wrath_of_the_emperor_quest"
-                | oteryn_gameplay_quests::quest::npc_rules::teleport::ANNUAL_AUTUMN_VINTAGE
-        )
+        ![
+            DIALOGUE_ROUTES.in_service_of_yalahar_quest,
+            DIALOGUE_ROUTES.the_ape_city_quest,
+            oteryn_gameplay_quests::quest::isle_of_evil::QUEST,
+            DIALOGUE_ROUTES.the_hunt_for_the_sea_serpent,
+            DIALOGUE_ROUTES.the_paradox_tower_quest,
+            DIALOGUE_ROUTES.wrath_of_the_emperor_quest,
+            oteryn_gameplay_quests::quest::npc_rules::teleport::ANNUAL_AUTUMN_VINTAGE,
+        ]
+        .contains(&p.source.quest.as_str())
     }) {
         return Some(Step::Refused);
     }
@@ -1008,9 +1006,9 @@ pub(super) async fn apply<H: NpcHost>(
             .await
             .unwrap_or_else(unknown);
     }
-    let moves_items = (request.npc == "oteryn:npc.pemaret"
+    let moves_items = (request.npc == DIALOGUE_ROUTES.pemaret
         && request.transition_key.ends_with("/deliver"))
-        || request.npc == "oteryn:npc.tereban"
+        || request.npc == DIALOGUE_ROUTES.tereban
             && (request.transition_key.ends_with("-deliver")
                 || request.transition_key.ends_with("/mission-complete"));
     let outcome = slot
@@ -1205,9 +1203,9 @@ pub async fn resume<H: NpcHost>(
             return Some(super::held_quest_npc());
         }
     }
-    let moves_items = (request.npc == "oteryn:npc.pemaret"
+    let moves_items = (request.npc == DIALOGUE_ROUTES.pemaret
         && request.transition_key.ends_with("/deliver"))
-        || request.npc == "oteryn:npc.tereban"
+        || request.npc == DIALOGUE_ROUTES.tereban
             && (request.transition_key.ends_with("-deliver")
                 || request.transition_key.ends_with("/mission-complete"));
     let result = if lost_actor.is_some() {

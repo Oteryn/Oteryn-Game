@@ -31,6 +31,8 @@ oteryn-gameplay-world = { version = "=0.1.0", path = "../world" }
 oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../protocol-oteryn" }
 oteryn-simulation-determinism = { version = "=0.1.0", path = "../../simulation-determinism" }
 oteryn-world-bundle = { version = "=0.1.0", path = "../../world-bundle", features = ["writer"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 
@@ -41,7 +43,6 @@ oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability", featu
 oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities", features = ["test-support"] }
 oteryn-gameplay-spell = { version = "=0.1.0", path = "../spell", features = ["test-support"] }
 oteryn-gameplay-world = { version = "=0.1.0", path = "../world", features = ["test-support"] }
-serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util", "macros"] }
 
 [lints]

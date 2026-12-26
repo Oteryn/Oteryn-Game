@@ -1,0 +1,62 @@
+{
+  "nest": "oteryn:quest-callback/spike/nest-",
+  "nest_creatures": [
+    [
+      61,
+      70,
+      "oteryn:creature.spider"
+    ],
+    [
+      71,
+      80,
+      "oteryn:creature.larva"
+    ],
+    [
+      81,
+      90,
+      "oteryn:creature.scarab"
+    ],
+    [
+      91,
+      100,
+      "oteryn:creature.tarantula"
+    ]
+  ],
+  "nest_outfit": 307,
+  "pythius_portal": 1949,
+  "restored_tree": 3682,
+  "smithhammer": "oteryn:quest-callback/giant-smithhammer",
+  "mechanism_prefix": "oteryn:quest-callback/batch3/in_service_of_yalahar/mechanism-",
+  "mechanism_source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/in_service_of_yalahar/actions_mechanism.lua:",
+  "asura": "oteryn:quest-callback/engenc/asura/",
+  "library_door": "oteryn:quest-callback/engenc/asura/orchid/library-door",
+  "mead_reply": "The world seems to spin but you manage to stay on your feet.",
+  "flame_reply": "This flame has already been activated.",
+  "public_travel": [
+    1018,
+    1019
+  ],
+  "first_mechanism": 3091,
+  "last_mechanism": 3102,
+  "door_suffixes": [
+    "/door",
+    "/library-door"
+  ],
+  "flame_effect": 13,
+  "observations": [
+    "oteryn:quest-callback/m09-treasure-telescope-legacy",
+    "oteryn:quest-callback/authored-courtyard-sightline-inspect"
+  ],
+  "garden": [
+    "oteryn:quest-callback/dryad-garden-enter",
+    "oteryn:quest-callback/dryad-garden-leave"
+  ],
+  "loot_effect": 46,
+  "fairy_transform": 25797,
+  "merchant_effect": 45,
+  "tree_effect": 13,
+  "speech": [
+    "oteryn:quest-callback/barbarian-test/fill-horn",
+    "oteryn:quest-callback/qm48/mammoth"
+  ]
+}

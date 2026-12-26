@@ -4,10 +4,87 @@
 //! Pure: the plan is a function of the backpack's durable coin stacks and the fee only, never of
 //! client order or ItemInstanceId. Worth is in gold units; arithmetic is exact and checked.
 
+/// Fixed JSON records for public constants (including match patterns and const fns).
+/// Like the quest facts reader, require the declared field order, exact array sizes,
+/// unescaped nonempty strings and decimal integers within the destination type.
+/// Runtime catalogues should use serde instead.
+#[macro_export]
+macro_rules! content_profile {
+    ($json:expr, $first:ident: $first_ty:tt $(, $name:ident: $ty:tt)* $(,)?) => {
+        #[allow(dead_code)]
+        type Key = &'static str;
+        struct ContentProfile { $first: $first_ty, $($name: $ty),* }
+        const PROFILE: ContentProfile = {
+            let mut reader = $crate::domain::const_json::ConstJson::new($json);
+            reader.token(b'{');
+            reader.field(stringify!($first));
+            let $first = $crate::content_profile!(@read reader, $first_ty);
+            $(
+                reader.token(b',');
+                reader.field(stringify!($name));
+                let $name = $crate::content_profile!(@read reader, $ty);
+            )*
+            reader.finish_object();
+            ContentProfile { $first, $($name),* }
+        };
+    };
+    (@read $r:ident, Key) => { $r.nonempty_text() };
+    (@read $r:ident, ($first:tt, $($next:tt),+)) => {{
+        $r.token(b'[');
+        let values = ($crate::content_profile!(@read $r, $first), $({
+            $r.token(b',');
+            $crate::content_profile!(@read $r, $next)
+        }),+);
+        $r.token(b']');
+        values
+    }};
+    (@read $r:ident, [$ty:tt; $n:literal]) => {{
+        $r.token(b'[');
+        let mut values = [$crate::content_profile!(@read $r, $ty); $n];
+        let mut i = 1;
+        while i < $n {
+            $r.token(b',');
+            values[i] = $crate::content_profile!(@read $r, $ty);
+            i += 1;
+        }
+        $r.token(b']');
+        values
+    }};
+    (@read $r:ident, $ty:ident) => {{
+        let Ok(value) = <$ty>::from_str_radix($r.integer(), 10) else {
+            unreachable!()
+        };
+        value
+    }};
+}
+
+crate::content_profile!(include_str!("../../../../../content/items/coins.json"),
+    coin_stack_maximum: u32,
+    gold: (Key,u64),
+    platinum: (Key,u64),
+    crystal: (Key,u64),
+);
+
+#[test]
+fn loads_coins() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../../content/items/coins.json"))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "coin_stack_maximum": PROFILE.coin_stack_maximum,
+            "gold": PROFILE.gold,
+            "platinum": PROFILE.platinum,
+            "crystal": PROFILE.crystal,
+        })
+    );
+    Ok(())
+}
+
 /// Every coin is an ItemInstance of this definition family.
 pub const COIN_DEFINITION_FAMILY: &str = "Item";
 /// D176: the stack maximum of each coin definition (within `GAMEITEM01-STACK-QUANTITY-MAX`).
-pub const COIN_STACK_MAXIMUM: u32 = 100;
+pub const COIN_STACK_MAXIMUM: u32 = PROFILE.coin_stack_maximum;
 /// §4.2 step 5: a plan needing more inputs is rejected (`CAPACITY_EXCEEDED`).
 pub const FEE_INPUTS_MAX: usize = 20;
 /// §4.2 step 4 and the §2 interpretation: at most one platinum and one gold change stack.
@@ -30,9 +107,9 @@ impl Coin {
     #[must_use]
     pub const fn production_key(self) -> &'static str {
         match self {
-            Self::Gold => "oteryn:item.tibia.i3031",
-            Self::Platinum => "oteryn:item.tibia.i3035",
-            Self::Crystal => "oteryn:item.tibia.i3043",
+            Self::Gold => PROFILE.gold.0,
+            Self::Platinum => PROFILE.platinum.0,
+            Self::Crystal => PROFILE.crystal.0,
         }
     }
 
@@ -40,9 +117,9 @@ impl Coin {
     #[must_use]
     pub const fn worth(self) -> u64 {
         match self {
-            Self::Gold => 1,
-            Self::Platinum => 100,
-            Self::Crystal => 10_000,
+            Self::Gold => PROFILE.gold.1,
+            Self::Platinum => PROFILE.platinum.1,
+            Self::Crystal => PROFILE.crystal.1,
         }
     }
 

@@ -1,5 +1,6 @@
 //! Canonical HP, condition and movement consumers for admitted Drome effects.
 use super::*;
+use crate::gameplay_transport::actor_spell::DromeHealthLoss;
 pub(super) fn apply(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     runtime: &mut ChannelRuntimeV1,
@@ -21,7 +22,7 @@ pub(super) fn apply(
                 {
                     return true;
                 }
-                if percent != 40 {
+                if percent != DromeHealthLoss::GoingDown.percent() {
                     return false;
                 }
                 let Some(dying) = death_source else {
@@ -36,11 +37,14 @@ pub(super) fn apply(
             let Some(states) = states else {
                 return false;
             };
-            use crate::gameplay_transport::actor_spell::DromeHealthLoss;
             let loss = match percent {
-                40 => DromeHealthLoss::GoingDown,
-                25 => DromeHealthLoss::ExplodingCorpse,
-                60 => DromeHealthLoss::Lava,
+                value if value == DromeHealthLoss::GoingDown.percent() => {
+                    DromeHealthLoss::GoingDown
+                }
+                value if value == DromeHealthLoss::ExplodingCorpse.percent() => {
+                    DromeHealthLoss::ExplodingCorpse
+                }
+                value if value == DromeHealthLoss::Lava.percent() => DromeHealthLoss::Lava,
                 _ => return false,
             };
             states
@@ -141,9 +145,9 @@ pub(super) fn apply(
                 return false;
             }
             let modifier = match incoming_percent {
-                110 => DromeModifier::TankedUp,
-                115 => DromeModifier::SownSorrow,
-                125 => DromeModifier::BadRoots,
+                value if value == DROME_PERCENTAGES.tanked_up => DromeModifier::TankedUp,
+                value if value == DROME_PERCENTAGES.sown_sorrow => DromeModifier::SownSorrow,
+                value if value == DROME_PERCENTAGES.bad_roots => DromeModifier::BadRoots,
                 _ => return false,
             };
             runtime
@@ -185,9 +189,33 @@ fn teleport_cues(
         else {
             continue;
         };
-        let _published = index
-            .map()
-            .facts
-            .emit_movement_effect(crate::map::overlay::TilePos { x, y, floor }, 11);
+        let _published = index.map().facts.emit_movement_effect(
+            crate::map::overlay::TilePos { x, y, floor },
+            DROME_PERCENTAGES.effect,
+        );
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DromePercentages {
+    tanked_up: u32,
+    sown_sorrow: u32,
+    bad_roots: u32,
+    effect: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DROME_PERCENTAGES: std::sync::LazyLock<DromePercentages> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/tibiadrome-modifiers.json"
+    ))
+    .expect("invalid tibiadrome-modifiers content")
+});
+
+#[test]
+fn loads_drome_percentages() {
+    std::sync::LazyLock::force(&DROME_PERCENTAGES);
+    assert!(DromeHealthLoss::Lava.percent() <= 100);
 }

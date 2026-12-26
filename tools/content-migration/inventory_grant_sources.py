@@ -25,8 +25,9 @@ SCHEMA = "OTERYN_NATIVE_INVENTORY_GRANT_PROFILES/v1"
 # have native profiles from their owners (52759: Crystal equipment slice 4).
 # 18933-19158: the Gravedigger of Drefia rewards.
 # 9042: the magical torch, a quest Item worn in the Extra slot.
+# Dangerous Depths pesticides, Secret Library fire stone and Kilmaresh masks.
 MAGICAL_TORCH = 9042
-IDS = frozenset({8822, 9042, 9171, 12669, 12672, 12724, 12784, 16277, 18933, 18934, 19077, 19078, 19086, 19148, 19158, 28483, 31306})
+IDS = frozenset({8822, 9042, 9171, 12669, 12672, 12724, 12784, 16277, 18933, 18934, 19077, 19078, 19086, 19148, 19158, 27498, 28483, 28709, 31306, 31370, 31372})
 
 
 def read_pinned(path, expected):

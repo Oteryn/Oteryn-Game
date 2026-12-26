@@ -6,6 +6,7 @@ use crate::durability::spell_owner_commit::{SpellCommitWindow, SpellLanePermit};
 use crate::foundation::CommandRef;
 use crate::gameplay_transport::attack::ranged::from_memory::DecidedShot;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::RANGED;
 use oteryn_gameplay_progression::hit_training::HitBlock;
 pub mod from_memory;
 
@@ -354,10 +355,11 @@ pub fn loadout(
                 ProjectV2RangedWeapon::Wand(magic) | ProjectV2RangedWeapon::Rod(magic) => (
                     // TibiaWiki (fandom) `range` 4 and Crystal items.xml supply the Eldritch
                     // wands' attack ranges; the pinned Canary entries omit this field.
-                    match weapon.definition.production_key.as_str() {
-                        "oteryn:item.tibia.i36668" | "oteryn:item.tibia.i36669" => 4,
-                        _ => magic.range_cells,
-                    },
+                    RANGED
+                        .wand_ranges
+                        .iter()
+                        .find(|row| row.0 == weapon.definition.production_key)
+                        .map_or(magic.range_cells, |row| row.1),
                     RangedDamage::Magic {
                         min: magic.damage_min,
                         max: magic.damage_max,
@@ -414,25 +416,11 @@ pub fn loadout(
 /// WEAPONACTION_NONE and break in the hand; none registers WEAPONACTION_MOVE.
 /// Viper star overrides its XML registration in weapons/scripts/viper_star.lua:33.
 pub fn throwing_consumption(key: &str) -> Option<Consumption> {
-    Some(match key {
-        "oteryn:item.tibia.i2992" => Consumption::Always,
-        "oteryn:item.tibia.i1781"
-        | "oteryn:item.tibia.i3277"
-        | "oteryn:item.tibia.i7378"
-        | "oteryn:item.tibia.i17110" => Consumption::Break(3),
-        "oteryn:item.tibia.i3287" => Consumption::Break(10),
-        "oteryn:item.tibia.i3298" => Consumption::Break(7),
-        "oteryn:item.tibia.i3347" => Consumption::Break(6),
-        "oteryn:item.tibia.i7366" => Consumption::Break(9),
-        "oteryn:item.tibia.i7367" => Consumption::Break(1),
-        "oteryn:item.tibia.i7368" => Consumption::Break(33),
-        "oteryn:item.tibia.i21158" => Consumption::Break(2),
-        "oteryn:item.tibia.i25735" => Consumption::Break(40),
-        // Crystal 201189f8 items.xml:49172 registers the Royal Star as a missile.
-        "oteryn:item.tibia.i25759" => Consumption::Break(30),
-        "oteryn:item.tibia.i22870" | "oteryn:item.tibia.i40535" => Consumption::Never,
-        _ => return None,
-    })
+    RANGED
+        .throwing
+        .iter()
+        .find(|row| row.0 == key)
+        .map(|row| row.1)
 }
 
 pub fn cost_binding(

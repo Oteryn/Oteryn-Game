@@ -10,6 +10,7 @@ use crate::durability::item_fee_burn::FeeChangeFacts;
 use crate::durability::item_mint_audit::Type2Transaction;
 use crate::durability::npc_purchase::{NpcPurchaseGate, PurchaseService};
 use crate::foundation::{CommandId, CommandRef};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::DISCOVERY;
 use oteryn_protocol_oteryn::cyclopedia as wire;
 use sha2::{Digest, Sha256};
 
@@ -31,10 +32,6 @@ mod step;
 
 // Crystal 201189f8 discovery_geometry.lua:7-34, discovery_system.lua:528-537.
 // Gnome Deep Hub and Water are map roots but are outside the discovery roster.
-const DISCOVERY_MAINS: [u32; 26] = [
-    1, 2, 3, 4, 5, 7, 8, 9, 11, 14, 16, 17, 18, 19, 20, 22, 23, 24, 25, 27, 305, 329, 352, 355,
-    434, 466,
-];
 
 struct PinnedDiscoveryRoster {
     digest: [u8; 32],
@@ -79,7 +76,7 @@ pub(super) fn discoverable_subareas(
         .filter_map(|area| {
             let main = area
                 .parent
-                .filter(|id| DISCOVERY_MAINS.binary_search(id).is_ok())?;
+                .filter(|id| DISCOVERY.mains.binary_search(id).is_ok())?;
             // Native runs are admitted walkable membership. Follow the discovery sampler's
             // run order, cap and door exclusion, and require an entry tile that can roll POIs.
             let cells = || {
@@ -290,12 +287,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return GuildReply::Rejected;
             };
-            let Some(revision) = index.revision("oteryn:item.tibia.i2854") else {
+            let Some(revision) = index.revision(DISCOVERY.backpack) else {
                 return GuildReply::Rejected;
             };
             let fallback = crate::durability::item_mint::TypedDefinitionRef {
                 family: "Item".into(),
-                production_key: "oteryn:item.tibia.i2854".into(),
+                production_key: DISCOVERY.backpack.into(),
                 revision_ref: revision.into(),
             };
             Some((gold, platinum, crystal, fallback))

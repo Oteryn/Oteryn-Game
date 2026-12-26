@@ -15,7 +15,7 @@ pub(super) fn ruleset(operation: Operation) -> &'static str {
     }
 }
 // Crystal game.cpp:11018 and config.lua.dist:469: uiActionsDelay - 10.
-const ACTION_DELAY_MS: i64 = 490;
+use oteryn_gameplay_items::forge::ACTION_DELAY_MS;
 
 #[derive(Debug, Clone)]
 pub(super) struct Reservation {

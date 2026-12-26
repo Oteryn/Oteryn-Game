@@ -1,5 +1,344 @@
 //! Core part of `gameplay_transport::npc_command`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+// Borrow the embedded text and split templates once. Values supplied by the
+// rule are written verbatim, even if a player name contains braces.
+pub mod dialogue {
+    use std::fmt::{Display, Write};
+
+    pub struct Template<const N: usize> {
+        parts: [&'static str; N],
+        capacity: usize,
+        tail: &'static str,
+    }
+
+    impl<const N: usize> Template<N> {
+        fn parse(mut text: &'static str, slots: [&str; N]) -> Option<Self> {
+            let capacity = text.len() + 16;
+            let mut parts = [""; N];
+            for (part, slot) in parts.iter_mut().zip(slots) {
+                let (before, after) = text.split_once(slot)?;
+                if before.contains(['{', '}']) {
+                    return None;
+                }
+                *part = before;
+                text = after;
+            }
+            (!text.contains(['{', '}'])).then_some(Self {
+                parts,
+                capacity,
+                tail: text,
+            })
+        }
+
+        pub fn render(&self, values: [&dyn Display; N]) -> String {
+            let mut line = String::with_capacity(self.capacity);
+            self.append(&mut line, values);
+            line
+        }
+
+        pub fn append(&self, line: &mut String, values: [&dyn Display; N]) {
+            for (part, value) in self.parts.iter().zip(values) {
+                line.push_str(part);
+                let _ = write!(line, "{value}");
+            }
+            line.push_str(self.tail);
+        }
+    }
+
+    // Highlighted NPC keywords are literal, including the braces.
+    fn valid_line(mut line: &str, keywords: &[&str]) -> bool {
+        if line.trim().is_empty() {
+            return false;
+        }
+        for keyword in keywords {
+            let Some((before, after)) = line.split_once(keyword) else {
+                return false;
+            };
+            if before.contains(['{', '}']) {
+                return false;
+            }
+            line = after;
+        }
+        !line.contains(['{', '}'])
+    }
+
+    // Each section has a closed set of required lines and ordered format slots.
+    macro_rules! catalogue {
+        ($name:ident, $path:literal, [$($line:ident $(=> $keyword:literal)?),* $(,)?], {
+            $($key:ident: $count:literal => $slots:expr),* $(,)?
+        }) => {
+            pub mod $name {
+                use std::sync::LazyLock;
+
+                #[derive(serde::Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Source<'a> {
+                    $($line: &'a str,)*
+                    $($key: &'a str,)*
+                }
+
+                pub struct Lines {
+                    $(pub $line: &'static str,)*
+                    $(pub $key: super::Template<$count>,)*
+                }
+
+                fn parse(json: &'static str) -> Option<Lines> {
+                    if !json.trim_start().starts_with('{') {
+                        return None;
+                    }
+                    let source: Source<'static> = serde_json::from_str(json).ok()?;
+                    $(if !super::valid_line(source.$line, &[$($keyword)?]) {
+                        return None;
+                    })*
+                    Some(Lines {
+                        $($line: source.$line,)*
+                        $($key: super::Template::parse(source.$key, $slots)?,)*
+                    })
+                }
+
+                #[allow(clippy::expect_used, reason = "invalid embedded dialogue is a build defect")]
+                pub static TEXT: LazyLock<Lines> = LazyLock::new(|| {
+                    parse(include_str!($path)).expect(concat!("invalid dialogue in ", $path))
+                });
+
+                #[cfg(test)]
+                #[test]
+                fn embedded_lines_load() {
+                    LazyLock::force(&TEXT);
+                }
+            }
+        };
+    }
+
+    catalogue!(grizzly, "../../../../../content/npcs/grizzly-dialogue.json", [
+        decline, started, cancelled, joined, choose_first, campaign_claimed, campaign, member,
+        campaign_ready, welcome, join_offer, member_rank, huntsman, ranger, big_game_hunter,
+        trophy_hunter, elite_hunter, unranked, no_tasks, promoted, promotion_denied, special,
+        not_started, join_required, unavailable, no_report, promotion_required, help, premium,
+        level, rank, limit, repeats, accepted, incomplete, boss_points, active, refused,
+        reward_waiting,
+    ], {
+        cancel_menu: 1 => ["{}"],
+        points: 2 => ["{}", "{rank}"],
+        progress: 3 => ["{}", "{}", "{}"],
+        cancel_warning: 1 => ["{}"],
+        cancel_confirm: 1 => ["{}"],
+        kills: 3 => ["{}", "{}", "{}"],
+        hunt: 2 => ["{}", "{}"],
+        defeated: 1 => ["{}"],
+        bosses: 2 => ["{points}", "{bosses}"],
+        completed: 1 => ["{}"],
+        full: 1 => ["{}"],
+        available: 1 => ["{tasks}"],
+        assigned: 1 => ["{}"],
+    });
+
+    catalogue!(services, "../../../../../content/npcs/services-dialogue.json", [
+        vocation_choice_level, vocation_choice_retry, endgame_soul_task, endgame_cleanse,
+        endgame_regular, endgame_all_taints, endgame_expedition, endgame_mission,
+        endgame_sacrifice, endgame_detour, endgame_confirm, endgame_decline,
+        endgame_reward_locked, endgame_cleansed, endgame_cooldown, endgame_no_taints,
+        endgame_ineligible, endgame_bakragore, endgame_offerings, endgame_mission_level,
+        endgame_ask_time, endgame_quest_started, endgame_mission_started,
+        endgame_mission_accepted, paid_travel_platform, paid_travel_harlow, paid_travel_sails,
+        paid_travel_honeymoon, paid_travel_sinbeard, paid_travel_unavailable,
+        paid_travel_premium, paid_travel_cheese, paid_travel_stench, paid_travel_blood,
+        paid_travel_wait, paid_travel_arrival, paid_travel_expired, paid_travel_transfer,
+        paid_travel_funds, paid_travel_decline_transfer, paid_travel_leave_world,
+        paid_travel_storm, paid_travel_transfer_check, paid_travel_vengoth, npc_command_rashid,
+        npc_command_torch, npc_command_locations, npc_command_reward, npc_command_deposit_gold,
+    ], {
+        vocation_choice_success: 1 => ["{}"],
+        paid_travel_charter: 1 => ["{}"],
+        paid_travel_return_fare: 1 => ["{fare}"],
+        paid_travel_sail_pass: 1 => ["{}"],
+        paid_travel_passage: 2 => ["{}", "{fare}"],
+    });
+
+    catalogue!(quests, "../../../../../content/npcs/quests-dialogue.json", [
+        quest_dialogue_items, quest_dialogue_drift_room, quest_dialogue_drift_weight,
+        quest_dialogue_tome_cooldown, quest_dialogue_gnomally_space,
+        quest_dialogue_gnomally_capacity, quest_dialogue_rift_warrior, premium_purchase_expired,
+        premium_purchase_stop, premium_purchase_inquisition_required,
+        premium_purchase_ineligible, premium_purchase_full_set, premium_purchase_partial_set,
+        premium_purchase_held, premium_purchase_premium, premium_purchase_price_changed,
+        premium_purchase_funds, premium_purchase_prepared, premium_purchase_promoted,
+        premium_purchase_inquisition, premium_purchase_pilgrimage, premium_purchase_blessed,
+        rathleton_refused, rathleton_unavailable, rathleton_menu, rathleton_unranked,
+        rathleton_no_promotion, rathleton_decline, rathleton_rank, rathleton_earn,
+        rathleton_insufficient, vintage_filling, vintage_treading, vintage_sugar, vintage_water,
+        vintage_pests, vintage_ready, vintage_closed, vintage_joined, vintage_claimed,
+        vintage_accepted, vintage_join_denied, vintage_claim_denied, vintage_refused,
+        benevola_wolves, benevola_captured, benevola_decline, benevola_mission,
+        benevola_completed, benevola_thanks, benevola_empty, viola_no_mission, viola_decline,
+        viola_retired, viola_return_offer, viola_mission, viola_accepted, viola_reminder,
+        viola_reward, viola_completed, viola_full, marriage_marry, marriage_celebration,
+        marriage_remove, marriage_divorce, marriage_expired, marriage_name, marriage_begin,
+        marriage_help, hero_of_bounac_wait, hero_of_bounac_trust, hero_of_bounac_occupied,
+        hero_of_bounac_defend, hero_of_bounac_escort, hero_of_bounac_falcon,
+        hero_of_bounac_skirmishes, hero_of_bounac_battle,
+    ], {
+        premium_purchase_continue_offer: 2 => ["{}", "{price}"],
+        premium_purchase_protection: 1 => ["{price}"],
+        rathleton_result: 2 => ["{topic}", "{choice}"],
+        rathleton_rights: 1 => ["{rights}"],
+        rathleton_topics: 1 => ["{topics}"],
+        rathleton_status: 2 => ["{title}", "{spent}"],
+        rathleton_journal_offer: 1 => ["{status}"],
+        rathleton_promotion_offer: 1 => ["{}"],
+        rathleton_vote: 2 => ["{}", "{}"],
+        rathleton_promoted: 1 => ["{}"],
+        rathleton_choices: 1 => ["{}"],
+        rathleton_amount: 2 => ["{choice}", "{}"],
+        rathleton_confirm: 2 => ["{amount}", "{choice}"],
+        vintage_success: 1 => ["{}"],
+        vintage_progress: 3 => ["{}", "{}", "{instruction}"],
+    });
+
+    catalogue!(banking, "../../../../../content/npcs/banking-dialogue.json", [
+        coin_exchange_cancel, coin_exchange_buy_platinum, coin_exchange_sell_platinum,
+        coin_exchange_buy_crystal, coin_exchange_sell_crystal, coin_exchange_destination,
+        bank_balance_fortune_top, bank_balance_fortune_large, bank_balance_million,
+        bank_balance_tidy, bank_robbery_thais, bank_robbery_carlin, bank_robbery_venore,
+        bank_robbery_ab_dendriel, bank_robbery_unavailable, bank_robbery_recognition,
+        bank_robbery_reopened, bank_robbery_paid, guild_bank_amount, guild_bank_complete,
+        guild_bank_funds, guild_bank_declined, bank_dialogue_deposit, bank_dialogue_withdraw,
+    ], {
+        coin_exchange_gold_to_platinum: 2 => ["{}", "{amount}"],
+        coin_exchange_platinum_to_gold: 2 => ["{amount}", "{}"],
+        coin_exchange_platinum_to_crystal: 2 => ["{}", "{amount}"],
+        coin_exchange_crystal_to_platinum: 2 => ["{amount}", "{}"],
+        bank_balance_balance: 2 => ["{prefix}", "{balance}"],
+        bank_balance_reserved: 1 => ["{reserved}"],
+        guild_bank_guild: 1 => ["{amount}"],
+        guild_bank_confirm: 2 => ["{amount}", "{name}"],
+        guild_bank_receipt: 1 => ["{line}"],
+    });
+
+    catalogue!(travel_and_hirelings, "../../../../../content/npcs/travel-and-hirelings-dialogue.json", [
+        purchase_delivered, purchase_funds, purchase_room, purchase_capacity, purchase_backpack,
+        purchase_package, purchase_slot, newhaven_travel_targuna_level, newhaven_travel_level,
+        newhaven_travel_cancelled, newhaven_travel_ferry => "{Targuna}",
+        newhaven_travel_one_way, newhaven_travel_targuna_departure, newhaven_travel_departure,
+        newhaven_travel_refused, healing_attended, healing_path, healing_path_healthy,
+        healing_wounds, healing_burning, healing_poisoned, healing_electrified, healing_hurt,
+        healing_healthy, hireling_services_services, hireling_services_stash,
+        hireling_services_wish, hireling_services_outfit, hireling_services_farewell,
+    ], {
+        newhaven_travel_passage: 1 => ["{}"],
+        hireling_services_offer: 2 => ["{}", "{}"],
+        hireling_services_packages: 1 => ["{}"],
+    });
+
+    catalogue!(events, "../../../../../content/npcs/events-dialogue.json", [
+        cake_brutus_help, cake_brutus_machines, cake_brutus_cupcakes, cake_brutus_furniture,
+        cake_brutus_item, cake_brutus_meal, cake_brutus_refused, carried_demand_return_offer,
+        carried_demand_care_offer, decline, carried_demand_help, carried_demand_reward,
+        carried_demand_infant, carried_demand_return_denied, carried_demand_care_denied,
+        world_contributions_inactive, world_contributions_empty, world_contributions_complete,
+        hive_shared_scent, hive_shared_unavailable, hive_shared_outfit, hive_shared_accepted,
+        hive_shared_completed, hive_shared_incomplete, scent_treated, scent_points,
+        scent_closed, scent_offer, monk_invitation, monk_reported, monk_start, monk_finish,
+    ], {
+        world_contributions_delivered: 4 => ["{accepted}", "{}", "{funding}", "{}"],
+        world_contributions_substances: 2 => ["{accepted}", "{after}"],
+        world_contributions_progress: 2 => ["{substances}", "{}"],
+        world_contributions_golems: 1 => ["{golems}"],
+        world_contributions_missing: 1 => ["{}"],
+        world_contributions_full: 1 => ["{}"],
+        monk_progress: 2 => ["{completed}", "{next}"],
+    });
+
+    catalogue!(
+        encounters,
+        "../../../../../content/encounters/feedback.json",
+        [
+            timed_spectre,
+            timed_phantasm,
+            timed_curse,
+            timed_dream_catcher,
+            timed_dread,
+            timed_dreamcurse,
+            grave_danger_fire,
+            grave_danger_water,
+            grave_danger_sphere_heals,
+            grave_danger_splinter,
+            grave_danger_soul_whole,
+            grave_danger_galthen,
+            grave_danger_scream,
+            grave_danger_chestplate,
+            torment_start,
+            torment_unbearable,
+            torment_tearing,
+            torment_killing,
+            torment_lethal,
+            death_followups_fight,
+            death_followups_escape,
+            death_followups_avenge,
+            death_followups_horse,
+            grizzly_boss_unavailable,
+            grizzly_boss_refused,
+            grizzly_boss_timer,
+            grizzly_boss_failed,
+            skinning_failed,
+            skinning_one,
+            skinning_two,
+        ],
+        {}
+    );
+}
+
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/npcs/conversation-actors.json"),
+    a_sweaty_cyclops: Key,
+    ambassador_manop: Key,
+    captain_tiberius: Key,
+    captain_waverider: Key,
+    cledwyn: Key,
+    enpa_deia_pema: Key,
+    gnome_trooper: Key,
+    jorge: Key,
+    lucius: Key,
+    orockle: Key,
+    rapanaio_boat: Key,
+    rapanaio_isle_of_evil: Key,
+    rascalio: Key,
+    viola: Key,
+    default_backpack: Key,
+    viola_item: Key,
+);
+
+pub const A_SWEATY_CYCLOPS: &str = PROFILE.a_sweaty_cyclops;
+
+pub const AMBASSADOR_MANOP: &str = PROFILE.ambassador_manop;
+
+pub const CAPTAIN_TIBERIUS: &str = PROFILE.captain_tiberius;
+
+pub const CAPTAIN_WAVERIDER: &str = PROFILE.captain_waverider;
+
+pub const CLEDWYN: &str = PROFILE.cledwyn;
+
+pub const ENPA_DEIA_PEMA: &str = PROFILE.enpa_deia_pema;
+
+pub const GNOME_TROOPER: &str = PROFILE.gnome_trooper;
+
+pub const JORGE: &str = PROFILE.jorge;
+
+pub const LUCIUS: &str = PROFILE.lucius;
+
+pub const OROCKLE: &str = PROFILE.orockle;
+
+pub const RAPANAIO_BOAT: &str = PROFILE.rapanaio_boat;
+
+pub const RAPANAIO_ISLE_OF_EVIL: &str = PROFILE.rapanaio_isle_of_evil;
+
+pub const RASCALIO: &str = PROFILE.rascalio;
+
+pub const VIOLA: &str = PROFILE.viola;
+
+pub const DEFAULT_BACKPACK: &str = PROFILE.default_backpack;
+
+pub const VIOLA_ITEM: &str = PROFILE.viola_item;
+
 pub mod bank_dialogue;
 pub mod bank_robbery;
 pub mod benevola;
@@ -49,6 +388,7 @@ use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::CommandRef;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
+use crate::gameplay_transport::npc_command::dialogue::services::TEXT as LINES;
 use host::ChatRuntime;
 use oteryn_gameplay_economy::npc_trade::NPC_TRADE_QUANTITY_MAX as MAX_TRADE_QUANTITY;
 use oteryn_gameplay_entities::rashid_schedule::RASHID_NPC_KEY;
@@ -537,10 +877,7 @@ impl NpcConversations {
                 return None;
             }
             if npc.key == RASHID_NPC_KEY && !rashid_trade_allowed() {
-                outcome = Self::bank_reply(
-                    intent,
-                    "Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares.".into(),
-                );
+                outcome = Self::bank_reply(intent, LINES.npc_command_rashid.into());
                 return self.close_window(session, None);
             }
             let selection = if let Some(category) = category {

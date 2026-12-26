@@ -1,5 +1,27 @@
 //! Core part of `gameplay_transport::loop_move`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovementItemsContent {
+    pub ground_push: &'static str,
+    pub gold_pouch: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static MOVEMENT_ITEMS: std::sync::LazyLock<MovementItemsContent> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/movement-roles.json"
+        ))
+        .expect("invalid items/movement-roles content")
+    });
+
+#[test]
+fn load_movement_items_content() {
+    assert!(!MOVEMENT_ITEMS.ground_push.is_empty());
+}
+
 pub mod elemental_arrival;
 pub mod from_memory;
 pub mod live_ground;
@@ -37,6 +59,63 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ElementalCorpses {
+    #[serde(borrow)]
+    keys: [&'static str; 4],
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EquippedQuivers {
+    #[serde(rename = "source")]
+    _source: serde::de::IgnoredAny,
+    #[serde(borrow)]
+    quivers: [&'static str; 8],
+}
+struct LoopMoveContent {
+    corpse_keys: [&'static str; 4],
+    quivers: [&'static str; 8],
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static LOOP_ITEMS: std::sync::LazyLock<LoopMoveContent> = std::sync::LazyLock::new(|| {
+    let corpses: ElementalCorpses = serde_json::from_str(include_str!(
+        "../../../../../content/items/elemental-corpses.json"
+    ))
+    .expect("invalid elemental corpse keys");
+    let quivers: EquippedQuivers = serde_json::from_str(include_str!(
+        "../../../../../content/items/equipped-quivers.json"
+    ))
+    .expect("invalid equipped quiver keys");
+    let mut items = LoopMoveContent {
+        corpse_keys: corpses.keys,
+        quivers: quivers.quivers,
+    };
+    items.corpse_keys.sort_unstable();
+    items.quivers.sort_unstable();
+    items
+});
+
+#[test]
+fn loop_move_content_invariants() {
+    assert_eq!(LOOP_ITEMS.corpse_keys.len(), 4);
+    assert!(
+        LOOP_ITEMS
+            .corpse_keys
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !LOOP_ITEMS.corpse_keys[..i].iter().any(|prior| prior == row))
+    );
+    assert_eq!(LOOP_ITEMS.quivers.len(), 8);
+    assert!(
+        LOOP_ITEMS
+            .quivers
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !LOOP_ITEMS.quivers[..i].iter().any(|prior| prior == row))
+    );
+}
 /// D1211: the loop decides every touched definition from this exact admitted native generation.
 impl ItemLoopContent for NativeItemWeights<'_> {
     fn npc_outfit_content(&self) -> Option<&crate::content::native_gameplay::NativeGameplayState> {
@@ -60,13 +139,11 @@ impl ItemLoopContent for NativeItemWeights<'_> {
     ) -> Option<ItemDefinitionFacts> {
         use crate::content::ReferenceItemField;
         use crate::content::native_gameplay::{NativeItemDestination, NativeItemStackClass};
-        if !matches!(
-            definition.production_key.as_str(),
-            "oteryn:item.tibia.i8139"
-                | "oteryn:item.tibia.i8140"
-                | "oteryn:item.tibia.i8141"
-                | "oteryn:item.tibia.i8106"
-        ) && !crate::durability::item_loop_move::rat_drag_stage(&definition.production_key)
+        if !LOOP_ITEMS
+            .corpse_keys
+            .binary_search(&definition.production_key.as_str())
+            .is_ok()
+            && !crate::durability::item_loop_move::rat_drag_stage(&definition.production_key)
         {
             return None;
         }
@@ -103,17 +180,10 @@ impl ItemLoopContent for NativeItemWeights<'_> {
     }
     fn is_quiver(&self, definition: &TypedDefinitionRef) -> bool {
         definition.family == "Item"
-            && matches!(
-                definition.production_key.as_str(),
-                "oteryn:item.tibia.i35562"
-                    | "oteryn:item.tibia.i35848"
-                    | "oteryn:item.tibia.i35849"
-                    | "oteryn:item.tibia.i35524"
-                    | "oteryn:item.tibia.i36666"
-                    | "oteryn:item.tibia.i39150"
-                    | "oteryn:item.tibia.i39160"
-                    | "oteryn:item.tibia.i45644"
-            )
+            && LOOP_ITEMS
+                .quivers
+                .binary_search(&definition.production_key.as_str())
+                .is_ok()
             && self.loop_facts(definition).is_some()
     }
     fn is_ammunition(&self, definition: &TypedDefinitionRef) -> bool {
@@ -321,7 +391,7 @@ impl LoopGroundOverlay {
                 use crate::content::ReferenceItemField;
                 use crate::durability::item_transfer::ItemStackClass;
 
-                let key = "oteryn:item.tibia.i2904";
+                let key = MOVEMENT_ITEMS.ground_push;
                 let revision = index.revision(key)?;
                 let definition = TypedDefinitionRef {
                     family: "Item".into(),

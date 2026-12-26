@@ -2,17 +2,17 @@
 use super::quest_dialogue::Context;
 use super::{GameSessionId, NpcHost, NpcOwner};
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::reward_callbacks::offer_topic::CYCLOPS_SERVICES;
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::reward_callbacks::offer_topic::SMITH_SERVICES;
 
-pub(super) const CYCLOPS: &str = "oteryn:npc.a_sweaty_cyclops";
+pub(super) const CYCLOPS: &str = crate::gameplay_transport::npc_command::A_SWEATY_CYCLOPS;
 
 /// Crystal checks the unlocked smithing branches before the amulet service.
 pub(super) fn keyword(text: &str, unlocked: bool) -> &str {
-    CYCLOPS_SERVICES
+    SMITH_SERVICES
+        .cyclops_services
         .into_iter()
         .find(|word| {
-            (unlocked || matches!(*word, "uth'lokr" | "melt" | "gear whell" | "amulet"))
-                && super::crystal_keyword(text, word)
+            (unlocked || SMITH_SERVICES.always.contains(word)) && super::crystal_keyword(text, word)
         })
         .unwrap_or(text)
 }
@@ -29,11 +29,11 @@ pub(super) fn waiting_reply(remaining: i64) -> String {
         }
     }
     let time = if parts.is_empty() {
-        "less than a minute".into()
+        SMITH_SERVICES.short_time.into()
     } else {
         parts.join(" and ")
     };
-    format!("Big Ben still hammering! Come back in {time}!")
+    SMITH_SERVICES.reply.replace("{time}", &time)
 }
 
 /// An admitted service entering at topic zero supersedes the previous quote.

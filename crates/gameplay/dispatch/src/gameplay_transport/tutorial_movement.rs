@@ -32,7 +32,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    pub(super) async fn grant_tutorial_kit(&self, session: GameSessionId, fence: CurrentCharacterGameplayFence) {
+    pub(super) async fn grant_tutorial_kit(
+        &self,
+        session: GameSessionId,
+        fence: CurrentCharacterGameplayFence,
+    ) {
         // Ordinary movement released its lane. The kit helper takes that same lane
         // for its equipment mutation; admission retries a temporarily refused grant.
         // A step writes worn items only here, so the command's own drop does not cover it.

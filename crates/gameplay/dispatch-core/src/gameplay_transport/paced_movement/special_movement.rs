@@ -1,5 +1,78 @@
 //! Core part of `gameplay_transport::paced_movement::special_movement`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrapRow {
+    pub open: u16,
+    pub closed: u16,
+    pub minimum_damage: u32,
+    pub maximum_damage: u32,
+    pub element: TrapElement,
+    pub optional_pvp_player_immune: bool,
+    pub player_immune: bool,
+}
+
+#[derive(serde::Deserialize)]
+pub enum TrapElement {
+    Physical,
+    Earth,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpecialTiles<'a> {
+    pub traps: [TrapRow; 6],
+    pub swimming_look_type: u32,
+    pub swimming_ground_ids: [u16; 12],
+    pub sewer_tile: (u16, u16, i8),
+    pub snow_decay_us: u64,
+    pub long_decay: [u16; 4],
+    pub short_decay: [u16; 2],
+    pub reopen: [u16; 4],
+    pub snow_offset: u16,
+    pub pillow_speech: &'a str,
+    pub bath_item: &'a str,
+    pub curse: &'a str,
+    pub bath: u16,
+    pub plate: u16,
+    pub sewer: u16,
+    pub pillow: u16,
+    pub snow: u16,
+    pub footprint: u16,
+    pub first_snow: u16,
+    pub last_snow: u16,
+    pub filled_bath: u16,
+    pub empty_bath: u16,
+    pub rift: u16,
+    pub long_us: u64,
+    pub short_us: u64,
+    pub bath_exit: u16,
+    pub bath_entry: u16,
+    pub trap_hit: u16,
+    pub pressure: [(u16, u16); 6],
+    pub decay: [u16; 3],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static SPECIAL_TILES: std::sync::LazyLock<SpecialTiles<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/movement/special-tiles.json"
+        ))
+        .expect("invalid special-tiles content")
+    });
+
+#[test]
+fn loads_special_tiles() {
+    assert!(
+        SPECIAL_TILES
+            .traps
+            .iter()
+            .all(|row| row.minimum_damage <= row.maximum_damage && trap(row.open).is_some())
+    );
+}
+
 pub mod door;
 pub mod effects;
 
@@ -33,11 +106,9 @@ use sha2::Digest;
 use sha2::Sha256;
 use std::num::NonZeroU64;
 
-pub const SWIMMING_LOOK_TYPE: u32 = 267;
-
-pub(in crate::gameplay_transport) const SWIMMING_GROUND_IDS: [u16; 12] = [
-    629, 630, 631, 632, 633, 634, 4809, 4810, 4811, 4812, 4813, 4814,
-];
+pub fn swimming_look_type() -> u32 {
+    SPECIAL_TILES.swimming_look_type
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trap {
@@ -50,58 +121,17 @@ pub struct Trap {
 }
 
 pub fn trap(id: u16) -> Option<Trap> {
-    Some(match id {
-        2145 => Trap {
-            closed: 2146,
-            minimum_damage: 50,
-            maximum_damage: 100,
-            element: ReferenceResistanceKind::Physical,
-            optional_pvp_player_immune: false,
-            player_immune: false,
+    let row = SPECIAL_TILES.traps.iter().find(|row| row.open == id)?;
+    Some(Trap {
+        closed: row.closed,
+        minimum_damage: row.minimum_damage,
+        maximum_damage: row.maximum_damage,
+        element: match row.element {
+            TrapElement::Physical => ReferenceResistanceKind::Physical,
+            TrapElement::Earth => ReferenceResistanceKind::Earth,
         },
-        2147 => Trap {
-            closed: 2148,
-            minimum_damage: 50,
-            maximum_damage: 100,
-            element: ReferenceResistanceKind::Physical,
-            optional_pvp_player_immune: false,
-            player_immune: false,
-        },
-        3482 => Trap {
-            closed: 3481,
-            minimum_damage: 15,
-            maximum_damage: 30,
-            element: ReferenceResistanceKind::Physical,
-            optional_pvp_player_immune: true,
-            player_immune: false,
-        },
-        3944 => Trap {
-            closed: 3945,
-            minimum_damage: 15,
-            maximum_damage: 30,
-            element: ReferenceResistanceKind::Earth,
-            optional_pvp_player_immune: false,
-            player_immune: false,
-        },
-        // Crystal trap.lua:6,31-42: players never trigger the magic wolf trap.
-        // Monster stepping is owned by the creature-movement path, not this player owner turn.
-        12368 => Trap {
-            closed: 12368,
-            minimum_damage: 0,
-            maximum_damage: 0,
-            element: ReferenceResistanceKind::Physical,
-            optional_pvp_player_immune: false,
-            player_immune: true,
-        },
-        44529 => Trap {
-            closed: 44530,
-            minimum_damage: 50,
-            maximum_damage: 100,
-            element: ReferenceResistanceKind::Physical,
-            optional_pvp_player_immune: false,
-            player_immune: false,
-        },
-        _ => return None,
+        optional_pvp_player_immune: row.optional_pvp_player_immune,
+        player_immune: row.player_immune,
     })
 }
 
@@ -123,9 +153,9 @@ fn quest_sewer_step(
 ) -> bool {
     use crate::map::view::{EntrySource, compose_tile};
     let position = TilePos {
-        x: 32482,
-        y: 32170,
-        floor: -14,
+        x: SPECIAL_TILES.sewer_tile.0,
+        y: SPECIAL_TILES.sewer_tile.1,
+        floor: SPECIAL_TILES.sewer_tile.2,
     };
     if map.facts.house_tile(position) {
         return false;
@@ -133,7 +163,7 @@ fn quest_sewer_step(
     let is_plate = |entries: &[(u64, EntryFacts)]| {
         entries.iter().any(|(key, _)| {
             map.facts
-                .quest_callback_matches(*key, Some(25030), None, None)
+                .quest_callback_matches(*key, Some(SPECIAL_TILES.plate), None, None)
         })
     };
     let sewer = || {
@@ -141,7 +171,7 @@ fn quest_sewer_step(
             tile.and_then(|tile| {
                 tile.entries
                     .into_iter()
-                    .find(|entry| entry.facts.appearance_id == 435)
+                    .find(|entry| entry.facts.appearance_id == SPECIAL_TILES.sewer)
             })
         })
     };
@@ -160,7 +190,10 @@ fn quest_sewer_step(
                 false,
                 None,
             ),
-            EntrySource::Added(id) => map.facts.remove_movement_item(position, id.get(), 435),
+            EntrySource::Added(id) => {
+                map.facts
+                    .remove_movement_item(position, id.get(), SPECIAL_TILES.sewer)
+            }
             EntrySource::Ground(_) | EntrySource::House(_) => false,
         };
     }
@@ -172,7 +205,9 @@ fn quest_sewer_step(
             .tile(position.x, position.y, position.floor)
             .is_some()
     {
-        changed |= map.facts.create_movement_item(position, 435, 0, || true);
+        changed |= map
+            .facts
+            .create_movement_item(position, SPECIAL_TILES.sewer, 0, || true);
     }
     changed
 }
@@ -259,8 +294,8 @@ pub fn transform_trap(
     wake: &tokio::sync::Notify,
 ) -> bool {
     let period = match before.appearance_id {
-        2145 | 2146 | 44529 | 44530 => NonZeroU64::new(10_000_000),
-        2147 | 2148 => NonZeroU64::new(4_000_000),
+        id if SPECIAL_TILES.long_decay.contains(&id) => NonZeroU64::new(SPECIAL_TILES.long_us),
+        id if SPECIAL_TILES.short_decay.contains(&id) => NonZeroU64::new(SPECIAL_TILES.short_us),
         _ => None,
     };
     let Some(period) = period.filter(|_| key >> 62 != 2) else {
@@ -279,12 +314,12 @@ pub fn transform_trap(
     changed
 }
 
-pub const SNOW_DECAY_US: u64 = 10_000_000;
-
 pub fn has_swimming_ground(entries: &[(u64, EntryFacts)]) -> bool {
-    entries
-        .iter()
-        .any(|(_, entry)| SWIMMING_GROUND_IDS.contains(&entry.appearance_id))
+    entries.iter().any(|(_, entry)| {
+        SPECIAL_TILES
+            .swimming_ground_ids
+            .contains(&entry.appearance_id)
+    })
 }
 
 pub fn swimming_selection() -> AppearanceSelection<String> {
@@ -298,13 +333,13 @@ pub fn swimming_selection() -> AppearanceSelection<String> {
 
 pub fn swimming_definition() -> Option<ConditionDefinition> {
     let selection = swimming_selection();
-    ConditionDefinition::new_permanent_outfit(&selection.outfit_key, 1, SWIMMING_LOOK_TYPE)?
+    ConditionDefinition::new_permanent_outfit(&selection.outfit_key, 1, swimming_look_type())?
         .with_appearance(selection)
 }
 
 /// Crystal yellow_pillow.lua:3-10 and utils_definitions.hpp:390 (MONSTER_SAY = 36).
 pub fn pillow_speech(id: u16, player: bool, ghost: bool) -> Option<(&'static str, u8, u16)> {
-    (id == 2397 && player && !ghost).then_some(("Faaart!", 36, 3))
+    (id == SPECIAL_TILES.pillow && player && !ghost).then_some((SPECIAL_TILES.pillow_speech, 36, 3))
 }
 
 pub fn snow_transform(id: u16, player: bool, ghost: bool) -> Option<u16> {
@@ -312,15 +347,17 @@ pub fn snow_transform(id: u16, player: bool, ghost: bool) -> Option<u16> {
         return None;
     }
     match id {
-        799 => Some(6594),
-        6580..=6593 => Some(id + 15),
+        id if id == SPECIAL_TILES.snow => Some(SPECIAL_TILES.footprint),
+        id if (SPECIAL_TILES.first_snow..=SPECIAL_TILES.last_snow).contains(&id) => {
+            id.checked_add(SPECIAL_TILES.snow_offset)
+        }
         _ => None,
     }
 }
 
 fn bath_definition(runtime: &ChannelRuntimeV1, map: &BundleMap) -> Option<ConditionDefinition> {
     // Boot resolves this Item through the active served definition index, including unplaced items.
-    let item = map.facts.movement_item_facts(26087)?;
+    let item = map.facts.movement_item_facts(SPECIAL_TILES.bath)?;
     if !matches!(
         item.definition,
         oteryn_protocol_oteryn::world_map::MapDefinition::Item(_)
@@ -328,7 +365,7 @@ fn bath_definition(runtime: &ChannelRuntimeV1, map: &BundleMap) -> Option<Condit
         return None;
     }
     ConditionDefinition::new_permanent_item_outfit("environment.bath", 1)?.with_item_appearance(
-        "oteryn:item.tibia.i26087",
+        SPECIAL_TILES.bath_item,
         "definition-r1",
         runtime.content_pin().server_artifact_digest(),
     )
@@ -380,9 +417,13 @@ impl SnowDeparture {
 
     pub fn publish(&self, map: &BundleMap, now: u64) -> bool {
         map.facts.object_revision(self.key) == self.placement_revision
-            && map
-                .facts
-                .start_movement_decay(self.key, self.before, self.after, now, SNOW_DECAY_US)
+            && map.facts.start_movement_decay(
+                self.key,
+                self.before,
+                self.after,
+                now,
+                SPECIAL_TILES.snow_decay_us,
+            )
     }
 }
 
@@ -422,7 +463,7 @@ pub fn snow_departures(
             let after = snow_transform(before.appearance_id, true, false)?;
             map.facts.movement_item_facts(after)?;
             let revision = map.facts.object_revision(key);
-            if now.checked_add(SNOW_DECAY_US).is_none()
+            if now.checked_add(SPECIAL_TILES.snow_decay_us).is_none()
                 || !map.facts.quest_callback_capacity(key, revision, 2)
             {
                 return Some(Err(crate::movement::MovementError::NotQualified));

@@ -96,3 +96,33 @@ impl NpcConversations {
         }
     }
 }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DialogueRoutes<'a> {
+    pub gnomally: &'a str,
+    pub rapanaio: &'a str,
+    pub scutty: &'a str,
+    pub in_service_of_yalahar_quest: &'a str,
+    pub the_ape_city_quest: &'a str,
+    pub the_hunt_for_the_sea_serpent: &'a str,
+    pub the_paradox_tower_quest: &'a str,
+    pub wrath_of_the_emperor_quest: &'a str,
+    pub pemaret: &'a str,
+    pub tereban: &'a str,
+    pub renown_topic: i32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static DIALOGUE_ROUTES: std::sync::LazyLock<DialogueRoutes<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/npcs/catalogue-routing.json"
+        ))
+        .expect("invalid catalogue-routing content")
+    });
+
+#[test]
+fn loads_dialogue_routes() {
+    assert!(DIALOGUE_ROUTES.rapanaio != DIALOGUE_ROUTES.scutty);
+}

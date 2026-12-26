@@ -1,4 +1,5 @@
 //! Current carried custody and physical Forge materials, using the existing item rows.
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::*;
 use crate::domain::death::EquipmentSlot;
 use crate::domain::item_definition::{ItemDefinitionFacts, ProjectV2ItemForgeProfile};
@@ -15,7 +16,6 @@ use crate::durability::item_fee_burn::bank_part;
 use crate::durability::item_mint_audit::{Type2EventTuple, Type2Transaction};
 
 /// The Exaltation Chest a successful native pair delivers its surviving items in.
-const EXALTATION_CHEST_KEY: &str = "oteryn:item.tibia.i37561";
 
 #[derive(Debug, Clone)]
 pub(super) struct Item {
@@ -409,7 +409,7 @@ impl Inventory {
                 queue.extend(entries.iter().filter_map(|(_, item)| {
                     let definition = &item.facts.definition;
                     if content.is_quiver(definition)
-                        || definition.production_key == "oteryn:item.tibia.i23721"
+                        || definition.production_key == CUSTODY_ITEMS.pouch
                     {
                         return None;
                     }
@@ -446,7 +446,7 @@ pub(super) async fn chest_output(
     inputs: &[Value],
     gold: u64,
 ) -> NativeResult<std::result::Result<Value, actions::Rejection>> {
-    let Some(definition) = current_definition(native, EXALTATION_CHEST_KEY) else {
+    let Some(definition) = current_definition(native, CUSTODY_ITEMS.exaltation_chest) else {
         return Ok(Err(chest_rejection("UNSUPPORTED_ITEM")));
     };
     let location = match inventory.chest_location(
@@ -477,7 +477,7 @@ pub(super) async fn chest_weight_preflight(
     content: &dyn ItemLoopContent,
     inputs: &[Value],
 ) -> NativeResult<std::result::Result<(), actions::Rejection>> {
-    let Some(chest) = current_definition(native, EXALTATION_CHEST_KEY)
+    let Some(chest) = current_definition(native, CUSTODY_ITEMS.exaltation_chest)
         .and_then(|definition| content.loop_facts(&definition))
         .and_then(|facts| facts.weight)
     else {

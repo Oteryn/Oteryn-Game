@@ -274,13 +274,15 @@ pub fn apply_haste<S: Clone>(
         .ok_or(HasteExecutionError::UnsupportedProfile)?
         .to_ascii_lowercase();
     let parameters = &native["parameters"];
-    let (a, b, duration_ms) = match name.as_str() {
-        "haste" => (1300, 40, 30000),
-        "strong haste" => (1700, 40, 22000),
-        "charge" => (1900, 40, 5000),
-        "swift foot" => return Err(HasteExecutionError::SwiftAttributeOwnerUnavailable),
-        _ => return Err(HasteExecutionError::UnsupportedProfile),
-    };
+    if name == "swift foot" {
+        return Err(HasteExecutionError::SwiftAttributeOwnerUnavailable);
+    }
+    let profile = HASTE_PROFILES
+        .as_ref()
+        .ok()
+        .and_then(|data| data.spells.get(&name))
+        .ok_or(HasteExecutionError::UnsupportedProfile)?;
+    let (a, b, duration_ms) = (profile.a, profile.b, profile.duration_ms);
     let count = owned_familiar_count.ok_or(HasteExecutionError::CompanionOwnerUnavailable)?;
     if count > 0 {
         return Err(HasteExecutionError::OwnedCompanionRecipientsUnsupported);
@@ -288,16 +290,11 @@ pub fn apply_haste<S: Clone>(
     // The sealed profile reader compared every field to its source-qualified
     // catalog. Check the bridge identity explicitly; no payload is ignored here.
     let formula = &parameters["caster"]["formula"];
-    let expected_a = match a {
-        1300 => "1.3",
-        1700 => "1.7",
-        1900 => "1.9",
-        _ => return Err(HasteExecutionError::UnsupportedProfile),
-    };
-    if formula["mina"] != expected_a
-        || formula["maxa"] != expected_a
-        || formula["minb"] != "40"
-        || formula["maxb"] != "40"
+    let expected_b = profile.offset.as_str();
+    if formula["mina"] != profile.coefficient
+        || formula["maxa"] != profile.coefficient
+        || formula["minb"] != expected_b
+        || formula["maxb"] != expected_b
         || parameters["caster"]["duration_ms"] != duration_ms
         || parameters["caster"]["coefficient_arithmetic"] != "float32"
         || parameters["caster"]["bound_conversion"] != "truncate_toward_zero"
@@ -884,4 +881,51 @@ pub fn stage_haste(
     }
     *state = staged;
     Ok(outputs)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HasteProfile {
+    a: i32,
+    b: i32,
+    duration_ms: u32,
+    coefficient: String,
+    #[serde(skip)]
+    offset: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HasteProfiles {
+    spells: std::collections::BTreeMap<String, HasteProfile>,
+}
+
+static HASTE_PROFILES: std::sync::LazyLock<Result<HasteProfiles, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        let mut data: HasteProfiles = serde_json::from_str(include_str!(
+            "../../../../../content/abilities/source-imports/companion-haste.json"
+        ))?;
+        for row in data.spells.values_mut() {
+            if row.a % 100 != 0
+                || row.a <= 0
+                || row.coefficient != format!("{}.{}", row.a / 1000, row.a % 1000 / 100)
+            {
+                return Err(serde::de::Error::custom(
+                    "haste coefficient and speed disagree",
+                ));
+            }
+            row.offset = row.b.to_string();
+        }
+        Ok(data)
+    });
+
+#[test]
+fn haste_profiles_loads() -> Result<(), &'static serde_json::Error> {
+    let data = HASTE_PROFILES.as_ref()?;
+    assert!(!data.spells.is_empty());
+    for row in data.spells.values() {
+        assert!(row.duration_ms > 0);
+        assert_eq!(row.offset.parse::<i32>().ok(), Some(row.b));
+    }
+    Ok(())
 }

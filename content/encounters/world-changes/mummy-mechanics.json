@@ -1,0 +1,15 @@
+{
+  "key": "the_mummy_s_curse",
+  "jar": 12511,
+  "broken": 12506,
+  "wall": 1603,
+  "barrier": 3514,
+  "wall_ms": 277000,
+  "barrier_ms": 1200000,
+  "boss": "oteryn:creature.horestis",
+  "guard": "oteryn:creature.honour_guard",
+  "steps": 5,
+  "chance_denominator": 10,
+  "failed_cooldown_ms": 1800000,
+  "guard_count": 4
+}

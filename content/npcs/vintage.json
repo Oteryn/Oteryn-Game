@@ -1,0 +1,9 @@
+{
+  "event": "autumn_vintage",
+  "emilie": "oteryn:npc.emilie",
+  "gruffy": "oteryn:npc.gruffy",
+  "emilie_cell": [32358, 32183, 7],
+  "gruffy_cell": [32568, 31582, 8],
+  "berries": "oteryn:item.tibia.i12252",
+  "berry_drop_ppm": 100000
+}

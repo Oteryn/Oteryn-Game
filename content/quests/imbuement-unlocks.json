@@ -1,0 +1,96 @@
+{
+  "shrine_track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes",
+  "rules": [
+    {
+      "families": [
+        1,
+        18
+      ],
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/last_lore_killed",
+      "quest": "oteryn:quest.heart_of_destruction_quest"
+    },
+    {
+      "families": [
+        3,
+        25
+      ],
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+      "quest": null
+    },
+    {
+      "families": [
+        11
+      ],
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+      "quest": "oteryn:quest.heart_of_destruction_quest"
+    },
+    {
+      "families": [
+        12
+      ],
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+      "quest": "oteryn:quest.heart_of_destruction_quest"
+    },
+    {
+      "families": [
+        5,
+        10,
+        17,
+        24
+      ],
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+      "quest": null
+    },
+    {
+      "families": [
+        4,
+        14,
+        15,
+        20,
+        22
+      ],
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_killed",
+      "quest": null
+    },
+    {
+      "families": [
+        6,
+        21
+      ],
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+      "quest": null
+    },
+    {
+      "families": [
+        8,
+        19,
+        23
+      ],
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/horror_killed",
+      "quest": null
+    },
+    {
+      "families": [
+        7,
+        16
+      ],
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/time_guardian_killed",
+      "quest": null
+    },
+    {
+      "families": [
+        9
+      ],
+      "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/questline",
+      "quest": "oteryn:quest.dangerous_depths_quest"
+    },
+    {
+      "families": [
+        13,
+        26
+      ],
+      "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline",
+      "quest": "oteryn:quest.the_dream_courts_quest"
+    }
+  ]
+}

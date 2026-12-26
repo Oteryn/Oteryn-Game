@@ -615,6 +615,7 @@
       "requires_world_admission": true,
       "effects": {
         "encounter": {
+          "busy": "There's already someone fighting with Brain Head.",
           "minimum_level": 250,
           "players": [
             {

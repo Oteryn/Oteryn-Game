@@ -3,6 +3,46 @@
 //! the gate (one use in flight, `ITEMUSE0-RL-01`, the cooldowns) and `FULL` in the owner lane
 //! and starts the cooldown. Only a known commit of the one-item DUR-03 transaction applies the effect.
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::FLUIDS;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroundFields {
+    #[serde(rename = "bare")]
+    _bare: serde::de::IgnoredAny,
+    #[serde(rename = "tool")]
+    _tool: serde::de::IgnoredAny,
+    pub splash_id: u32,
+    pub splash_ms: u64,
+    #[serde(rename = "transform")]
+    _transform: serde::de::IgnoredAny,
+    #[serde(rename = "transform_ms")]
+    _transform_ms: serde::de::IgnoredAny,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PromotionScrollText {
+    used: String,
+    success: String,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static PROMOTION_SCROLL: std::sync::LazyLock<PromotionScrollText> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/promotion-scroll.json"
+        ))
+        .expect("invalid embedded items/promotion-scroll.json")
+    });
+
+#[cfg(test)]
+#[test]
+fn loads_promotion_scroll() {
+    assert!(!PROMOTION_SCROLL.used.is_empty() && !PROMOTION_SCROLL.success.is_empty());
+}
+
 mod arbaziloth_rod;
 #[path = "drome_cube_use.rs"]
 pub(super) mod drome_cube;
@@ -90,8 +130,49 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::{
     ItemUseGate, RetainedStaminaExtension,
 };
 
-/// Crystal 201189f8 `data-global/lib/tables/town.lua:3`.
-const DAWNPORT_TOWN: u32 = 2;
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+pub static GROUND_FIELDS: std::sync::LazyLock<GroundFields> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/ground-fields.json"
+    ))
+    .expect("invalid embedded items/ground-fields.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_ground_fields() {
+    assert!(GROUND_FIELDS.splash_id > 0 && GROUND_FIELDS.splash_ms > 0);
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FoodActions {
+    units: std::collections::HashMap<String, u16>,
+    empty_speech: String,
+    speech: String,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static FOODS: std::sync::LazyLock<FoodActions> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/food-actions.json"
+    ))
+    .expect("invalid embedded items/food-actions.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_foods() {
+    assert!(
+        !FOODS.units.is_empty()
+            && FOODS
+                .units
+                .values()
+                .all(|units| units.checked_mul(12).is_some())
+    );
+}
 
 #[cfg(test)]
 thread_local! {
@@ -121,18 +202,14 @@ fn crystal_food(definition: &TypedDefinitionRef) -> Option<Effect> {
     if definition.family != "Item" || definition.revision_ref != "definition-r1" {
         return None;
     }
-    let units = match definition.production_key.as_str() {
-        "oteryn:item.tibia.i15795" => 0,
-        "oteryn:item.tibia.i48255" | "oteryn:item.tibia.i48508" => 125,
-        "oteryn:item.tibia.i48256" => 605,
-        "oteryn:item.tibia.i48273" => 185,
-        "oteryn:item.tibia.i48509" | "oteryn:item.tibia.i48511" => 120,
-        "oteryn:item.tibia.i48544" => 124,
-        _ => return None,
-    };
+    let units = *FOODS.units.get(&definition.production_key)?;
     Some(Effect::Food {
         seconds: units * 12,
-        speech: Some(if units == 0 { "Phew!" } else { "Yum." }),
+        speech: Some(if units == 0 {
+            &FOODS.empty_speech
+        } else {
+            &FOODS.speech
+        }),
     })
 }
 
@@ -1425,10 +1502,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         (UseDisposition::RequirementNotMet, false)
                     }
                     PromotionScrollOutcome::AlreadyUsed => {
-                        self.states.chat.push_quest_feedback(
-                            session,
-                            "You have already used an item of this type",
-                        );
+                        self.states
+                            .chat
+                            .push_quest_feedback(session, &PROMOTION_SCROLL.used);
                         (UseDisposition::NotPossible, false)
                     }
                 });
@@ -1567,10 +1643,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .publish_quest_speech(&runtime, actor, session, speech);
             }
             if kind == ItemUseKind::PromotionScroll {
-                self.states.chat.push_quest_feedback(
-                    session,
-                    "You have successfully used the item and received bonus promotion points.",
-                );
+                self.states
+                    .chat
+                    .push_quest_feedback(session, &PROMOTION_SCROLL.success);
             }
             if kind == ItemUseKind::PremiumScroll {
                 self.states
@@ -1728,14 +1803,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             change,
             other: None,
         };
-        let dawnport = if fluid == 6 {
+        let dawnport = if fluid == FLUIDS.poison {
             let town = self
                 .root
                 .read_poison_drink_home_town(self.character, self.holder, fence)
                 .await
                 .map_err(|_| UseDisposition::Rejected)?;
             town.or_else(|| self.bundle_map()?.overlay.base().subareas.default_town)
-                == Some(DAWNPORT_TOWN)
+                == Some(FLUIDS.dawnport_town)
         } else {
             false
         };
@@ -1893,8 +1968,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(ItemFluidSplash {
                     placement,
                     fluid_subtype: before,
-                    splash_item_id: 2886,
-                    lifetime_millis: 45_000,
+                    splash_item_id: GROUND_FIELDS.splash_id,
+                    lifetime_millis: GROUND_FIELDS.splash_ms,
                 }),
             )
         };
@@ -2357,49 +2432,27 @@ mod fluid_map_tests {
 /// the target's `items.xml` `fluidsource`, in the modern Item subtype namespace.
 /// These are the source objects present in the pinned donor XML used by Oteryn.
 fn fluid_source_subtype(id: u32) -> Option<u8> {
-    match id {
-        137
-        | 629..=634
-        | 880..=891
-        | 1399..=1402
-        | 1439..=1440
-        | 1922..=1931
-        | 4597..=4602
-        | 4609..=4614
-        | 4621..=4652
-        | 4809..=4820
-        | 5076..=5079
-        | 5739..=5740
-        | 6389
-        | 9582
-        | 21302..=21322
-        | 31171..=31182 => Some(1),
-        2520 => Some(3),
-        2098..=2101 => Some(6),
-        2522 => Some(12),
-        2521 | 2527..=2534 => Some(2),
-        391 => Some(4),
-        4848 | 5512..=5513 => Some(13),
-        _ => None,
-    }
+    FLUIDS
+        .sources
+        .iter()
+        .find_map(|&(lo, hi, fluid)| (lo..=hi).contains(&id).then_some(fluid))
 }
 
 /// Crystal `data-global/scripts/actions/other/fluids.lua:130-135` drink effects.
 fn drink_restore(fluid: u8) -> Option<ReferencePotionRestore> {
-    let (resource, min, max) = match fluid {
-        10 => (ReferenceRestoreResource::Mana, 50, 150),
-        11 => (ReferenceRestoreResource::Health, 60, 60),
-        _ => return None,
-    };
-    Some(ReferencePotionRestore { resource, min, max })
+    FLUIDS
+        .restores
+        .iter()
+        .find(|(id, _)| *id == fluid)
+        .map(|(_, restore)| restore.clone())
 }
 
 fn drink_effect(fluid: u8, dawnport: bool) -> DrinkEffect {
     DrinkEffect {
         restore: drink_restore(fluid),
         condition: match fluid {
-            2 | 3 | 13 | 16 => Some(DrinkCondition::Drunk),
-            6 => Some(DrinkCondition::Poison { dawnport }),
+            id if FLUIDS.drunk.contains(&id) => Some(DrinkCondition::Drunk),
+            id if id == FLUIDS.poison => Some(DrinkCondition::Poison { dawnport }),
             _ => None,
         },
     }

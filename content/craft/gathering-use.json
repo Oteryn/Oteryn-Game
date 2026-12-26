@@ -1,0 +1,17 @@
+{
+  "tools": [
+    "oteryn:item.tibia.i12722",
+    "oteryn:item.tibia.i12819"
+  ],
+  "terrain_id": 13989,
+  "terrain_key": "oteryn:item.tibia.i13989",
+  "bog": "oteryn:item.tibia.i12721",
+  "dirty_start": 12558,
+  "spent_end": 12560,
+  "dirty_end": 12563,
+  "rod": 3483,
+  "special_rod": 9306,
+  "marble": 10426,
+  "hurt": "Yikes! That DID hurt!",
+  "hurt_effect": 12
+}

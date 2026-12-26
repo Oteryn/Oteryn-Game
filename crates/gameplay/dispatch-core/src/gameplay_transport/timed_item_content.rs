@@ -10,6 +10,28 @@ use crate::domain::timed_item_host::resolve_timed_definition;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_timed_state::{TimedDefinitionFacts, TimedExpiryTarget};
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimedAdmission<'a> {
+    #[serde(borrow)]
+    pub required: [&'a str; 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static TIMED_ADMISSION: std::sync::LazyLock<TimedAdmission<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/timed-admission.json"
+        ))
+        .expect("invalid timed-admission content")
+    });
+
+#[test]
+fn loads_timed_admission() {
+    assert!(TIMED_ADMISSION.required[0] != TIMED_ADMISSION.required[1]);
+}
+
 fn typed(target: &ReferenceItemTarget) -> TypedDefinitionRef {
     TypedDefinitionRef {
         family: "Item".into(),
@@ -125,20 +147,18 @@ pub fn supported(active: Option<&crate::content::ActiveGeneration>) -> bool {
     let Some(index) = native.item_index() else {
         return false;
     };
-    ["oteryn:item.tibia.i3081", "oteryn:item.tibia.i6529"]
-        .iter()
-        .all(|key| {
-            let Some(revision) = index.revision(key) else {
-                return false;
-            };
-            facts(
-                native,
-                &TypedDefinitionRef {
-                    family: "Item".into(),
-                    production_key: (*key).into(),
-                    revision_ref: revision.into(),
-                },
-            )
-            .is_some()
-        })
+    TIMED_ADMISSION.required.iter().all(|key| {
+        let Some(revision) = index.revision(key) else {
+            return false;
+        };
+        facts(
+            native,
+            &TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: (*key).into(),
+                revision_ref: revision.into(),
+            },
+        )
+        .is_some()
+    })
 }

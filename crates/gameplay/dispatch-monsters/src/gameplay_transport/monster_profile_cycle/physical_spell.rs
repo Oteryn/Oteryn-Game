@@ -19,6 +19,7 @@ use crate::gameplay_transport::host::{
 };
 use crate::movement::monster_map::CurrentMonsterMap;
 use oteryn_gameplay_content::content::creature_attack_geometry::Facing;
+use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::physical_spell::PHYSICAL;
 use oteryn_simulation_determinism::GameplayDecisionRoot;
 use std::collections::BTreeMap;
 
@@ -212,7 +213,7 @@ pub async fn execute_proposals(
             Ok(None) => &parent_source,
             Err(_) => continue,
         };
-        let phosphorus_curse = source.ability.key == "oteryn:ability.spell.phosphorus_curse";
+        let phosphorus_curse = source.ability.key == PHYSICAL.curse;
         // Keep the event's exact source qualification even though the current cycle
         // also supports ordinary conditions and composed monster attacks.
         if phosphorus_curse
@@ -342,7 +343,7 @@ pub fn apply_damage_spell(
     world: Option<&crate::map::boot::BundleMap>,
 ) -> Result<(), ()> {
     let mut spells = std::mem::take(&mut states.monster_spells);
-    let hunter_arrow = parent_source.ability.key == "oteryn:ability.creature.hunter.attack-2";
+    let hunter_arrow = parent_source.ability.key == PHYSICAL.hunter_arrow;
     let previous_cast = if hunter_arrow {
         spells.retained_activity_time(proposal.issuer, proposal.list, proposal.entry_index)
     } else {
@@ -474,7 +475,8 @@ fn capture_hunter_arrow<'a>(
             .ok()?
             .position(),
     )?;
-    let cue = CreatureVisualCue::missile(runtime, stamp, proposal.issuer, from, to, 3)?;
+    let cue =
+        CreatureVisualCue::missile(runtime, stamp, proposal.issuer, from, to, PHYSICAL.arrow)?;
     Some((&index.map().facts, cue))
 }
 

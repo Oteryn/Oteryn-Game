@@ -1,5 +1,15 @@
 //! Pure NPC trade prices, denomination outputs and inventory plans.
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/npcs/annual-purchases.json"),
+    npc: Key,
+    items: [Key;2],
+);
+
+#[test]
+fn loads_annual_purchases() {
+    assert!(PROFILE.items[0] != PROFILE.items[1]);
+}
+
 use oteryn_gameplay_domain::domain::currency::{
     BACKPACK_ENTRIES_MAX, COIN_DEFINITION_FAMILY, COIN_STACK_MAXIMUM, Coin, CoinStack,
     FeePlanError, plan_fee_within,
@@ -22,11 +32,7 @@ pub const NPC_SELL_STACKS_MAX: usize = 20;
 
 /// The yearly Valentine offers allow one item per purchase.
 pub fn annual_single_purchase(npc: &str, item: &str) -> bool {
-    npc == "oteryn:npc.valentina"
-        && matches!(
-            item,
-            "oteryn:item.tibia.i10202" | "oteryn:item.tibia.i21953"
-        )
+    npc == PROFILE.npc && PROFILE.items.contains(&item)
 }
 
 /// Number of 20-slot shopping bags required to hold these individually minted stacks.

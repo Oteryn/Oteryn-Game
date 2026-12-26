@@ -1,5 +1,6 @@
 //! MOUNTTAME: the existing one-unit use, earned appearance fact and achievement owners,
 //! composed in one fenced transaction. Non-consuming failures still retain their draw.
+use crate::durability::account_achievement::EARNED_AWARDS;
 use crate::durability::db::pass_locks::PassKeys;
 use super::*;
 use crate::content::native_gameplay::NativeCosmeticsView;
@@ -326,7 +327,7 @@ async fn attempt(
     let (consume, remove, _) = rule.effects(outcome).ok_or(ItemUseError::InvalidInput)?;
     if outcome == 0 {
         let authored = rule.achievement_key.iter().map(String::as_str);
-        let expected = authored.chain(std::iter::once("oteryn:achievement/natural_born_cowboy"));
+        let expected = authored.chain(std::iter::once(EARNED_AWARDS.taming));
         if !request
             .achievements
             .iter()

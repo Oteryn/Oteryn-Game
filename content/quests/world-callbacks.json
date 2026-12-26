@@ -1520,6 +1520,194 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/cults_of_tibia/analyse_water_32276_4597",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33485,
+          "y": 32276,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 4597,
+        "native": {
+          "position": {
+            "x": 33485,
+            "y": 32276,
+            "floor": -10
+          },
+          "ordinal": 0,
+          "appearance": 4597
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/life/mission",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_analyser.lua:1-27"
+      ],
+      "requires_world_admission": true,
+      "success_message": "Well done! The water is analyzed.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i25305",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/analyse_water_32277_4597",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33485,
+          "y": 32277,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 4597,
+        "native": {
+          "position": {
+            "x": 33485,
+            "y": 32277,
+            "floor": -10
+          },
+          "ordinal": 0,
+          "appearance": 4597
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/life/mission",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_analyser.lua:1-27"
+      ],
+      "requires_world_admission": true,
+      "success_message": "Well done! The water is analyzed.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i25305",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/analyse_water_32278_4597",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33485,
+          "y": 32278,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 4597,
+        "native": {
+          "position": {
+            "x": 33485,
+            "y": 32278,
+            "floor": -10
+          },
+          "ordinal": 0,
+          "appearance": 4597
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/life/mission",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_analyser.lua:1-27"
+      ],
+      "requires_world_admission": true,
+      "success_message": "Well done! The water is analyzed.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i25305",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/analyse_water_32278_4638",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33485,
+          "y": 32278,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 4638,
+        "native": {
+          "position": {
+            "x": 33485,
+            "y": 32278,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 4638
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/life/mission",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_analyser.lua:1-27"
+      ],
+      "requires_world_admission": true,
+      "success_message": "Well done! The water is analyzed.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i25305",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      }
+    },
+    {
       "key": "oteryn:quest-callback/cults_of_tibia/barkless_symbol_0",
       "quest": "oteryn:quest.cults_of_tibia_quest",
       "trigger": "use",
@@ -1531,7 +1719,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32731,
+            "y": 31531,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1584,7 +1781,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32739,
+            "y": 31489,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1743,7 +1949,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32745,
+            "y": 31523,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1796,7 +2011,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32739,
+            "y": 31507,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 25683
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1849,7 +2073,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32761,
+            "y": 31518,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1902,7 +2135,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32720,
+            "y": 31545,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -1955,7 +2197,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32745,
+            "y": 31423,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2008,7 +2259,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32742,
+            "y": 31410,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 25683
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2061,7 +2321,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32685,
+            "y": 31430,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2114,7 +2383,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32746,
+            "y": 31462,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2167,7 +2445,16 @@
         },
         "unique": null,
         "action": 5535,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32683,
+            "y": 31537,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 25682
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2237,6 +2524,43 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_movement-cults-of-carlin-teleport.lua:3-14"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cults_of_tibia/carlin_vortex_start",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": 5580,
+        "appearance": null
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/questline",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/mission",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_task_teleport.lua:1-53"
       ]
     },
     {
@@ -2268,7 +2592,10 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_teleport_from_essence_of_malice.lua:3-14"
-      ]
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
     },
     {
       "key": "oteryn:quest-callback/cults_of_tibia/find_oasis",
@@ -2302,6 +2629,63 @@
       "success_message": "You have found a lovely oasis with green fauna and juicy fruit. You didn't expect that."
     },
     {
+      "key": "oteryn:quest-callback/cults_of_tibia/museum_forgery",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33296,
+          "y": 32140,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 2613,
+        "native": {
+          "position": {
+            "x": 33296,
+            "y": 32140,
+            "floor": -8
+          },
+          "ordinal": 3,
+          "appearance": 2613
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/mot_a/mission",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 9
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/actions_magnifier.lua:1-31"
+      ],
+      "requires_world_admission": true,
+      "success_message": "This is it. It looks like it was painted by a child!",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i25306",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33296,
+            "y": 32140,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      }
+    },
+    {
       "key": "oteryn:quest-callback/cults_of_tibia/orc_entry",
       "quest": "oteryn:quest.cults_of_tibia_quest",
       "trigger": "step_in",
@@ -2330,7 +2714,10 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_orc_teleport.lua:9-21"
-      ]
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
     },
     {
       "key": "oteryn:quest-callback/cults_of_tibia/orc_exit",
@@ -2361,7 +2748,10 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_orc_teleport.lua:9-21"
-      ]
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
     },
     {
       "key": "oteryn:quest-callback/dangerous-depth-dwarves-energy-exit",

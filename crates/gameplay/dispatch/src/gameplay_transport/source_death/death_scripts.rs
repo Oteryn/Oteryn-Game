@@ -6,21 +6,13 @@
 //! disgusting_ooze_death, bone_capsule and possessed_tree scripts. Their say lines are not copied.
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::death_scripts::CHARGED_ANOMALY;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::death_scripts::DeathScripts;
+use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::death_scripts::SCRIPTS;
 
 pub(in crate::gameplay_transport) fn is_death_script(event: &str) -> bool {
-    matches!(
-        event,
-        "ThornKnightDeath"
-            | "ChargingOutDeath"
-            | "ChargedAnomalyDeath"
-            | "DisgustingOozeDeath"
-            | "BoneCapsule"
-            | "PossessedTree"
-    )
+    SCRIPTS.events.contains(&event)
 }
 
 /// The fixed donor tiles of a script that does not only spawn where its creature died.
@@ -28,18 +20,18 @@ pub(in crate::gameplay_transport) fn donor_positions(
     creature: &str,
 ) -> Option<(PinnedActivitySourceRoom, &'static [[i32; 3]])> {
     match creature {
-        "oteryn:creature.charging_outburst" => Some((
+        key if key == SCRIPTS.charging_outburst => Some((
             PinnedActivitySourceRoom::CallbackOutburst,
-            &[[32234, 31285, 14]],
+            &SCRIPTS.outburst_tile,
         )),
-        CHARGED_ANOMALY => Some((
+        key if key == SCRIPTS.charged_anomaly => Some((
             PinnedActivitySourceRoom::CallbackAnomaly,
-            &[[32271, 31249, 14]],
+            &SCRIPTS.anomaly_transform_tiles[4..],
         )),
         // The new capsule, then the tile of Ragiaz.
-        "oteryn:creature.bone_capsule" => Some((
+        key if key == SCRIPTS.bone_capsule => Some((
             PinnedActivitySourceRoom::CallbackRagiaz,
-            &[[33485, 32333, 14], [33487, 32333, 14]],
+            &SCRIPTS.ragiaz_tiles,
         )),
         _ => None,
     }

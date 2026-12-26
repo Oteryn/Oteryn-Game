@@ -1,0 +1,373 @@
+{
+  "decay": [
+    [
+      6573,
+      [
+        {
+          "target": 6572,
+          "after_ms": 4000
+        }
+      ]
+    ],
+    [
+      3700,
+      [
+        {
+          "target": 3699,
+          "after_ms": 300000
+        }
+      ]
+    ],
+    [
+      13843,
+      [
+        {
+          "target": 13842,
+          "after_ms": 14400000
+        }
+      ]
+    ],
+    [
+      14031,
+      [
+        {
+          "target": 14032,
+          "after_ms": 72000000
+        },
+        {
+          "target": 306,
+          "after_ms": 72000000
+        }
+      ]
+    ],
+    [
+      14032,
+      [
+        {
+          "target": 306,
+          "after_ms": 72000000
+        }
+      ]
+    ],
+    [
+      324,
+      [
+        {
+          "target": 330,
+          "after_ms": 72000000
+        },
+        {
+          "target": 306,
+          "after_ms": 72000000
+        }
+      ]
+    ],
+    [
+      330,
+      [
+        {
+          "target": 306,
+          "after_ms": 72000000
+        }
+      ]
+    ]
+  ],
+  "pots": [
+    [
+      316,
+      {
+        "target": 324,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      321,
+      {
+        "target": 329,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      324,
+      {
+        "target": 330,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      329,
+      {
+        "target": 306,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      330,
+      {
+        "target": 306,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      14032,
+      {
+        "target": 306,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      325,
+      {
+        "target": 0,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      326,
+      {
+        "target": 0,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      327,
+      {
+        "target": 0,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      328,
+      {
+        "target": 0,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      9071,
+      {
+        "target": 0,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      9072,
+      {
+        "target": 0,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      331,
+      {
+        "target": 332,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      333,
+      {
+        "target": 334,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      335,
+      {
+        "target": 336,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      337,
+      {
+        "target": 338,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      339,
+      {
+        "target": 340,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      341,
+      {
+        "target": 342,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      343,
+      {
+        "target": 344,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      345,
+      {
+        "target": 346,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      9069,
+      {
+        "target": 9070,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      9073,
+      {
+        "target": 9074,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      9075,
+      {
+        "target": 9076,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      9077,
+      {
+        "target": 9078,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      14030,
+      {
+        "target": 14031,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      14031,
+      {
+        "target": 14032,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      332,
+      {
+        "target": 325,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      334,
+      {
+        "target": 326,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      336,
+      {
+        "target": 327,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      338,
+      {
+        "target": 328,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      340,
+      {
+        "target": 325,
+        "after_ms": 259200000
+      }
+    ],
+    [
+      342,
+      {
+        "target": 326,
+        "after_ms": 259200000
+      }
+    ],
+    [
+      344,
+      {
+        "target": 327,
+        "after_ms": 259200000
+      }
+    ],
+    [
+      346,
+      {
+        "target": 328,
+        "after_ms": 259200000
+      }
+    ],
+    [
+      9070,
+      {
+        "target": 9071,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      9078,
+      {
+        "target": 9071,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      9074,
+      {
+        "target": 9072,
+        "after_ms": 72000000
+      }
+    ],
+    [
+      9076,
+      {
+        "target": 9072,
+        "after_ms": 72000000
+      }
+    ]
+  ],
+  "ordinary_seed": 647,
+  "ordinary_plant": 324,
+  "ice_plant": 14031,
+  "preserve": 14029,
+  "preservationist": "oteryn:achievement/preservationist",
+  "shell": 197,
+  "even_pearl": 281,
+  "odd_pearl": 282,
+  "bubbles": 26,
+  "bush": 3699,
+  "picked_bush": 3700,
+  "berry": 3588,
+  "berries": 3,
+  "flower": 13842,
+  "picked_flower": 13843,
+  "pinch": 16000,
+  "pearl": 64000,
+  "damage": 200,
+  "shell_total": 100,
+  "berry_total": 500,
+  "flower_total": 10,
+  "seed_chance": 25000,
+  "rest_ms": 72000000,
+  "ouch": "Ouch! You squeezed your fingers.",
+  "found": "You found a beautiful pearl.",
+  "empty": "Nothing is inside.",
+  "shell_key": "oteryn:achievement/shell_seeker",
+  "rest": "You have already opened a shell today.",
+  "berry_key": "oteryn:achievement/bluebarian",
+  "flower_key": "oteryn:achievement/ice_harvester"
+}

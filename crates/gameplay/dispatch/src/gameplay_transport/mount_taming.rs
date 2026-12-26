@@ -2,6 +2,86 @@
 mod music_box_cues;
 pub(super) mod quest_objects;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EarnedAchievements {
+    #[serde(rename = "monk")]
+    _monk: serde::de::IgnoredAny,
+    #[serde(rename = "lost_palace")]
+    _lost_palace: serde::de::IgnoredAny,
+    #[serde(rename = "wrath")]
+    _wrath: serde::de::IgnoredAny,
+    #[serde(rename = "dance")]
+    _dance: serde::de::IgnoredAny,
+    #[serde(rename = "thornfire")]
+    _thornfire: serde::de::IgnoredAny,
+    taming: String,
+    #[serde(rename = "basin")]
+    _basin: serde::de::IgnoredAny,
+    #[serde(rename = "all_basins")]
+    _all_basins: serde::de::IgnoredAny,
+    #[serde(rename = "fire_earth")]
+    _fire_earth: serde::de::IgnoredAny,
+    #[serde(rename = "phant")]
+    _phant: serde::de::IgnoredAny,
+    #[serde(rename = "dance_before")]
+    _dance_before: serde::de::IgnoredAny,
+    #[serde(rename = "dance_after")]
+    _dance_after: serde::de::IgnoredAny,
+    #[serde(rename = "dance_mission")]
+    _dance_mission: serde::de::IgnoredAny,
+    #[serde(rename = "dance_questline")]
+    _dance_questline: serde::de::IgnoredAny,
+    #[serde(rename = "wrath_before")]
+    _wrath_before: serde::de::IgnoredAny,
+    #[serde(rename = "wrath_after")]
+    _wrath_after: serde::de::IgnoredAny,
+    #[serde(rename = "wrath_mission")]
+    _wrath_mission: serde::de::IgnoredAny,
+    #[serde(rename = "wrath_potion")]
+    _wrath_potion: serde::de::IgnoredAny,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static EARNED: std::sync::LazyLock<EarnedAchievements> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/earned-achievements.json"
+    ))
+    .expect("invalid embedded quests/earned-achievements.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_earned() {
+    assert!(!EARNED.taming.is_empty());
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TamingEvents {
+    station_escape: String,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static TAMING_EVENTS: std::sync::LazyLock<TamingEvents> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/cosmetics/taming-events.json"
+    ))
+    .expect("invalid embedded cosmetics/taming-events.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_taming_events() {
+    assert!(
+        rules()
+            .iter()
+            .any(|rule| rule.creature_key == TAMING_EVENTS.station_escape)
+    );
+}
+
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::mount_taming::{
     Receipt, TamingSubject,
 };
@@ -883,7 +963,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .achievement_key
             .iter()
             .map(String::as_str)
-            .chain(std::iter::once("oteryn:achievement/natural_born_cowboy"))
+            .chain(std::iter::once(EARNED.taming.as_str()))
             .map(|key| AchievementGrantRequest {
                 achievement_key: key.into(),
                 catalogue: self.achievements.lookup(key),
@@ -891,7 +971,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .collect();
         let station_escape_generation = if let Some((_, target)) = creature_target
-            && rule.creature_key == "oteryn:creature.wild_horse"
+            && rule.creature_key == TAMING_EVENTS.station_escape
         {
             let rule = crate::durability::world_event::creature_cycle::HORSE_STATION;
             let identity = runtime

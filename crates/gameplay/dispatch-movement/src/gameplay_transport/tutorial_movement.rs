@@ -8,6 +8,10 @@ use oteryn_gameplay_quests::tutorial::{FORCEFIELD_ARRIVAL, HOLE_TEXT, ISLET_HOLE
 use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
 use std::time::Duration;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/npcs/tutorial-hunting.json"),
+    hunting: [(i32,i32,i16); 2],
+);
+
 impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
     pub async fn tutorial_paced_step(
         &self,
@@ -110,7 +114,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             let cell = moved.actor_position;
             let event = match (cell.x, cell.y, cell.floor) {
                 FORCEFIELD_ARRIVAL => Some(TutorialEvent::Forcefield),
-                (32561 | 32562, 32485, 7) => Some(TutorialEvent::Hunting),
+                at if PROFILE.hunting.contains(&at) => Some(TutorialEvent::Hunting),
                 _ => None,
             };
             if let Some(event) = event

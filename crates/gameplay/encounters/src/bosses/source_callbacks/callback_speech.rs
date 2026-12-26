@@ -7,6 +7,48 @@ use {
     oteryn_gameplay_entities::{ChannelRuntimeV1, MovementLocalPosition},
     oteryn_gameplay_foundation::foundation::ExactActorRef,
 };
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    gaz_haragoth: (&'a str, &'a str),
+    omrafir: (&'a str, &'a str),
+    lady_tenebris: (&'a str, &'a str),
+    glooth_generator: (&'a str, &'a str),
+    shadow_fiend: (&'a str, &'a str),
+    lisa: (&'a str, &'a str),
+
+    gaz_healed: &'a str,
+    gaz_healing: &'a str,
+    omrafir_inhale: &'a str,
+    omrafir_exhale: &'a str,
+    omrafir_boom: &'a str,
+    omrafir_heal: &'a str,
+    gaz_channel: &'a str,
+    gaz_cast: &'a str,
+    tenebris_channel: &'a str,
+    gaz_minions: &'a str,
+    generator_explosion: &'a str,
+    fiend_revived: &'a str,
+    generator_warning: &'a str,
+    lisa_healed: &'a str,
+    lisa_healing: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    let source = include_str!("../../../../../../content/encounters/bosses/callback-speech.json");
+    assert!(source.trim_start().starts_with('{'));
+    serde_json::from_str(source).expect("invalid callback-speech text")
+});
+
+#[test]
+fn embedded_callback_speech_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum OmrafirSpeech {
     Inhale,
@@ -63,12 +105,12 @@ impl CallbackSpeech {
         Self::capture(
             runtime,
             actor,
-            "oteryn:creature.gaz_haragoth",
-            "Gaz'haragoth",
+            LINES.gaz_haragoth.0,
+            LINES.gaz_haragoth.1,
             if completion {
-                "Gaz'haragoth HEALS himself!"
+                LINES.gaz_healed
             } else {
-                "Gaz'haragoth begins to draw on the nightmares to HEAL himself!"
+                LINES.gaz_healing
             },
             ChatSpeechMode::Yell,
         )
@@ -79,15 +121,12 @@ impl CallbackSpeech {
         kind: OmrafirSpeech,
     ) -> Result<Self, AttackError> {
         let (text, mode) = match kind {
-            OmrafirSpeech::Inhale => ("OMRAFIR INHALES DEEPLY!", ChatSpeechMode::Yell),
-            OmrafirSpeech::Exhale => ("OMRAFIR BREATHES INFERNAL FIRE", ChatSpeechMode::Yell),
-            OmrafirSpeech::Boom => ("OMRAFIR EXPLODES INTO FLAMES!", ChatSpeechMode::Yell),
-            OmrafirSpeech::Heal => (
-                "Omrafir gains new strength from the fire",
-                ChatSpeechMode::Say,
-            ),
+            OmrafirSpeech::Inhale => (LINES.omrafir_inhale, ChatSpeechMode::Yell),
+            OmrafirSpeech::Exhale => (LINES.omrafir_exhale, ChatSpeechMode::Yell),
+            OmrafirSpeech::Boom => (LINES.omrafir_boom, ChatSpeechMode::Yell),
+            OmrafirSpeech::Heal => (LINES.omrafir_heal, ChatSpeechMode::Say),
         };
-        Self::capture(r, actor, "oteryn:creature.omrafir", "Omrafir", text, mode)
+        Self::capture(r, actor, LINES.omrafir.0, LINES.omrafir.1, text, mode)
     }
     pub fn cast(
         r: &ChannelRuntimeV1,
@@ -96,17 +135,15 @@ impl CallbackSpeech {
         completion: bool,
     ) -> Result<Option<Self>, AttackError> {
         let (name, text) = match (key, completion) {
-            ("oteryn:creature.gaz_haragoth", false) => (
-                "Gaz'haragoth",
-                "Gaz'haragoth begins to channel DEATH AND DOOM into the area! RUN!",
-            ),
-            ("oteryn:creature.gaz_haragoth", true) => {
-                ("Gaz'haragoth", "Gaz'haragoth calls down: DEATH AND DOOM!")
+            (source, false) if source == LINES.gaz_haragoth.0 => {
+                (LINES.gaz_haragoth.1, LINES.gaz_channel)
             }
-            ("oteryn:creature.lady_tenebris", false) => (
-                "Lady Tenebris",
-                "LADY TENEBRIS BEGINS TO CHANNEL A POWERFULL SPELL! TAKE COVER!",
-            ),
+            (source, true) if source == LINES.gaz_haragoth.0 => {
+                (LINES.gaz_haragoth.1, LINES.gaz_cast)
+            }
+            (source, false) if source == LINES.lady_tenebris.0 => {
+                (LINES.lady_tenebris.1, LINES.tenebris_channel)
+            }
             _ => return Ok(None),
         };
         Self::capture(r, actor, key, name, text, ChatSpeechMode::Yell).map(Some)
@@ -118,19 +155,17 @@ impl CallbackSpeech {
         key: &str,
     ) -> Result<Option<Self>, AttackError> {
         let (name, text, mode) = match key {
-            "oteryn:creature.gaz_haragoth" => (
-                "Gaz'haragoth",
-                "Minions! Follow my call!",
-                ChatSpeechMode::Say,
-            ),
-            "oteryn:creature.glooth_generator" => (
-                "Glooth Generator",
-                "The fully charged generator explodes in a blast!",
+            source if source == LINES.gaz_haragoth.0 => {
+                (LINES.gaz_haragoth.1, LINES.gaz_minions, ChatSpeechMode::Say)
+            }
+            source if source == LINES.glooth_generator.0 => (
+                LINES.glooth_generator.1,
+                LINES.generator_explosion,
                 ChatSpeechMode::Yell,
             ),
-            "oteryn:creature.shadow_fiend" => (
-                "Shadow Fiend",
-                "The shadow fiend revives!",
+            source if source == LINES.shadow_fiend.0 => (
+                LINES.shadow_fiend.1,
+                LINES.fiend_revived,
                 ChatSpeechMode::Say,
             ),
             _ => return Ok(None),
@@ -144,9 +179,9 @@ impl CallbackSpeech {
         Self::capture(
             r,
             actor,
-            "oteryn:creature.glooth_generator",
-            "Glooth Generator",
-            "THE GLOOTH GENERATOR CHARGES UP FOR A LETHAL EXPLOSION!",
+            LINES.glooth_generator.0,
+            LINES.glooth_generator.1,
+            LINES.generator_warning,
             ChatSpeechMode::Yell,
         )
     }
@@ -158,18 +193,18 @@ impl CallbackSpeech {
         key: &str,
         completion: bool,
     ) -> Result<Option<Self>, AttackError> {
-        if key != "oteryn:creature.lisa" {
+        if key != LINES.lisa.0 {
             return Ok(None);
         }
         Self::capture(
             r,
             actor,
             key,
-            "Lisa",
+            LINES.lisa.1,
             if completion {
-                "Lisa healed up!"
+                LINES.lisa_healed
             } else {
-                "Lisa takes a final breath before she's healing up!"
+                LINES.lisa_healing
             },
             ChatSpeechMode::MonsterSay,
         )

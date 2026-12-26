@@ -2,6 +2,34 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    closed: &'a str,
+    active: &'a str,
+    participated: &'a str,
+    failed: &'a str,
+    ineligible: &'a str,
+    eligible: &'a str,
+    claimed: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    let source =
+        include_str!("../../../../../content/encounters/world-changes/seasonal-journal.json");
+    assert!(source.trim_start().starts_with('{'));
+    serde_json::from_str(source).expect("invalid seasonal-journal text")
+});
+
+#[test]
+fn embedded_seasonal_journal_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct Phase {
     pub bosses: Vec<String>,
@@ -88,15 +116,13 @@ impl Journal {
 
     pub fn text(self) -> &'static str {
         match self {
-            Self::Closed => "The season is closed.",
-            Self::Active => "The threat is active. Help defeat one of the seasonal bosses.",
-            Self::Participated => {
-                "Your contribution is recorded. Return for your reward if the world wins."
-            }
-            Self::Failed => "The world did not defeat the threat in time.",
-            Self::Ineligible => "The world won. You did not qualify for an individual reward.",
-            Self::Eligible => "The world won. Ask about your reward.",
-            Self::Claimed => "Your participation award has been recorded.",
+            Self::Closed => LINES.closed,
+            Self::Active => LINES.active,
+            Self::Participated => LINES.participated,
+            Self::Failed => LINES.failed,
+            Self::Ineligible => LINES.ineligible,
+            Self::Eligible => LINES.eligible,
+            Self::Claimed => LINES.claimed,
         }
     }
 }

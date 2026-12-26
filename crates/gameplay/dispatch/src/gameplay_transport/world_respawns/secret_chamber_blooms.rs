@@ -5,17 +5,14 @@ use crate::map::boot::BundleMap;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::world_respawns::secret_chamber_blooms::BLOOMS;
 
-const BLOOM_CYCLE_MS: u64 = 8_000;
-const BLOOM_VISIBLE_MS: u64 = 2_000;
-
 /// The current guide describes momentary blooms without a fixed duration.
 /// Show each transient blossom for two seconds per eight-second cycle.
 pub(in crate::gameplay_transport) fn sync(map: &BundleMap, utc_ms: Option<u64>) -> Option<u64> {
     let now = utc_ms?;
-    let offset = now % BLOOM_CYCLE_MS;
-    let visible = offset < BLOOM_VISIBLE_MS;
+    let offset = now % BLOOM_CYCLE.bloom_cycle_ms;
+    let visible = offset < BLOOM_CYCLE.bloom_visible_ms;
     let mut fleeting_on_map = false;
-    for bloom in BLOOMS {
+    for bloom in BLOOMS.iter() {
         let pos = tile(bloom.pos);
         if map.overlay.base().tile(pos.x, pos.y, pos.floor).is_none() {
             continue;
@@ -25,8 +22,29 @@ pub(in crate::gameplay_transport) fn sync(map: &BundleMap, utc_ms: Option<u64>) 
             .project_light_period_item(pos, bloom.appearance, !bloom.fleeting || visible, 0);
     }
     fleeting_on_map.then_some(if visible {
-        BLOOM_VISIBLE_MS - offset
+        BLOOM_CYCLE.bloom_visible_ms - offset
     } else {
-        BLOOM_CYCLE_MS - offset
+        BLOOM_CYCLE.bloom_cycle_ms - offset
     })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BloomCycle {
+    bloom_cycle_ms: u64,
+    bloom_visible_ms: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static BLOOM_CYCLE: std::sync::LazyLock<BloomCycle> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/secret-chamber-cycle.json"
+    ))
+    .expect("invalid secret-chamber-cycle content")
+});
+
+#[test]
+fn loads_bloom_cycle() {
+    assert!(BLOOM_CYCLE.bloom_visible_ms < BLOOM_CYCLE.bloom_cycle_ms);
 }

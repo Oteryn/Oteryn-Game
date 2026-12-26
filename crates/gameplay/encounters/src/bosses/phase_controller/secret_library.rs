@@ -1,8 +1,6 @@
 //! Crystal 201189f8 Library levers and health/death callbacks.
 use super::{
-    NativePhaseOwner, Plan, Role, health_floor,
-    library_finale::Finale,
-    library_forms::{FormFight, LOKATHMOR, MAZZINOR},
+    NativePhaseOwner, Plan, Role, health_floor, library_finale::Finale, library_forms::FormFight,
     library_oberon::Oberon,
 };
 use crate::bosses::source_callbacks::oberon_think::OBERON_KEY;
@@ -10,29 +8,111 @@ use oteryn_gameplay_entities::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 
-const GHULOSH: &str = "oteryn:creature.ghulosh";
-const DEATHGAZE: &str = "oteryn:creature.ghulosh_deathgaze";
-const BOOK: &str = "oteryn:creature.the_book_of_death";
-const CONCENTRATED: &str = "oteryn:creature.concentrated_death";
-const GORZINDEL: &str = "oteryn:creature.gorzindel";
-const TOME: &str = "oteryn:creature.stolen_tome_of_portals";
-const TOME_RESPAWN_US: u64 = 10_000_000;
-const MEAN_MINION: &str = "oteryn:creature.mean_minion";
-const GORZINDEL_KNOWLEDGE: &[Role] = &[
-    role("oteryn:creature.stolen_knowledge_of_armor"),
-    role("oteryn:creature.stolen_knowledge_of_summoning"),
-    role("oteryn:creature.stolen_knowledge_of_lifesteal"),
-    role("oteryn:creature.stolen_knowledge_of_spells"),
-    role("oteryn:creature.stolen_knowledge_of_healing"),
-    role(GORZINDEL),
-];
-const GHULOSH_ROLES: &[Role] = &[role(GHULOSH)];
-const THRESHOLDS: [u8; 3] = [75, 50, 25];
-const BOOK_RESPAWN_US: u64 = 12_000_000;
-const KNOWLEDGE_CLEAR_US: u64 = 1_000_000;
-const BEAM_INTERVAL_US: u64 = 2_000_000;
-const REFLECTED_BEAM_DAMAGE: u64 = 6000;
-const BEAM_RANGE: u32 = 7;
+use std::sync::LazyLock;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Library {
+    ghulosh: &'static str,
+    deathgaze: &'static str,
+    book: &'static str,
+    concentrated: &'static str,
+    gorzindel: &'static str,
+    tome: &'static str,
+    tome_respawn_us: u64,
+    mean_minion: &'static str,
+    thresholds: [u8; 3],
+    book_respawn_us: u64,
+    knowledge_clear_us: u64,
+    beam_interval_us: u64,
+    reflected_beam_damage: u64,
+    beam_range: u32,
+    pub(super) lokathmor: &'static str,
+    pub(super) mazzinor: &'static str,
+    pub(super) stuck: &'static str,
+    pub(super) supercharged: &'static str,
+    pub(super) wild_knowledge: &'static str,
+    pub(super) dark_knowledge: &'static str,
+    pub(super) vulnerable_us: u64,
+    pub(super) power_surge_us: u64,
+    knowledge: [&'static str; 5],
+    finale: &'static str,
+    oberon: &'static str,
+    return_pos: (i32, i32, i16),
+    pub(super) writing_desk: (i32, i32, i16),
+    pub(super) dark_knowledge_spawn: (i32, i32, i16),
+    pub(super) vortex_us: u64,
+    pub(super) trap_health_percent: u8,
+    wrath: &'static str,
+}
+
+#[allow(clippy::expect_used)]
+pub(super) static LIBRARY: LazyLock<Library> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/secret-library-phases.json"
+    ))
+    .expect("invalid Secret Library phases")
+});
+
+pub(super) fn position((x, y, floor): (i32, i32, i16)) -> MovementLocalPosition {
+    MovementLocalPosition { x, y, floor }
+}
+
+pub(super) struct Exits {
+    ghulosh: MovementLocalPosition,
+    gorzindel: MovementLocalPosition,
+    finale: MovementLocalPosition,
+    oberon: MovementLocalPosition,
+    pub(super) lokathmor: MovementLocalPosition,
+    pub(super) mazzinor: MovementLocalPosition,
+    finale_delay_us: u64,
+}
+
+fn captured_exits() -> Option<Exits> {
+    let levers =
+        oteryn_gameplay_content::content::bosses::activity_template::captured_boss_levers().ok()?;
+    let lever = |key: &str| {
+        levers
+            .iter()
+            .find(|row| row.creature_key.as_deref() == Some(key))
+    };
+    let exit = |key: &str| {
+        let [x, y, z] = lever(key)?.exit_position?;
+        Some(position((x, y, z.try_into().ok()?)))
+    };
+    Some(Exits {
+        ghulosh: exit(LIBRARY.ghulosh)?,
+        gorzindel: exit(LIBRARY.gorzindel)?,
+        finale: exit(LIBRARY.finale)?,
+        oberon: exit(LIBRARY.oberon)?,
+        lokathmor: exit(LIBRARY.lokathmor)?,
+        mazzinor: exit(LIBRARY.mazzinor)?,
+        finale_delay_us: u64::from(lever(LIBRARY.finale)?.after_kill_seconds?) * 1_000_000,
+    })
+}
+
+#[allow(clippy::expect_used)]
+pub(super) static EXITS: LazyLock<Exits> =
+    LazyLock::new(|| captured_exits().expect("missing Library lever"));
+
+static GHULOSH_ROLES: LazyLock<[Role; 1]> = LazyLock::new(|| [role(LIBRARY.ghulosh)]);
+static GORZINDEL_KNOWLEDGE: LazyLock<[Role; 6]> = LazyLock::new(|| {
+    let [armor, summoning, lifesteal, spells, healing] = LIBRARY.knowledge.map(role);
+    [
+        armor,
+        summoning,
+        lifesteal,
+        spells,
+        healing,
+        role(LIBRARY.gorzindel),
+    ]
+});
+
+#[test]
+fn library_phases_load() {
+    assert!(LIBRARY.thresholds.windows(2).all(|pair| pair[0] > pair[1]));
+    assert!(EXITS.finale_delay_us > 0);
+}
 
 const fn role(creature: &'static str) -> Role {
     Role { creature, after: 0 }
@@ -100,7 +180,7 @@ impl Chambers {
                 at.floor == to.floor && at.x.abs_diff(to.x) <= 1 && at.y.abs_diff(to.y) <= 1
             }) {
                 self.visits
-                    .push((actor, chamber, now.saturating_add(TOME_RESPAWN_US)));
+                    .push((actor, chamber, now.saturating_add(LIBRARY.tome_respawn_us)));
             }
         }
     }
@@ -166,16 +246,16 @@ impl LibraryEncounter {
                 .find(|actor| runtime.matches_live_creature_identity(*actor, key.as_bytes()))
                 .ok_or(CarrierError::CreatureTargetMismatch)
         };
-        let (phase, mechanic) = if runtime.matches_live_creature_identity(boss, GHULOSH.as_bytes())
-        {
-            let book = find(BOOK)?;
-            runtime.companion_policy(DEATHGAZE)?;
-            runtime.companion_policy(CONCENTRATED)?;
+        let ghulosh = LIBRARY.ghulosh.as_bytes();
+        let (phase, mechanic) = if runtime.matches_live_creature_identity(boss, ghulosh) {
+            let book = find(LIBRARY.book)?;
+            runtime.companion_policy(LIBRARY.deathgaze)?;
+            runtime.companion_policy(LIBRARY.concentrated)?;
             let book_home = runtime.read_actor_position(book)?.position();
             let phase = NativePhaseOwner::bind(
                 runtime,
                 Plan {
-                    roles: GHULOSH_ROLES,
+                    roles: &*GHULOSH_ROLES,
                     terminal: 1,
                 },
                 players,
@@ -183,8 +263,8 @@ impl LibraryEncounter {
             runtime.set_encounter_damage_floor(
                 boss,
                 Some(health_floor(
-                    runtime.companion_policy(GHULOSH)?.maximum_health,
-                    THRESHOLDS[0],
+                    runtime.companion_policy(LIBRARY.ghulosh)?.maximum_health,
+                    LIBRARY.thresholds[0],
                 )),
             )?;
             (
@@ -203,7 +283,7 @@ impl LibraryEncounter {
         } else if runtime.matches_live_creature_identity(boss, OBERON_KEY.as_bytes()) {
             let (phase, fight) = Oberon::bind(runtime, players, boss)?;
             (phase, Mechanic::Oberon(fight))
-        } else if [LOKATHMOR, MAZZINOR]
+        } else if [LIBRARY.lokathmor, LIBRARY.mazzinor]
             .into_iter()
             .any(|key| runtime.matches_live_creature_identity(boss, key.as_bytes()))
         {
@@ -213,7 +293,7 @@ impl LibraryEncounter {
             let mut phase = NativePhaseOwner::bind(
                 runtime,
                 Plan {
-                    roles: GORZINDEL_KNOWLEDGE,
+                    roles: &*GORZINDEL_KNOWLEDGE,
                     terminal: 1 << 5,
                 },
                 players,
@@ -222,8 +302,8 @@ impl LibraryEncounter {
                 let actor = find(node.creature)?;
                 phase.attach(runtime, i, actor)?;
             }
-            let minion = find(MEAN_MINION)?;
-            let tome = find(TOME)?;
+            let minion = find(LIBRARY.mean_minion)?;
+            let tome = find(LIBRARY.tome)?;
             let mut destination = [runtime.read_actor_position(tome)?.position(); 5];
             for (i, at) in destination.iter_mut().enumerate() {
                 let knowledge = phase.actors[i].ok_or(CarrierError::CreatureTargetMismatch)?;
@@ -234,7 +314,7 @@ impl LibraryEncounter {
             }
             runtime.set_encounter_damage_floor(
                 boss,
-                Some(runtime.companion_policy(GORZINDEL)?.maximum_health),
+                Some(runtime.companion_policy(LIBRARY.gorzindel)?.maximum_health),
             )?;
             (
                 phase,
@@ -246,11 +326,7 @@ impl LibraryEncounter {
                     destination,
                     portal: None,
                     chambers: Chambers::default(),
-                    return_pos: MovementLocalPosition {
-                        x: 32687,
-                        y: 32719,
-                        floor: 10,
-                    },
+                    return_pos: position(LIBRARY.return_pos),
                 }),
             )
         };
@@ -317,7 +393,10 @@ impl LibraryEncounter {
             let (_, at) = death.projected_death(actor)?;
             let until = death
                 .projected_death_at_ms(actor)?
-                .map(|ms| ms.saturating_mul(1_000).saturating_add(TOME_RESPAWN_US))
+                .map(|ms| {
+                    ms.saturating_mul(1_000)
+                        .saturating_add(LIBRARY.tome_respawn_us)
+                })
                 .unwrap_or(0);
             let all = (1 << (GORZINDEL_KNOWLEDGE.len() - 1)) - 1;
             if self.phase.progress.dead() & all != all {
@@ -360,7 +439,7 @@ impl LibraryEncounter {
         match &mut self.mechanic {
             Mechanic::Oberon(fight) => fight.take_cue(),
             Mechanic::Ghulosh(fight) => {
-                std::mem::take(&mut fight.wrath_pending).then_some((fight.boss, "FEEL MY WRATH!!"))
+                std::mem::take(&mut fight.wrath_pending).then_some((fight.boss, LIBRARY.wrath))
             }
             _ => None,
         }
@@ -427,20 +506,19 @@ impl LibraryEncounter {
         }
         if matches!(self.mechanic, Mechanic::Finale(_)) {
             let cleared = *self.cleared_at.get_or_insert(now);
-            return Ok(now.saturating_sub(cleared) >= 60_000_000);
+            return Ok(now.saturating_sub(cleared) >= EXITS.finale_delay_us);
         }
         Ok(true)
     }
 
     pub fn exit_position(&self) -> MovementLocalPosition {
-        let (x, y, floor) = match &self.mechanic {
-            Mechanic::Ghulosh(_) => (32660, 32713, 13),
-            Mechanic::Gorzindel(_) => (32660, 32734, 12),
-            Mechanic::Finale(_) => (32480, 32599, 15),
-            Mechanic::Forms(fight) => return fight.exit_position(),
-            Mechanic::Oberon(_) => (33297, 31285, 9),
-        };
-        MovementLocalPosition { x, y, floor }
+        match &self.mechanic {
+            Mechanic::Ghulosh(_) => EXITS.ghulosh,
+            Mechanic::Gorzindel(_) => EXITS.gorzindel,
+            Mechanic::Finale(_) => EXITS.finale,
+            Mechanic::Forms(fight) => fight.exit_position(),
+            Mechanic::Oberon(_) => EXITS.oberon,
+        }
     }
 
     /// The open portal of the Tome, its end, and the chambers that the next visitor may get, the
@@ -549,9 +627,9 @@ impl LibraryEncounter {
             Mechanic::Gorzindel(fight) => {
                 if let Some(portal) = &mut fight.portal {
                     if portal.until == 0 {
-                        portal.until = now.saturating_add(TOME_RESPAWN_US);
+                        portal.until = now.saturating_add(LIBRARY.tome_respawn_us);
                     } else if now >= portal.until {
-                        fight.tome = Some(spawn(runtime, TOME, portal.at, &map_admits)?);
+                        fight.tome = Some(spawn(runtime, LIBRARY.tome, portal.at, &map_admits)?);
                         fight.portal = None;
                     }
                 }
@@ -559,7 +637,7 @@ impl LibraryEncounter {
                 if self.phase.progress.dead() == all_knowledge {
                     let due = *fight
                         .unlock
-                        .get_or_insert_with(|| now.saturating_add(KNOWLEDGE_CLEAR_US));
+                        .get_or_insert_with(|| now.saturating_add(LIBRARY.knowledge_clear_us));
                     if now >= due {
                         if runtime.contains_live_creature(fight.minion) {
                             runtime.remove_encounter_actor(fight.minion)?;
@@ -583,36 +661,43 @@ impl Ghulosh {
     ) -> Result<(), CarrierError> {
         match self.book {
             BookCycle::Release(at) => {
-                self.book = BookCycle::Concentrated(spawn(runtime, CONCENTRATED, at, &map_admits)?)
+                self.book =
+                    BookCycle::Concentrated(spawn(runtime, LIBRARY.concentrated, at, &map_admits)?)
             }
             BookCycle::Respawn(None) => {
-                self.book = BookCycle::Respawn(Some(now.saturating_add(BOOK_RESPAWN_US)))
+                self.book = BookCycle::Respawn(Some(now.saturating_add(LIBRARY.book_respawn_us)))
             }
             BookCycle::Respawn(Some(due)) if now >= due => {
-                self.book = BookCycle::Book(spawn(runtime, BOOK, self.book_home, &map_admits)?)
+                self.book =
+                    BookCycle::Book(spawn(runtime, LIBRARY.book, self.book_home, &map_admits)?)
             }
             _ => {}
         }
 
-        let Some(&threshold) = THRESHOLDS.get(self.threshold) else {
+        let Some(&threshold) = LIBRARY.thresholds.get(self.threshold) else {
             return Ok(());
         };
         if !self.deathgaze {
-            let maximum = runtime.companion_policy(GHULOSH)?.maximum_health;
+            let maximum = runtime.companion_policy(LIBRARY.ghulosh)?.maximum_health;
             let health = runtime
                 .live_creature_health(self.boss)
                 .ok_or(CarrierError::CreatureTargetMismatch)?;
             if health <= health_floor(maximum, threshold) as u64 {
-                self.boss =
-                    phase.replace_form(runtime, self.boss, DEATHGAZE, Some(100), map_admits)?;
+                self.boss = phase.replace_form(
+                    runtime,
+                    self.boss,
+                    LIBRARY.deathgaze,
+                    Some(100),
+                    map_admits,
+                )?;
                 self.deathgaze = true;
-                self.reflected_damage_left = if self.threshold + 1 == THRESHOLDS.len() {
+                self.reflected_damage_left = if self.threshold + 1 == LIBRARY.thresholds.len() {
                     health
                 } else {
                     1
                 };
                 self.wrath_pending = true;
-                self.next_beam = now.saturating_add(BEAM_INTERVAL_US);
+                self.next_beam = now.saturating_add(LIBRARY.beam_interval_us);
             }
             return Ok(());
         }
@@ -627,22 +712,22 @@ impl Ghulosh {
         if !beam_hits(from, to) {
             return Ok(());
         }
-        if self.reflected_damage_left > REFLECTED_BEAM_DAMAGE {
-            self.reflected_damage_left -= REFLECTED_BEAM_DAMAGE;
-            self.next_beam = now.saturating_add(BEAM_INTERVAL_US);
+        if self.reflected_damage_left > LIBRARY.reflected_beam_damage {
+            self.reflected_damage_left -= LIBRARY.reflected_beam_damage;
+            self.next_beam = now.saturating_add(LIBRARY.beam_interval_us);
             return Ok(());
         }
         let next = self.threshold + 1;
         self.boss = phase.replace_form(
             runtime,
             self.boss,
-            GHULOSH,
-            THRESHOLDS.get(next).copied(),
+            LIBRARY.ghulosh,
+            LIBRARY.thresholds.get(next).copied(),
             map_admits,
         )?;
         self.deathgaze = false;
         self.threshold = next;
-        if next == THRESHOLDS.len() {
+        if next == LIBRARY.thresholds.len() {
             phase.attach(runtime, 0, self.boss)?;
         }
         Ok(())
@@ -653,8 +738,8 @@ fn beam_hits(from: MovementLocalPosition, to: MovementLocalPosition) -> bool {
     let dx = from.x.abs_diff(to.x);
     let dy = from.y.abs_diff(to.y);
     from.floor == to.floor
-        && ((dx == 0 && (1..=BEAM_RANGE).contains(&dy))
-            || (dy == 0 && (1..=BEAM_RANGE).contains(&dx)))
+        && ((dx == 0 && (1..=LIBRARY.beam_range).contains(&dy))
+            || (dy == 0 && (1..=LIBRARY.beam_range).contains(&dx)))
 }
 
 pub(super) fn spawn(
@@ -709,8 +794,8 @@ mod tests {
         assert_eq!(offers(&rooms, 0), [2, 3, 4]);
 
         // Each clock runs from its own arrival.
-        assert_eq!(rooms.overdue(TOME_RESPAWN_US).count(), 0);
-        let due: Vec<_> = rooms.overdue(TOME_RESPAWN_US + 1).collect();
+        assert_eq!(rooms.overdue(LIBRARY.tome_respawn_us).count(), 0);
+        let due: Vec<_> = rooms.overdue(LIBRARY.tome_respawn_us + 1).collect();
         assert_eq!(due, [first]);
         // One who is no longer in the room frees his place.
         rooms.note(&chambers, &[(second, chambers[1])], 6);

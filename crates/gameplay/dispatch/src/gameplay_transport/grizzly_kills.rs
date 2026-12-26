@@ -286,10 +286,7 @@ fn freeze_at(
             });
         }
     }
-    if matches!(
-        creature,
-        "oteryn:creature.deepworm" | "oteryn:creature.diremaw"
-    ) {
+    if CREDIT.principal_first.contains(&creature) {
         native.sort_by_key(|recipient| recipient.character != principal);
     }
     FrozenGrizzlyDeath {
@@ -1150,4 +1147,25 @@ mod encounter_credit_tests {
         );
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreditContent {
+    #[serde(borrow)]
+    principal_first: Vec<&'static str>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CREDIT: std::sync::LazyLock<CreditContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/kill-credit.json"
+    ))
+    .expect("invalid quests/kill-credit content")
+});
+
+#[test]
+fn load_credit_content() {
+    assert!(!CREDIT.principal_first.is_empty());
 }

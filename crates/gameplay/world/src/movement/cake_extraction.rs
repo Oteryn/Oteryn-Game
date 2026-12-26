@@ -10,7 +10,11 @@ use oteryn_gameplay_entities::carrier::runtime_actor_source_reservation::{
 };
 use sha2::{Digest, Sha256};
 
-pub const CREATURE: &str = "oteryn:creature.cake_golem";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/creatures/cake-extraction.json"),
+    creature: Key,
+);
+
+pub const CREATURE: &str = PROFILE.creature;
 #[derive(Debug)]
 pub struct CakeMachineEntry {
     scope: RuntimeScopeRefV1,

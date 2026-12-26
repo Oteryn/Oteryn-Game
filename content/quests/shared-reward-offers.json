@@ -6301,7 +6301,9 @@
         "{Dragon Goblet}, {Draken Doll}, {Emblem}, {Encyclopedia}, {Friendship Amulet}, {Frozen Heart}, {Golden Falcon}, {Golden Newspaper}",
         "{Goromaphone}, {Hand Puppets}, {Imortus}, {Jade Amulet}, {Key of Numerous Locks}, {Little Adventurer Doll}, {Loremaster Doll}, {Lucky Clover Amulet}",
         "{Mathmaster Shield}, {Medusa Skull}, {Music Box}, {Noble Sword}, {Norseman Doll}, {Old Radio}, {Orc's Jaw Shredder}, {Phoenix Statue}",
-        "{Pigeon Trophy}, {Shield of Destiny}, {Shield of Endless Search}, {The Mexcalibur}, {Tibiora's Box}, {Love Elixir}, {Chaos Critical Dice}"
+        "{Pigeon Trophy}, {Shield of Destiny}, {Shield of Endless Search}, {The Mexcalibur}, {Tibiora's Box}, {Love Elixir}, {Chaos Critical Dice}, {Magic Hat}",
+        "{Banor Doll}, {Bard Doll}, {Aylie}, {Aurora'S Collection}, {The Dragon Spirit}, {Dread Doll}, {Beaver Of Wisdom}, {War Backpack}",
+        "{Bonelord Tome}, {Wicked Witch}, {Tibiapedia}"
       ]
     },
     {
@@ -6318,7 +6320,8 @@
         "{draken doll}, {emblem}, {encyclopedia}, {friendship amulet}, {frozen heart}, {golden falcon}, {golden newspaper}, {goromaphone}, {hand puppets}",
         "{imortus}, {jade amulet}, {key of numerous locks}, {little adventurer doll}, {loremaster doll}, {lucky clover amulet}, {mathmaster shield}, {medusa skull}, {music box}",
         "{noble sword}, {norseman doll}, {old radio}, {orc's jaw shredder}, {phoenix statue}, {pigeon trophy}, {shield of destiny}, {shield of endless search}, {the mexcalibur}",
-        "{tibiora's box}, {love elixir}, {chaos critical dice}"
+        "{tibiora's box}, {love elixir}, {chaos critical dice}, {magic hat}, {banor doll}, {bard doll}, {aylie}, {aurora's collection}, {the dragon spirit}",
+        "{dread doll}, {beaver of wisdom}, {war backpack}, {bonelord tome}, {wicked witch}, {tibiapedia}"
       ],
       "any_topic": true,
       "reward_order": "before",

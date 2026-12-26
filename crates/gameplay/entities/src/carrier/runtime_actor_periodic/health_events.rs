@@ -258,11 +258,11 @@ impl PeriodicHealthEvents {
                     current.prepare_w01_lethal_heal(actor, content, &binding, now_us / 1000)?
                 {
                     let healed = health
-                        .checked_add(if policy.kind() == K::HirintrorHeal {
-                            1000
-                        } else {
-                            400
-                        })
+                        .checked_add(
+                            policy
+                                .prepare_death_heal()
+                                .ok_or(CarrierError::ContentPinWorldMismatch)?,
+                        )
                         .ok_or(CarrierError::DamageOverflow)?
                         .min(maximum);
                     self.conditions = Some(next);

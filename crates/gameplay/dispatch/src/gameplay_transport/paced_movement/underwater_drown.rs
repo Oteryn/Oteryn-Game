@@ -37,3 +37,8 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "underwater_drown_tests.rs"]
 mod tests;
+
+#[test]
+fn loads_drowning() {
+    assert!(drown_definition().is_some());
+}

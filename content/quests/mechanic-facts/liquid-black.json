@@ -10,5 +10,16 @@
   "liquid_black_seashell": "oteryn:quest-callback/liquid-black-seashell",
   "liquid_black_shortcut_east": "oteryn:quest-callback/liquid-black-shortcut-east",
   "started": 1,
-  "machine_ready": 3
+  "machine_ready": 3,
+  "name_word": "name",
+  "quirefang_word": "quirefang",
+  "visitor_word": "visitor",
+  "machine_word": "machine",
+  "yes_word": "yes",
+  "no_word": "no",
+  "scrutinon_dialogue": "oteryn:dialogue.npc.scrutinon",
+  "scrutinon_source": "data-global/npc/scrutinon.lua",
+  "spectulus_dialogue": "oteryn:dialogue.npc.spectulus",
+  "spectulus_source": "data-global/npc/spectulus.lua",
+  "dialogue_field": "oteryn:source.quest.liquid_black.dialogue"
 }

@@ -3,6 +3,7 @@ use super::*;
 use crate::durability::consume_transform::GroundActionContext;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::gameplay_transport::actor_spell::NoveltyEffectRequest;
+use oteryn_gameplay_dispatch_core::gameplay_transport::novelty_item_use::NOVELTY_SOURCES;
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -51,7 +52,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(room) = self.rooms().gate_ground_item_action() else {
             return Ok(Some(outcome(UseDisposition::NotPossible)));
         };
-        let lantern_key = if source.definition().production_key == "oteryn:item.tibia.i23734" {
+        let lantern_key = if source.definition().production_key == NOVELTY_SOURCES.lantern {
             let carried = self.use_inventory(fence).await.map_err(|_| ())?;
             carries_lantern_key(&carried)
         } else {

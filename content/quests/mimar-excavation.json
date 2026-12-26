@@ -1,0 +1,51 @@
+{
+  "miner": "oteryn:creature.moonstone_miner",
+  "miner_wave_us": 12000000,
+  "crystal": "oteryn:item.tibia.i54267",
+  "miner_cells": [
+    [
+      33859,
+      32686
+    ],
+    [
+      33861,
+      32686
+    ],
+    [
+      33860,
+      32688
+    ],
+    [
+      33882,
+      32685
+    ],
+    [
+      33881,
+      32686
+    ],
+    [
+      33883,
+      32687
+    ]
+  ],
+  "upper_x": [
+    33855,
+    33883
+  ],
+  "upper_y": [
+    32677,
+    32699
+  ],
+  "lower_x": [
+    33858,
+    33884
+  ],
+  "lower_y": [
+    32675,
+    32698
+  ],
+  "charge": 100,
+  "lower_floor": 15,
+  "upper_floor": 14,
+  "discharge": "Both Energy Cannons fired. Mimar Haffar's shield is down."
+}

@@ -85,47 +85,16 @@ impl QualifiedFieldCondition {
     /// Final fire 2120/2125 stays harmless (Fire 1011382). Safe rune products
     /// 2132 (21465's decay), 2134 and 2135 share their recipe; player immunity remains with the contact owner.
     /// Yellow flame 21465 is explicitly excluded, even when rune-created.
-    fn global_entries(&self) -> Option<&'static [FieldDamageEntry]> {
-        const fn entry(amount: u32, interval_ms: u32, repetitions: u32) -> FieldDamageEntry {
-            FieldDamageEntry {
-                amount,
-                interval_ms,
-                repetitions,
-            }
-        }
-        const FIRE: &[FieldDamageEntry] = &[entry(20, 9_000, 1), entry(10, 9_000, 7)];
-        /// TibiaWiki Energy Field (Field) rev 1011133 and Energy Field Rune
-        /// rev 1189766: 30 on entry, then 25 after leaving the field.
-        /// Electrified rev 1040087 gives the 11 s interval.
-        const ENERGY: &[FieldDamageEntry] = &[entry(30, 11_000, 1), entry(25, 11_000, 1)];
-        // Owner Global measurement 2026-10-30, map field, no resistances:
-        // entry 4, then 4x4, 3x5, 2x7, 1x10 every 4 s (59 total).
-        // Overrides TibiaWiki Poison Gas rev 1119032's 105-damage recipe.
-        const POISON: &[FieldDamageEntry] = &[
-            entry(4, 4_000, 5),
-            entry(3, 4_000, 5),
-            entry(2, 4_000, 7),
-            entry(1, 4_000, 10),
-        ];
-        const BURNING_TICK_DAMAGE: u32 = 9;
-        const BURNING_TICK_INTERVAL_MS: u32 = 9_000;
-        const MAP_FIRE: &[FieldDamageEntry] = &[
-            entry(19, BURNING_TICK_INTERVAL_MS, 1),
-            entry(BURNING_TICK_DAMAGE, BURNING_TICK_INTERVAL_MS, 7),
-        ];
-        const MAP_FIRE_MEDIUM: &[FieldDamageEntry] =
-            &[entry(BURNING_TICK_DAMAGE, BURNING_TICK_INTERVAL_MS, 6)];
+    fn global_entries(&self) -> Result<Option<&'static [FieldDamageEntry]>, FieldError> {
         if self.source.server != "canary" {
-            return None;
+            return Ok(None);
         }
-        match self.source.server_item_id {
-            2118 | 2119 | 2131 | 2132 | 10069..=10071 => Some(FIRE),
-            2122 | 2135 => Some(ENERGY),
-            105 | 2121 | 2134 => Some(POISON),
-            1998 | 2123 => Some(MAP_FIRE),
-            1999 | 2000 | 2124 => Some(MAP_FIRE_MEDIUM),
-            _ => None,
-        }
+        let data = FIELD_DAMAGE.as_ref().map_err(|_| FieldError::Unqualified)?;
+        Ok(data
+            .recipes
+            .iter()
+            .find(|row| row.items.contains(&self.source.server_item_id))
+            .map(|row| row.entries.as_slice()))
     }
     #[allow(
         dead_code,
@@ -143,7 +112,7 @@ impl QualifiedFieldCondition {
             FieldConditionKind::None => Ok(None),
             FieldConditionKind::Unsupported { .. } => Err(FieldError::Unsupported),
             FieldConditionKind::Damage { element, entries } => {
-                let entries = self.global_entries().unwrap_or(entries);
+                let entries = self.global_entries()?.unwrap_or(entries);
                 if entries.is_empty() || self.total_damage()? == 0 {
                     return Ok(None);
                 }
@@ -220,7 +189,7 @@ impl QualifiedFieldCondition {
             FieldConditionKind::None => Ok(0),
             FieldConditionKind::Unsupported { .. } => Err(FieldError::Unsupported),
             FieldConditionKind::Damage { entries, .. } => {
-                let entries = self.global_entries().unwrap_or(entries);
+                let entries = self.global_entries()?.unwrap_or(entries);
                 entries.iter().try_fold(0u32, |sum, entry| {
                     sum.checked_add(
                         entry
@@ -294,3 +263,39 @@ mod tests {
 #[cfg(test)]
 #[path = "field_condition_crystal_parity_tests.rs"]
 mod crystal_parity_tests;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FieldRecipe {
+    items: Vec<u32>,
+    entries: Vec<FieldDamageEntry>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FieldDamage {
+    recipes: Vec<FieldRecipe>,
+}
+
+static FIELD_DAMAGE: std::sync::LazyLock<Result<FieldDamage, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/combat/field-damage.json"
+        ))
+    });
+
+#[test]
+fn field_damage_loads() -> Result<(), &'static serde_json::Error> {
+    let data = FIELD_DAMAGE.as_ref()?;
+    let mut seen = std::collections::BTreeSet::new();
+    for row in &data.recipes {
+        assert!(!row.entries.is_empty());
+        assert!(
+            row.entries
+                .iter()
+                .all(|entry| entry.interval_ms > 0 && entry.repetitions > 0)
+        );
+        assert!(row.items.iter().all(|id| seen.insert(id)));
+    }
+    Ok(())
+}

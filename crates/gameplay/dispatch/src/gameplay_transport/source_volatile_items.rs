@@ -15,6 +15,7 @@ use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use crate::map::facts::BundleFacts;
 use crate::map::overlay::TilePos;
 use crate::map::view::{EntryFacts, EntrySource, MapFacts};
+use oteryn_gameplay_dispatch_core::gameplay_transport::primal_pods::POD_RULES;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -23,11 +24,7 @@ use sha2::Digest;
 use std::sync::Arc;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::source_volatile_items::SourceVolatileProjection;
-use oteryn_gameplay_dispatch_core::gameplay_transport::source_volatile_items::{
-    Binding, POD, tile,
-};
-
-const POD_KEY: &str = "oteryn:item.tibia.i39176";
+use oteryn_gameplay_dispatch_core::gameplay_transport::source_volatile_items::{Binding, tile};
 
 /// The use of the source Pod projection, which reaches the admission.
 pub(super) trait SourceVolatileProjectionOwner {
@@ -85,14 +82,19 @@ impl SourceVolatileProjectionOwner for SourceVolatileProjection {
         position: MovementLocalPosition,
     ) -> Option<u64> {
         let pos = self.position(owner, runtime, position)?;
-        if !self.facts.create_movement_item(pos, POD, 0, || true) {
+        if !self
+            .facts
+            .create_movement_item(pos, POD_RULES.pod, 0, || true)
+        {
             return None;
         }
         self.facts
             .movement_items(pos)
             .last()
             .and_then(|entry| match entry.source {
-                EntrySource::Added(id) if entry.facts.appearance_id == POD => Some(id.get()),
+                EntrySource::Added(id) if entry.facts.appearance_id == POD_RULES.pod => {
+                    Some(id.get())
+                }
                 _ => None,
             })
     }
@@ -130,9 +132,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<Arc<SourceVolatileProjection>> {
         let binding = self.source_projection_binding(runtime)?;
         let index = super::item_ref_admission::pinned_index(runtime, self.active_generation)?;
-        let revision = index.revision(POD_KEY)?;
+        let revision =
+            index.revision(crate::content::bosses::activity_template::primal::PRIMAL_POD)?;
         let native = self.active_generation?.native_gameplay()?;
-        let profile = native.item_policy(POD_KEY, revision)?.record();
+        let profile = native
+            .item_policy(
+                crate::content::bosses::activity_template::primal::PRIMAL_POD,
+                revision,
+            )?
+            .record();
         let ReferenceItemField::Known(physical) = &profile.semantics.physical else {
             return None;
         };
@@ -147,9 +155,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let facts = EntryFacts {
-            definition: MapDefinition::Item(index.definition_ref("Item", POD_KEY, revision)?),
+            definition: MapDefinition::Item(index.definition_ref(
+                "Item",
+                crate::content::bosses::activity_template::primal::PRIMAL_POD,
+                revision,
+            )?),
             terrain_kind: None,
-            appearance_id: POD,
+            appearance_id: POD_RULES.pod,
             blocks_projectile: false,
             pickupable: false,
             bound: true,
@@ -223,7 +235,7 @@ mod tests {
         let facts = BundleFacts::for_volatile_item(EntryFacts {
             definition: MapDefinition::Item(NonZeroU32::new(7).ok_or("Item reference")?),
             terrain_kind: None,
-            appearance_id: POD,
+            appearance_id: POD_RULES.pod,
             blocks_projectile: false,
             pickupable: false,
             bound: true,
@@ -276,7 +288,10 @@ mod tests {
             y: 100,
             floor: -7,
         };
-        if !projection.facts.create_movement_item(pos, POD, 0, || true) {
+        if !projection
+            .facts
+            .create_movement_item(pos, POD_RULES.pod, 0, || true)
+        {
             return Err("real volatile pod creation refused".into());
         }
         projection

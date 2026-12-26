@@ -1,4 +1,5 @@
 //! M26 current native think -> source wave -> native spawn/cleanup/AI registration.
+use crate::content::native_rotten_blood_callbacks::rooms;
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use crate::movement::monster_map::CurrentMonsterMap;
 
@@ -37,12 +38,13 @@ pub async fn warm(runtime: &ChannelRuntimeV1, map: &mut CurrentMonsterMap<'_, '_
             continue;
         }
         let centre = position.position();
-        let offset = if runtime.matches_live_creature_identity(actor, b"oteryn:creature.vemiath")
-            || runtime.matches_live_creature_identity(actor, b"oteryn:creature.bakragore")
+        let offset = if rooms::COMPACT_CREATURES
+            .iter()
+            .any(|key| runtime.matches_live_creature_identity(actor, key.as_bytes()))
         {
-            1
+            rooms::COMPACT_OFFSET
         } else {
-            2
+            rooms::DEFAULT_OFFSET
         };
         for dy in -offset..=offset {
             for dx in -offset..=offset {

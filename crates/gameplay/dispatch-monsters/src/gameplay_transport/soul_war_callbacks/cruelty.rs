@@ -2,8 +2,7 @@
 //! One accepted Instance owns the source type counter (BOSS_RAID0 isolation).
 use super::*;
 
-use crate::gameplay_transport::host::soul_war::cruelty::BOSS;
-pub(super) use crate::gameplay_transport::host::soul_war::cruelty::EYE;
+use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::cruelty::CRUELTY_RULES;
 
 pub(super) async fn drive(
     runtime: &mut ChannelRuntimeV1,
@@ -32,14 +31,14 @@ pub(super) async fn drive(
     let boss = runtime
         .companion_snapshot(owner.boss)
         .ok()
-        .filter(|boss| boss.health > 0 && boss.state.policy.definition_key == BOSS);
+        .filter(|boss| boss.health > 0 && boss.state.policy.definition_key == CRUELTY_RULES.boss);
     let Some(boss) = boss else {
         if !owner.disappeared {
             // The source global name lookup removes one Eye, not every actor
             // of that type. This literal lever child is the oldest admitted
             // Eye in this private source room.
             if runtime.contains_live_creature(owner.eye)
-                && source_actor(runtime, native, owner.eye).as_deref() == Some(EYE)
+                && source_actor(runtime, native, owner.eye).as_deref() == Some(SOUL_ROOMS.eye)
             {
                 runtime.remove_encounter_actor(owner.eye).map_err(|_| ())?;
             }

@@ -27,6 +27,51 @@ use sha2::{Digest, Sha256};
 use std::time::Duration;
 use tokio::sync::Mutex;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RaidProjection<'a> {
+    #[serde(borrow)]
+    post_save: [&'a str; 2],
+    #[serde(borrow)]
+    voice: [&'a str; 4],
+    tower: (u16, u16, i8),
+    tower_stage: u8,
+    mage_stage: u8,
+    servant_stage: u8,
+    snow_stage: u8,
+    claim_stage: u8,
+    destruction_stage: u8,
+    path_stage: u8,
+    deepling_boss_stage: u8,
+    serpent_stage: u8,
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static RAID_PROJECTION: std::sync::LazyLock<RaidProjection<'static>> =
+    std::sync::LazyLock::new(|| {
+        let data: RaidProjection = serde_json::from_str(include_str!(
+            "../../../../content/encounters/raids/boot-projection.json"
+        ))
+        .expect("invalid boot-projection content");
+        assert!(
+            data.post_save
+                .iter()
+                .all(|key| key.starts_with("oteryn:raid."))
+                && data
+                    .voice
+                    .iter()
+                    .all(|key| key.starts_with("oteryn:creature."))
+                && (-15..=0).contains(&data.tower.2)
+        );
+        data
+    });
+
+#[test]
+fn loads_raid_projection() {
+    std::sync::LazyLock::force(&RAID_PROJECTION);
+}
+
 pub(crate) struct RaidScheduler<'a, 'f, 's> {
     pub root: &'a DurabilityRoot,
     pub character: &'a ReconciledCharacterAuthority<'f, 's>,
@@ -111,11 +156,7 @@ pub(crate) fn candidates(
         .filter(|raid| {
             scheduler.bundle_digest.is_none()
                 || !matches!(raid.schedule, CatalogueSchedule::PostSave { .. })
-                || matches!(
-                    raid.key.as_str(),
-                    "oteryn:raid.raid.grynch_clan_goblin_invasion"
-                        | "oteryn:raid.raid.undead_jester_invasion"
-                )
+                || RAID_PROJECTION.post_save.contains(&raid.key.as_str())
         })
         .collect::<Vec<_>>();
     records.sort_by_key(|raid| source_order(raid));

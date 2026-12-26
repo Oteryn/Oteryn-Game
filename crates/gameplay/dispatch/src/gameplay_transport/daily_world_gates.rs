@@ -11,9 +11,8 @@ use crate::map::{
 };
 use oteryn_gameplay_world_change::owner::encounters::{Encounter, Passage, passage_at};
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::daily_world_gates::{
-    NIGHTMARE_EXITS, selected_exit,
-};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::daily_world_gates::GATES;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::daily_world_gates::selected_exit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Gate {
@@ -27,37 +26,6 @@ enum Gate {
 }
 
 // Crystal 201189f fury_gates.lua:5–15; values are legacy z, as in movement's sealed proof.
-const FURY_EXITS: [(&str, u16, u16); 10] = [
-    ("abdendriel", 32680, 31720),
-    ("ankrahmun", 33269, 32841),
-    ("carlin", 32263, 31848),
-    ("darashia", 33304, 32371),
-    ("edron", 33221, 31923),
-    ("kazordoon", 32575, 31981),
-    ("libertybay", 32348, 32693),
-    ("porthope", 32530, 32712),
-    ("thais", 32265, 32164),
-    ("venore", 32834, 32082),
-];
-// Crystal nightmare_isles.lua:75–92, keyed by the actual placed action id.
-const LADDERS: [(u16, u16, u16, i16); 16] = [
-    (64103, 33475, 32641, 10),
-    (64104, 33473, 32647, 9),
-    (64105, 33463, 32585, 8),
-    (64106, 33457, 32580, 8),
-    (64107, 33422, 32582, 8),
-    (64108, 33430, 32600, 10),
-    (64109, 33420, 32604, 10),
-    (64120, 33446, 32616, 11),
-    (64121, 33460, 32632, 10),
-    (64122, 33429, 32626, 10),
-    (64123, 33425, 32633, 8),
-    (64124, 33435, 32631, 8),
-    (64125, 33478, 32621, 10),
-    (64126, 33484, 32629, 8),
-    (64127, 33452, 32617, 11),
-    (64128, 33419, 32589, 10),
-];
 
 fn gate(map: &BundleMap, at: MovementLocalPosition) -> Option<Gate> {
     let pos = TilePos {
@@ -75,9 +43,13 @@ fn gate(map: &BundleMap, at: MovementLocalPosition) -> Option<Gate> {
             Passage::Exit((x, y, z)) => Gate::To(x, y, i16::from(z)),
         });
     }
-    let fury = selected_exit(active, "fury_gates/", &FURY_EXITS);
-    let fury_exit = selected_exit(map.overlay.base().exit_layers(), "fury_gates/", &FURY_EXITS);
-    let nightmare = selected_exit(active, "nightmare_isle/", &NIGHTMARE_EXITS);
+    let fury = selected_exit(active, "fury_gates/", &GATES.fury_exits);
+    let fury_exit = selected_exit(
+        map.overlay.base().exit_layers(),
+        "fury_gates/",
+        &GATES.fury_exits,
+    );
+    let nightmare = selected_exit(active, "nightmare_isle/", &GATES.nightmare_exits);
     let mut found = None;
     for ordinal in 0..tile.depths().iter().filter(|d| **d == 0).count() {
         let key = placement_key(pos, u8::try_from(ordinal).ok()?)?;
@@ -85,20 +57,27 @@ fn gate(map: &BundleMap, at: MovementLocalPosition) -> Option<Gate> {
             continue;
         }
         let matches = |unique, action| map.facts.quest_callback_matches(key, unique, action, None);
-        let selected = if let Some((x, y)) = fury_exit.filter(|_| matches(None, Some(9715))) {
-            Some(Gate::To(x, y, 7))
-        } else if fury.is_some() && matches(None, Some(9710)) {
+        let selected = if let Some((x, y)) =
+            fury_exit.filter(|_| matches(None, Some(PORTALS.fury_exit_action)))
+        {
+            Some(Gate::To(x, y, PORTALS.exit_floor))
+        } else if fury.is_some() && matches(None, Some(PORTALS.fury_entry_action)) {
             Some(Gate::FuryEntry)
-        } else if let Some((x, y)) = nightmare.filter(|_| matches(Some(35020), None)) {
-            Some(Gate::To(x, y, 7))
+        } else if let Some((x, y)) =
+            nightmare.filter(|_| matches(Some(PORTALS.nightmare_exit_uid), None))
+        {
+            Some(Gate::To(x, y, PORTALS.exit_floor))
         } else if nightmare.is_some()
-            && [64001, 64002, 64003]
+            && GATES
+                .nightmare_entries
                 .iter()
                 .any(|id| matches(Some(*id), None))
         {
-            Some(Gate::To(33497, 32616, 8))
+            let (x, y, z) = GATES.nightmare_landing;
+            Some(Gate::To(x, y, z))
         } else if nightmare.is_some() {
-            LADDERS
+            GATES
+                .ladders
                 .iter()
                 .find(|(id, _, _, _)| matches(None, Some(*id)))
                 .map(|(_, x, y, z)| Gate::To(*x, *y, *z))
@@ -151,7 +130,7 @@ fn rotating_gate(map: &BundleMap, at: MovementLocalPosition, epoch: u64) -> Opti
 }
 
 fn fury_admitted(premium: bool, promoted: bool, level: u32) -> bool {
-    premium && promoted && level >= 60
+    premium && promoted && level >= PORTALS.min_level
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -320,11 +299,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                 });
                 if admitted {
-                    MovementLocalPosition {
-                        x: 33290,
-                        y: 31786,
-                        floor: 13,
-                    }
+                    let (x, y, floor) = GATES.fury_landing;
+                    MovementLocalPosition { x, y, floor }
                 } else {
                     origin.position()
                 }
@@ -373,10 +349,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ),
         );
         if selected == Gate::FuryEntry && destination == origin.position() {
-            self.states.chat.push_quest_feedback(
-                session,
-                "Only Premium promoted players of level 60 or higher are able to enter this portal.",
-            );
+            self.states
+                .chat
+                .push_quest_feedback(session, PORTALS.refusal);
         }
         if needs_premium && !premium {
             self.states
@@ -390,3 +365,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "daily_world_gates/tests.rs"]
 mod tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PortalsContent {
+    fury_exit_action: u16,
+    fury_entry_action: u16,
+    nightmare_exit_uid: u16,
+    min_level: u32,
+    exit_floor: i16,
+    refusal: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PORTALS: std::sync::LazyLock<PortalsContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/movement/portal-admission.json"
+    ))
+    .expect("invalid movement/portal-admission content")
+});
+
+#[test]
+fn load_portals_content() {
+    assert!(!PORTALS.refusal.is_empty());
+}

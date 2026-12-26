@@ -7,16 +7,50 @@ use oteryn_gameplay_content::content::native_gameplay::{
     NativeItemDestination, NativeItemStackClass,
 };
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Trap<'a> {
+    closed: &'a str,
+    closed_id: u32,
+    open: u32,
+    x: i64,
+    y: i64,
+    floor: i64,
+    radius: i64,
+    cue: &'a str,
+    effect: u16,
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static TRAP: std::sync::LazyLock<Trap<'static>> = std::sync::LazyLock::new(|| {
+    let data: Trap = serde_json::from_str(include_str!(
+        "../../../../../content/items/feroxa-trap.json"
+    ))
+    .expect("invalid feroxa-trap content");
+    assert!(
+        data.radius > 0
+            && data.closed == format!("oteryn:item.tibia.i{}", data.closed_id)
+            && data.open != data.closed_id
+    );
+    data
+});
+
+#[test]
+fn loads_trap() {
+    std::sync::LazyLock::force(&TRAP);
+}
+
 pub(super) fn is_closed(key: &str) -> bool {
-    key == "oteryn:item.tibia.i22074"
+    key == TRAP.closed
 }
 
 fn in_room(actor: &GroundEffect) -> bool {
-    (i64::from(actor.x) - 33390)
+    (i64::from(actor.x) - TRAP.x)
         .abs()
-        .max((i64::from(actor.y) - 31540).abs())
-        .max((i64::from(actor.floor) - 11).abs())
-        < 30
+        .max((i64::from(actor.y) - TRAP.y).abs())
+        .max((i64::from(actor.floor) - TRAP.floor).abs())
+        < TRAP.radius
 }
 
 pub(super) fn plan(
@@ -31,7 +65,7 @@ pub(super) fn plan(
     let source = native
         .item_policy(&used.production_key, &used.revision_ref)?
         .record();
-    let output = native.item_policy_for_source_id(22059)?.record();
+    let output = native.item_policy_for_source_id(TRAP.open)?.record();
     if !source.admission.materializable
         || !output.admission.materializable
         || output.admission.stack_class != NativeItemStackClass::NonStackable
@@ -41,9 +75,9 @@ pub(super) fn plan(
     }
     let definition = &output.production_definition;
     let effects = NoveltyEffects {
-        kind: NoveltyKind::Transform, source_item_id: 22074,
+        kind: NoveltyKind::Transform, source_item_id: TRAP.closed_id,
         donor: "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua".into(),
-        ground: Some(ground), cues: vec![NoveltyCue { binding: "canary.appearance:effect/poff".into(), effect_id: 3 }],
+        ground: Some(ground), cues: vec![NoveltyCue { binding: TRAP.cue.into(), effect_id: TRAP.effect }],
         speech: None, private_speech: false, require_head: false, require_player_target: false,
         dice_value: None, costume: None, damage: None, achievement: None,
         achievement_progress: Vec::new(), timed_output: None, blessing: None, personal: None,

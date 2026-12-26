@@ -8,22 +8,70 @@ use super::{
     TypedDefinitionRef,
 };
 
-pub const WATERING_CAN: &str = "oteryn:item.tibia.i650";
-pub const WATERING_RECIPE: &str = "oteryn:novelty-item.i650.v1";
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    plants: [Plant; 6],
+    empty: &'a str,
+    grown: &'a str,
+    watered: &'a str,
+    no_water: &'a str,
+    recovered: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    let source = include_str!("../../../../../content/items/watering.json");
+    assert!(source.trim_start().starts_with('{'));
+    serde_json::from_str(source).expect("invalid watering text")
+});
+
+#[test]
+fn embedded_watering_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/watering-pots.json"),
+    watering_can: Key,
+    watering_recipe: Key,
+    advance_percent: u64,
+    seed_pot: u32,
+    empty_pot: u32,
+    watered_seed: u32,
+    dry_seed: u32,
+    seedling_pot: u32,
+    thirsty_seedling: u32,
+    winter_done: u32,
+    winter_watered: u32,
+    winter_thirsty: u32,
+    winter_withered: u32,
+);
+
+pub const WATERING_CAN: &str = PROFILE.watering_can;
+pub const WATERING_RECIPE: &str = PROFILE.watering_recipe;
 
 const DONOR: &str = "data/scripts/actions/tools/watering_can.lua:48-150";
 const LOSE_ENERGY: Cue = ("canary.appearance:effect/loseenergy", 2);
 const ADVANCE_DRAW: u8 = 5;
 const PLANT_DRAW: u8 = 6;
-const ADVANCE_PERCENT: u64 = 25;
+const ADVANCE_PERCENT: u64 = PROFILE.advance_percent;
 
-const SEED_POT: u32 = 316;
-const EMPTY_TEXT: &str = "You should plant some seeds first.";
-const GROWN_TEXT: &str = "Your plant has grown to the next stage!";
-const WATERED_TEXT: &str = "You watered your plant.";
-const NO_WATER_TEXT: &str = "Your plant doesn't need water.";
-const RECOVERED_TEXT: &str = "You finally remembered to water your plant and it recovered.";
+const SEED_POT: u32 = PROFILE.seed_pot;
+const EMPTY_POT: u32 = PROFILE.empty_pot;
+const WATERED_SEED: u32 = PROFILE.watered_seed;
+const DRY_SEED: u32 = PROFILE.dry_seed;
+const SEEDLING_POT: u32 = PROFILE.seedling_pot;
+const THIRSTY_SEEDLING: u32 = PROFILE.thirsty_seedling;
+const WINTER_DONE: u32 = PROFILE.winter_done;
+const WINTER_WATERED: u32 = PROFILE.winter_watered;
+const WINTER_THIRSTY: u32 = PROFILE.winter_thirsty;
+const WINTER_WITHERED: u32 = PROFILE.winter_withered;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Plant {
     /// Growing and thirsty form of both stages.
     stages: [(u32, u32); 2],
@@ -31,38 +79,7 @@ struct Plant {
     withered: u32,
 }
 
-const PLANTS: [Plant; 6] = [
-    Plant {
-        stages: [(331, 332), (339, 340)],
-        done: 14_033,
-        withered: 325,
-    },
-    Plant {
-        stages: [(333, 334), (341, 342)],
-        done: 14_034,
-        withered: 326,
-    },
-    Plant {
-        stages: [(335, 336), (343, 344)],
-        done: 14_036,
-        withered: 327,
-    },
-    Plant {
-        stages: [(337, 338), (345, 346)],
-        done: 14_035,
-        withered: 328,
-    },
-    Plant {
-        stages: [(9069, 9070), (9077, 9078)],
-        done: 14_038,
-        withered: 9071,
-    },
-    Plant {
-        stages: [(9073, 9074), (9075, 9076)],
-        done: 14_037,
-        withered: 9072,
-    },
-];
+static PLANTS: std::sync::LazyLock<&[Plant; 6]> = std::sync::LazyLock::new(|| &LINES.plants);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Watered {
@@ -89,43 +106,43 @@ fn water(id: u32, advance: bool, seedling: usize) -> Option<Watered> {
     let seedling = PLANTS.get(seedling)?.stages[0].0;
     let grow = |after, fail| {
         if advance {
-            pot(after, GROWN_TEXT)
+            pot(after, LINES.grown)
         } else {
-            pot(fail, WATERED_TEXT)
+            pot(fail, LINES.watered)
         }
     };
     Some(match id {
-        306 => Watered::Text(EMPTY_TEXT),
-        SEED_POT if advance => pot(seedling, GROWN_TEXT),
-        SEED_POT => pot(321, NO_WATER_TEXT),
-        321 | 14_029 | 14_030 => Watered::Text(NO_WATER_TEXT),
-        324 => grow(329, SEED_POT),
-        329 => grow(seedling, 321),
-        330 => grow(seedling, SEED_POT),
-        14_031 if advance => Watered::Pot {
-            after: 14_029,
-            text: GROWN_TEXT,
+        EMPTY_POT => Watered::Text(LINES.empty),
+        SEED_POT if advance => pot(seedling, LINES.grown),
+        SEED_POT => pot(WATERED_SEED, LINES.no_water),
+        WATERED_SEED | WINTER_DONE | WINTER_WATERED => Watered::Text(LINES.no_water),
+        DRY_SEED => grow(SEEDLING_POT, SEED_POT),
+        SEEDLING_POT => grow(seedling, WATERED_SEED),
+        THIRSTY_SEEDLING => grow(seedling, SEED_POT),
+        WINTER_THIRSTY if advance => Watered::Pot {
+            after: WINTER_DONE,
+            text: LINES.grown,
             done: true,
         },
-        14_031 => pot(14_030, WATERED_TEXT),
-        14_032 => pot(14_030, RECOVERED_TEXT),
+        WINTER_THIRSTY => pot(WINTER_WATERED, LINES.watered),
+        WINTER_WITHERED => pot(WINTER_WATERED, LINES.recovered),
         _ => PLANTS.iter().find_map(|plant| {
             let [first, second] = plant.stages;
             if id == plant.done || id == first.0 || id == second.0 {
-                Some(Watered::Text(NO_WATER_TEXT))
+                Some(Watered::Text(LINES.no_water))
             } else if id == plant.withered {
-                Some(pot(first.0, RECOVERED_TEXT))
+                Some(pot(first.0, LINES.recovered))
             } else if id == first.1 {
                 Some(grow(second.0, first.0))
             } else if id == second.1 {
                 Some(if advance {
                     Watered::Pot {
                         after: plant.done,
-                        text: GROWN_TEXT,
+                        text: LINES.grown,
                         done: true,
                     }
                 } else {
-                    pot(second.0, WATERED_TEXT)
+                    pot(second.0, LINES.watered)
                 })
             } else {
                 None
@@ -195,6 +212,17 @@ pub fn plan_watering(
         effects: serde_json::to_value(effects).ok()?,
     }))
 }
+
+#[cfg(test)]
+const EMPTY_TEXT: &str = "You should plant some seeds first.";
+#[cfg(test)]
+const GROWN_TEXT: &str = "Your plant has grown to the next stage!";
+#[cfg(test)]
+const WATERED_TEXT: &str = "You watered your plant.";
+#[cfg(test)]
+const NO_WATER_TEXT: &str = "Your plant doesn't need water.";
+#[cfg(test)]
+const RECOVERED_TEXT: &str = "You finally remembered to water your plant and it recovered.";
 
 #[cfg(test)]
 mod tests {

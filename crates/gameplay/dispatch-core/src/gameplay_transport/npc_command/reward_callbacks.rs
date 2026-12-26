@@ -1,5 +1,155 @@
 //! Core part of `gameplay_transport::npc_command::reward_callbacks`, moved unchanged from `oteryn-gameplay-dispatch-npc`.
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Opening<'a> {
+    pub npc: &'a str,
+    pub keyword: &'a str,
+    pub authored: &'a str,
+    pub source: Option<&'a str>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeywordRule<'a> {
+    #[serde(borrow)]
+    pub words: Vec<&'a str>,
+    pub prefix: Option<&'a str>,
+    pub quest: Option<&'a str>,
+    pub exclude: Option<&'a str>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RewardDialogue<'a> {
+    pub mission_keyword: &'a str,
+    pub sinatuki_keyword: &'a str,
+    pub grave_report: &'a str,
+    pub wayland: &'a str,
+    pub storehouse_ready: &'a str,
+    pub storehouse_acknowledgement: &'a str,
+    pub storehouse_unavailable: &'a str,
+    pub twenty_miles: &'a str,
+    pub eroth_authored: &'a str,
+    pub eroth_legacy: &'a str,
+    pub eroth_legacy_track: &'a str,
+    pub cartography_map: &'a str,
+    pub jorge: &'a str,
+    pub storehouse_position: (u16, u16, i8),
+    pub guardian_position: (u16, u16, i8),
+    pub yeo_position: (u16, u16, i8),
+    pub guardian: &'a str,
+    pub yeo: &'a str,
+    // Crystal ruprecht.lua:136-149, after the independent offer and exchange branches.
+    pub ruprecht_story: Vec<&'a str>,
+    pub openings: Vec<Opening<'a>>,
+    pub reports: std::collections::BTreeMap<&'a str, Vec<&'a str>>,
+    pub silver_exclusions: Vec<&'a str>,
+    pub map_callbacks: Vec<&'a str>,
+    pub first_quote: u16,
+    pub last_quote: u16,
+    pub yeo_topic: u16,
+    pub story_track: &'a str,
+    pub story_stages: [i64; 2],
+    pub minzy_keywords: Vec<&'a str>,
+    pub balance_reply: &'a str,
+    pub amulet_started: i64,
+    pub amulet_done: i64,
+    pub amulet_seconds: i64,
+    pub parcel_replies: Vec<&'a str>,
+    pub outfit_topic: u16,
+    pub addon_topics: [u16; 2],
+    pub owned_outfit: &'a str,
+    pub missing_outfit: &'a str,
+    pub owned_addon: &'a str,
+    pub eligible_hand_ins: Vec<&'a str>,
+    pub storehouse_access: &'a str,
+    pub cledwyn: &'a str,
+    pub silver: &'a str,
+    pub iriana: &'a str,
+    pub rotem: &'a str,
+    pub gnomally: &'a str,
+    pub items: &'a str,
+    pub ruprecht: &'a str,
+    pub story_keyword: &'a str,
+    pub travora_prefix: &'a str,
+    pub passage: &'a str,
+    pub eroth: &'a str,
+    pub eroth_offer: &'a str,
+    pub eroth_mission: &'a str,
+    pub invalid_mission: &'a str,
+    pub minzy: &'a str,
+    pub kit_prompt: &'a str,
+    pub amulet: &'a str,
+    pub amulet_track: &'a str,
+    pub amulet_timer: &'a str,
+    pub amulet_owned: &'a str,
+    pub ape_start: &'a str,
+    pub ape_progress: &'a str,
+    pub melchior: &'a str,
+    pub appease_greeting: &'a str,
+    pub marid_greeting: &'a str,
+    pub tome_prefix: &'a str,
+    pub roots_report: &'a str,
+    pub trooper: &'a str,
+    pub parcel_prefix: &'a str,
+    pub missing_parcel: &'a str,
+    pub parcel_progress: &'a str,
+    pub gnommander: &'a str,
+    pub low_level: &'a str,
+    pub restart_pursuit: &'a str,
+    pub statue_talk: &'a str,
+    pub dedoras: &'a str,
+    pub battle_mage: &'a str,
+    pub steel: &'a str,
+    pub amount_topic: u16,
+    pub present_topic: u16,
+    pub storehouse_topic: u16,
+    pub cave_topic: u16,
+    pub report_topic: u16,
+    pub menu_words: std::collections::BTreeMap<&'a str, Vec<&'a str>>,
+    pub crystal_callbacks: Vec<&'a str>,
+    pub donor_keywords: std::collections::BTreeMap<&'a str, KeywordRule<'a>>,
+    pub skjaar: &'a str,
+    pub quiz_keyword: &'a str,
+    pub spike: &'a str,
+    pub hunting_tokens: &'a str,
+    pub souvenir: &'a str,
+    pub friends_track: &'a str,
+    pub purchase_topics: [u16; 2],
+    pub friends_first: i64,
+    pub friends_last: i64,
+    pub wait_reply: &'a str,
+    pub range_reply: &'a str,
+    pub minimum_reply: &'a str,
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static DIALOGUE: std::sync::LazyLock<RewardDialogue<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/reward-dialogue.json"
+        ))
+        .expect("invalid embedded reward-dialogue")
+    });
+
+#[test]
+fn loads_reward_dialogue() {
+    assert!(
+        DIALOGUE
+            .openings
+            .iter()
+            .all(|opening| !opening.authored.is_empty())
+            && !DIALOGUE.parcel_replies.is_empty()
+            && !DIALOGUE.ruprecht_story.is_empty()
+    );
+}
+
+pub fn iriana_npc() -> &'static str {
+    DIALOGUE.iriana
+}
+
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixture_offers;
 pub mod offer_match;
@@ -122,9 +272,10 @@ impl NpcConversations {
 pub fn cledwyn_silver_trade(npc: &str, text: &str) -> bool {
     use oteryn_gameplay_quests::quest::npc_rules::msg_contains;
 
-    npc == "oteryn:npc.cledwyn"
-        && msg_contains(text, "silver")
-        && !["token", "tokens", "information", "talk"]
+    npc == DIALOGUE.cledwyn
+        && msg_contains(text, DIALOGUE.silver)
+        && !DIALOGUE
+            .silver_exclusions
             .iter()
             .any(|word| msg_contains(text, word))
 }
@@ -138,25 +289,21 @@ pub fn crystal_keyword(text: &str, word: &str) -> bool {
     matches.next().is_some_and(allowed) && matches.all(allowed)
 }
 
-pub const JORGE: &str = "oteryn:npc.jorge";
-
 pub fn matches_menu_or_exact_keyword(npc: &str, keywords: &[String], text: &str) -> bool {
-    if npc == "oteryn:npc.skjaar" {
+    if npc == DIALOGUE.skjaar {
         // The key prompt can restart the quiz at any topic, including a paid confirmation.
-        if crystal_keyword(text, "key") {
-            return keywords.iter().any(|word| word == "key");
+        if crystal_keyword(text, DIALOGUE.quiz_keyword) {
+            return keywords.iter().any(|word| word == DIALOGUE.quiz_keyword);
         }
         return keywords.iter().any(|word| crystal_keyword(text, word));
     }
     keywords.iter().any(|word| {
         word == text
-            || (matches!(
-                (npc, word.as_str()),
-                (
-                    "oteryn:npc.gnomargery",
-                    "deliver" | "delivery" | "temperature" | "report"
-                ) | ("oteryn:npc.gnomilly", "track" | "tracking" | "report")
-            ) && message_contains(text, word))
-            || (npc == JORGE && word == "souvenir" && message_contains(text, word))
+            || (DIALOGUE
+                .menu_words
+                .get(npc)
+                .is_some_and(|words| words.contains(&word.as_str()))
+                && message_contains(text, word))
+            || (npc == DIALOGUE.jorge && word == DIALOGUE.souvenir && message_contains(text, word))
     })
 }
