@@ -23,20 +23,9 @@ use crate::map::overlay::TilePos;
 use crate::map::view::{MapFacts, placement_key};
 use crate::spell::mana_training::CompiledTrainingFormula;
 
-/// Trial tile action id and the vocation key it switches to.
-const TRIALS: [(u16, &str); 5] = [
-    (25000, "monk"),
-    (25005, "sorcerer"),
-    (25006, "druid"),
-    (25007, "paladin"),
-    (25008, "knight"),
-];
-
-/// Crystal `dawnport_vocation_trial.lua:334`: level 20 and above keeps the vocation.
-const TRIAL_LEVEL_LIMIT: u32 = 20;
-
 fn trial_vocation(action: u16) -> Option<&'static str> {
-    TRIALS
+    TRIAL
+        .actions
         .iter()
         .find(|(id, _)| *id == action)
         .map(|(_, vocation)| *vocation)
@@ -148,7 +137,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !same_authority(&fence, &current)
             || current.expected_character_revision != fence.expected_character_revision
             || progress.character_revision > current.expected_character_revision
-            || progress.level >= TRIAL_LEVEL_LIMIT
+            || progress.level >= TRIAL.level_limit
             || before.vocation() == vocation
         {
             return Some(());
@@ -372,4 +361,27 @@ mod tests {
             assert_eq!(trial_vocation(action), None);
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TrialContent {
+    actions: [(u16, &'static str); 5],
+    level_limit: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TRIAL: std::sync::LazyLock<TrialContent> = std::sync::LazyLock::new(|| {
+    let content: TrialContent = serde_json::from_str(include_str!(
+        "../../../../../content/quests/dawnport-trials.json"
+    ))
+    .expect("invalid quests/dawnport-trials content");
+
+    content
+});
+
+#[test]
+fn load_trial_content() {
+    assert!(TRIAL.actions.windows(2).all(|p| p[0].0 < p[1].0));
 }

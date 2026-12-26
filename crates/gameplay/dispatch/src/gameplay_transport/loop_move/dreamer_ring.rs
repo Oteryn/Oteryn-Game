@@ -16,8 +16,7 @@ pub(super) struct Prepared {
 /// Crystal's offering switch is across the entrance's tree barrier. Limit
 /// the ranged move to the Fire Bug landing and the actual pinned UID2244.
 pub(super) fn entrance_throw(actor: (i32, i32, i16), destination: WorldTilePosition) -> bool {
-    actor == (32857, 32234, -11)
-        && (destination.x, destination.y, destination.floor) == (32857, 32225, -11)
+    actor == OFFERING.actor && (destination.x, destination.y, destination.floor) == OFFERING.landing
 }
 
 pub(super) fn target(
@@ -44,7 +43,7 @@ pub(super) fn target(
                 return None;
             };
             map.facts
-                .quest_callback_matches(key, Some(2244), None, None)
+                .quest_callback_matches(key, Some(OFFERING.uid), None, None)
                 .then_some((key, entry.facts))
         })
         .collect::<Vec<_>>();
@@ -78,14 +77,14 @@ pub(super) fn target(
                 let key =
                     oteryn_world_bundle::bundle::placement_key(pos.floor, pos.x, pos.y, ordinal)?;
                 let facts = map.facts.base_entry(pos, ordinal, *id)?;
-                (facts.appearance_id == 3636).then_some(key)
+                (facts.appearance_id == OFFERING.tree).then_some(key)
             })
             .collect::<Vec<_>>();
         let [key] = candidates.as_slice() else {
             return None;
         };
         if !pinned.base_hidden(*key) {
-            trees_before[index] = 3636;
+            trees_before[index] = OFFERING.tree;
             trees.push((*key, pos));
         }
     }
@@ -134,7 +133,7 @@ pub(super) fn publish(map: &BundleMap, prepared: &Prepared) -> bool {
         return false;
     }
     for (_, position) in &prepared.trees {
-        map.facts.emit_movement_effect(*position, 13);
+        map.facts.emit_movement_effect(*position, OFFERING.effect);
     }
     true
 }
@@ -252,4 +251,30 @@ pub(super) fn interrupted_after_commit(
     }
     *expected = None;
     true
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfferingContent {
+    actor: (i32, i32, i16),
+    landing: (i32, i32, i16),
+    uid: u16,
+    tree: u16,
+    effect: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static OFFERING: std::sync::LazyLock<OfferingContent> = std::sync::LazyLock::new(|| {
+    let content: OfferingContent = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/dreamer-offering.json"
+    ))
+    .expect("invalid quests/dreamer-offering content");
+
+    content
+});
+
+#[test]
+fn load_offering_content() {
+    assert!(OFFERING.uid > 0 && OFFERING.tree > 0);
 }

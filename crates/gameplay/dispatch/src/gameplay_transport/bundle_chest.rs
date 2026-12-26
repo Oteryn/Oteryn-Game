@@ -352,15 +352,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return chest_refusal(command, "ClaimInput", UseDisposition::Rejected);
                 };
                 // The bag's one-time claim can settle the quest only after discovery.
-                if claim.key.as_str() == "oteryn:reward-claim.quest.u8_1.strong_potions.reward"
+                if claim.key.as_str() == POTIONS.claim
                     && !self
                         .root
                         .read_character_quest_state(self.character, fence.character_id)
                         .await
                         .is_ok_and(|copy| {
                             copy.tracks()
-                                .get("oteryn:quest-progress/authored/strong-potions/stage")
-                                .is_some_and(|stage| *stage >= 2)
+                                .get(POTIONS.track)
+                                .is_some_and(|stage| *stage >= POTIONS.minimum)
                         })
                 {
                     return chest_refusal(command, "QuestStage", UseDisposition::Rejected);
@@ -735,4 +735,28 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PotionsContent {
+    claim: &'static str,
+    track: &'static str,
+    minimum: i64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static POTIONS: std::sync::LazyLock<PotionsContent> = std::sync::LazyLock::new(|| {
+    let content: PotionsContent = serde_json::from_str(include_str!(
+        "../../../../../content/quests/strong-potions-claim.json"
+    ))
+    .expect("invalid quests/strong-potions-claim content");
+
+    content
+});
+
+#[test]
+fn load_potions_content() {
+    assert!(!POTIONS.claim.is_empty());
 }

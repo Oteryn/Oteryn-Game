@@ -4,14 +4,10 @@ use crate::content::{CollisionClass, LogicalCell};
 use crate::foundation::MovementLocalPosition;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
-const DEMON: &str = "oteryn:creature.demon";
 // Crystal 201189f8, parchment_room/parchment.lua:1-6.
-const SPAWNS: [(u16, u16); 4] = [
-    (33060, 31623),
-    (33066, 31623),
-    (33060, 31627),
-    (33066, 31627),
-];
+pub(super) fn position() -> (i32, i32, i16) {
+    (SEAL.x, SEAL.y, -i16::from(SEAL.z))
+}
 
 /// The caller holds the Channel lane across custody, receipt and publication.
 pub(super) async fn publish(
@@ -103,19 +99,23 @@ pub(super) async fn reconcile(
     {
         return false;
     }
-    let Ok(policy) = runtime.companion_policy(DEMON) else {
+    let Ok(policy) = runtime.companion_policy(SEAL.demon) else {
         return false;
     };
     let health = policy.maximum_health;
     let Ok(occupants) = runtime.positioned_melee_census() else {
         return false;
     };
-    for (x, y) in SPAWNS {
-        let cell = TilePos { x, y, floor: -15 };
+    for (x, y) in SEAL.spawns {
+        let cell = TilePos {
+            x,
+            y,
+            floor: -SEAL.z,
+        };
         let at = MovementLocalPosition {
             x: i32::from(x),
             y: i32::from(y),
-            floor: 15,
+            floor: i16::from(SEAL.z),
         };
         let cells = admission.movement_cells();
         if cells.index().lookup(
@@ -123,7 +123,7 @@ pub(super) async fn reconcile(
             LogicalCell {
                 x: at.x,
                 y: at.y,
-                z: 15,
+                z: i32::from(SEAL.z),
             },
         ) == Ok(CollisionClass::Walkable)
             && !map
@@ -135,9 +135,35 @@ pub(super) async fn reconcile(
         {
             // The donor attempts each spawn independently. An occupied cell does not
             // cancel the other three attempts.
-            let _ = runtime.commit_quest_creature_spawn(&[(DEMON, health, at)]);
+            let _ = runtime.commit_quest_creature_spawn(&[(SEAL.demon, health, at)]);
         }
     }
     cache.published_parchment_removal = Some(removal);
     true
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SealContent {
+    demon: &'static str,
+    spawns: [(u16, u16); 4],
+    x: i32,
+    y: i32,
+    z: i8,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SEAL: std::sync::LazyLock<SealContent> = std::sync::LazyLock::new(|| {
+    let content: SealContent = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/parchment-room.json"
+    ))
+    .expect("invalid quests/parchment-room content");
+    assert!(content.z > 0);
+    content
+});
+
+#[test]
+fn load_seal_content() {
+    assert!(!SEAL.demon.is_empty());
 }

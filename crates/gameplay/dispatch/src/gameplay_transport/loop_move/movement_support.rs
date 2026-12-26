@@ -589,7 +589,7 @@ async fn relocate_source_item_attempt(
     if !matches!(result, Ok(Err(_))) {
         admission.states.loop_ground.invalidate();
     }
-    if (from.x, from.y, from.floor) == (33063, 31624, -15)
+    if (from.x, from.y, from.floor) == parchment::position()
         && matches!(result, Ok(Ok(_)))
         && !parchment::publish(admission, fence).await
     {
