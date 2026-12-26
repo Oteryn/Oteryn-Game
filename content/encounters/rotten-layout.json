@@ -43,5 +43,11 @@
       42671
     ],
     "teleport": 34111
+  },
+  "bakragore_boss": "oteryn:boss.bakragore",
+  "movement": {
+    "vemiath": "oteryn:creature.vemiath",
+    "chagorz": "oteryn:creature.chagorz",
+    "bakragore": "oteryn:creature.bakragore"
   }
 }

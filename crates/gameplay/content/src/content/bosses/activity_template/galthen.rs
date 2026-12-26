@@ -85,14 +85,14 @@ pub(super) fn exact_closure(candidate: &BossLeverCandidate) -> bool {
         return false;
     };
     let (suffix, lever, monster, profile, trigger) = match candidate.creature_key.as_deref() {
-        Some("oteryn:creature.ahau") => (
+        Some(galthen_activity::AHAU) => (
             "ahau",
             "637e8b3bac91884d5fc64be387847de05c5ad5fdaa2283134fd6f5777777911d",
             "7cadc3ac4adc02a216df390e566704317470fc359c895de735041c296368e8c6",
             "bcbcb86ca93364c98266cadf211cc5db18492ead42df59a04b57fe412e24f2c2",
-            Some([34002, 31706, 10]),
+            Some(galthen_activity::AHAU_EXIT),
         ),
-        Some("oteryn:creature.mitmah_vanguard") => (
+        Some(galthen_activity::MITMAH) => (
             "mitmah_vanguard",
             "47896b61cb0b2d1a4f04c72c9330cce5a4e3a885a1069117eeab5cf5150c170a",
             "bb631589f2d316ad907ed3a2fa0bdfacbae29d0fe9ab1909805e39e6c0e8855e",

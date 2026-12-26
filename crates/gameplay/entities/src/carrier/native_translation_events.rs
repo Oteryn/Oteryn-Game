@@ -4,7 +4,7 @@ use super::*;
 use oteryn_gameplay_content::content::creature_policy::CompiledCreaturePolicy;
 use oteryn_gameplay_content::content::{
     ProjectV2DefinitionRef, QualifiedNativeEntryRoom,
-    bosses::activity_template::PinnedActivitySourceRoom as Room,
+    bosses::activity_template::{PinnedActivitySourceRoom as Room, rotten_movement_room},
     native_gameplay::NativeGameplayState,
 };
 use oteryn_gameplay_foundation::foundation::RuntimeWorkStamp;
@@ -180,12 +180,7 @@ impl ChannelRuntimeV1 {
         self.owner_fence()?;
         let snapshot = self.companion_snapshot(actor)?;
         let key = &snapshot.state.policy.definition_key;
-        let expected_room = match key.as_str() {
-            "oteryn:creature.vemiath" => Room::Vemiath,
-            "oteryn:creature.chagorz" => Room::Chagorz,
-            "oteryn:creature.bakragore" => Room::Bakragore,
-            _ => return Err(CarrierError::InvalidCreatureTarget),
-        };
+        let expected_room = rotten_movement_room(key).ok_or(CarrierError::InvalidCreatureTarget)?;
         let pin = self.content_pin();
         if !matches!(
             self.binding().runtime_scope(),
@@ -426,7 +421,8 @@ impl ChannelActorCarrier {
         for registration in &self.native_move_sources {
             let source = &registration.source;
             if !player
-                && !(source.actor == mover && source.creature.key == "oteryn:creature.bakragore")
+                && !(source.actor == mover
+                    && rotten_movement_room(&source.creature.key) == Some(Room::Bakragore))
             {
                 continue;
             }

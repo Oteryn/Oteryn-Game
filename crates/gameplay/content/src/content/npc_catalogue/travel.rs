@@ -16,10 +16,9 @@ mod return_policy;
 pub use return_policy::TravelReturnRequirement;
 
 /// The donor storage advanced by each settled Postman tour passage.
-pub const POSTMAN_TOUR_TRACK: &str =
-    "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission01";
+pub use super::service_bindings::POSTMAN_TOUR_TRACK;
 
-pub const TARGUNA_CASH_FARE: u64 = 5000;
+pub use super::service_bindings::TARGUNA_CASH_FARE;
 
 /// A paid ticket's purchase time is a Quest-owned Unix-second track.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -168,7 +167,8 @@ fn corrections() -> &'static [Correction] {
 
 impl TravelRoute {
     pub fn is_transfer_platform(&self) -> bool {
-        self.service == "oteryn:service.travel.sharon" && self.route.key == "departure_platform"
+        self.service == super::service_bindings::TRANSFER_SERVICE
+            && self.route.key == super::service_bindings::TRANSFER_ROUTE
     }
 
     /// The before and after Postman stages for the exact route settled by paid travel.
@@ -186,7 +186,7 @@ impl TravelRoute {
     /// Existing routes retain both their spoken destination and their route key.
     pub fn matches_keyword(&self, text: &str) -> bool {
         let matches = |word: &str| {
-            if self.service == "oteryn:service.travel.harlow" {
+            if self.service == super::service_bindings::SUBSTRING_SERVICE {
                 text.contains(word)
             } else {
                 text == word

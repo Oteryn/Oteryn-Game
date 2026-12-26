@@ -15,5 +15,14 @@
   "minimum_level": 500,
   "cooldown_seconds": 72000,
   "time_limit_seconds": 1200,
-  "after_kill_seconds": 60
+  "after_kill_seconds": 60,
+  "fungus_floor": 15,
+  "fungus_x": [
+    33547,
+    33570
+  ],
+  "fungus_y": [
+    32749,
+    32769
+  ]
 }

@@ -1,0 +1,14 @@
+{
+  "sapling": "oteryn:creature.megasylvan_sapling",
+  "incantation": "demihbouldr sommbha wither",
+  "sapling_health": 10000,
+  "pressure": 200,
+  "turn_us": 2000000,
+  "ahau": "oteryn:creature.ahau",
+  "mitmah": "oteryn:creature.mitmah_vanguard",
+  "ahau_exit": [
+    34002,
+    31706,
+    10
+  ]
+}

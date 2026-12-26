@@ -253,7 +253,32 @@ impl ActiveGeneration {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+struct MovementRooms {
+    vemiath: String,
+    chagorz: String,
+    bakragore: String,
+}
+pub fn rotten_movement_room(key: &str) -> Option<PinnedActivitySourceRoom> {
+    let rooms = &ROTTEN_LAYOUT.as_ref().ok()?.movement;
+    if key == rooms.vemiath {
+        Some(PinnedActivitySourceRoom::Vemiath)
+    } else if key == rooms.chagorz {
+        Some(PinnedActivitySourceRoom::Chagorz)
+    } else if key == rooms.bakragore {
+        Some(PinnedActivitySourceRoom::Bakragore)
+    } else {
+        None
+    }
+}
+pub(super) fn player_limit(key: &str) -> Option<usize> {
+    let layout = ROTTEN_LAYOUT.as_ref().ok()?;
+    (key == layout.bakragore_boss).then_some(layout.slots)
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RottenLayout {
+    movement: MovementRooms,
+    bakragore_boss: String,
     minimum_players: u32,
     minimum_level: u32,
     zero_level: Vec<String>,

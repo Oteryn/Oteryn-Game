@@ -2,9 +2,9 @@
 use crate::content::ProjectV2DefinitionRef;
 use crate::content::{ProjectV2Declaration, ProjectV2Draft, ProjectV2Family, ProjectV2Identity};
 
-pub const PHOENIX_PREPARATION: &str = "oteryn:service.blessing.phoenix_prerequisite";
-pub const PHOENIX_SERVICE: &str = "oteryn:service.blessing.the_spark_of_the_phoenix";
-pub const PHOENIX_STORAGE: &str = "oteryn:blessing.the_spark_of_the_phoenix";
+pub use super::service_bindings::PHOENIX_PREPARATION;
+pub use super::service_bindings::PHOENIX_SERVICE;
+pub use super::service_bindings::PHOENIX_STORAGE;
 
 pub fn nonpremium_binding(service: &str, npc: &str) -> bool {
     super::s10_nonquest::nonpremium_binding(service, npc)

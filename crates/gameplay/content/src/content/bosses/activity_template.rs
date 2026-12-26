@@ -21,6 +21,7 @@ pub mod library;
 mod outburst;
 #[path = "activity_template/rotten_blood.rs"]
 mod rotten_blood;
+pub use rotten_blood::rotten_movement_room;
 #[path = "activity_template/soul_war.rs"]
 mod soul_war;
 pub use soul_war::SOUL_WAR_FINAL_RETRY_SECONDS;
@@ -293,11 +294,7 @@ impl QualifiedActivityRoomTemplate {
         self.minimum_players
     }
     pub fn maximum_players(&self) -> usize {
-        if self.boss_key == "oteryn:boss.bakragore" {
-            5
-        } else {
-            self.entries.len()
-        }
+        rotten_blood::player_limit(&self.boss_key).unwrap_or(self.entries.len())
     }
     pub fn minimum_level(&self) -> u32 {
         self.minimum_level
@@ -852,10 +849,7 @@ impl ContentActivationController {
                     .native_death_events(creature, "definition-r1")
             })
             .flatten();
-        if (matches!(
-            creature,
-            "oteryn:creature.ahau" | "oteryn:creature.mitmah_vanguard"
-        ) && !galthen)
+        if (matches!(creature, galthen_activity::AHAU | galthen_activity::MITMAH) && !galthen)
             || candidate.blockers.iter().any(|hook| {
                 !library::implements_ghulosh(candidate, hook)
                     && spite
@@ -1151,6 +1145,25 @@ pub mod primal {
 #[test]
 fn primal_loads() {
     assert!(primal::PRIMAL_CORPSE.ends_with(&primal::PRIMAL_DECAY[3].to_string()));
+}
+
+pub mod galthen_activity {
+
+    include!(concat!(env!("OUT_DIR"), "/galthen_activity.rs"));
+}
+#[test]
+fn galthen_activity_loads() {
+    assert!(galthen_activity::SAPLING_HEALTH > 0);
+    assert_ne!(galthen_activity::AHAU, galthen_activity::MITMAH);
+}
+
+pub mod dragon_binding {
+
+    include!(concat!(env!("OUT_DIR"), "/dragon_binding.rs"));
+}
+#[test]
+fn dragon_binding_loads() {
+    assert!(!dragon_binding::STAGE.is_empty());
 }
 
 #[cfg(test)]
