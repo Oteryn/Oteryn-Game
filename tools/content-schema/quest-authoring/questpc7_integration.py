@@ -116,7 +116,9 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
         "questpc7_forgotten_programme",
         "tools/content-schema/quest-authoring/questpc7_forgotten_programme.py",
     )
-    forgotten_worlds, forgotten_objectives, forgotten_callbacks = forgotten.build(root, inputs, pin)
+    forgotten_worlds, forgotten_objectives, forgotten_callbacks = forgotten.build(
+        root, inputs, pin
+    )
     formal_worlds.extend(forgotten_worlds)
     lane_callbacks.extend(forgotten_callbacks)
     smith = load_module(
@@ -134,6 +136,7 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
     lane_callbacks.extend(feaster_callbacks)
     offers.append(feaster.mission_offer())
     from questpc7_feaster_encounters import build as feaster_encounters
+
     _, report, _ = feaster_encounters(root)
     lane_callbacks.append(report)
     main_keys = {row["key"] for row in callbacks}
@@ -160,21 +163,29 @@ def outputs(root, inputs, pin, load_module, lane):
     import json
     import sys
 
+    from questpc7_feaster_encounters import outputs as feaster_outputs
     from questpc7_feaster_programme import PHASE_ROUTE_KEYS
     from questpc7_forgotten_programme import shared_deaths
-    from questpc7_feaster_encounters import outputs as feaster_outputs
+    from questpc7_hidden_threats import fragment_alias
 
-    encoded = lambda value: (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
+    encoded = lambda value: (
+        json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+    ).encode()
     worlds, objectives, bindings, _ = lane
     phase_routes = [row for row in worlds if row["key"] in PHASE_ROUTE_KEYS]
-    if len(phase_routes) != 2 or {row["key"] for row in phase_routes} != PHASE_ROUTE_KEYS:
+    if (
+        len(phase_routes) != 2
+        or {row["key"] for row in phase_routes} != PHASE_ROUTE_KEYS
+    ):
         raise ValueError("QUESTPC7_FEASTER_PHASE_OWNERSHIP_DRIFT")
     main_worlds = [row for row in worlds if row["key"] not in PHASE_ROUTE_KEYS]
     knowledge = load_module(
         "questpc7_knowledge",
         "tools/content-schema/quest-authoring/questpc7_knowledge.py",
     )
-    props = load_module("questpc7_props", "tools/content-schema/quest-authoring/questpc7_props.py")
+    props = load_module(
+        "questpc7_props", "tools/content-schema/quest-authoring/questpc7_props.py"
+    )
     planned_props = props.outputs(root)
     smith = load_module(
         "questpc7_smith_programme",
@@ -191,6 +202,9 @@ def outputs(root, inputs, pin, load_module, lane):
     objectives = retain_quest_plan_citations(objectives)
     return {
         **{path: encoded(data) for path, data in feaster_outputs(root).items()},
+        "content/quests/native-reward-placement-aliases/r4_q115_hidden_threats.json": encoded(
+            fragment_alias()
+        ),
         "content/quests/questpc7-world-callbacks.json": encoded(
             {"schema": 1, "callbacks": main_worlds}
         ),
@@ -203,6 +217,8 @@ def outputs(root, inputs, pin, load_module, lane):
         "content/quests/native-world-callback-bindings.json": encoded(
             {"schema": 1, "bindings": bindings}
         ),
-        "content/quests/imbuement-knowledge.json": encoded(knowledge.build(root, inputs, pin)),
+        "content/quests/imbuement-knowledge.json": encoded(
+            knowledge.build(root, inputs, pin)
+        ),
         **planned_props,
     }

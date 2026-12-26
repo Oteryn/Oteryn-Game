@@ -54,6 +54,28 @@ def source(file, lines):
     return f"crystal:{CRYSTAL}:data-global/scripts/quests/hidden_threats/{file}.lua:{lines}"
 
 
+def fragment_alias():
+    # The valuables callback owns use only at programme 1. Outside that
+    # activation the same untagged chest falls through to the once-only claim.
+    return {
+        "schema": 1,
+        "aliases": [
+            {
+                "claim": CHESTS + "key_fragment01",
+                "expected_revision": "reward-claim-r1",
+                "expected_source_uid": 6095,
+                "project_position": {"x": 33080, "y": 32014, "z": 13},
+                "appearance": 2469,
+                "ordinal": 1,
+                "sources": [
+                    f"crystal:{CRYSTAL}:data-global/startup/tables/chest.lua:1309-1315",
+                    "content/world/placements/region-z13-x129-y125.b3:33080,32014,13 ordinal 1",
+                ],
+            }
+        ],
+    }
+
+
 def build(root):
     sys.path.insert(0, str(root / "tools/content-schema/world-authoring"))
     import world_region_codec as codec
