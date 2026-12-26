@@ -13,6 +13,13 @@
 //! Level and quest doors retain their own predicates. Registered open counterparts retain
 //! their authored pose; house doors stay outside this book.
 
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../content/movement/walkback.json",
+    containers: [u16; 11],
+    actions: [u16; 8],
+    furniture: (u16,u16),
+}
+
 #[path = "door/key_use_observation.rs"]
 mod key_use_observation;
 
@@ -70,16 +77,10 @@ pub(super) fn walks_back(
     action: Option<u16>,
     quest_bound: impl FnOnce() -> bool,
 ) -> bool {
-    match appearance {
-        2431..=2434 | 2469 | 2472 | 2473 | 2478 | 2480..=2482 => {
-            matches!(
-                action,
-                Some(3099 | 3100 | 9628 | 11418 | 11557 | 14338 | 23644 | 24632)
-            ) || quest_bound()
-        }
-        // These are no containers, so the donor's exception never holds for them.
-        21427..=21434 => true,
-        _ => false,
+    if FACTS.containers.contains(&appearance) {
+        action.is_some_and(|id| FACTS.actions.contains(&id)) || quest_bound()
+    } else {
+        (FACTS.furniture.0..=FACTS.furniture.1).contains(&appearance)
     }
 }
 

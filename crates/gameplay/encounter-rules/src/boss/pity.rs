@@ -18,10 +18,6 @@ pub const PITY_CAP_PERMILLE: u16 = MAX_PITY_BONUS_PERMILLE;
 pub const PITY_KILLS_MAX: u16 = 32_767;
 /// The probability scale of an `IndependentBernoulliPpm` loot entry.
 const PPM_SCALE: u32 = 1_000_000;
-/// TibiaWiki item ids of the Moonsilver equipment family (Moonsilver Epee 53207 through
-/// Moonsilver Strike Helm 53233). Moonsilver Crystals (54267) are a material, not equipment.
-const MOONSILVER_EQUIPMENT_IDS: std::ops::RangeInclusive<u32> = 53_207..=53_233;
-
 /// One character's tracker for one boss. The default is a character with no victory yet.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PityState {
@@ -83,12 +79,34 @@ pub fn pity_boss_key(key: &str) -> Option<String> {
     Some(format!("oteryn:boss.{local}"))
 }
 
+/// TibiaWiki item ids of the Moonsilver equipment family (Moonsilver Epee 53207 through
+/// Moonsilver Strike Helm 53233). Moonsilver Crystals (54267) are a material, not equipment.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PityData {
+    moonsilver: [u32; 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PITY: std::sync::LazyLock<PityData> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/bosses/pity-items.json"
+    ))
+    .expect("invalid encounters/bosses/pity-items")
+});
+
+#[test]
+fn pity_content_loads() {
+    assert!(PITY.moonsilver.is_sorted());
+}
+
 /// Whether an Item production key names Moonsilver equipment.
 pub fn is_pity_item(production_key: &str) -> bool {
     production_key
         .strip_prefix("oteryn:item.tibia.i")
         .and_then(|id| id.parse::<u32>().ok())
-        .is_some_and(|id| MOONSILVER_EQUIPMENT_IDS.contains(&id))
+        .is_some_and(|id| (PITY.moonsilver[0]..=PITY.moonsilver[1]).contains(&id))
 }
 
 #[cfg(test)]

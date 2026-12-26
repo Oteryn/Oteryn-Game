@@ -1,6 +1,19 @@
 //! Herald death -> existing serialized Character QuestState writer.
 //! PROJECT selection: only the physical owner's top-damage Character. Party fan-out,
 //! permanent portal publication and speech delivery are separate owning consumers.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/herald-of-fire/quest-guards.json",
+    mission: Key,
+    killed: Key,
+    quest: Key,
+    transitions: [Key; 3],
+    mission_max: i64,
+    killed_value: i64,
+    progressed: i64,
+    branches: [i64; 2],
+}
+
 use oteryn_gameplay_foundation::foundation::{RuntimeWorkStamp, ScopeRuntimeFence};
 use std::sync::Arc;
 use {
@@ -17,16 +30,10 @@ use {
     oteryn_gameplay_quests::quest::{QuestComparison, QuestEffectKind, QuestStateCatalogue},
 };
 
-pub const MISSION: &str =
-    "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/mission";
-pub const KILLED: &str =
-    "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/herald_killed";
-pub const QUEST: &str = "oteryn:quest.targuna_quest";
-pub const TRANSITIONS: [&str; 3] = [
-    "oteryn:quest-transition/crystalserver/targuna/herald-death/mission-1",
-    "oteryn:quest-transition/crystalserver/targuna/herald-death/mission-2",
-    "oteryn:quest-transition/crystalserver/targuna/herald-death/progressed",
-];
+pub const MISSION: &str = FACTS.mission;
+pub const KILLED: &str = FACTS.killed;
+pub const QUEST: &str = FACTS.quest;
+pub const TRANSITIONS: [&str; 3] = FACTS.transitions;
 
 #[derive(Debug)]
 pub enum HeraldQuestError {
@@ -42,7 +49,7 @@ pub fn select_transition(
     catalogue: &QuestStateCatalogue,
     stored: &std::collections::BTreeMap<String, i64>,
 ) -> Result<Option<&'static str>, HeraldQuestError> {
-    for (key, max) in [(MISSION, 5), (KILLED, 1)] {
+    for (key, max) in [(MISSION, FACTS.mission_max), (KILLED, FACTS.killed_value)] {
         let track = catalogue
             .track(key)
             .ok_or(HeraldQuestError::InvalidCatalogue)?;
@@ -64,12 +71,12 @@ pub fn select_transition(
         let mission = &transition.effects[0];
         let killed = &transition.effects[1];
         let from = if i < 2 {
-            QuestComparison::Eq(i as i64 + 1)
+            QuestComparison::Eq(FACTS.branches[i])
         } else {
-            QuestComparison::Ge(3)
+            QuestComparison::Ge(FACTS.progressed)
         };
         let effect = if i < 2 {
-            QuestEffectKind::Set(3)
+            QuestEffectKind::Set(FACTS.progressed)
         } else {
             QuestEffectKind::Add(0)
         };
@@ -77,19 +84,19 @@ pub fn select_transition(
             || mission.from != from
             || mission.effect != effect
             || killed.track != KILLED
-            || killed.from != QuestComparison::Ne(1)
-            || killed.effect != QuestEffectKind::Set(1)
+            || killed.from != QuestComparison::Ne(FACTS.killed_value)
+            || killed.effect != QuestEffectKind::Set(FACTS.killed_value)
         {
             return Err(HeraldQuestError::InvalidCatalogue);
         }
     }
-    if stored.get(KILLED).copied().unwrap_or(0) == 1 {
+    if stored.get(KILLED).copied().unwrap_or(0) == FACTS.killed_value {
         return Ok(None);
     }
     Ok(match stored.get(MISSION).copied().unwrap_or(0) {
-        1 => Some(TRANSITIONS[0]),
-        2 => Some(TRANSITIONS[1]),
-        3..=5 => Some(TRANSITIONS[2]),
+        n if n == FACTS.branches[0] => Some(TRANSITIONS[0]),
+        n if n == FACTS.branches[1] => Some(TRANSITIONS[1]),
+        n if (FACTS.progressed..=FACTS.mission_max).contains(&n) => Some(TRANSITIONS[2]),
         _ => None,
     })
 }

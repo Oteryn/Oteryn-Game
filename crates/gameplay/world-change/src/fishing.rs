@@ -1,10 +1,26 @@
 //! Fishing sites whose exact source objects belong to a selected reset layer.
+type Key = &'static str;
+crate::content_constants! {
+    "../../../../content/encounters/world-changes/river-fishing.json",
+    flowing: Key,
+    dry: Key,
+    water: u16,
+    spent: u16,
+    fish: u16,
+    yield_per_100_000: u32,
+    decay_ms: i64,
+    quest: Key,
+    track: Key,
+    transition: Key,
+    achievement: Key,
+}
+
 use crate::daily::DailyWorldChanges;
 use serde::Deserialize;
 use std::sync::OnceLock;
 
-const FLOWING: &str = "river_runs_deep/flowing";
-const DRY: &str = "river_runs_deep/dry";
+const FLOWING: &str = FACTS.flowing;
+const DRY: &str = FACTS.dry;
 
 pub(crate) fn river_layer(flowing: bool) -> &'static str {
     if flowing { FLOWING } else { DRY }
@@ -26,16 +42,16 @@ pub struct FishingSite {
 
 pub static RIVER: FishingSite = FishingSite {
     layer: FLOWING,
-    water: 13989,
-    spent: 13988,
-    fish: 13992,
+    water: FACTS.water,
+    spent: FACTS.spent,
+    fish: FACTS.fish,
     // Crystal fishing.lua:167-172 rolls one percent after a successful cast.
-    yield_per_100_000: 1000,
-    decay_ms: 1_200_000,
-    quest: "oteryn:quest.authored.river_runs_deep_mini_world_change",
-    track: "oteryn:quest-progress/world-change-journal/river_runs_deep/caught",
-    transition: "oteryn:quest-transition/world-change-fishing/river_runs_deep",
-    achievement: "oteryn:achievement/desert_fisher",
+    yield_per_100_000: FACTS.yield_per_100_000,
+    decay_ms: FACTS.decay_ms,
+    quest: FACTS.quest,
+    track: FACTS.track,
+    transition: FACTS.transition,
+    achievement: FACTS.achievement,
 };
 
 pub fn site_for_appearance(appearance: u16) -> Option<&'static FishingSite> {
