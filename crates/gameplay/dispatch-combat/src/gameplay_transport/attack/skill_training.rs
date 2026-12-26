@@ -4,6 +4,7 @@
 //! wake the live training checkpoint worker.
 
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 use crate::spell::mana_training::CompiledTrainingFormula;
 use oteryn_gameplay_combat_rules::resolution::{MeleeSkill, SwingWeapon};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
@@ -81,5 +82,13 @@ pub fn train_hit(
     };
     if trained.checkpoint_due && !due.contains(&(actor, session)) {
         due.push((actor, session));
+    }
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    pub async fn save_trained_levels(&self, due: TrainingDue) {
+        if !due.is_empty() {
+            self.states.training_checkpoint_due.notify_one();
+        }
     }
 }

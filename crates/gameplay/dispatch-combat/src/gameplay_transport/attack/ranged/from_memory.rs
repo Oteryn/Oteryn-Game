@@ -10,14 +10,18 @@
 
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::monster_turn_facts::MonsterTurnFacts;
+use crate::durability::native_world_items::QualifiedItemDefinition;
 use crate::durability::spell_items_abi::SpellItemOperation;
+use crate::durability::spell_items_abi::{DurableInventoryConsumption, InventoryCustody};
 use crate::durability::{DurabilityError, spell_item_transaction as items};
 use crate::foundation::{ExactActorRef, MovementLocalPosition};
 use crate::gameplay_transport::actor_spell::native_combat_cast::{OUTSIDE_MAP, tile_flags};
 use crate::gameplay_transport::attack::ranged::{
     MISS_OFFSETS, ShotImpact, StagedShot, missile_can_land,
 };
+use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::SelectedSwing;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::swing_draw;
 use oteryn_gameplay_durability::durability::native_world_read::{
@@ -176,5 +180,53 @@ impl StagedShot {
             }
         }
         Ok(ShotImpact::Area(targets))
+    }
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    /// The unit that a shot takes out of the worn quiver, while the list can hold it. It passes
+    /// what its writer asks of it, so no save refuses it for its definition.
+    pub fn unit_in_memory(
+        &self,
+        room: &QualifiedNativeEntryRoom,
+        content: &NativeGameplayState,
+        staged: &StagedShot,
+        fence: &CurrentCharacterItemFence,
+    ) -> Option<DurableInventoryConsumption> {
+        self.host.journal_of(fence)?;
+        let stack = staged.projectile.as_ref()?;
+        let (parent, ordinal) = self
+            .states
+            .owner_copies
+            .quiver_place(fence.game_session_id, stack)?;
+        let policy = content.item_policy(
+            &stack.definition.production_key,
+            &stack.definition.revision_ref,
+        )?;
+        let definition = QualifiedItemDefinition::from_native_policy(policy).ok()?;
+        if !definition.materializable
+            || !definition.inventory_destination
+            || !definition.movable
+            || definition.definition != stack.definition
+            || definition.content_generation_digest != content.source_digest()
+            || stack.quantity > definition.stack_maximum
+            || ordinal == 0
+            || stack.state_revision == 0
+        {
+            return None;
+        }
+        Some(DurableInventoryConsumption {
+            item_instance_id: stack.item_instance_id,
+            definition,
+            state_revision: stack.state_revision,
+            quantity_before: stack.quantity,
+            quantity_after: stack.quantity.checked_sub(1)?,
+            custody: InventoryCustody::Container { parent, ordinal },
+            caster_ground: staged
+                .map
+                .target(room, staged.from.position())
+                .ok()?
+                .placement(Vec::new()),
+        })
     }
 }

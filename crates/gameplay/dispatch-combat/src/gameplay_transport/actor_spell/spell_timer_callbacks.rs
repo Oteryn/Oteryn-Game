@@ -1,5 +1,6 @@
 //! Delayed source callbacks read fresh real caster owners before the due owner turn.
 
+use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 pub mod strikes;
 
 use crate::spell::delayed_execution::{Error, FireReport, NativeAiTimerSource, TimerPayload};
@@ -371,4 +372,14 @@ pub fn apply_due_under_current_owners(
         }
     }
     Ok(report)
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    /// The one real timer lane consumes callbacks exactly once. Native and ordinary
+    /// sources remain distinct; no saved timer value provides live lease authority.
+    pub async fn drain_native_ai_timers(&self) -> Result<FireReport, Error> {
+        self.root
+            .with_background_operation(self.host.drain_native_ai_timer_unit())
+            .await
+    }
 }

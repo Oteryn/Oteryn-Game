@@ -1,6 +1,11 @@
 //! General condition logout/login persistence, alongside the existing gourmet save point.
 
 use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
+use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::item_use::ItemUseError;
+use crate::foundation::{ExactActorRef, GameSessionId, RuntimeScopeRefV1};
+use crate::gameplay_transport::host::{CombatHost, CombatOwner};
+use oteryn_gameplay_dispatch_core::gameplay_transport::{AdmissionRetryBudget, item_fence_of};
 use oteryn_gameplay_domain::domain::condition::ConflictKey;
 use oteryn_gameplay_foundation::foundation::condition::ConditionStore;
 use std::time::{Duration, Instant};
@@ -207,4 +212,188 @@ pub fn restore(
     crate::spell::actor_conditions::restore_gourmet_food(state, gourmet, now_us / 1000).ok()?;
     state.cooldowns = prepared.cooldowns;
     Some(())
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    pub async fn restore_pve_logout_block(
+        &self,
+        runtime: &crate::foundation::ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        saved: Option<&CharacterConditionSnapshot>,
+    ) -> bool {
+        let Some(deadline) = saved.and_then(|saved| saved.pve_logout_deadline) else {
+            return true;
+        };
+        let mut attack = self.states.attack.lock().await;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let Ok(remaining_us) = u64::try_from(remaining.as_micros()) else {
+            return false;
+        };
+        remaining_us == 0
+            || attack.restore_in_fight(runtime, actor, session, self.host.owner_now(), remaining_us)
+    }
+
+    /// The conditions, cooldowns and logout block of a living player of this Channel, for its list.
+    /// `None` for a dead one: its death and its respawn write what is left of them.
+    pub async fn present_conditions(
+        &self,
+        actor: ExactActorRef,
+        session: crate::durability::channel_batch::SaveSession,
+    ) -> Option<crate::durability::channel_batch::ConditionValue> {
+        let runtime = self.runtime.lock().await;
+        runtime
+            .player_control_facts(actor, session.game_session)
+            .ok()?;
+        let in_fight = {
+            let attack = self.states.attack.lock().await;
+            attack.in_fight_until(actor, session.game_session, self.host.owner_now())
+        };
+        let states = self.states.spell_states.lock().await;
+        if states.is_dead(actor) {
+            return None;
+        }
+        let state = states.get(&runtime, actor, session.game_session)?;
+        let (now, taken_at) = (self.host.owner_now().get(), Instant::now());
+        let pve_logout_deadline = in_fight.and_then(|until| {
+            taken_at.checked_add(Duration::from_micros(until.get().checked_sub(now)?))
+        });
+        let native = runtime
+            .actor_conditions_at(actor, Some(session.game_session), now)
+            .ok()?;
+        let snapshot = snapshot(
+            state,
+            Some(native),
+            (now, taken_at),
+            pve_logout_deadline,
+            session.lease_generation,
+            runtime.content_pin().server_artifact_digest(),
+        )?;
+        Some(crate::durability::channel_batch::ConditionValue { taken_at, snapshot })
+    }
+
+    /// Called only after the release fence stops this actor's mutation lanes.
+    pub async fn save_conditions_at_actor_end(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Ok(barrier) = BEFORE_CONDITION_CHECKPOINT.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        let store = FreshAdmissionStore::from_root(self.root.clone());
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let Ok((current, _)) = budget
+            .retry_durability("condition_session", || store.current_session_at(session))
+            .await
+        else {
+            return false;
+        };
+        let Some(fence) = item_fence_of(current) else {
+            return false;
+        };
+        let saved = {
+            let runtime = self.runtime.lock().await;
+            let valid = match fence.runtime_scope {
+                RuntimeScopeRefV1::Channel {
+                    world_id,
+                    channel_id,
+                } => {
+                    let binding = runtime.binding();
+                    binding.world_id() == world_id
+                        && binding.channel_id() == Some(channel_id)
+                        && binding.scope_generation() == fence.scope_ownership_generation
+                        && runtime.player_control_facts(actor, session).is_ok()
+                }
+                RuntimeScopeRefV1::Instance { .. } => {
+                    runtime.house_actor_state(actor, session).is_ok_and(|h| {
+                        h.scope == fence.runtime_scope
+                            && h.generation == fence.scope_ownership_generation
+                    })
+                }
+            };
+            if !valid {
+                return true;
+            }
+            let Ok(states) = self.states.spell_states.try_lock() else {
+                return false;
+            };
+            let Some((_, _, state)) = states
+                .actors
+                .iter()
+                .find(|(a, s, _)| *a == actor && *s == session)
+            else {
+                return true;
+            };
+            let dead = states.is_dead(actor);
+            let Ok(attack) = self.states.attack.try_lock() else {
+                return false;
+            };
+            let now = self.host.owner_now();
+            let captured_at = Instant::now();
+            let pve_logout_deadline = if dead {
+                None
+            } else {
+                attack
+                    .in_fight_until(actor, session, now)
+                    .and_then(|until| {
+                        captured_at.checked_add(Duration::from_micros(until.get() - now.get()))
+                    })
+            };
+            drop(attack);
+            let now = now.get();
+            let native = if dead {
+                // The spell owner has settled death. The native slot may still
+                // hold pre-death conditions until its respawn step clears them.
+                None
+            } else {
+                let native = match fence.runtime_scope {
+                    RuntimeScopeRefV1::Channel { .. } => {
+                        runtime.actor_conditions_at(actor, Some(session), now)
+                    }
+                    RuntimeScopeRefV1::Instance { .. } => {
+                        runtime.house_actor_conditions_at(actor, session, now)
+                    }
+                };
+                let Ok(native) = native else {
+                    return false;
+                };
+                Some(native)
+            };
+            let Some(saved) = snapshot(
+                state,
+                native,
+                (now, captured_at),
+                pve_logout_deadline,
+                fence.character_lease_generation,
+                runtime.content_pin().server_artifact_digest(),
+            ) else {
+                return false;
+            };
+            saved
+        };
+        // Never retain runtime/player locks across the database await. The release
+        // fence remains held, and SQL independently locks and proves the live lease.
+        let result = budget
+            .retry_durability("condition_save", async || {
+                match self
+                    .root
+                    .save_character_conditions(
+                        self.character,
+                        self.holder,
+                        fence,
+                        *self.channel_id.as_bytes(),
+                        saved.clone(),
+                    )
+                    .await
+                {
+                    Err(ItemUseError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            })
+            .await;
+        matches!(result, Ok(Ok(()) | Err(ItemUseError::AuthorityRejected)))
+    }
 }

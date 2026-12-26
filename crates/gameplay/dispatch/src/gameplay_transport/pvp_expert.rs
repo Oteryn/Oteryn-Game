@@ -13,7 +13,7 @@ pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_expert::
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    async fn publish_expert_modes(
+    pub(in crate::gameplay_transport) async fn publish_expert_modes(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
@@ -168,9 +168,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         modes: ExpertFightModes,
     ) -> Result<AttackIntentDisposition, DurabilityError> {
-        self.set_expert_fight_modes_with_refusal(actor, session, command_id, modes)
+        self.combat()
+            .set_expert_fight_modes(actor, session, command_id, modes)
             .await
-            .map(|outcome| outcome.unwrap_or(AttackIntentDisposition::Rejected))
     }
 
     pub(super) async fn set_expert_fight_modes_with_refusal(
@@ -180,28 +180,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         modes: ExpertFightModes,
     ) -> Result<Result<AttackIntentDisposition, RefusalDetail>, DurabilityError> {
-        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
-            super::CheckoutOutcome::Acquired(permit) => permit,
-            super::CheckoutOutcome::Busy(busy) => {
-                super::flag_busy(busy);
-                return Err(DurabilityError::RootNotReady);
-            }
-            super::CheckoutOutcome::Failed(error) => return Err(error),
-        };
-        self.publish_expert_modes(actor, session, command_id, Some(modes), &permit)
+        self.combat()
+            .set_expert_fight_modes_with_refusal(actor, session, command_id, modes)
             .await
-            .map(|r| r.map(|_| AttackIntentDisposition::Ok))
     }
     pub(super) async fn observe_expert_fight_modes(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<ExpertFightModes> {
-        let permit = self.optional_spell_lane_permit().await?;
-        self.publish_expert_modes(actor, session, 1, None, &permit)
+        self.combat()
+            .observe_expert_fight_modes(actor, session)
             .await
-            .ok()?
-            .ok()
     }
 }
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

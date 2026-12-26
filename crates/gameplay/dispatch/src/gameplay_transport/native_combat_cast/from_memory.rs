@@ -17,110 +17,55 @@
 //!
 //! [`OwnerCopies::caster`]: crate::gameplay_transport::owner_copy::OwnerCopies::caster
 use super::super::super::ComposedFreshAdmission;
-use super::super::{SpellCastOutcome, observe_vitals};
+use super::super::SpellCastOutcome;
 use super::*;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::gameplay_transport::composed_admission::current_item_actor;
 use crate::gameplay_transport::owner_copy::KeptCaster;
 use crate::gameplay_transport::pvp_live;
 use crate::gameplay_transport::spell_access_facts::{
     CurrentSpellAccessOwner, qualify_owned_cast_read,
 };
 use crate::gameplay_transport::task_board::bounty_talisman;
-use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::from_memory::{counts_for_a_quest, is_own_refusal, needs_no_item, release};
+use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::from_memory::{counts_for_a_quest, is_own_refusal, release};
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::from_memory::{CarriedRune, CastGuards, MemoryCast, casts_from_the_bag, ground_in_memory};
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::from_memory::cast_revisions;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::from_memory::is_combat_cast;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Whether casts of this Channel may run without the database.
     pub(in crate::gameplay_transport) fn casts_from_memory(&self) -> bool {
-        self.states
-            .journal
-            .get()
-            .is_some_and(|journal| journal.is_on())
+        self.combat().casts_from_memory()
     }
 
-    /// Whether [`Self::cast_from_memory`] may answer a cast of `intent`. It asks no lock of the
-    /// Channel. A yes promises nothing: the cast may still need its transaction.
     pub(in crate::gameplay_transport) fn may_cast_from_memory(
         &self,
         session: GameSessionId,
         intent: &SpellCastIntent,
     ) -> bool {
-        self.casts_from_memory()
-            && self
-                .spells
-                .source_indexed(intent.spell)
-                .is_some_and(|(spell, active)| active && needs_no_item(spell))
-            && self.knows_caster(session)
+        self.combat().may_cast_from_memory(session, intent)
     }
 
-    /// Whether memory holds what a cast asks about its caster. Only a cast asks this, so the
-    /// caster is read again in the background for the next ones.
-    fn knows_caster(&self, session: GameSessionId) -> bool {
-        self.states.owner_copies.expect_casts(session);
-        self.states.owner_copies.caster(session).is_some()
-            // Without this copy the access of the caster is read.
-            && (self.premium_coordinator.is_none()
-                || self.states.owner_copies.access(session).is_some())
-    }
-
-    /// Whether a rune of this caster may be cast without its transaction. As
-    /// [`Self::may_cast_from_memory`].
     pub(in crate::gameplay_transport) fn may_use_rune_from_memory(
         &self,
         session: GameSessionId,
     ) -> bool {
-        self.casts_from_memory() && self.knows_caster(session)
+        self.combat().may_use_rune_from_memory(session)
     }
 
-    /// Cast a rune of the carried copy under the guards of its USE.
     pub(in crate::gameplay_transport) async fn cast_carried_rune<
         A: CurrentSpellAccessOwner + Sync,
     >(
         &self,
-        (actor, command, spell): (ExactActorRef, CommandRef, &SpellDefinition),
+        arg1: (ExactActorRef, CommandRef, &SpellDefinition),
         access: &A,
         guards: CastGuards<'_>,
         objects: &LocalObjectRuntime,
         rune: CarriedRune<'_>,
     ) -> MemoryCast {
-        let session = command.game_session_id();
-        let (runtime, states, attack) = guards;
-        let content = self.active_generation?.native_gameplay()?;
-        let room = self.rooms().gate_native_combat_cast()?;
-        let kept = self.states.owner_copies.caster(session)?;
-        let fence = *kept.copy.read.fence();
-        if fence != rune.legacy.fence
-            || runtime.content_pin().server_artifact_digest() != content.source_digest()
-            || rune_item_cast::source_context(session, runtime, room, content, spell).is_err()
-        {
-            return None;
-        }
-        // The stored route answers a command that is cast already.
-        let attacker = CharacterId::decode(fence.character_id.as_bytes()).ok()?;
-        if runtime
-            .retained_spell_batch(actor, attacker, fence.character_lease_generation, command)
-            .ok()?
-            .is_some()
-        {
-            return None;
-        }
-        let intent = rune.intent.intent;
-        self.cast_new_from_memory(
-            (actor, command, spell, &intent),
-            (kept, fence),
-            access,
-            (runtime, states, attack),
-            objects,
-            Some(rune),
-        )
-        .await
+        self.combat()
+            .cast_carried_rune(arg1, access, guards, objects, rune)
+            .await
     }
 
-    /// Cast without a holder pass. `None` when the stored route decides: nothing has happened
-    /// then but the clock of the caster.
     pub(in crate::gameplay_transport) async fn cast_from_memory<
         A: CurrentSpellAccessOwner + Sync,
     >(
@@ -131,68 +76,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &SpellCastIntent,
         access: &A,
     ) -> Option<SpellCastOutcome> {
-        let (spell, _) = self.spells.source_indexed(intent.spell)?;
-        let command = crate::foundation::CommandId::new(command_id)
-            .map(|id| CommandRef::new(session, id))
-            .ok()?;
-        let content = self.active_generation?.native_gameplay()?;
-        let kept = self.states.owner_copies.caster(session)?;
-        let fence = *kept.copy.read.fence();
-        let attacker = CharacterId::decode(fence.character_id.as_bytes()).ok()?;
-
-        // The order of the stored cast (ARCH-SPELL-LOCK-2 §1.2) without its lane: a cast that
-        // holds the lane has reserved every actor it changes.
-        let (mut runtime, mut states) = self.runtime_with_spell_states().await;
-        let objects = self.door.lock().await;
-        let mut attack = self.states.attack.lock().await;
-        let (runtime, states, attack) = (&mut *runtime, &mut *states, &mut *attack);
-        if !current_item_actor(runtime, states, actor, fence)
-            || runtime.content_pin().server_artifact_digest() != content.source_digest()
-            || !states.spell_idle(runtime, actor, session)
-        {
-            return None;
-        }
-        let replayed = replay(
-            runtime,
-            states,
-            actor,
-            attacker,
-            fence.character_lease_generation,
-            command,
-            intent,
-        );
-        if let Some(replayed) = replayed.ok()? {
-            self.record_spell_kills_locked(attack, states, runtime, std::iter::once(&replayed));
-        } else {
-            let answer = self
-                .cast_new_from_memory(
-                    (actor, command, spell, intent),
-                    (kept, fence),
-                    access,
-                    (&mut *runtime, &mut *states, &mut *attack),
-                    &objects,
-                    None,
-                )
-                .await?;
-            if let Err((disposition, refusal_detail)) = answer {
-                self.states.owner_copies.keep_after_command(session);
-                return Some(SpellCastOutcome {
-                    refusal_detail,
-                    disposition,
-                    vitals: observe_vitals(runtime, states, actor, session),
-                });
-            }
-        }
-        self.states.owner_copies.keep_after_command(session);
-        Some(SpellCastOutcome {
-            refusal_detail: None,
-            disposition: SpellCastDisposition::Cast,
-            vitals: observe_vitals(runtime, states, actor, session),
-        })
+        self.combat()
+            .cast_from_memory(actor, session, command_id, intent, access)
+            .await
     }
 
     /// Prepare, check and install a new cast in one turn of the Channel guards.
-    async fn cast_new_from_memory<A: CurrentSpellAccessOwner + Sync>(
+    pub(in crate::gameplay_transport) async fn cast_new_from_memory<
+        A: CurrentSpellAccessOwner + Sync,
+    >(
         &self,
         (actor, command, spell, intent): (
             ExactActorRef,
@@ -529,61 +421,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some(Ok(()))
     }
 
-    /// What follows an installed cast in the memory of the Channel, under the guards of its
-    /// installation: the shared experience, the fight, the prey and the kills of the batch.
     pub(super) fn record_installed_cast(
         &self,
-        (runtime, states, attack): CastGuards<'_>,
+        arg1: CastGuards<'_>,
         spell: &SpellDefinition,
         prepared: &PreparedNativeCombatCast,
         batch: &CombatBatchReceipt,
     ) {
-        let (actor, session) = (batch.caster, batch.command.game_session_id());
-        // Only this actual applied receipt can credit a positive attack/heal. The
-        // retained original batch supplies event time; a retry never renews it.
-        if let Some(content) = self
-            .active_generation
-            .and_then(|active| active.native_gameplay())
-        {
-            attack.record_committed_shared_experience_batch(
-                runtime,
-                content,
-                prepared.batch(),
-                batch,
-                prepared.party.as_ref(),
-            );
-        }
-        if let Some(at) = prepared.batch().now_us
-            && batch.applied
-        {
-            if crate::gameplay_transport::weapon_charge::spell_uses_a_charge(spell.key.as_str()) {
-                self.spend_weapon_charge(session);
-            }
-            if spell.aggressive {
-                attack.record_aggressive_spell(runtime, actor, session, at);
-            }
-            for effect in &batch.effects {
-                if effect
-                    .health
-                    .is_some_and(|health| health.committed_health_loss().is_some())
-                    && let Ok(snapshot) = runtime.companion_snapshot_including_dead(effect.target)
-                    && snapshot.state.master.is_none()
-                    && !snapshot.state.policy.is_familiar
-                {
-                    states.prey_activity(
-                        runtime,
-                        actor,
-                        session,
-                        crate::gameplay_transport::prey::PreyActivity {
-                            creature: &snapshot.state.policy.definition_key,
-                            kind: oteryn_gameplay_progression::prey::difficulty::PreyActivityKind::DealtDamage,
-                            now: at.get(),
-                        },
-                    );
-                }
-            }
-        }
-        // §1.4: the committed batch's kills, under the same runtime turn, after installation.
-        self.record_spell_kills_locked(attack, states, runtime, std::iter::once(batch));
+        self.combat()
+            .record_installed_cast(arg1, spell, prepared, batch);
     }
 }
