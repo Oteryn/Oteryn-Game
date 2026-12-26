@@ -6,10 +6,11 @@ use crate::durability::{
     DurabilityError,
     raid_runner::{ClaustrophobicNext, ClaustrophobicRaidCue},
 };
-use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
+use crate::foundation::ChannelRuntimeV1;
 use crate::map::boot::BundleCollisionIndexExt;
 use crate::movement::monster_map::CurrentMonsterMap;
-use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::{Effect, Position, Raid, spec};
+use oteryn_gameplay_dispatch_quests::gameplay_transport::soul_war_world_raid::physical_position;
+use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::{Effect, Raid, spec};
 use oteryn_gameplay_entities::carrier::{NativeRaidSpawnSpec, RaidSpawnIdentity};
 use sha2::{Digest, Sha256};
 
@@ -395,14 +396,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Ok(())
     }
-}
-
-fn physical_position(
-    context: &QualifiedPublishedWorldContext,
-    at: Position,
-) -> Option<MovementLocalPosition> {
-    context
-        .source_frame()
-        .physical_position([at.x, at.y, i32::from(at.floor)])
-        .map(|(x, y, floor)| MovementLocalPosition { x, y, floor })
 }

@@ -2,38 +2,14 @@
 
 use super::quest_log::{QuestLogObservation, QuestLogSource};
 use super::{AdmissionRetryBudget, ComposedFreshAdmission, ExactActorRef, GameSessionId};
-use crate::durability::quest_state::QuestStateCopy;
 use crate::durability::{DurabilityError, character_progression::CharacterProgressionError};
-use oteryn_gameplay_quests::quest::log::{QuestLogFacts, QuestLogState};
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_log_source::{
+    JournalFacts, quest_reader, read_journal,
+};
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
 };
-
-struct JournalFacts {
-    copy: QuestStateCopy,
-    stages: BTreeMap<String, i64>,
-    completed: Vec<String>,
-}
-
-impl QuestLogFacts for JournalFacts {
-    fn track_value(&self, track: &str) -> Option<i64> {
-        self.stages
-            .get(track)
-            .copied()
-            .or_else(|| self.copy.track_value(track))
-    }
-
-    fn quest_state(&self, quest: &str) -> Option<QuestLogState<'_>> {
-        if self.completed.iter().any(|key| key == quest) {
-            return Some(QuestLogState {
-                pinned_content_revision: "",
-                completed: true,
-            });
-        }
-        self.copy.quest_state(quest)
-    }
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn refresh_seasonal_journal(&self, actor: ExactActorRef, session: GameSessionId) {
@@ -277,25 +253,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             version: entry.version,
         })
     }
-}
-
-async fn read_journal<T>(
-    budget: Option<&AdmissionRetryBudget<'_>>,
-    mut read: impl AsyncFnMut() -> Result<T, DurabilityError>,
-) -> Result<T, DurabilityError> {
-    match budget {
-        Some(budget) => budget.retry_command_guard(read).await,
-        None => read().await,
-    }
-}
-
-fn quest_reader(
-    runtime: &crate::foundation::ChannelRuntimeV1,
-    actor: ExactActorRef,
-    session: GameSessionId,
-) -> bool {
-    runtime.player_control_facts(actor, session).is_ok()
-        || runtime
-            .house_player_control_facts(actor, session)
-            .is_ok_and(|facts| facts.control_loss.is_none())
 }

@@ -1,6 +1,7 @@
 //! Canonical Bosstiary identities plus the admitted generation's actual presentation policy.
 use super::*;
-use wire::catalogue::{Entry, PER_PAGE, Page, Query, SCAN_LIMIT};
+use oteryn_gameplay_dispatch_quests::gameplay_transport::boss_encounter::catalogue::page;
+use wire::catalogue::{Entry, Page, Query};
 pub(super) fn project(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     query: &Query,
@@ -51,36 +52,6 @@ pub(super) fn project(
             look: policy.map_or(0, |p| p.object_look_type.unwrap_or(p.outfit_look_type)),
             object: policy.is_some_and(|p| p.object_look_type.is_some()),
         })
-    })
-}
-fn page(
-    bosses: &[crate::domain::bosstiary::BosstiaryBoss],
-    q: &Query,
-    mut lookup: impl FnMut(&crate::domain::bosstiary::BosstiaryBoss) -> Option<Entry>,
-) -> Option<Page> {
-    let start = usize::try_from(q.after).ok()?;
-    if start > bosses.len() {
-        return None;
-    }
-    let mut cursor = start;
-    let mut entries = Vec::new();
-    let search = q.search.trim().to_lowercase();
-    for boss in bosses.iter().skip(start).take(SCAN_LIMIT) {
-        cursor += 1;
-        if let Some(entry) = lookup(boss)
-            && (q.category == 0 || entry.category == q.category)
-            && entry.name.to_lowercase().contains(&search)
-        {
-            entries.push(entry);
-            if entries.len() == PER_PAGE {
-                break;
-            }
-        }
-    }
-    Some(Page {
-        next: (cursor < bosses.len()).then_some(u32::try_from(cursor).ok()?),
-        points: 0,
-        entries,
     })
 }
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

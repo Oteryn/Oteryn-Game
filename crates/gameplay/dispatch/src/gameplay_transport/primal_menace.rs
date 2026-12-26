@@ -14,6 +14,9 @@ use oteryn_simulation_determinism::{
 use std::sync::atomic::Ordering;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::primal_menace::{Fight, Qualification};
+use oteryn_gameplay_dispatch_quests::gameplay_transport::primal_menace::{
+    PLUNDER_PATRIARCH_KEY, admit_source_creature, closest_free,
+};
 
 /// Ordinary qualified creatures, not an arena substitute or an alternate
 /// encounter entry. Failed policy installation rolls the native admission back.
@@ -58,58 +61,6 @@ pub(super) fn spawn_fungosaurus_from_pod(
         return None;
     }
     admit_source_creature(runtime, rules::FUNGOSAURUS_KEY, position)
-}
-
-fn admit_source_creature(
-    runtime: &mut ChannelRuntimeV1,
-    key: &str,
-    position: MovementLocalPosition,
-) -> Option<ExactActorRef> {
-    let policy = runtime.companion_policy(key).ok()?;
-    if policy.definition_key != key {
-        return None;
-    }
-    let actor = runtime
-        .admit_encounter_actor(key, policy.maximum_health, position)
-        .ok()?;
-    if runtime.install_creature_policy(actor, key).is_err() {
-        let _ = runtime.remove_encounter_actor(actor);
-        return None;
-    }
-    Some(actor)
-}
-
-const PLUNDER_PATRIARCH_KEY: &str = "oteryn:creature.plunder_patriarch";
-
-/// Crystal creature.lua:1-34 with radius 4: the first ring around the death that has a free
-/// tile, and on that ring the tile nearest the player. Radius 0 is the dying creature's own
-/// tile, which the donor's creature count always refuses.
-fn closest_free(
-    around: MovementLocalPosition,
-    player: MovementLocalPosition,
-    free: impl Fn(MovementLocalPosition) -> bool,
-) -> Option<MovementLocalPosition> {
-    (1..=4_i32).find_map(|radius| {
-        // The donor's walk: from the south-west corner north, east, south, then west.
-        let start = (around.x - radius, around.y + radius);
-        (0..radius * 8)
-            .scan(start, |at, step| {
-                let (x, y) = match step / (radius * 2) {
-                    0 => (0, -1),
-                    1 => (1, 0),
-                    2 => (0, 1),
-                    _ => (-1, 0),
-                };
-                *at = (at.0 + x, at.1 + y);
-                Some(MovementLocalPosition {
-                    x: at.0,
-                    y: at.1,
-                    floor: around.floor,
-                })
-            })
-            .filter(|at| free(*at))
-            .min_by_key(|at| (at.x - player.x).abs().max((at.y - player.y).abs()))
-    })
 }
 
 /// Crystal hazard_primal.lua:118-133: realize the drops drawn at the recorded deaths. A
