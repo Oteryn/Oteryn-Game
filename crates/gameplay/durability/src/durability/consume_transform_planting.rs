@@ -1,4 +1,5 @@
 //! Exact seed use on materialized pots, within the existing action/custody owner.
+use crate::durability::item_loop_move::PLANTS;
 use super::*;
 use oteryn_gameplay_items::novelty_items::GroundEffect;
 
@@ -45,10 +46,7 @@ async fn prepare(
     let Some(seed) = request.target else {
         return Ok(None);
     };
-    if !matches!(
-        pot.production_key.as_str(),
-        "oteryn:item.tibia.i306" | "oteryn:item.tibia.i14029"
-    ) || request.source == seed
+    if ![PLANTS.pot, PLANTS.preserve].contains(&pot.production_key.as_str()) || request.source == seed
         || pot.family != "Item"
         || native
             .item_policy(&pot.production_key, &pot.revision_ref)
@@ -66,14 +64,14 @@ async fn prepare(
         revision_ref: row.try_get("definition_revision_ref")?,
     };
     if seeds.family != "Item"
-        || seeds.production_key != "oteryn:item.tibia.i13844"
+        || seeds.production_key != PLANTS.ice_seed
         || native
             .item_policy(&seeds.production_key, &seeds.revision_ref)
             .is_none()
     {
         return Ok(None);
     }
-    let preserve = pot.production_key == "oteryn:item.tibia.i14029";
+    let preserve = pot.production_key == PLANTS.preserve;
     let (recipe, outputs) = if preserve {
         ("oteryn:planting.preserve".to_owned(), Vec::new())
     } else {

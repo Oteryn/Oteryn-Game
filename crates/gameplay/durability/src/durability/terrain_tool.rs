@@ -156,7 +156,7 @@ impl DurabilityRoot {
                 return Ok(Some(result));
             }
             let Some(mut mutation) = mutation else { tx.commit(deadline).await?; return Ok(None); };
-            let voice = mutation.tool_key == "oteryn:item.tibia.i12077";
+            let voice = mutation.tool_key == TERRAIN_TOOLS.voice;
             if voice != experience.is_some() || experience.as_ref().is_some_and(|xp|
                 xp.fence.item_fence() != fence || xp.request.amount.get() != 20)
             {
@@ -186,11 +186,11 @@ impl DurabilityRoot {
                 let x = ((key >> 32) & 0xffff) as u16;
                 let y = ((key >> 16) & 0xffff) as u16;
                 if mutation.placement.len() != 40
-                    || oteryn_world_bundle::bundle::placement_key(-9,x,y,0) != Some(key)
-                    || !(33306..=33369).contains(&x)
-                    || !(31847..=31919).contains(&y)
-                    || !(12059..=12063).contains(&mutation.before)
-                    || mutation.after != 12065 || !mutation.decay.is_empty()
+                    || oteryn_world_bundle::bundle::placement_key(TERRAIN_TOOLS.floor,x,y,0) != Some(key)
+                    || !(TERRAIN_TOOLS.west..=TERRAIN_TOOLS.east).contains(&x)
+                    || !(TERRAIN_TOOLS.north..=TERRAIN_TOOLS.south).contains(&y)
+                    || !(TERRAIN_TOOLS.first..=TERRAIN_TOOLS.last).contains(&mutation.before)
+                    || mutation.after != TERRAIN_TOOLS.target || !mutation.decay.is_empty()
                 {
                     return Ok(Some(UseDisposition::Rejected));
                 }
@@ -239,7 +239,7 @@ impl DurabilityRoot {
             if applied {
                 // Crystal data-crystal/scripts/lib/register_actions.lua:233-252
                 // counts all three transformed grasses. The separate Wild Growth removal returns earlier.
-                if matches!((mutation.before, mutation.after), (3696, 3695) | (3702, 3701) | (17153, 17151)) {
+                if TERRAIN_TOOLS.changes.contains(&(mutation.before, mutation.after)) {
                     let rule = oteryn_gameplay_progression::achievement_granters::NOTHING_CAN_STOP_ME;
                     let event = [fence.game_session_id.as_bytes().as_slice(), &command.command_id().get().to_be_bytes()].concat();
                     super::account_achievement::add_progress(
@@ -457,4 +457,31 @@ pub(super) async fn apply_object_in_transaction(
                 .bind(mutation.expected_revision).bind(i64::from(mutation.before)).bind(i64::from(mutation.after))
                 .bind(states).bind(delays).fetch_one(&mut **tx).await?;
     Ok(applied)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TerrainTools {
+    voice: &'static str,
+    west: u16,
+    east: u16,
+    north: u16,
+    south: u16,
+    floor: i8,
+    first: u32,
+    last: u32,
+    target: u32,
+    changes: [(u32, u32); 3],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TERRAIN_TOOLS: std::sync::LazyLock<TerrainTools> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/interactions/terrain-tools.json"))
+        .expect("invalid interactions/terrain-tools.json")
+});
+
+#[test]
+fn loads_terrain_tools() {
+    assert!(TERRAIN_TOOLS.west <= TERRAIN_TOOLS.east && TERRAIN_TOOLS.north <= TERRAIN_TOOLS.south && TERRAIN_TOOLS.first <= TERRAIN_TOOLS.last);
 }

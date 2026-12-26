@@ -45,12 +45,12 @@ impl DurabilityRoot {
                 assert_current_equipment_in_transaction(&mut tx,&record,&node,&fence,Some(command),content.loop_content_digest()).await?;
                 let (world,channel)=scope_of(&fence).map_err(|_|LoopError::Refused(LoopMoveRefusal::Rejected))?;
                 let Some((definition,quantity,_))=lock_live_item(&mut tx,request.item,*world.as_bytes()).await? else {return refuse(LoopMoveRefusal::Stale);};
-                if definition.production_key!="oteryn:item.tibia.i6299" {return Ok(None);}
+                if definition.production_key!=DREAMER_RING.ring {return Ok(None);}
                 let LoopDestination::Ground(ground)=&request.destination else {return refuse(LoopMoveRefusal::Rejected);};
                 if definition.family!="Item" || definition.revision_ref!="definition-r1" || quantity!=1
                     || target.scope.content_generation!=content.loop_content_digest() || target.scope.map_revision!=ground.map_revision
                     || target.placement.len()!=40 || target.expected_revision<0 || target.scope.reset_epoch<0
-                    || !target.trees_before.contains(&3636) || target.trees_before.iter().any(|id|!matches!(id,0|3636)) {
+                    || !target.trees_before.contains(&DREAMER_RING.tree) || target.trees_before.iter().any(|id|*id != 0 && *id != DREAMER_RING.tree) {
                     return refuse(LoopMoveRefusal::Rejected);
                 }
                 let current:bool=sqlx::query_scalar("SELECT game_world_reset_map_epoch_current(encode($1,'hex')::uuid,$2::text::numeric)")
@@ -65,8 +65,8 @@ impl DurabilityRoot {
                     .fetch_one(&mut **tx).await?;
                 let tuple=tx.tuple();
                 let envelope=crate::durability::item_craft::audit::encode_map_harvest(fence,command,json!({
-                    "source_unique":2244,"before":before,"ground":before_ground,"outputs":[],
-                    "trees_before":target.trees_before,"tree_positions":[[32857,32231,11],[32857,32232,11],[32857,32233,11]],
+                    "source_unique":DREAMER_RING.source_unique,"before":before,"ground":before_ground,"outputs":[],
+                    "trees_before":target.trees_before,"tree_positions":DREAMER_RING.positions,
                     "move_transaction":receipt.transaction_id,"intent":intent,"placement":target.placement,
                     "object_revision":target.expected_revision,"reset_epoch":target.scope.reset_epoch,"content_digest":content.loop_content_digest(),
                 }),&transaction,&event,occurred,tuple.tuple())?;
@@ -159,4 +159,25 @@ impl DurabilityRoot {
             })
             .await)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DreamerRing {
+    ring: &'static str,
+    tree: i32,
+    source_unique: u32,
+    positions: [[i32; 3]; 3],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DREAMER_RING: std::sync::LazyLock<DreamerRing> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/quests/dreamer-ring.json"))
+        .expect("invalid quests/dreamer-ring.json")
+});
+
+#[test]
+fn loads_dreamer_ring() {
+    assert!(DREAMER_RING.tree > 0 && DREAMER_RING.positions.windows(2).all(|pair| pair[0] != pair[1]));
 }

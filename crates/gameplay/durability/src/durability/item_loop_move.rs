@@ -3711,3 +3711,33 @@ pub(in crate::durability) static CUSTODY_ITEMS: std::sync::LazyLock<CustodyItems
 fn loads_custody_items() {
     assert!(CUSTODY_ITEMS.flat_crates.iter().all(|&(_, capacity)| capacity > 0) && CUSTODY_ITEMS.coins.iter().all(|key| key.starts_with("oteryn:item.")));
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct Plants {
+    pub(in crate::durability) pot: &'static str,
+    pub(in crate::durability) preserve: &'static str,
+    pub(in crate::durability) seed: &'static str,
+    pub(in crate::durability) ice_seed: &'static str,
+    pub(in crate::durability) decay_target: &'static str,
+    pub(in crate::durability) ordinary: u16,
+    pub(in crate::durability) ice: u16,
+    pub(in crate::durability) pot_id: u32,
+    pub(in crate::durability) grown: u32,
+    pub(in crate::durability) ice_grown: u32,
+    pub(in crate::durability) decay_ms: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static PLANTS: std::sync::LazyLock<Plants> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/items/planting-actions.json"))
+        .expect("invalid items/planting-actions.json")
+});
+
+#[test]
+fn loads_plants() {
+    assert!(PLANTS.pot == format!("oteryn:item.tibia.i{}", PLANTS.pot_id)
+        && PLANTS.decay_target == format!("oteryn:item.tibia.i{}", PLANTS.ice_grown)
+        && PLANTS.decay_ms > 0);
+}

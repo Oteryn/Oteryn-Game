@@ -1,4 +1,5 @@
 //! Crystal AddItem seed callback joins the existing move, terrain and value-audit owners.
+use crate::durability::item_loop_move::PLANTS;
 use super::*;
 use crate::durability::terrain_tool::{MapMutation, TerrainScope};
 use sha2::{Digest, Sha256};
@@ -77,7 +78,7 @@ async fn lock_ground_pot(
     let Some((definition, 1, _)) = lock_live_item(tx, item, *world.as_bytes()).await? else {
         return refuse(LoopMoveRefusal::Stale);
     };
-    if definition.family != "Item" || definition.production_key != "oteryn:item.tibia.i306"
+    if definition.family != "Item" || definition.production_key != PLANTS.pot
         || definition.revision_ref != "definition-r1" {
         return refuse(LoopMoveRefusal::Stale);
     }
@@ -222,10 +223,7 @@ impl DurabilityRoot {
                         Ok(lock_live_item(&mut tx, item, *world.as_bytes())
                             .await?
                             .is_some_and(|(definition, _, _)| {
-                                matches!(
-                                    definition.production_key.as_str(),
-                                    "oteryn:item.tibia.i647" | "oteryn:item.tibia.i13844"
-                                )
+                                [PLANTS.seed, PLANTS.ice_seed].contains(&definition.production_key.as_str())
                             }))
                     }
                     .await;
@@ -275,8 +273,8 @@ impl DurabilityRoot {
                 let(world,channel)=scope_of(&fence).map_err(|_|LoopError::Refused(LoopMoveRefusal::Rejected))?;
                 let Some((definition,_,_))=lock_live_item(&mut tx,request.item,*world.as_bytes()).await?else{return refuse(LoopMoveRefusal::Stale);};
                 let after = match definition.production_key.as_str() {
-                    "oteryn:item.tibia.i647" => 324_u16,
-                    "oteryn:item.tibia.i13844" => 14031,
+                    key if key == PLANTS.seed => PLANTS.ordinary,
+                    key if key == PLANTS.ice_seed => PLANTS.ice,
                     _ => return Ok(None),
                 };
                 let LoopDestination::Ground(ground)=&request.destination else{return refuse(LoopMoveRefusal::Rejected);};
@@ -291,7 +289,7 @@ impl DurabilityRoot {
                     if placement.len()!=40 || *expected_revision<0 {
                         return refuse(LoopMoveRefusal::Rejected);
                     }
-                    if (after==324 && !ordinary_plant_admitted) || (after==14031 && !ice_plant_admitted) {
+                    if (after==PLANTS.ordinary && !ordinary_plant_admitted) || (after==PLANTS.ice && !ice_plant_admitted) {
                         return refuse(LoopMoveRefusal::NotSupported);
                     }
                 } else if !std::iter::once(u32::from(after)).chain(decay.iter().map(|&(id, _)| id)).all(|id|
@@ -342,7 +340,7 @@ impl DurabilityRoot {
                     SeedDropPlacement::Base { placement, expected_revision, .. } => {
                         let mutation = MapMutation {
                             placement: placement.clone(), expected_revision: *expected_revision,
-                            before: 306, after: u32::from(after), decay: decay.clone(),
+                            before: PLANTS.pot_id, after: u32::from(after), decay: decay.clone(),
                         };
                         if !crate::durability::terrain_tool::apply_map_in_transaction(
                             &mut tx,fence,command,&map_intent,&target.scope,&mutation,
@@ -359,7 +357,7 @@ impl DurabilityRoot {
                 let mut proof = json!({
                     "recipe":"oteryn:map-seed-drop.crystal","before":before,"ground":before_ground,
                     "move_transaction":receipt.transaction_id,"intent":intent,"map_intent":map_intent,
-                    "placement":placement,"reset_epoch":target.scope.reset_epoch,"before_item_id":306,"after_item_id":after,
+                    "placement":placement,"reset_epoch":target.scope.reset_epoch,"before_item_id":PLANTS.pot_id,"after_item_id":after,
                     "quantity_after":quantity-1,"content_digest":content.loop_content_digest(),
                 });
                 if let Some(pot) = &pot {
