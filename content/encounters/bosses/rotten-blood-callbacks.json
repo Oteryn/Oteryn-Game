@@ -61,7 +61,9 @@
   "static_guards": [
     43589,
     43590,
-    43297
+    43297,
+    43625,
+    43294
   ],
   "portal_duration_us": 15000000,
   "spore_delay_us": 5000000,
