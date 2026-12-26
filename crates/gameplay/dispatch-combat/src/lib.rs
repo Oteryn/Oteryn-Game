@@ -17,6 +17,7 @@ use oteryn_gameplay_monster_ai::ai_think;
 use oteryn_gameplay_progression::wheel_gem_data;
 use oteryn_gameplay_social::premium;
 use oteryn_gameplay_spell::spell;
+use oteryn_gameplay_weather as world_weather;
 use oteryn_gameplay_world::map;
 use oteryn_gameplay_world::movement;
 use oteryn_gameplay_world::world_runtime;

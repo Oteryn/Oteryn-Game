@@ -5292,6 +5292,7 @@ dependencies = [
  "oteryn-gameplay-social-rules",
  "oteryn-gameplay-spell",
  "oteryn-gameplay-spell-rules",
+ "oteryn-gameplay-weather",
  "oteryn-gameplay-world",
  "oteryn-protocol-oteryn",
  "oteryn-simulation-determinism",

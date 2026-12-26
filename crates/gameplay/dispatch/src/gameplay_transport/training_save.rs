@@ -2,7 +2,6 @@
 //! occurrence in the player's existing state and reconcile before new attempts.
 use super::super::{ComposedFreshAdmission, SecureIdentifiers};
 use crate::durability::DurabilityError;
-use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::character_build::{BuildCommitOutcome, BuildFormula, BuildOccurrence};
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
@@ -14,12 +13,9 @@ use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::spell::mana_training::RetainedTrainingCheckpoint;
 
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
-
+use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::training_save::{character_read_error, progression_read_error};
 #[cfg(test)]
-tokio::task_local! {
-    pub(in crate::gameplay_transport) static TRAINING_READBACK_BARRIER:
-        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::training_save::TRAINING_READBACK_BARRIER;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn lock_training_turn(
@@ -704,21 +700,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             scope_ownership_generation: fresh.current_scope_generation(),
             expected_character_revision: after_root.revision,
         }))
-    }
-}
-
-fn character_read_error(error: CharacterAuthorityError) -> DurabilityError {
-    match error {
-        CharacterAuthorityError::Unavailable(error) => error,
-        CharacterAuthorityError::Rejected
-        | CharacterAuthorityError::Conflict
-        | CharacterAuthorityError::NameUnavailable => DurabilityError::CommitRejected,
-    }
-}
-
-fn progression_read_error(error: CharacterProgressionError) -> DurabilityError {
-    match error {
-        CharacterProgressionError::Unavailable(error) => error,
-        _ => DurabilityError::CommitRejected,
     }
 }

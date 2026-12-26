@@ -1,27 +1,14 @@
 //! News 8675 automatic spell acquisition through the native dispatch owner.
 
-use std::collections::BTreeSet;
-
 use crate::domain::{CharacterId, CharacterRevision};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::foundation::GameSessionId;
-use crate::spell::{SpellBook, Vocation};
+use crate::spell::Vocation;
 
 use super::ComposedFreshAdmission;
 use super::connection::{AdmissionRefusal, AdmittedSession, FirstEntryOutcome};
 use super::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
-
-/// The exact catalogue slice acquired at this progression point. `learning_required` preserves
-/// explicitly excluded spells rather than turning this compatibility projection into a grant.
-fn eligible_spell_keys(book: &SpellBook, level: u32, vocation: Vocation) -> BTreeSet<String> {
-    book.spells
-        .iter()
-        .filter(|spell| {
-            !spell.learning_required && spell.level <= level && spell.vocations.contains(&vocation)
-        })
-        .map(|spell| spell.key.clone())
-        .collect()
-}
+use oteryn_gameplay_dispatch_combat::gameplay_transport::automatic_spell_progression::eligible_spell_keys;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Fresh and resumed connections share the same idempotent, exact-fence repair.

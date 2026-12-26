@@ -7,12 +7,12 @@ use super::super::NativeCastDispatch;
 use super::super::native_combat_cast::{CastCaller, authority_error_token};
 use super::*;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::familiar_cast::dispatch::{
+    FAMILIAR_RETURN_RETRY_MICROS, familiar_spell, matches_replayed_familiar_profile,
+    owner_death_familiar_ends,
+};
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
 
-fn familiar_spell(spell: &crate::spell::SpellDefinition) -> bool {
-    matches!(&spell.execution, Execution::NativeProfile(profile)
-        if profile.spell()["execution"]["native_behavior"]["key"] == "familiar_summon")
-}
 /// Upstream FamiliarDeath and the familiar's lifetime expiry have no commercial/config
 /// benefit reads. This private producer is usable only with the actual Death receipt or a
 /// due expiry of the actual timer lane; its explicit N/A mode is refused by casts and other
@@ -51,38 +51,6 @@ impl CurrentFamiliarSourceOwner for EndCleanupSource {
             },
         })
     }
-}
-
-fn matches_replayed_familiar_profile(
-    binding: &[u8],
-    profile: &crate::spell::native::CompiledNativeSpell,
-) -> bool {
-    let Ok(mut saved) = serde_json::from_slice::<serde_json::Value>(binding) else {
-        return false;
-    };
-    let Some(object) = saved.as_object_mut() else {
-        return false;
-    };
-    if object
-        .get("source_companion_touches")
-        .is_some_and(|v| !v.is_string())
-    {
-        return false;
-    }
-    object.remove("source_companion_touches");
-    &saved == profile.spell()
-}
-
-/// #2199 Codex P1 4303261095: the live familiars the owner's death ends, each at its own
-/// lifecycle epoch. An ordinary summon writes no familiar row (FAMILIARS0 F-I1).
-fn owner_death_familiar_ends(
-    owned: &[crate::foundation::CompanionSnapshot],
-) -> Vec<(ExactActorRef, u64)> {
-    owned
-        .iter()
-        .filter(|c| c.state.policy.is_familiar && c.health > 0)
-        .map(|c| (c.actor, c.state.lifecycle_epoch))
-        .collect()
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -997,10 +965,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         result.map(|_| returned)
     }
 }
-
-/// Backoff between failed returns of one stored familiar, so an unavailable owner or store is
-/// not re-read on every 1000 ms cadence tick.
-const FAMILIAR_RETURN_RETRY_MICROS: u64 = 10_000_000;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {

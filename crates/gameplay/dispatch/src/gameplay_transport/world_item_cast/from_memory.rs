@@ -9,113 +9,20 @@
 //! decays from the moment it is made stay with [`ComposedFreshAdmission::cast_world_items`] and
 //! its transaction, as every cast does while the list of the Channel is off.
 use super::super::native_combat_cast::{CastGuards, ground_in_memory, replay};
-use super::super::{CheckedOwnerBatch, observe_vitals};
+use super::super::observe_vitals;
 use super::*;
 use crate::domain::CharacterRevision;
 use crate::durability::item_use::ItemUseInventory;
 use crate::durability::native_world_read::PreparedProjectileMap;
-use crate::gameplay_transport::channel_journal::{ChannelJournal, NotRecorded};
+use crate::gameplay_transport::channel_journal::ChannelJournal;
 use crate::gameplay_transport::composed_admission::current_item_actor;
-use crate::gameplay_transport::item_use::from_memory::{PLANS, SAVED_WITHIN};
+use crate::gameplay_transport::item_use::from_memory::SAVED_WITHIN;
 use crate::gameplay_transport::spell_access_facts::qualify_owned_cast_read;
 use crate::gameplay_transport::spell_premium_coordinator::RegisteredSpellAccessOwner;
 use crate::gameplay_transport::{AdmissionRetryBudget, ComposedFreshAdmission, pvp_live};
 use std::sync::Arc;
 use tokio::time::Instant;
-
-/// One look at a cast.
-enum Turn {
-    Answered(SpellCastOutcome, Option<CommittedConjureCooldown>),
-    /// The stored route decides. Nothing has happened.
-    NotFromMemory,
-    /// The carried items moved. Plan again.
-    Again,
-    /// A commit-first action has the Character.
-    Frozen,
-}
-
-/// A checked cast that is ready to install, and what it does to the carried items.
-type PlannedGrant = (
-    PreparedWorldItemCast,
-    CheckedOwnerBatch,
-    items::CarriedGrant,
-);
-
-/// The answer to a cast that the list did not take.
-fn unrecorded(reason: NotRecorded) -> Turn {
-    match reason {
-        NotRecorded::Off => Turn::NotFromMemory,
-        NotRecorded::Differs => Turn::Again,
-        NotRecorded::Frozen => Turn::Frozen,
-        // As a potion that the list does not take.
-        NotRecorded::Brake
-        | NotRecorded::Held
-        | NotRecorded::Full
-        | NotRecorded::Ended
-        | NotRecorded::Closed => Turn::Answered(SpellCastOutcome::rejected(), None),
-    }
-}
-
-/// A refusal that the actor's own live state decides. The stored rows cannot answer otherwise.
-const fn is_own_refusal(disposition: SpellCastDisposition) -> bool {
-    matches!(
-        disposition,
-        SpellCastDisposition::CoolingDown
-            | SpellCastDisposition::NotEnoughMana
-            | SpellCastDisposition::NotEnoughSoul
-    )
-}
-
-/// Undo a staged cast. Nothing of it was shown or stored.
-fn release(
-    runtime: &mut ChannelRuntimeV1,
-    states: &mut ChannelSpellStates,
-    attempt: &PreparedWorldItemCast,
-) {
-    if attempt.physical.will_apply() {
-        // The guards were not given up since the batch was staged, so the release finds its own
-        // reservation, or none.
-        let _released = runtime.release_definitely_uncommitted_spell_batch(&attempt.physical);
-    }
-    if let Some(presentations) = states.presentations.as_mut() {
-        presentations.release_definitely_uncommitted(&attempt.presentation);
-    }
-}
-
-/// The checks of a stored cast before and after its COMMIT. Absent when one fails.
-fn reserve(
-    runtime: &mut ChannelRuntimeV1,
-    states: &mut ChannelSpellStates,
-    attempt: &mut PreparedWorldItemCast,
-    spell: &SpellDefinition,
-    now: SemanticTimeMicros,
-) -> Option<CheckedOwnerBatch> {
-    // Training that a level gained belongs to the transaction of the cast.
-    if attempt.training.request().is_some() {
-        return None;
-    }
-    let presentations = states.presentations.as_mut()?;
-    presentations
-        .hold_prepared_before_sql(runtime, &attempt.presentation, &attempt.batch)
-        .ok()?;
-    presentations
-        .validate_prepared(runtime, &attempt.presentation, &attempt.batch)
-        .ok()?;
-    attempt.player.validate_current(runtime, states).ok()?;
-    runtime.reserve_spell_batch(&mut attempt.physical).ok()?;
-    attempt.owned.check_current_access(spell, now.get()).ok()?;
-    let anchor = attempt.batch.anchor.as_ref()?;
-    attempt
-        .training
-        .check_install(&attempt.before, &attempt.paid, anchor, None)
-        .ok()?;
-    let preview = attempt.training.qualified_preview(&attempt.paid).ok()?;
-    attempt
-        .player
-        .check_rebind_training(runtime, states, &preview)
-        .ok()?;
-    check_committed_owner_batch(runtime, states, &attempt.physical, Some(&attempt.player)).ok()
-}
+use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::world_item_cast::from_memory::{PlannedGrant, Turn, is_own_refusal, release, reserve, unrecorded};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Cast a spell that makes carried items without a holder pass. `None` leaves it to
