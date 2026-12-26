@@ -1,6 +1,8 @@
 //! Core part of `gameplay_transport`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod activity_runtime;
 pub mod actor_spell;
+pub mod analytics_spool;
 pub mod attack;
 pub mod bulletin;
 pub mod capabilities;
@@ -9,14 +11,22 @@ pub mod charm_progression;
 pub mod command_write;
 pub mod connection;
 pub mod container_view;
+pub mod cosmetic_item_use;
 pub mod equipment_move;
+pub mod fresh_evidence;
 pub mod item_look;
 pub mod item_view;
 pub mod logout;
 pub mod npc_command;
+pub mod proficiency_checkpoint;
+pub mod seam_rooms;
 pub mod spell_cooldowns;
+pub mod spell_premium_coordinator;
 pub mod timed_item_clock;
 pub mod use_admission;
+pub mod weapon_proficiency;
+pub mod weapon_proficiency_select;
+pub mod world_required_capabilities;
 pub mod world_spatial;
 
 use crate::achievement_catalogue::AccountAchievementsRequest;

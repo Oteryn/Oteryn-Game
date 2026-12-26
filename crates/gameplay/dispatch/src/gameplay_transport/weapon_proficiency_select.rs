@@ -15,7 +15,6 @@ use super::ComposedFreshAdmission;
 use super::actor_spell::TrainingSave;
 use super::connection::UseCommand;
 use super::item_ref_admission::pinned_index;
-use super::weapon_proficiency::{LiveProficiencyTrack, WeaponProficiencyDispatch};
 use crate::durability::character_proficiency::{
     CommittedProficiencyChange, DurableProficiencyState, ProficiencyCause,
     ProficiencyChangeRequest, ProficiencyCommitOutcome, ProficiencyDefinitions,
@@ -452,21 +451,6 @@ pub(super) async fn execute(
         .refresh_equipped_proficiency_defense(actor, session, committed.state.item_key())
         .await?;
     reply(SelectPerkResult::Accepted, committed.state.selections())
-}
-
-impl WeaponProficiencyDispatch {
-    /// Replace one track's committed selections and effects. A selection never moves progress,
-    /// so live progress and any pending checkpoint stay the session's.
-    fn install_selections(&mut self, item_key: &str, track: LiveProficiencyTrack) {
-        match self.tracks.get_mut(item_key) {
-            Some(live) => {
-                live.selections = track.selections;
-                live.modifications = track.modifications;
-                live.effects = track.effects;
-            }
-            None => self.install_track(item_key, track),
-        }
-    }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

@@ -569,7 +569,7 @@ const RESTRICTED_CALLS: &[(&str, &[&str])] = &[
         "read_premium_activation_with",
         &[
             "crates/gameplay/durability/src/durability/premium_activation_latch.rs",
-            "crates/gameplay/dispatch/src/gameplay_transport/spell_premium_coordinator.rs",
+            "crates/gameplay/dispatch-core/src/gameplay_transport/spell_premium_coordinator.rs",
             "apps/game-server/tests/support/premium_activation_latch_postgres_cases.rs",
         ],
     ),
@@ -953,7 +953,7 @@ mod tests {
         let call = "root.read_premium_activation_with(&mut slot).await";
         let allowed = [
             "crates/gameplay/durability/src/durability/premium_activation_latch.rs",
-            "crates/gameplay/dispatch/src/gameplay_transport/spell_premium_coordinator.rs",
+            "crates/gameplay/dispatch-core/src/gameplay_transport/spell_premium_coordinator.rs",
             "apps/game-server/tests/support/premium_activation_latch_postgres_cases.rs",
         ];
         let files: Vec<(String, String)> = allowed

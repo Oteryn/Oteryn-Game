@@ -9,11 +9,9 @@ use super::item_ref_admission::NativeItemWeights;
 use super::item_view::ItemKey;
 use super::spell_premium_coordinator::RegisteredSpellAccessOwner;
 use crate::durability::consume_transform::{ConsumeTransformRequest, GroundActionContext};
-use crate::durability::consume_transform_cosmetics::ItemCosmeticPremium;
 use crate::durability::reward_claim_mint::quest_creature::QuestCreatureRequest;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::actor_spell::NoveltyEffectRequest;
-use crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner;
 use oteryn_gameplay_items::novelty_items::{NoveltyEffects, NoveltyKind};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 
@@ -21,12 +19,6 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 pub(super) struct QuestItemCommand {
     pub(super) actor: ExactActorRef,
     pub(super) command: UseCommand,
-}
-
-impl ItemCosmeticPremium for RegisteredSpellAccessOwner {
-    fn current(&self, account: [u8; 16]) -> bool {
-        self.account_id() == Some(account) && self.premium_gate().premium_current()
-    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
