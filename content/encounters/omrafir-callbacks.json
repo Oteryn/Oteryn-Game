@@ -1,0 +1,35 @@
+{
+  "creature": "oteryn:creature.omrafir",
+  "marker": "source.monster.omrafir.regeneration-marker.88888",
+  "sub_id": 88888,
+  "duration_ms": 5000,
+  "mana_interval_ms": 1000,
+  "normal_percent": 50,
+  "terminal_percent": 3,
+  "summon_limit": 4,
+  "storage_limit": 2,
+  "spawn": [
+    33586,
+    32379,
+    12
+  ],
+  "hellfires": 9,
+  "boom_us": 10000,
+  "reform_us": 26764000,
+  "delay_us": 4000000,
+  "heal_min": 7500,
+  "heal_max": 9000,
+  "heal_below_ppm": 999900,
+  "fires": [
+    1487,
+    1492,
+    1500
+  ],
+  "heal_effect": 13,
+  "boom_effect": 37,
+  "boom_x": 33589,
+  "boom_y": 32379,
+  "boom_floor": 12,
+  "radius_x": 8,
+  "radius_y": 9
+}

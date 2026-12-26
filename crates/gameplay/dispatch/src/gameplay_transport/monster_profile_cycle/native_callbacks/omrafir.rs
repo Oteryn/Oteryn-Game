@@ -133,7 +133,11 @@ fn marked(runtime: &ChannelRuntimeV1, actor: ExactActorRef, now: u64) -> Result<
     Ok(runtime
         .actor_conditions_at(actor, None, now)
         .map_err(|_| ())?
-        .get(oteryn_gameplay_domain::domain::condition::ConflictKey::SpellRegeneration(88888))
+        .get(
+            oteryn_gameplay_domain::domain::condition::ConflictKey::SpellRegeneration(
+                OMRAFIR.sub_id,
+            ),
+        )
         .is_some())
 }
 fn uniform(
@@ -184,7 +188,7 @@ impl NativeOmrafir {
                 .creature_profiles()
                 .records
                 .iter()
-                .find(|r| r.profile.target.key == "oteryn:creature.omrafir")
+                .find(|r| r.profile.target.key == OMRAFIR.creature)
                 .ok_or(())?
                 .profile
                 .target
@@ -240,7 +244,7 @@ impl NativeOmrafir {
         }
         if self.work.is_empty()
             && !occurrences.iter().any(|o| {
-                runtime.matches_live_creature_identity(o.actor, b"oteryn:creature.omrafir")
+                runtime.matches_live_creature_identity(o.actor, OMRAFIR.creature.as_bytes())
             })
         {
             return Ok(());
@@ -255,7 +259,8 @@ impl NativeOmrafir {
             self.world = active.qualify_published_world_context(room, runtime.content_pin());
         }
         for occurrence in occurrences {
-            if !runtime.matches_live_creature_identity(occurrence.actor, b"oteryn:creature.omrafir")
+            if !runtime
+                .matches_live_creature_identity(occurrence.actor, OMRAFIR.creature.as_bytes())
                 || self
                     .seen
                     .iter()
@@ -267,24 +272,26 @@ impl NativeOmrafir {
                 .companion_snapshot(occurrence.actor)
                 .map_err(|_| ())?;
             let normal = i128::from(snapshot.health) * 100
-                <= i128::from(snapshot.maximum_health) * 50
-                && runtime.native_summon_count(occurrence.actor, None) < 4
-                && self.storage < 2;
-            let terminal =
-                i128::from(snapshot.health) * 100 <= i128::from(snapshot.maximum_health) * 3;
+                <= i128::from(snapshot.maximum_health) * OMRAFIR.normal_percent
+                && runtime.native_summon_count(occurrence.actor, None) < OMRAFIR.summon_limit
+                && self.storage < OMRAFIR.storage_limit;
+            let terminal = i128::from(snapshot.health) * 100
+                <= i128::from(snapshot.maximum_health) * OMRAFIR.terminal_percent;
             if (normal || terminal) && !marked(runtime, occurrence.actor, now)? {
                 let events = self.events.as_ref().ok_or(())?.clone();
                 let stamp = runtime.issue_owner_work().map_err(|_| ())?;
                 let world = self.world.as_ref().ok_or(())?;
                 let at = world
                     .source_frame()
-                    .physical_position([33586, 32379, 12])
+                    .physical_position(OMRAFIR.spawn)
                     .map(|(x, y, floor)| MovementLocalPosition { x, y, floor })
                     .ok_or(())?;
                 self.work.try_reserve(2).map_err(|_| ())?;
                 let mut births = Vec::new();
-                births.try_reserve_exact(9).map_err(|_| ())?;
-                for _ in 0..9 {
+                births
+                    .try_reserve_exact(OMRAFIR.hellfires)
+                    .map_err(|_| ())?;
+                for _ in 0..OMRAFIR.hellfires {
                     let token = events.spawn_source(OmrafirEventBirth::Hellfire);
                     births.push(Birth {
                         proof: runtime
@@ -331,7 +338,9 @@ impl NativeOmrafir {
                         Family::Boom,
                         boom,
                         Some(occurrence.actor),
-                        SemanticTimeMicros::from_micros(now.checked_add(10_000).ok_or(())?),
+                        SemanticTimeMicros::from_micros(
+                            now.checked_add(OMRAFIR.boom_us).ok_or(())?,
+                        ),
                     )
                     .map_err(|_| ())?;
                 timers
@@ -341,7 +350,9 @@ impl NativeOmrafir {
                         Family::Reform,
                         after,
                         None,
-                        SemanticTimeMicros::from_micros(now.checked_add(26_764_000).ok_or(())?),
+                        SemanticTimeMicros::from_micros(
+                            now.checked_add(OMRAFIR.reform_us).ok_or(())?,
+                        ),
                     )
                     .map_err(|_| ())?;
                 self.work.push(Work {
@@ -394,7 +405,7 @@ impl NativeOmrafir {
     ) -> Result<(), ()> {
         if self.work.is_empty()
             && !proposals.iter().any(|p| {
-                runtime.matches_live_creature_identity(p.issuer, b"oteryn:creature.omrafir")
+                runtime.matches_live_creature_identity(p.issuer, OMRAFIR.creature.as_bytes())
             })
         {
             return Ok(());
@@ -406,7 +417,7 @@ impl NativeOmrafir {
             let Some(kind) = overlay.kind(&p.ability) else {
                 continue;
             };
-            if !runtime.matches_live_creature_identity(p.issuer, b"oteryn:creature.omrafir")
+            if !runtime.matches_live_creature_identity(p.issuer, OMRAFIR.creature.as_bytes())
                 || p.entry_index != 2
                 || p.range_tiles != 0
                 || p.magnitude.is_some()
@@ -469,15 +480,15 @@ impl NativeOmrafir {
                             ConditionSource, ConditionSourceKind, ConditionValues,
                         };
                         let marker = ConditionDefinition::new(
-                            "source.monster.omrafir.regeneration-marker.88888",
+                            OMRAFIR.marker,
                             1,
                             ConditionValues::SpellRegeneration {
-                                duration_ms: 5000,
-                                sub_id: 88888,
+                                duration_ms: OMRAFIR.duration_ms,
+                                sub_id: OMRAFIR.sub_id,
                                 health_gain: 0,
-                                health_interval_ms: 5000,
+                                health_interval_ms: OMRAFIR.duration_ms,
                                 mana_gain: 0,
-                                mana_interval_ms: 1000,
+                                mana_interval_ms: OMRAFIR.mana_interval_ms,
                             },
                         )
                         .ok_or(())?;
@@ -525,7 +536,7 @@ impl NativeOmrafir {
                                 token,
                                 Some(p.issuer),
                                 SemanticTimeMicros::from_micros(
-                                    now.checked_add(4_000_000).ok_or(())?,
+                                    now.checked_add(OMRAFIR.delay_us).ok_or(())?,
                                 ),
                             )
                             .map_err(|_| ())?;
@@ -549,17 +560,18 @@ impl NativeOmrafir {
                         "omrafir-exact-item-heal",
                     )
                     .map_err(|_| ())?;
-                    let heal = crate::spell::uniform_draw(seed, 7500, 9000) as u64;
+                    let heal =
+                        crate::spell::uniform_draw(seed, OMRAFIR.heal_min, OMRAFIR.heal_max) as u64;
                     let snapshot = runtime.companion_snapshot(p.issuer).map_err(|_| ())?;
                     if i128::from(snapshot.health) * 1_000_000
-                        < i128::from(snapshot.maximum_health) * 999900
+                        < i128::from(snapshot.maximum_health) * OMRAFIR.heal_below_ppm
                     {
                         let at = runtime
                             .read_actor_position(p.issuer)
                             .map_err(|_| ())?
                             .position();
                         if map
-                            .source_has_any_item(runtime, at, &[1487, 1492, 1500])
+                            .source_has_any_item(runtime, at, &OMRAFIR.fires)
                             .await
                             .ok_or(())?
                         {
@@ -568,13 +580,13 @@ impl NativeOmrafir {
                                     native.source_digest(),
                                     &[(
                                         p.issuer,
-                                        "oteryn:creature.omrafir".to_owned(),
+                                        OMRAFIR.creature.to_owned(),
                                         snapshot.maximum_health as u64,
                                         heal,
                                     )],
                                 )
                                 .map_err(|_| ())?;
-                            effect(runtime, room, p.issuer, 13)?;
+                            effect(runtime, room, p.issuer, OMRAFIR.heal_effect)?;
                             say(runtime, room, p.issuer, OmrafirSpeech::Heal)?;
                         }
                     }
@@ -854,28 +866,28 @@ impl NativeOmrafir {
                     }
                     for (ordinal, birth) in births.iter_mut().enumerate() {
                         if birth.at.is_none() {
-                            let x = 33589
+                            let x = OMRAFIR.boom_x
                                 + uniform(
                                     native,
                                     occurrence,
                                     "omrafir_boom_x",
                                     ordinal as u64,
-                                    -8,
-                                    8,
+                                    -OMRAFIR.radius_x,
+                                    OMRAFIR.radius_x,
                                 )? as i32;
-                            let y = 32379
+                            let y = OMRAFIR.boom_y
                                 + uniform(
                                     native,
                                     occurrence,
                                     "omrafir_boom_y",
                                     ordinal as u64,
-                                    -9,
-                                    9,
+                                    -OMRAFIR.radius_y,
+                                    OMRAFIR.radius_y,
                                 )? as i32;
                             birth.at = Some(
                                 world
                                     .source_frame()
-                                    .physical_position([x, y, 12])
+                                    .physical_position([x, y, OMRAFIR.boom_floor])
                                     .map(|(x, y, floor)| MovementLocalPosition { x, y, floor })
                                     .ok_or(())?,
                             );
@@ -898,7 +910,7 @@ impl NativeOmrafir {
                     if !*started {
                         say(runtime, room, *actor, OmrafirSpeech::Boom)?;
                         self.storage = self.storage.checked_add(1).ok_or(())?;
-                        effect(runtime, room, *actor, 37)?;
+                        effect(runtime, room, *actor, OMRAFIR.boom_effect)?;
                         *started = true;
                     }
                     for birth in births {
@@ -914,7 +926,7 @@ impl NativeOmrafir {
                                 .remove_current_native_encounter_subject(
                                     stamp,
                                     *actor,
-                                    "oteryn:creature.omrafir",
+                                    OMRAFIR.creature,
                                     native.source_digest(),
                                 )
                                 .map_err(|_| ())?;
@@ -1098,4 +1110,51 @@ fn create_birth(
     }
     birth.done = true;
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OmrafirContent {
+    creature: &'static str,
+    marker: &'static str,
+    sub_id: u32,
+    duration_ms: u32,
+    mana_interval_ms: u32,
+    normal_percent: i128,
+    terminal_percent: i128,
+    summon_limit: u32,
+    storage_limit: i64,
+    spawn: [i32; 3],
+    hellfires: usize,
+    boom_us: u64,
+    reform_us: u64,
+    delay_us: u64,
+    heal_min: i64,
+    heal_max: i64,
+    heal_below_ppm: i128,
+    fires: [u16; 3],
+    heal_effect: u16,
+    boom_effect: u16,
+    boom_x: i32,
+    boom_y: i32,
+    boom_floor: i32,
+    radius_x: i64,
+    radius_y: i64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static OMRAFIR: std::sync::LazyLock<OmrafirContent> = std::sync::LazyLock::new(|| {
+    let content: OmrafirContent = serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/omrafir-callbacks.json"
+    ))
+    .expect("invalid encounters/omrafir-callbacks content");
+    assert!(content.duration_ms > 0 && content.marker.ends_with(&content.sub_id.to_string()));
+    assert!(content.heal_min <= content.heal_max && content.radius_x >= 0 && content.radius_y >= 0);
+    content
+});
+
+#[test]
+fn load_omrafir_content() {
+    assert!(!OMRAFIR.creature.is_empty());
 }

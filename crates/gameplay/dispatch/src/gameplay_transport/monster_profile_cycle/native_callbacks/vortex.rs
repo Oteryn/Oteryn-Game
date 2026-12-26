@@ -181,7 +181,7 @@ impl NativeVortex {
                 return Err(());
             }
             if let Some((key, _)) = ground(room, at)
-                && !transform(room, key, 23049)
+                && !transform(room, key, VORTEX.restore)
             {
                 return Err(());
             }
@@ -240,19 +240,7 @@ impl NativeVortex {
             {
                 return Err(());
             }
-            const POS: [[i32; 3]; 11] = [
-                [32264, 31253, 14],
-                [32269, 31258, 14],
-                [32275, 31255, 14],
-                [32280, 31253, 14],
-                [32271, 31248, 14],
-                [32264, 31245, 14],
-                [32270, 31240, 14],
-                [32269, 31253, 14],
-                [32275, 31245, 14],
-                [32276, 31250, 14],
-                [32266, 31249, 14],
-            ];
+
             let hash = Sha256::digest(p.occurrence.id().as_str().as_bytes());
             let mut occurrence = [0; 16];
             occurrence.copy_from_slice(&hash[..16]);
@@ -263,11 +251,14 @@ impl NativeVortex {
                 0,
             )
             .map_err(|_| ())?;
-            let index =
-                oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(draw, 0, 10) as usize;
+            let index = oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(
+                draw,
+                0,
+                VORTEX.positions.len() as i64 - 1,
+            ) as usize;
             let (x, y, floor) = context
                 .source_frame()
-                .physical_position(POS[index])
+                .physical_position(VORTEX.positions[index])
                 .ok_or(())?;
             let at = MovementLocalPosition { x, y, floor };
             map.read(runtime, at).await;
@@ -286,10 +277,12 @@ impl NativeVortex {
                         Family,
                         key,
                         None,
-                        SemanticTimeMicros::from_micros(now.checked_add(10_000_000).ok_or(())?),
+                        SemanticTimeMicros::from_micros(
+                            now.checked_add(VORTEX.duration_us).ok_or(())?,
+                        ),
                     )
                     .map_err(|_| ())?;
-                if !transform(room, ground_key, 22894) {
+                if !transform(room, ground_key, VORTEX.active) {
                     self.timers.as_mut().ok_or(())?.cancel(Family, key);
                     return Err(());
                 }
@@ -307,4 +300,29 @@ impl NativeVortex {
         }
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VortexContent {
+    positions: [[i32; 3]; 11],
+    restore: u16,
+    active: u16,
+    duration_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static VORTEX: std::sync::LazyLock<VortexContent> = std::sync::LazyLock::new(|| {
+    let content: VortexContent = serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/charge-vortex.json"
+    ))
+    .expect("invalid encounters/charge-vortex content");
+
+    content
+});
+
+#[test]
+fn load_vortex_content() {
+    assert_ne!(VORTEX.restore, VORTEX.active);
 }

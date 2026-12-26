@@ -1,0 +1,10 @@
+{
+  "creature": "oteryn:creature.gaz_haragoth",
+  "marker": "source.monster.gaz.regeneration-marker.88888",
+  "sub_id": 88888,
+  "duration_ms": 7000,
+  "mana_interval_ms": 1000,
+  "heal": 300000,
+  "delay_us": 7000000,
+  "effect": 13
+}

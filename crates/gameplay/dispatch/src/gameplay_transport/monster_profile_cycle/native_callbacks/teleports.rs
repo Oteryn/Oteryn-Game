@@ -17,10 +17,7 @@ pub(super) struct NativeTeleports {
     memos: ActorMemoTable<Ref, Memo>,
 }
 fn callback(p: &ProfileAbilityProposal) -> bool {
-    matches!(
-        p.ability.key.as_str(),
-        "oteryn:ability.spell.maxxenteleport" | "oteryn:ability.spell.zamulosh_tp"
-    )
+    TELEPORTS.abilities.contains(&p.ability.key.as_str())
 }
 fn effect(room: &QualifiedNativeEntryRoom, at: MovementLocalPosition, id: u16) {
     use crate::map::boot::BundleCollisionIndexExt;
@@ -182,14 +179,20 @@ impl NativeTeleports {
                 )
                 .map_err(|_| ())?;
                 [
-                    oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(x, 33704, 33718)
-                        as i32,
-                    oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(y, 32040, 32053)
-                        as i32,
-                    15,
+                    oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(
+                        x,
+                        TELEPORTS.maxxen_min_x,
+                        TELEPORTS.maxxen_max_x,
+                    ) as i32,
+                    oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(
+                        y,
+                        TELEPORTS.maxxen_min_y,
+                        TELEPORTS.maxxen_max_y,
+                    ) as i32,
+                    TELEPORTS.maxxen_z,
                 ]
             } else {
-                [33644, 32757, 11]
+                TELEPORTS.zamulosh
             };
             let (x, y, floor) = context
                 .source_frame()
@@ -245,7 +248,7 @@ impl NativeTeleports {
                     .map_err(|_| ())?;
             }
             let after = runtime.read_actor_position(p.issuer).map_err(|_| ())?;
-            effect(room, after.position(), 11);
+            effect(room, after.position(), TELEPORTS.effect);
             self.memos.insert(
                 p.issuer,
                 p.ability.clone(),
@@ -258,4 +261,36 @@ impl NativeTeleports {
         }
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TeleportsContent {
+    abilities: Vec<&'static str>,
+    maxxen_min_x: i64,
+    maxxen_max_x: i64,
+    maxxen_min_y: i64,
+    maxxen_max_y: i64,
+    maxxen_z: i32,
+    zamulosh: [i32; 3],
+    effect: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TELEPORTS: std::sync::LazyLock<TeleportsContent> = std::sync::LazyLock::new(|| {
+    let content: TeleportsContent = serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/callback-teleports.json"
+    ))
+    .expect("invalid encounters/callback-teleports content");
+    assert!(
+        content.maxxen_min_x <= content.maxxen_max_x
+            && content.maxxen_min_y <= content.maxxen_max_y
+    );
+    content
+});
+
+#[test]
+fn load_teleports_content() {
+    assert!(!TELEPORTS.abilities.is_empty());
 }
