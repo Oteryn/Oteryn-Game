@@ -33,7 +33,6 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         }
         if !self.host.tutorial_enabled().await {
             return self
-                .host
                 .ordinary_paced_step(actor, session, direction, expected, witness)
                 .await;
         }
@@ -105,7 +104,6 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             );
         }
         let outcome = self
-            .host
             .ordinary_paced_step(actor, session, direction, expected, witness)
             .await;
         if let Some(moved) = outcome.0.moved_to {

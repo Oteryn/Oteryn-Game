@@ -24,6 +24,8 @@ use crate::spell::cast::PlayerSpellState;
 use oteryn_gameplay_durability::durability::native_world_items::SpellGroundTarget;
 
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::field_step_ingress::destination;
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_movement::gameplay_transport::paced_movement::FieldStepTurn;
+use oteryn_gameplay_dispatch_movement::gameplay_transport::paced_movement::return_unused_field_step_pass;
 
 const ENVIRONMENT_ENERGY_FIELD: &str = "oteryn:item.tibia.i2126";
 const ATRAD_FIRE: MovementLocalPosition = MovementLocalPosition {
@@ -412,78 +414,8 @@ impl StepIngressRead<'_, '_> {
         Ok((non_player_contact, player_contact))
     }
 }
-pub(in crate::gameplay_transport) struct FieldStepTurn<'owner> {
-    pub permit: crate::durability::spell_owner_commit::SpellLanePermit,
-    pub runtime: tokio::sync::MutexGuard<'owner, ChannelRuntimeV1>,
-    pub states: tokio::sync::MutexGuard<'owner, ChannelSpellStates>,
-    pub objects: Option<tokio::sync::MutexGuard<'owner, crate::world_runtime::LocalObjectRuntime>>,
-}
-
-impl FieldStepTurn<'_> {
-    pub(in crate::gameplay_transport) fn try_resume<'owner>(
-        owner: &'owner ComposedFreshAdmission<'_, '_, '_>,
-        lane: &crate::durability::spell_owner_commit::SpellLaneReadFence,
-        object_revision: Option<u64>,
-    ) -> Result<FieldStepTurn<'owner>, crate::durability::DurabilityError> {
-        use crate::durability::DurabilityError::Unavailable;
-        let permit = owner.spell_lane.try_resume_read(lane).ok_or(Unavailable)?;
-        Self::bind(owner, permit, object_revision)
-    }
-
-    fn bind<'owner>(
-        owner: &'owner ComposedFreshAdmission<'_, '_, '_>,
-        permit: crate::durability::spell_owner_commit::SpellLanePermit,
-        object_revision: Option<u64>,
-    ) -> Result<FieldStepTurn<'owner>, crate::durability::DurabilityError> {
-        use crate::durability::DurabilityError::Unavailable;
-        let runtime = owner.runtime.try_lock().map_err(|_| Unavailable)?;
-        let states = owner
-            .states
-            .spell_states
-            .try_lock()
-            .map_err(|_| Unavailable)?;
-        let objects = if let Some(revision) = object_revision {
-            let objects = owner.door.try_lock().map_err(|_| Unavailable)?;
-            if objects.revision() != revision {
-                return Err(Unavailable);
-            }
-            Some(objects)
-        } else {
-            None
-        };
-        Ok(FieldStepTurn {
-            permit,
-            runtime,
-            states,
-            objects,
-        })
-    }
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// A bypassed field read still returns its checked-out holder observably
-    /// before a subsequent movement callback acquires current authority.
-    pub(in crate::gameplay_transport) async fn return_unused_field_step_pass(
-        pass: Result<
-            crate::durability::IssuedSemanticPass,
-            crate::gameplay_transport::connection::AdmissionRefusal,
-        >,
-    ) -> Result<(), MovementError> {
-        if let Ok(pass) = pass {
-            pass.run(|_, _| Box::pin(async { Ok(()) }))
-                .await
-                .map_err(|_| MovementError::NotQualified)?;
-        }
-        Ok(())
-    }
-
-    /// Acquire before taking either Channel guard; only checkout is retryable.
-    pub(in crate::gameplay_transport) fn checkout_field_step_pass(
-        &self,
-    ) -> crate::durability::CheckoutResult<crate::durability::IssuedSemanticPass> {
-        self.root.checkout_semantic_pass()
-    }
-
     #[cfg(test)]
     pub(in crate::gameplay_transport) async fn acquire_field_step_pass(
         &self,
@@ -495,7 +427,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .retry_unavailable(async || {
                 use crate::durability::CheckoutOutcome;
                 use crate::gameplay_transport::connection::AdmissionRefusal;
-                match self.checkout_field_step_pass().checkout_outcome() {
+                match self
+                    .movement()
+                    .checkout_field_step_pass()
+                    .checkout_outcome()
+                {
                     CheckoutOutcome::Acquired(pass) => Ok(pass),
                     CheckoutOutcome::Busy(_) => Err(AdmissionRefusal::Unavailable),
                     CheckoutOutcome::Failed(error) => {
@@ -576,7 +512,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                            states: &mut ChannelSpellStates,
                            (step, duration)| {
             if let Some(publication) = publication.as_mut() {
-                publication.stage(self, runtime, states, step, duration, false);
+                publication.stage(&self.movement(), runtime, states, step, duration, false);
                 let _ =
                     super::super::spite_step::stage(self, runtime, states, actor, session, step);
             }
@@ -760,7 +696,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // A closed raid gate can reject the step before the field
                     // transaction. Return its checkout outside the channel guards.
                     drop(turn.take());
-                    Self::return_unused_field_step_pass(Ok(pass)).await?;
+                    return_unused_field_step_pass(Ok(pass)).await?;
                     return Err(error);
                 }
             }
@@ -1045,7 +981,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     states.cloak_blood_cells.remove(&(destination.x, destination.y, destination.floor));
                                 }
                                 if let Some(publication) = step_publication.as_mut() {
-                                    publication.stage(owner, runtime, states, committed, duration, field_receipt_pending);
+                                    publication.stage(&owner.movement(), runtime, states, committed, duration, field_receipt_pending);
                                 }
                                 super::super::spite_step::stage_from_current_read(
                                     owner, runtime, states, actor, session, committed, &read,
@@ -1121,7 +1057,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if let Some(publication) = step_publication.as_mut()
                         && let Some(Ok((committed, duration))) = outcome.as_ref()
                     {
-                        publication.stage(owner, runtime, states, *committed, *duration, player.is_some());
+                        publication.stage(&owner.movement(), runtime, states, *committed, *duration, player.is_some());
                     }
                     if let Some(Ok((committed,_)))=outcome.as_ref() {
                         // Retain the actual translation and its actor reservation

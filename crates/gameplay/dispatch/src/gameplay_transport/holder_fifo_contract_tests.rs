@@ -136,7 +136,8 @@ fn carried_and_equipped_inspection_share_a_detached_read_fence() {
 
 #[test]
 fn movement_preflight_refusals_have_closed_operator_evidence() {
-    let source = include_str!("paced_movement.rs");
+    let source =
+        include_str!("../../../dispatch-movement/src/gameplay_transport/paced_movement.rs");
     let (_, after_rotten) = source
         .split_once("runtime.note_rotten_movement_time(now).is_err()")
         .unwrap_or_default();
@@ -221,7 +222,10 @@ const CHECKOUT_ROUTES: [(&str, &str); 12] = [
     ("item_move.rs", include_str!("item_move.rs")),
     ("loop_map_pickup.rs", include_str!("loop_map_pickup.rs")),
     ("loop_move.rs", include_str!("loop_move.rs")),
-    ("paced_movement.rs", include_str!("paced_movement.rs")),
+    (
+        "paced_movement.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/paced_movement.rs"),
+    ),
     (
         "paced_movement/special_movement.rs",
         include_str!(
@@ -270,7 +274,10 @@ const FIFO_CONSUMERS: &[(&str, &str)] = &[
         include_str!("quest_callbacks/rafzane_elevator.rs"),
     ),
     ("quest_callbacks.rs", include_str!("quest_callbacks.rs")),
-    ("paced_movement.rs", include_str!("paced_movement.rs")),
+    (
+        "paced_movement.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/paced_movement.rs"),
+    ),
     (
         "paced_movement/special_movement.rs",
         include_str!(
