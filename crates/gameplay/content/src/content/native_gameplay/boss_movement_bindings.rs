@@ -27,14 +27,12 @@ pub(super) fn qualified_records() -> Result<Vec<ItemProfileRecord>, ContentError
     let bindings: Vec<super::super::project::ProjectV2SourceIdentityBinding> =
         serde_json::from_value(packet["bindings"].clone())
             .map_err(|_| invalid("native movement Item exact bindings"))?;
-    if bindings.len() != 5 {
+    let items = movement_items()?;
+    if bindings.len() != items.additions.len() {
         return Err(invalid("native movement Item binding bound"));
     }
-    for (binding, id) in bindings
-        .iter()
-        .zip(["43589", "43590", "42851", "42853", "43625"])
-    {
-        if binding.external_id != id
+    for (binding, id) in bindings.iter().zip(&items.additions) {
+        if binding.external_id != *id
             || binding.source_key != "oteryn:source.crystalserver"
             || binding.source_revision != "201189f871d23597b82caf88fd611454a2ddefb8"
             || binding.identity_namespace != "ots/item_server_id"
@@ -48,17 +46,14 @@ pub(super) fn qualified_records() -> Result<Vec<ItemProfileRecord>, ContentError
     }
     let records: Vec<ItemProfileRecord> = serde_json::from_value(capture["records"].clone())
         .map_err(|_| invalid("native movement Item source profiles"))?;
-    if records.len() != 15 {
+    if records.len() != items.records.len() {
         return Err(invalid("native movement Item complete closure"));
     }
-    for (record, id) in records.iter().zip([
-        "6383", "20121", "23726", "23727", "23728", "25051", "33004", "37000", "42851", "42853",
-        "43294", "43295", "43589", "43590", "43625",
-    ]) {
+    for (record, id) in records.iter().zip(&items.records) {
         use super::super::ReferenceItemField as F;
         let binding = &record.production_binding;
-        let new = bindings.iter().find(|binding| binding.external_id == id);
-        if binding.external_id != id
+        let new = bindings.iter().find(|binding| binding.external_id == *id);
+        if binding.external_id != *id
             || binding.disposition != super::super::ProjectV2SourceIdentityDisposition::Exact
             || binding.target.family != ProjectV2Family::Item
             || binding.target.key != format!("oteryn:item.tibia.i{id}")
@@ -68,8 +63,8 @@ pub(super) fn qualified_records() -> Result<Vec<ItemProfileRecord>, ContentError
             || record.production_definition.family != "Item"
             || record.production_definition.production_key != binding.target.key
             || record.production_definition.revision_ref != binding.target.revision
-            || record.admission.materializable != (id != "6383")
-            || (id == "6383" && record.attributes.blocks_movement != Some(false))
+            || record.admission.materializable != (id != &items.reference_only)
+            || (id == &items.reference_only && record.attributes.blocks_movement != Some(false))
             || record.admission.stack_class != NativeItemStackClass::NonStackable
             || record.admission.legal_destinations != [NativeItemDestination::Ground]
             || !matches!(&record.semantics.physical,F::Known(value)
@@ -87,28 +82,15 @@ pub(super) fn admit_exact_bindings(
     admitted: &mut BTreeMap<String, crate::content::project::ProjectV2SourceIdentityBinding>,
     records: &[ItemProfileRecord],
 ) -> Result<(), ContentError> {
+    let items = movement_items()?;
     for record in records {
         let binding = &record.production_binding;
-        if matches!(
-            binding.external_id.as_str(),
-            "6383"
-                | "20121"
-                | "23726"
-                | "23727"
-                | "23728"
-                | "25051"
-                | "33004"
-                | "37000"
-                | "43294"
-                | "43295"
-        ) {
+        let added = items.additions.contains(&binding.external_id);
+        if !added && items.records.contains(&binding.external_id) {
             if admitted.get(&binding.external_id) != Some(binding) {
                 return Err(invalid("native movement protected Item binding changed"));
             }
-        } else if matches!(
-            binding.external_id.as_str(),
-            "43589" | "43590" | "42851" | "42853" | "43625"
-        ) {
+        } else if added {
             if admitted
                 .insert(binding.external_id.clone(), binding.clone())
                 .is_some()
@@ -120,6 +102,35 @@ pub(super) fn admit_exact_bindings(
         }
     }
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MovementItems {
+    additions: [String; 5],
+    records: [String; 15],
+    reference_only: String,
+}
+
+static MOVEMENT_ITEMS: std::sync::LazyLock<Result<MovementItems, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/items/boss-movement.json"
+        ))
+    });
+
+#[test]
+fn movement_items_loads() -> Result<(), &'static serde_json::Error> {
+    let data = MOVEMENT_ITEMS.as_ref()?;
+    assert!(data.records.contains(&data.reference_only));
+    assert!(data.additions.iter().all(|key| data.records.contains(key)));
+    Ok(())
+}
+
+fn movement_items() -> Result<&'static MovementItems, ContentError> {
+    MOVEMENT_ITEMS
+        .as_ref()
+        .map_err(|_| invalid("native movement Item identities"))
 }
 
 #[cfg(test)]
@@ -179,7 +190,7 @@ mod tests {
             let mut map = imports()?;
             let row = rows
                 .iter()
-                .find(|row| row.production_binding.external_id == id)
+                .find(|row| row.production_binding.external_id == *id)
                 .ok_or_else(|| invalid("test genuine new identity"))?;
             map.insert(id.into(), row.production_binding.clone());
             assert!(

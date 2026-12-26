@@ -1,0 +1,106 @@
+{
+  "recipes": [
+    {
+      "items": [
+        2118,
+        2119,
+        2131,
+        2132,
+        10069,
+        10070,
+        10071
+      ],
+      "entries": [
+        {
+          "amount": 20,
+          "interval_ms": 9000,
+          "repetitions": 1
+        },
+        {
+          "amount": 10,
+          "interval_ms": 9000,
+          "repetitions": 7
+        }
+      ]
+    },
+    {
+      "items": [
+        2122,
+        2135
+      ],
+      "entries": [
+        {
+          "amount": 30,
+          "interval_ms": 11000,
+          "repetitions": 1
+        },
+        {
+          "amount": 25,
+          "interval_ms": 11000,
+          "repetitions": 1
+        }
+      ]
+    },
+    {
+      "items": [
+        105,
+        2121,
+        2134
+      ],
+      "entries": [
+        {
+          "amount": 4,
+          "interval_ms": 4000,
+          "repetitions": 5
+        },
+        {
+          "amount": 3,
+          "interval_ms": 4000,
+          "repetitions": 5
+        },
+        {
+          "amount": 2,
+          "interval_ms": 4000,
+          "repetitions": 7
+        },
+        {
+          "amount": 1,
+          "interval_ms": 4000,
+          "repetitions": 10
+        }
+      ]
+    },
+    {
+      "items": [
+        1998,
+        2123
+      ],
+      "entries": [
+        {
+          "amount": 19,
+          "interval_ms": 9000,
+          "repetitions": 1
+        },
+        {
+          "amount": 9,
+          "interval_ms": 9000,
+          "repetitions": 7
+        }
+      ]
+    },
+    {
+      "items": [
+        1999,
+        2000,
+        2124
+      ],
+      "entries": [
+        {
+          "amount": 9,
+          "interval_ms": 9000,
+          "repetitions": 6
+        }
+      ]
+    }
+  ]
+}
