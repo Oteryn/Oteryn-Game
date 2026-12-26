@@ -1,15 +1,12 @@
 //! Mission-one recovery requires both a committed missing-moss dialogue and
 //! proof that the character's earlier chest issues were destroyed.
+use crate::durability::quest_world_callback::QUEST_ITEMS;
 use super::RewardClaimMintRequest;
 use crate::domain::CharacterId;
 use sqlx::{Postgres, Transaction};
 
 const CLAIM: &str = "oteryn:reward-claim.quest.u7_6.whisper_moss";
 const REPLACEMENT: &str = "oteryn:reward-claim.quest.u7_6.whisper_moss/replacement/";
-const ITEM: &str = "oteryn:item.tibia.i4827";
-const QUEST: &str = "oteryn:quest.the_ape_city_quest";
-const RECOVERY: &str = "oteryn:quest-progress/quest/u7_6/the_ape_city/whisper_moss_recovery";
-const MISSION: &str = "oteryn:quest-progress/quest/u7_6/the_ape_city/questline";
 
 #[cfg(test)]
 mod tests;
@@ -18,7 +15,7 @@ fn is_moss(request: &RewardClaimMintRequest) -> bool {
     request.claim.family == "RewardClaim"
         && request.claim.revision_ref == "reward-claim-r1"
         && request.item.definition.family == "Item"
-        && request.item.definition.production_key == ITEM
+        && request.item.definition.production_key == QUEST_ITEMS.moss
         && request.item.definition.revision_ref == "definition-r1"
         && request.quantity == 1
         && request.quest_transition.is_none()
@@ -55,9 +52,9 @@ async fn replacement_key(
            )",
     )
     .bind(character.as_bytes().as_slice())
-    .bind(QUEST)
-    .bind(MISSION)
-    .bind(RECOVERY)
+    .bind(QUEST_ITEMS.ape_city)
+    .bind(QUEST_ITEMS.moss_mission)
+    .bind(QUEST_ITEMS.moss_recovery)
     .bind(REPLACEMENT)
     .bind(CLAIM)
     .fetch_optional(&mut **tx)
@@ -127,7 +124,7 @@ pub(super) async fn permits(
          )",
     )
     .bind(character.as_bytes().as_slice())
-    .bind(ITEM)
+    .bind(QUEST_ITEMS.moss)
     .bind(CLAIM)
     .bind(REPLACEMENT)
     .bind(world.as_slice())

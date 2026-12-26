@@ -1798,7 +1798,7 @@ pub(super) async fn consume_npc_inputs(
     let all_postman_bones = plan
         .selected_rule_keys
         .first()
-        .is_some_and(|key| key == "oteryn:quest-npc/postman/kevin/bones_complete");
+        .is_some_and(|key| key == QUEST_ITEMS.bones);
     let mut remaining = std::collections::BTreeMap::<(String, Option<u16>), i64>::new();
     for effect in &plan.effects {
         if let NpcRuleEffect::TakeItem {
@@ -1813,10 +1813,10 @@ pub(super) async fn consume_npc_inputs(
                 .checked_add(i64::from(*count))
                 .ok_or(DurabilityError::InvalidStoredState)?;
             let renown_tokens = plan.selected_rule_keys.as_slice()
-                == ["oteryn:quest-npc/gnomally-renown/confirm"]
-                && item == "oteryn:item.tibia.i16128"
+                == [QUEST_ITEMS.renown]
+                && item == QUEST_ITEMS.token
                 && subtype.is_none()
-                && *total <= 50_000;
+                && *total <= QUEST_ITEMS.renown_limit;
             if *total > 100 && !all_postman_bones && !renown_tokens {
                 return Ok(false);
             }
@@ -2201,3 +2201,41 @@ mod entry_postgres_tests;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use ground_stack::fixture_matches as fixture_ground_stack_matches;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct QuestItems {
+    pub(in crate::durability) renown: &'static str,
+    pub(in crate::durability) bones: &'static str,
+    pub(in crate::durability) frosty: &'static str,
+    pub(in crate::durability) gnomally: &'static str,
+    pub(in crate::durability) completionist: &'static str,
+    pub(in crate::durability) explorer: &'static str,
+    pub(in crate::durability) dragon_corpse: &'static str,
+    pub(in crate::durability) travora: &'static str,
+    pub(in crate::durability) ticket_track: &'static str,
+    pub(in crate::durability) ape_city: &'static str,
+    pub(in crate::durability) moss_recovery: &'static str,
+    pub(in crate::durability) moss_mission: &'static str,
+    pub(in crate::durability) token: &'static str,
+    pub(in crate::durability) melted_gold: &'static str,
+    pub(in crate::durability) timed_reward: &'static str,
+    pub(in crate::durability) kit: &'static str,
+    pub(in crate::durability) moss: &'static str,
+    pub(in crate::durability) helmets: [&'static str; 4],
+    pub(in crate::durability) premium_routes: [&'static str; 2],
+    pub(in crate::durability) holy_icon: u32,
+    pub(in crate::durability) renown_limit: i64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static QUEST_ITEMS: std::sync::LazyLock<QuestItems> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/quests/quest-item-requirements.json"))
+        .expect("invalid quests/quest-item-requirements.json")
+});
+
+#[test]
+fn loads_quest_items() {
+    assert!(QUEST_ITEMS.holy_icon > 0 && QUEST_ITEMS.renown_limit > 0 && QUEST_ITEMS.helmets.iter().all(|key| key.starts_with("oteryn:item.")));
+}

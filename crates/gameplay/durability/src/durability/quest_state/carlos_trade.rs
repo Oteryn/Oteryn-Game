@@ -9,7 +9,6 @@ use sqlx::Row;
 pub const NPC: &str = "oteryn:npc.carlos";
 pub const GREETING: &str =
     "oteryn:quest-progress/quest/u8_2/the_beginning_quest/carlos_npc_greet_storage";
-const QUEST: &str = "oteryn:quest.the_beginning_quest";
 const TRANSITION: &str = "oteryn:quest-transition/beginning/carlos-food-sale";
 
 pub fn is_food_sale(request: &NpcTradeRequest) -> bool {
@@ -39,7 +38,7 @@ pub(in crate::durability) async fn advance(
            AND t.track_key=$3 AND t.value=6 AND s.completed_character_revision IS NULL",
     )
     .bind(character.as_bytes().as_slice())
-    .bind(QUEST)
+    .bind(FOOD_SALE.quest)
     .bind(GREETING)
     .fetch_optional(&mut **tx)
     .await?;
@@ -53,11 +52,11 @@ pub(in crate::durability) async fn advance(
     };
     let transition = QuestTransition {
         key: request.transition_key.clone(),
-        quest: QUEST.to_owned(),
+        quest: FOOD_SALE.quest.to_owned(),
         effects: vec![QuestEffect {
             track: GREETING.to_owned(),
-            from: QuestComparison::Eq(6),
-            effect: QuestEffectKind::Set(7),
+            from: QuestComparison::Eq(FOOD_SALE.before),
+            effect: QuestEffectKind::Set(FOOD_SALE.after),
         }],
         completes: false,
         experience: None,
@@ -70,7 +69,7 @@ pub(in crate::durability) async fn advance(
         transition: &transition,
         pin: &pin,
         hash: hash.as_slice().try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
-        changes: &[QuestTrackChange { track: GREETING.to_owned(), before: 6, after: 7 }],
+        changes: &[QuestTrackChange { track: GREETING.to_owned(), before: FOOD_SALE.before, after: FOOD_SALE.after }],
         binding: &super::request_binding(character, &request),
         state_exists: true,
     }).await?;
@@ -81,6 +80,9 @@ pub(in crate::durability) async fn advance(
 #[serde(deny_unknown_fields)]
 #[serde(bound(deserialize = "'de: 'static"))]
 struct FoodSale {
+    quest: &'static str,
+    before: i64,
+    after: i64,
     items: [&'static str; 2],
     price: u64,
 }

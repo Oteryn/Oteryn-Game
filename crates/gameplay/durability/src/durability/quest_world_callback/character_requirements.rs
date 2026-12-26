@@ -1,6 +1,7 @@
 //! M03: evaluate chosen recipe prerequisites under the quest writer's Character lock.
 //! Evidence: content/quests/definitions/quests-00200-00299.json:1, record 67,
 //! requirements. Promotion uses the permanent purchase owner, not a session vocation.
+use crate::durability::quest_world_callback::QUEST_ITEMS;
 use crate::{domain::CharacterId, durability::DurabilityError};
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_quests::quest::world_callbacks::{
@@ -30,12 +31,7 @@ pub(super) async fn satisfied(
             character,
             world,
             1,
-            &[
-                "oteryn:item.tibia.i5460",
-                "oteryn:item.tibia.i11585",
-                "oteryn:item.tibia.i13995",
-                "oteryn:item.tibia.i14258",
-            ],
+            &QUEST_ITEMS.helmets,
         )
         .await?
     {

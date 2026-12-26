@@ -1,5 +1,6 @@
 //! Quest exchanges borrow the existing complete backpack MINT and custody owners.
 
+use crate::durability::quest_world_callback::QUEST_ITEMS;
 use super::*;
 mod progress_requirements;
 mod questpc7_counter_claim;
@@ -610,7 +611,7 @@ pub(crate) async fn apply(
         callback
     };
     let mut winterlight_season = None;
-    if let Some(mount) = callback.mount.as_deref().filter(|_| callback.npc == "oteryn:npc.frosty") {
+    if let Some(mount) = callback.mount.as_deref().filter(|_| callback.npc == QUEST_ITEMS.frosty) {
         let Some(season) = super::super::world_event::winterlight_season(tx, fence.runtime_scope.world_id()).await?
         else {
             return Ok(Err(QuestRefusal::StageMismatch));
@@ -636,7 +637,7 @@ pub(crate) async fn apply(
     }
     // Crystal places Gnomally's equipment while the payment still occupies its slots.
     // A missing payment rolls the mint back in this same fenced transaction.
-    let equipment_exchange = callback.npc == "oteryn:npc.gnomally" && callback.give.is_some();
+    let equipment_exchange = callback.npc == QUEST_ITEMS.gnomally && callback.give.is_some();
     let missing_payment = if callback.world_claim.is_none() {
         QuestRefusal::SourceOfferingMissing
     } else {
@@ -810,8 +811,7 @@ pub(crate) async fn apply(
         }
     }
     for progress in &callback.achievement_progress {
-        const CAVE_COMPLETIONIST: &str = "oteryn:achievement/cave_completionist";
-        if progress.key == CAVE_COMPLETIONIST {
+        if progress.key == QUEST_ITEMS.completionist {
             // Both NPC routes hold the appearance account lock and have already
             // written this purchase. Bazaar transfers Character progress but
             // keeps the addon unlocks with the account that bought them.
@@ -825,7 +825,7 @@ pub(crate) async fn apply(
                     tx,
                     fence.character_id,
                     cosmetics,
-                    EarnedCosmetic::Addon("oteryn:outfit.cave_explorer", addon),
+                    EarnedCosmetic::Addon(QUEST_ITEMS.explorer, addon),
                 )
                 .await?
                 {
@@ -908,7 +908,7 @@ pub(crate) async fn apply(
         schedule_quest_item_expiry(
             tx,
             admission.native,
-            "oteryn:item.tibia.i12804",
+            QUEST_ITEMS.melted_gold,
             transaction,
         )
         .await?;
@@ -1073,7 +1073,7 @@ pub(crate) async fn give_world(
         .bind(fence.character_id.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice())
         .bind(command.command_id().get().to_string()).bind(&request.transition_key).bind(plan)
         .bind(transaction.as_slice()).execute(&mut **tx).await?;
-    if reward.item == "oteryn:item.tibia.i4837" {
+    if reward.item == QUEST_ITEMS.timed_reward {
         schedule_quest_item_expiry(tx, admission.native, &reward.item, transaction).await?;
     }
     Ok(true)
@@ -1234,7 +1234,7 @@ async fn mint_completion_kit(
     }
     let definition = TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i23398".into(),
+        production_key: QUEST_ITEMS.kit.into(),
         revision_ref: "definition-r1".into(),
     };
     let item = oteryn_gameplay_items::item_ref_admission::generation_inbox_item_facts(native, &definition)

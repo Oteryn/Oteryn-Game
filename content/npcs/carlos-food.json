@@ -3,5 +3,8 @@
     "oteryn:item.tibia.i3577",
     "oteryn:item.tibia.i3582"
   ],
-  "price": 2
+  "price": 2,
+  "quest": "oteryn:quest.the_beginning_quest",
+  "before": 6,
+  "after": 7
 }

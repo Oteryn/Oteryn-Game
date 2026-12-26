@@ -1,4 +1,5 @@
 //! Persist the ticket transition in the paying voyage's transaction.
+use crate::durability::quest_world_callback::QUEST_ITEMS;
 use super::*;
 
 pub(in crate::durability) async fn purchase(
@@ -8,8 +9,6 @@ pub(in crate::durability) async fn purchase(
     service: &str,
     catalogue: &QuestStateCatalogue,
 ) -> StoredResult<Option<CharacterRevision>> {
-    const QUEST: &str = "oteryn:quest.travora_ticket";
-    const TRACK: &str = "oteryn:quest-progress/travora/ticket_purchased";
     let Some(captain) = service.strip_prefix("oteryn:service.travel.") else {
         return Ok(None);
     };
@@ -17,13 +16,13 @@ pub(in crate::durability) async fn purchase(
     let Some(transition) = catalogue.transition(&key) else {
         return Ok(None);
     };
-    if transition.quest != QUEST
-        || !matches!(transition.effects.as_slice(), [effect] if effect.track == TRACK)
+    if transition.quest != QUEST_ITEMS.travora
+        || !matches!(transition.effects.as_slice(), [effect] if effect.track == QUEST_ITEMS.ticket_track)
     {
         return Ok(None);
     }
     let current_hash = catalogue
-        .definition_hash(QUEST)
+        .definition_hash(QUEST_ITEMS.travora)
         .ok_or(DurabilityError::InvalidStoredState)?;
     let id = fence.character_id.as_bytes().as_slice();
     let state: Option<(String, Vec<u8>)> = sqlx::query_as(
@@ -31,7 +30,7 @@ pub(in crate::durability) async fn purchase(
          WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
     )
     .bind(id)
-    .bind(QUEST)
+    .bind(QUEST_ITEMS.travora)
     .fetch_optional(&mut **tx)
     .await?;
     let state_exists = state.is_some();
@@ -40,7 +39,7 @@ pub(in crate::durability) async fn purchase(
             .try_into()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         if hash != current_hash
-            && oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(catalogue, QUEST, &hash)
+            && oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(catalogue, QUEST_ITEMS.travora, &hash)
                 .is_none()
         {
             return Ok(None);
@@ -55,18 +54,18 @@ pub(in crate::durability) async fn purchase(
     let (now, before): (i64, Option<i64>) = sqlx::query_as(
         "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint,
          (SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2)",
-    ).bind(id).bind(TRACK).fetch_one(&mut **tx).await?;
+    ).bind(id).bind(QUEST_ITEMS.ticket_track).fetch_one(&mut **tx).await?;
     if !capacity::tracks_fit(
         tx,
         fence.character_id,
-        &[TRACK],
+        &[QUEST_ITEMS.ticket_track],
         usize::from(before.is_some()),
     )
     .await?
     {
         return Ok(None);
     }
-    let stored = before.map(|v| (TRACK.to_owned(), v)).into_iter().collect();
+    let stored = before.map(|v| (QUEST_ITEMS.ticket_track.to_owned(), v)).into_iter().collect();
     let Ok(changes) = catalogue.evaluate(transition, &stored, now) else {
         return Ok(None);
     };

@@ -2,6 +2,7 @@
 //! Rules run against the complete bounded snapshot read under the Character root lock;
 //! callers supply an action, never a proposed storage delta. Item delivery remains with MINT.
 
+use crate::durability::quest_world_callback::QUEST_ITEMS;
 use crate::durability::db::commit_semantic_read;
 use super::*;
 use oteryn_gameplay_quests::quest::grizzly_adams::{
@@ -662,7 +663,7 @@ pub(super) async fn earn(
     content_revision: &str,
 ) -> StoredResult<()> {
     if let Some(item) = &plan.item {
-        if item.source_id != 9388 || item.count != 1 {
+        if item.source_id != QUEST_ITEMS.holy_icon || item.count != 1 {
             return Err(DurabilityError::InvalidStoredState);
         }
         let (cause, ordinal) = request.cause.key();

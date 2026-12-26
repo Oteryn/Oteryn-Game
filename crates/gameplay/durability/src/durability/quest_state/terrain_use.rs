@@ -1,5 +1,6 @@
 //! Prove native terrain actions from their receipts, including uncommitted
 //! receipts in the transaction that just changed the terrain.
+use crate::durability::quest_world_callback::QUEST_ITEMS;
 use super::super::{item_transfer::CurrentCharacterItemFence, terrain_tool::TerrainMutation};
 use super::*;
 use crate::durability::db::commit_semantic_read;
@@ -8,7 +9,6 @@ use oteryn_gameplay_quests::quest::{
     npc_rules::legacy_defaults,
 };
 
-const DRAGON_CORPSE: &str = "oteryn:quest.dragon_corpse_quest";
 
 pub(in crate::durability) fn dragon_corpse_binding<'a>(
     catalogue: &'a QuestStateCatalogue,
@@ -18,7 +18,7 @@ pub(in crate::durability) fn dragon_corpse_binding<'a>(
         .authored_bindings()?
         .quests
         .iter()
-        .find(|quest| quest.quest == DRAGON_CORPSE)?
+        .find(|quest| quest.quest == QUEST_ITEMS.dragon_corpse)?
         .stages
         .iter()
         .find_map(|stage| {
@@ -79,8 +79,8 @@ pub(in crate::durability) async fn credit_dragon_corpse(
         transition_key: usage.key.clone(),
         cause: QuestCause::Command(command),
     };
-    if !super::authored_admission::permits_level(catalogue, DRAGON_CORPSE, level)
-        || !super::authored_admission::prerequisites_hold(tx, id, catalogue, DRAGON_CORPSE).await?
+    if !super::authored_admission::permits_level(catalogue, QUEST_ITEMS.dragon_corpse, level)
+        || !super::authored_admission::prerequisites_hold(tx, id, catalogue, QUEST_ITEMS.dragon_corpse).await?
     {
         return Ok(true);
     }
@@ -96,7 +96,7 @@ pub(in crate::durability) async fn credit_dragon_corpse(
          ORDER BY track_key FOR UPDATE",
     )
     .bind(id)
-    .bind(DRAGON_CORPSE)
+    .bind(QUEST_ITEMS.dragon_corpse)
     .bind(&keys)
     .fetch_all(&mut **tx)
     .await?;
@@ -113,11 +113,11 @@ pub(in crate::durability) async fn credit_dragon_corpse(
          WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 FOR UPDATE",
     )
     .bind(id)
-    .bind(DRAGON_CORPSE)
+    .bind(QUEST_ITEMS.dragon_corpse)
     .fetch_optional(&mut **tx)
     .await?;
     let current_hash = catalogue
-        .definition_hash(DRAGON_CORPSE)
+        .definition_hash(QUEST_ITEMS.dragon_corpse)
         .ok_or(DurabilityError::InvalidStoredState)?;
     let (pin, hash) = match &state {
         Some((pin, hash, completed)) => {
@@ -125,7 +125,7 @@ pub(in crate::durability) async fn credit_dragon_corpse(
                 .map_err(|_| DurabilityError::InvalidStoredState)?;
             if hash != current_hash
                 && !completed
-                && legacy_defaults(catalogue, DRAGON_CORPSE, &hash).is_none()
+                && legacy_defaults(catalogue, QUEST_ITEMS.dragon_corpse, &hash).is_none()
             {
                 return Ok(true);
             }
@@ -151,7 +151,7 @@ pub(in crate::durability) async fn credit_dragon_corpse(
     if pending {
         return Ok(false);
     }
-    if !matches_receipt(tx, fence, &request, DRAGON_CORPSE, usage).await? {
+    if !matches_receipt(tx, fence, &request, QUEST_ITEMS.dragon_corpse, usage).await? {
         return Err(DurabilityError::InvalidStoredState);
     }
     super::persist::persist(
@@ -179,7 +179,7 @@ pub(super) async fn admit(
     quest: &str,
     usage: &TerrainUse,
 ) -> StoredResult<bool> {
-    if quest == DRAGON_CORPSE {
+    if quest == QUEST_ITEMS.dragon_corpse {
         return Ok(false);
     }
     matches_receipt(tx, fence.item_fence(), request, quest, usage).await
