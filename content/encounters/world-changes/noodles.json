@@ -1,0 +1,23 @@
+{
+  "source": "WORLDCHG-Q.md documented Thais-area roaming anchors and escort NPCs",
+  "noodles_npc": "oteryn:npc.noodles",
+  "king": "oteryn:npc.king_tibianus",
+  "dog_lady": "oteryn:npc.dog_lady",
+  "palace": [32315, 32178, 6],
+  "settlement": [32311, 32174, 6],
+  "roaming": [
+    [32313, 32171, 7],
+    [32314, 32184, 7],
+    [32284, 32165, 7],
+    [32224, 32116, 7],
+    [32237, 32070, 7],
+    [32221, 32030, 7],
+    [32362, 32326, 7],
+    [32287, 32402, 7],
+    [32402, 32386, 7],
+    [32429, 32391, 7],
+    [32361, 32360, 7],
+    [32458, 32326, 7],
+    [32487, 32241, 7]
+  ]
+}

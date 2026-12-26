@@ -29,34 +29,70 @@ impl EscortState {
     }
 }
 
+struct EscortFacts {
+    noodles_npc: &'static str,
+    king: &'static str,
+    dog_lady: &'static str,
+    palace: (u16, u16, i8),
+    settlement: (u16, u16, i8),
+    roaming: [(u16, u16, i8); 13],
+}
+const ESCORT: EscortFacts = {
+    let mut r = crate::daily::Facts(include_str!(
+        "../../../../content/encounters/world-changes/noodles.json"
+    ));
+    r.start();
+    r.field("noodles_npc");
+    let noodles_npc = r.text();
+    r.field("king");
+    let king = r.text();
+    r.field("dog_lady");
+    let dog_lady = r.text();
+    r.field("palace");
+    let palace = r.position();
+    r.field("settlement");
+    let settlement = r.position();
+    r.field("roaming");
+    let roaming = r.positions();
+    r.finish();
+    EscortFacts {
+        noodles_npc,
+        king,
+        dog_lady,
+        palace,
+        settlement,
+        roaming,
+    }
+};
+
 pub const NOODLES_CHANGE: &str = "noodles_is_gone";
-pub const NOODLES_NPC: &str = "oteryn:npc.noodles";
-pub const KING: &str = "oteryn:npc.king_tibianus";
-pub const DOG_LADY: &str = "oteryn:npc.dog_lady";
-pub const PALACE: (u16, u16, i8) = (32315, 32178, 6);
-pub const SETTLEMENT: (u16, u16, i8) = (32311, 32174, 6);
+pub const NOODLES_NPC: &str = ESCORT.noodles_npc;
+pub const KING: &str = ESCORT.king;
+pub const DOG_LADY: &str = ESCORT.dog_lady;
+pub const PALACE: (u16, u16, i8) = ESCORT.palace;
+pub const SETTLEMENT: (u16, u16, i8) = ESCORT.settlement;
 
 // WORLDCHG-Q.md records the documented Thais-area roaming anchors.
-pub const ROAMING: [(u16, u16, i8); 13] = [
-    (32313, 32171, 7),
-    (32314, 32184, 7),
-    (32284, 32165, 7),
-    (32224, 32116, 7),
-    (32237, 32070, 7),
-    (32221, 32030, 7),
-    (32362, 32326, 7),
-    (32287, 32402, 7),
-    (32402, 32386, 7),
-    (32429, 32391, 7),
-    (32361, 32360, 7),
-    (32458, 32326, 7),
-    (32487, 32241, 7),
-];
+pub const ROAMING: [(u16, u16, i8); 13] = ESCORT.roaming;
 pub const NOODLES_PERMILLE: u16 = 92;
 
 pub fn pick_anchor(draw: u64, location: u64, permille: u16) -> Option<u8> {
     (((u128::from(draw) * 1000) >> 64) < u128::from(permille))
         .then(|| ((u128::from(location) * ROAMING.len() as u128) >> 64) as u8)
+}
+
+#[cfg(test)]
+#[test]
+fn escort_catalogue_invariants() {
+    assert_eq!(
+        ESCORT
+            .roaming
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        13
+    );
+    assert_ne!(PALACE, SETTLEMENT);
 }
 
 #[cfg(test)]
