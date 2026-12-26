@@ -1,0 +1,8 @@
+{
+  "rabbit_corpse": "oteryn:item.tibia.i4301",
+  "rabbits": [
+    "oteryn:creature.rabbit",
+    "oteryn:creature.killer_rabbit"
+  ],
+  "spent_fishing_corpse": 9583
+}

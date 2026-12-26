@@ -6,12 +6,30 @@ use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::carrier::native_source_death::SourceCreatureDeathSeal;
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use std::sync::Arc;
-const GAZ: &str = "oteryn:item.tibia.i20121";
-const CORRUPT: [&str; 3] = [
-    "oteryn:item.tibia.i23726",
-    "oteryn:item.tibia.i23727",
-    "oteryn:item.tibia.i23728",
-];
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeathGround {
+    gaz_minion: &'static str,
+    soul: &'static str,
+    gaz_items: [&'static str; 1],
+    soul_items: [&'static str; 3],
+    gaz_us: u64,
+    soul_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DEATH_GROUND: std::sync::LazyLock<DeathGround> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/encounters/bosses/death-ground-items.json"))
+        .expect("invalid encounters/bosses/death-ground-items.json")
+});
+
+#[test]
+fn loads_death_ground() {
+    assert!(DEATH_GROUND.gaz_us > 0 && DEATH_GROUND.soul_us > 0);
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Gaz,
@@ -48,8 +66,12 @@ impl W01DeathGroundCallback {
         now_us: u64,
     ) -> Result<Option<Self>> {
         let (kind, keys) = match (begin.definition_key(), event.name()) {
-            ("oteryn:creature.minion_of_gaz_haragoth", "MinionGazDeath") => (Kind::Gaz, &[GAZ][..]),
-            ("oteryn:creature.corrupted_soul", "CorruptedSoul") => (Kind::Corrupted, &CORRUPT[..]),
+            (key, "MinionGazDeath") if key == DEATH_GROUND.gaz_minion => {
+                (Kind::Gaz, &DEATH_GROUND.gaz_items[..])
+            }
+            (key, "CorruptedSoul") if key == DEATH_GROUND.soul => {
+                (Kind::Corrupted, &DEATH_GROUND.soul_items[..])
+            }
             _ => return Ok(None),
         };
         let index = runtime
@@ -163,9 +185,9 @@ impl W01DeathGroundCallback {
     }
     fn successor(&self, rule: &str) -> Result<Option<Self>> {
         let delay = match (self.kind, self.expiry, rule) {
-            (Kind::Gaz, false, "w01.gaz-minion.create") => 60_000_000,
+            (Kind::Gaz, false, "w01.gaz-minion.create") => DEATH_GROUND.gaz_us,
             (Kind::Corrupted, false, "w01.corrupted-soul.create") => return Ok(None),
-            (Kind::Corrupted, false, "w01.corrupted-soul.transform") => 30_000_000,
+            (Kind::Corrupted, false, "w01.corrupted-soul.transform") => DEATH_GROUND.soul_us,
             (Kind::Gaz, true, "w01.gaz-minion.expire")
             | (Kind::Corrupted, true, "w01.corrupted-soul.expire") => return Ok(None),
             _ => return Err(SpellItemError::Rejected("W01 receipt source branch")),

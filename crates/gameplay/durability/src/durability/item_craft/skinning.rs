@@ -38,7 +38,7 @@ impl SkinningOutcome {
         corpse_key: Option<&str>,
         outputs: &Value,
     ) -> Result<Self, DurabilityError> {
-        let rabbit_feet = if corpse_key == Some("oteryn:item.tibia.i4301") {
+        let rabbit_feet = if corpse_key == Some(GATHERING_RULES.rabbit_corpse) {
             let count = match outputs.as_array().map(Vec::as_slice) {
                 Some([]) => 0,
                 Some([output]) => output["count"]
@@ -234,7 +234,7 @@ pub(super) async fn prepare(
             if owner.as_deref().is_some_and(|owner| owner != fence.character_id.as_bytes()) {
                 return Ok(None);
             }
-            9583
+            GATHERING_RULES.spent_fishing_corpse
         }
         _ => return Ok(None),
     };
@@ -269,12 +269,9 @@ pub(super) async fn prepare(
         revision_ref: spent_revision.to_owned(),
     };
     let race: String = row.try_get("race_key")?;
-    let rabbit = corpse_key == "oteryn:item.tibia.i4301";
+    let rabbit = corpse_key == GATHERING_RULES.rabbit_corpse;
     if rabbit
-        && (!matches!(
-            race.as_str(),
-            "oteryn:creature.rabbit" | "oteryn:creature.killer_rabbit"
-        ) || !super::rottin_charm_hunt_active(tx, fence).await?)
+        && (!GATHERING_RULES.rabbits.contains(&race.as_str()) || !super::rottin_charm_hunt_active(tx, fence).await?)
     {
         return Ok(None);
     }
@@ -418,4 +415,24 @@ mod tests {
         assert_eq!(replay.rabbit_feet, None);
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GatheringRules {
+    rabbit_corpse: &'static str,
+    rabbits: [&'static str; 2],
+    spent_fishing_corpse: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static GATHERING_RULES: std::sync::LazyLock<GatheringRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/craft/corpse-gathering.json"))
+        .expect("invalid craft/corpse-gathering.json")
+});
+
+#[test]
+fn loads_gathering_rules() {
+    assert!(GATHERING_RULES.rabbits[0] != GATHERING_RULES.rabbits[1] && GATHERING_RULES.spent_fishing_corpse != 0);
 }

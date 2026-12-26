@@ -32,7 +32,7 @@ impl BakragoreDeathLoot {
         if !begin.current_for(runtime)
             || captured_essences > 4
             || !native.qualifies_rotten_blood_callbacks(begin.content_digest())
-            || begin.definition_key() != "oteryn:creature.bakragore"
+            || begin.definition_key() != ESSENCE_LOOT.boss
             || begin.events().len() != 1
             || begin.events()[0].name() != "BakragoreMechanicsDeath"
             || begin.events()[0].registration_index() != 1
@@ -46,10 +46,10 @@ impl BakragoreDeathLoot {
         }
         let row = native
             .reward_table()
-            .row("oteryn:creature.bakragore")
+            .row(ESSENCE_LOOT.boss)
             .map_err(|_| ItemMintError::InvalidInput)?;
         if row.corpse_item.as_ref().is_none_or(|item| {
-            item.family != "Item" || item.production_key != "oteryn:item.tibia.i44012"
+            item.family != "Item" || item.production_key != ESSENCE_LOOT.corpse
         }) || row.loot_table_ref.is_none()
         {
             return Err(ItemMintError::InvalidInput);
@@ -177,7 +177,7 @@ impl BakragoreDeathLoot {
         };
         let row = native
             .reward_table()
-            .row("oteryn:creature.bakragore")
+            .row(ESSENCE_LOOT.boss)
             .map_err(|_| ItemMintError::InvalidInput)?;
         let table = row
             .loot_table_ref
@@ -224,14 +224,14 @@ fn roll_source_loot(
     let chance_roll = source_draw(root, occurrence, 0, 100)?
         .checked_add(1)
         .ok_or(ItemMintError::InvalidInput)?;
-    if chance_roll > [0, 5, 8, 12, 15][usize::from(essences)] {
+    if chance_roll > ESSENCE_LOOT.chance_percent[usize::from(essences)] {
         return Ok((Some(chance_roll), None, None));
     }
     let selection = source_draw(root, occurrence, 1, 2)?;
     Ok((
         Some(chance_roll),
         Some(selection + 1),
-        Some([43_895, 43_860][usize::from(selection)]),
+        Some(ESSENCE_LOOT.items[usize::from(selection)]),
     ))
 }
 
@@ -273,7 +273,7 @@ impl SourceCorpseMintProof<'_> {
     ) -> Result<FrozenSourceCorpseProof> {
         validate_source_corpse_candidate(self.native, self.completed, corpse)?;
         let begin = self.completed.begin();
-        if self.loot.is_some() != (begin.definition_key() == "oteryn:creature.bakragore") {
+        if self.loot.is_some() != (begin.definition_key() == ESSENCE_LOOT.boss) {
             return Err(ItemMintError::InvalidInput);
         }
         let expected = self
@@ -571,4 +571,25 @@ mod tests {
         assert!(roll_source_loot(&root(41), occurrence, 5).is_err());
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EssenceLoot {
+    boss: &'static str,
+    corpse: &'static str,
+    chance_percent: [u8; 5],
+    items: [u32; 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ESSENCE_LOOT: std::sync::LazyLock<EssenceLoot> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/loot/bakragore-essences.json"))
+        .expect("invalid loot/bakragore-essences.json")
+});
+
+#[test]
+fn loads_essence_loot() {
+    assert!(ESSENCE_LOOT.chance_percent.iter().all(|&p| p <= 100) && !ESSENCE_LOOT.items.contains(&0));
 }

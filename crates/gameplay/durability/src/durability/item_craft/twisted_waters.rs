@@ -12,16 +12,14 @@ pub(super) async fn prepare(
     fence: CurrentCharacterItemFence,
     gathering: &GatheringCraft,
 ) -> Result<Option<Catch>, DurabilityError> {
-    if !(12561..=12563).contains(&gathering.mutation.before)
-        || !matches!(
-            gathering.mutation.tool_key.as_str(),
-            oteryn_gameplay_items::fishing::FISHING_ROD | "oteryn:item.tibia.i9306"
-        )
+    if !(TWISTED.water_first..=TWISTED.water_last).contains(&gathering.mutation.before)
+        || ![oteryn_gameplay_items::fishing::FISHING_ROD, TWISTED.mechanical_rod]
+            .contains(&gathering.mutation.tool_key.as_str())
         || gathering.mutation.after != gathering.mutation.before - 3
         || gathering.attempt.after.map(u32::from) != Some(gathering.mutation.after)
         || !gathering.attempt.consumes_bait
-        || !matches!(gathering.attempt.yield_item, None | Some(3111 | 12557))
-        || gathering.mutation.decay != vec![(gathering.mutation.before, 1_200_000)]
+        || gathering.attempt.yield_item.is_some_and(|id| ![TWISTED.bones, TWISTED.rare].contains(&id))
+        || gathering.mutation.decay != vec![(gathering.mutation.before, TWISTED.recovery_ms)]
     {
         return Ok(None);
     }
@@ -44,7 +42,7 @@ pub(super) async fn prepare(
         yield_item: gathering.attempt.yield_item,
         caught_at: None,
     };
-    if catch.yield_item == Some(12557) {
+    if catch.yield_item == Some(TWISTED.rare) {
         // assert_current_equipment_in_transaction already holds the Character root;
         // every session/channel for this Character therefore serializes this cooldown.
         let last: Option<i64> = sqlx::query_scalar(
@@ -62,7 +60,7 @@ pub(super) async fn prepare(
             catch.caught_at = Some(now);
         } else {
             // Crystal fishing.lua:119-126: a restricted rare catch becomes fishbones.
-            catch.yield_item = Some(3111);
+            catch.yield_item = Some(TWISTED.bones);
         }
     }
     Ok(Some(catch))
@@ -166,4 +164,27 @@ pub(super) async fn deposit(
         ).await?,
         ContributionWrite::Applied(_)
     ))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Twisted {
+    water_first: u32,
+    water_last: u32,
+    mechanical_rod: &'static str,
+    bones: u16,
+    rare: u16,
+    recovery_ms: i64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TWISTED: std::sync::LazyLock<Twisted> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/craft/twisted-waters.json"))
+        .expect("invalid craft/twisted-waters.json")
+});
+
+#[test]
+fn loads_twisted() {
+    assert!(TWISTED.water_first <= TWISTED.water_last && TWISTED.recovery_ms > 0);
 }
