@@ -2,6 +2,7 @@
 
 use super::AdmissionOwners;
 use crate::foundation::GameSessionId;
+use oteryn_protocol_oteryn::arena::{ArenaAction, ArenaDisposition, ArenaResult};
 
 /// One admitted session's quest state (QUEST-STATE-0 §5.4, §7).
 #[derive(Debug)]
@@ -17,6 +18,31 @@ pub struct QuestSession {
     /// When the pending obligations may be requested again after a failed attempt.
     pub retry_at: Option<std::time::Instant>,
     pub seasons: super::quest_log_source::SeasonalJournal,
+}
+
+impl QuestSession {
+    pub fn publish_arena_journal(&mut self, action: ArenaAction, result: &ArenaResult) {
+        let paid_rank = if action == ArenaAction::Enter && result.disposition == ArenaDisposition::Applied {
+            result.state.active_rank
+        } else {
+            0
+        };
+        self.publish_arena_progress(paid_rank, result.state.completed_rank);
+    }
+
+    pub fn publish_arena_progress(&mut self, paid_rank: u8, completed_rank: u8) {
+        if self
+            .copy
+            .as_mut()
+            .is_some_and(|copy| copy.observe_arena_journal(paid_rank, completed_rank))
+        {
+            if let Some(version) = self.version.checked_add(1) {
+                self.version = version;
+            } else {
+                self.copy = None;
+            }
+        }
+    }
 }
 
 impl QuestSession {
