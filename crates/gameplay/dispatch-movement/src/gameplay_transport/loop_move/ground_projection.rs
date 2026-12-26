@@ -1,24 +1,24 @@
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 type HeraldProjectionFault = Box<dyn FnOnce(&mut crate::foundation::ChannelRuntimeV1) + Send>;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     static FAIL_NEXT_HERALD_PROJECTION: std::cell::RefCell<Option<HeraldProjectionFault>> =
         const { std::cell::RefCell::new(None) };
 }
 
-#[cfg(test)]
-pub(super) fn fail_next_herald_projection(
+#[cfg(any(test, feature = "test-support"))]
+pub fn fail_next_herald_projection(
     fault: impl FnOnce(&mut crate::foundation::ChannelRuntimeV1) + Send + 'static,
 ) {
     FAIL_NEXT_HERALD_PROJECTION.replace(Some(Box::new(fault)));
 }
 
 /// Refresh the isolated Herald room's durable fire cells within the spell lane.
-pub(super) async fn refresh_herald_rune_fields(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn refresh_herald_rune_fields(
+    owner: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
 ) -> Option<()> {
-    let Some(map) = owner.bundle_map() else {
+    let Some(map) = owner.host.bundle_map() else {
         return Some(());
     };
     let scope = map.overlay.runtime_scope();
@@ -60,7 +60,7 @@ pub(super) async fn refresh_herald_rune_fields(
     )
     .await?;
     // The lane's initial read must succeed. Inject only once the committed cast is visible.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if !rows.is_empty() {
         let fault = FAIL_NEXT_HERALD_PROJECTION.take();
         if let Some(inject) = fault {
@@ -118,12 +118,12 @@ pub(super) async fn refresh_herald_rune_fields(
 }
 
 /// Movement shares the runtime's static collision index with Ground USE-WITH.
-pub(super) async fn reconcile_cask_collision(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn reconcile_cask_collision(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
 ) -> super::CheckoutOutcome<(), crate::durability::map_item_mint::MapItemMintError> {
     use super::CheckoutOutcome::{Acquired, Busy, Failed};
     use crate::durability::map_item_mint::MapItemMintError;
-    let Some(map) = admission.bundle_map() else {
+    let Some(map) = admission.host.bundle_map() else {
         return Acquired(());
     };
     let base = map.overlay.base();
@@ -221,7 +221,7 @@ pub(super) async fn reconcile_cask_collision(
 /// The Channel's loop Ground overlay over the bundle `base`; `None` without a pinned index or
 /// when the item owner cannot be read.
 pub async fn loop_ground(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
 ) -> Option<Arc<LoopGroundOverlay>> {
@@ -229,8 +229,8 @@ pub async fn loop_ground(
 }
 
 /// A writer that owns the Channel lane must decline or retry outside the lane.
-pub(super) async fn loop_ground_in_lane(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn loop_ground_in_lane(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     _permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     base: &Arc<WorldBase>,
     index: &ItemDefinitionIndex,
@@ -240,8 +240,8 @@ pub(super) async fn loop_ground_in_lane(
 
 /// The live map poll's read. It wrote nothing before, and repeats a read that lost a lock race
 /// as it repeats one that a busy holder refused.
-pub(super) async fn poll_ground_in_lane(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn poll_ground_in_lane(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     _permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     base: &Arc<WorldBase>,
     index: &ItemDefinitionIndex,
@@ -250,7 +250,7 @@ pub(super) async fn poll_ground_in_lane(
 }
 
 async fn lane_ground(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     base: &Arc<WorldBase>,
     index: &ItemDefinitionIndex,
     read: GroundRead,
@@ -286,7 +286,7 @@ enum GroundRead {
 
 /// The scope and the pin that a projection of the Ground belongs to now.
 async fn ground_pin(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
 ) -> (crate::foundation::RuntimeScopeRefV1, GroundPin) {
     let runtime = admission.runtime.lock().await;
     (
@@ -300,7 +300,7 @@ async fn ground_pin(
 }
 
 async fn loop_ground_with_policy(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
     read: GroundRead,
@@ -454,6 +454,7 @@ async fn loop_ground_with_policy(
     let valid_source = |key| {
         map_sources::is_top_level(base, key)
             || admission
+                .host
                 .bundle_map()
                 .is_some_and(|map| map.facts.captured_map_item(key).is_some())
     };
@@ -468,7 +469,7 @@ async fn loop_ground_with_policy(
         {
             return None;
         }
-        let map = admission.bundle_map()?;
+        let map = admission.host.bundle_map()?;
         if map.overlay.base().digest() != base.digest() {
             return None;
         }
@@ -522,7 +523,7 @@ async fn loop_ground_with_policy(
 }
 
 async fn append_portals(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     built: &mut LoopGroundOverlay,
     index: &ItemDefinitionIndex,
 ) {
@@ -531,18 +532,18 @@ async fn append_portals(
         &mut built.overlay,
         &runtime,
         Some(index),
-        admission.owner_now().get() / 1000,
+        admission.host.owner_now().get() / 1000,
     );
 }
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
-    pub(super) static DREAMER_REPLAY_OFFERING_READ:
+    pub static DREAMER_REPLAY_OFFERING_READ:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 /// The loop item receipt of command 9's CommandRef. A session without an item fence has none.
-pub(super) async fn committed_loop_move(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn committed_loop_move(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     command: UseCommand,
 ) -> super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
     match probe_loop_move_receipt(admission, command).await {
@@ -555,8 +556,8 @@ pub(super) async fn committed_loop_move(
 }
 
 /// A busy checkout before the receipt verdict can park for a bounded retry.
-pub(super) async fn probe_loop_move_receipt(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn probe_loop_move_receipt(
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     command: UseCommand,
 ) -> Result<
     super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>,
@@ -620,9 +621,9 @@ pub(super) async fn probe_loop_move_receipt(
             fence.runtime_scope,
             crate::foundation::RuntimeScopeRefV1::Channel { .. }
         )
-        && admission.bundle_map().is_some()
+        && admission.host.bundle_map().is_some()
     {
-        let Ok(_permit) = admission.spell_lane_permit().await else {
+        let Ok(_permit) = admission.host.spell_lane_permit().await else {
             return Ok(super::ReceiptOutcome::ReceiptReadFailed(
                 super::ReceiptReadFailure::Unavailable,
             ));
@@ -659,7 +660,7 @@ pub(super) async fn probe_loop_move_receipt(
 }
 
 async fn read_loop_move_receipt(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     budget: &super::AdmissionRetryBudget<'_>,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
@@ -704,13 +705,18 @@ async fn read_loop_move_receipt(
 }
 
 async fn retry_corpse_custody_publication(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     budget: &super::AdmissionRetryBudget<'_>,
     fence: CurrentCharacterItemFence,
     item: [u8; 16],
 ) -> Result<Option<()>, super::HolderBusy> {
     loop {
-        let result = match admission.try_spell_lane_permit().await.checkout_outcome() {
+        let result = match admission
+            .host
+            .try_spell_lane_permit()
+            .await
+            .checkout_outcome()
+        {
             super::CheckoutOutcome::Acquired(_permit) => {
                 super::without_holder_wait(publish_current_corpse_custody(admission, fence, item))
                     .await
@@ -734,7 +740,7 @@ async fn retry_corpse_custody_publication(
 /// Reconcile under the item lane. A later command may have changed custody
 /// since this receipt committed, so project only the current scoped Ground row.
 async fn publish_current_corpse_custody(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     fence: CurrentCharacterItemFence,
     item: [u8; 16],
 ) -> Result<Option<()>, super::HolderBusy> {
@@ -757,7 +763,7 @@ async fn publish_current_corpse_custody(
 }
 
 async fn project_current_corpse_custody(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     fence: CurrentCharacterItemFence,
     item: [u8; 16],
     schedule: crate::durability::item_decay_retire::CorpseDecaySchedule,
@@ -795,7 +801,7 @@ async fn project_current_corpse_custody(
 }
 
 /// Same floor and Chebyshev distance <= 1 in the native frame.
-fn in_reach(actor: (i32, i32, i16), cell: (i32, i32, i16)) -> bool {
+pub fn in_reach(actor: (i32, i32, i16), cell: (i32, i32, i16)) -> bool {
     oteryn_gameplay_items::reach::within_reach(
         (actor.0, actor.1, i32::from(actor.2)),
         (cell.0, cell.1, i32::from(cell.2)),

@@ -221,8 +221,14 @@ const CHECKOUT_ROUTES: [(&str, &str); 12] = [
         include_str!("item_craft/terrain.rs"),
     ),
     ("item_move.rs", include_str!("item_move.rs")),
-    ("loop_map_pickup.rs", include_str!("loop_map_pickup.rs")),
-    ("loop_move.rs", include_str!("loop_move.rs")),
+    (
+        "loop_map_pickup.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/loop_map_pickup.rs"),
+    ),
+    (
+        "loop_move.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/loop_move.rs"),
+    ),
     (
         "paced_movement.rs",
         include_str!("../../../dispatch-movement/src/gameplay_transport/paced_movement.rs"),
@@ -260,11 +266,19 @@ const FIFO_CONSUMERS: &[(&str, &str)] = &[
     ),
     (
         "loop_move/house_container.rs",
-        include_str!("loop_move/house_container.rs"),
+        include_str!(
+            "../../../dispatch-movement/src/gameplay_transport/loop_move/house_container.rs"
+        ),
     ),
     ("item_move.rs", include_str!("item_move.rs")),
-    ("loop_map_pickup.rs", include_str!("loop_map_pickup.rs")),
-    ("loop_move.rs", include_str!("loop_move.rs")),
+    (
+        "loop_map_pickup.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/loop_map_pickup.rs"),
+    ),
+    (
+        "loop_move.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/loop_move.rs"),
+    ),
     (
         "composed_admission/objects.rs",
         include_str!("composed_admission/objects.rs"),

@@ -4,7 +4,7 @@ use crate::durability::item_loop_move::SeedDropTarget;
 use crate::durability::terrain_tool::TerrainScope;
 use crate::map::boot::BundleMap;
 
-pub(super) fn target(
+pub fn target(
     map: &BundleMap,
     ground: Option<&LoopGroundOverlay>,
     to: WorldTilePosition,

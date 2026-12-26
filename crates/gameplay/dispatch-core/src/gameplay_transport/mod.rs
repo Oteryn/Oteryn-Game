@@ -17,6 +17,7 @@ pub mod background_sweep;
 pub mod bank_npc;
 pub mod battle_instinct_status;
 pub mod bed_sleep_production;
+pub mod browse_field;
 pub mod bulletin;
 pub mod bundle_map_position;
 pub mod cake_event;

@@ -34,6 +34,7 @@ use oteryn_protocol_oteryn::container_tree::{
     encode_container_views_with_appearances,
 };
 use oteryn_protocol_oteryn::item_view::ItemEntry;
+#[cfg(test)]
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 use std::collections::BTreeMap;
 use std::iter;
@@ -41,39 +42,13 @@ use std::iter;
 use tokio::time::{Duration, Instant};
 
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::container_view::{
-    MAX_VIEW_COMMANDS_PER_WINDOW, VIEW_COMMAND_WINDOW, ViewCommandWindow,
+    ContainerObservation, MAX_VIEW_COMMANDS_PER_WINDOW, VIEW_COMMAND_WINDOW, ViewCommandWindow,
 };
 
 pub(super) mod browse_cache;
 pub(super) mod browse_projection;
 pub(super) mod browse_rules;
 pub(super) mod refresh;
-
-/// What the Channel owner observes for a container a view command or `USE` names, with reach
-/// already decided against the actor's position.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ContainerObservation {
-    /// The item is gone or no longer visible to this session.
-    Gone,
-    /// A visible item that is not a container, or a corpse (domain 11).
-    NotAContainer,
-    /// A container out of reach.
-    TooFar,
-    /// A container in reach: its parent, its entry count and its direct entries in display order.
-    Container {
-        carried: bool,
-        parent: Option<ItemKey>,
-        capacity: u8,
-        entries: Vec<ViewItem>,
-    },
-    /// The complete eligible tile stack, before page and handle limits are applied.
-    BrowseField {
-        position: WorldTilePosition,
-        entries: Vec<ViewItem>,
-        /// Keeps the Channel's weak tile cache alive only while a viewer holds it.
-        lease: Option<browse_cache::BrowseLease>,
-    },
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct OpenView {

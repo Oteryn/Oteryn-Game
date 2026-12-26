@@ -5,6 +5,9 @@ use crate::gameplay_transport::host::{
     SourceRelocationControlLost, UseCommand, doorway_occupied, pinned_index, retryable_move_error,
     tile_entries, tile_position, without_holder_wait,
 };
+use crate::gameplay_transport::loop_move::{
+    SourceItemOrigin, loop_ground_in_lane, relocate_source_item,
+};
 use crate::map::overlay::TilePos;
 use crate::map::view::{EntryFacts, MapFacts as _};
 use sha2::{Digest, Sha256};
@@ -173,11 +176,7 @@ impl<H: crate::gameplay_transport::host::MovementHost>
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let ground = match self
-            .host
-            .loop_ground_in_lane(permit, map.overlay.base(), index)
-            .await
-        {
+        let ground = match loop_ground_in_lane(self, permit, map.overlay.base(), index).await {
             Ok(ground) => ground,
             Err(LaneGroundError::HolderBusy(busy)) => return DoorClose::Busy(busy),
             Err(LaneGroundError::Unavailable) => return DoorClose::Done,
@@ -302,10 +301,13 @@ impl<H: crate::gameplay_transport::host::MovementHost>
                     command_id: u64::from_be_bytes(id).max(1),
                     item_fence: fence,
                 };
-                let result = self
-                    .host
-                    .relocate_door_item(permit, actor, command, item, (position, key, revision), to)
-                    .await;
+                let origin = SourceItemOrigin::Door {
+                    tile: position,
+                    key,
+                    revision,
+                };
+                let result =
+                    relocate_source_item(self, permit, actor, command, item, origin, to).await;
                 match result {
                     Ok(LoopMoveResult::Committed) => {}
                     Ok(LoopMoveResult::HolderBusy(busy)) => return DoorClose::Busy(busy),
