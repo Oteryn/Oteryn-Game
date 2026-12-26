@@ -51,7 +51,7 @@ async fn attempt(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     actor: crate::foundation::ExactActorRef,
-    fence: crate::durability::CurrentCharacterItemFence,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     page: u16,
 ) -> Result<Option<Result<wire::Catalogue, wire::Refusal>>, (&'static str, DurabilityError)> {
     let _lane = owner

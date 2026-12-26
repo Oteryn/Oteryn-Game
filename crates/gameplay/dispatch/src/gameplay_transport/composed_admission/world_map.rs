@@ -285,7 +285,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let health_hidden = kind == VisibleKind::Creature
                 && creature
                     .as_ref()
-                    .is_some_and(|snapshot| snapshot.state.policy.health_hidden);
+                    .is_some_and(|snapshot| snapshot.state.policy.flags.health_hidden);
             let health_percent = if health_hidden && health_percent > 0 {
                 100
             } else {

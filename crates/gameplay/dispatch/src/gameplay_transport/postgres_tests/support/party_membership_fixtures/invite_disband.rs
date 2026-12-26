@@ -279,11 +279,19 @@ pub(super) async fn check_fanout(
         // test can acquire the holder before the background drains.
         let foreground = h.root.foreground_demand()?;
         b.command(Some(PartyIntent::Leave)).await?;
-        let crate::durability::CheckoutOutcome::Acquired(held) =
-            h.root.checkout_semantic_pass().checkout_outcome()
-        else {
-            return Err("could not hold the PostgreSQL pass".into());
-        };
+        // A finished pass gives the holder back in its own task, which may still have to run.
+        let held = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if let crate::durability::CheckoutOutcome::Acquired(held) =
+                    h.root.checkout_semantic_pass().checkout_outcome()
+                {
+                    break held;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .map_err(|_| "could not hold the PostgreSQL pass")?;
         drop(foreground);
         wait_for_busy_drain(h, member_id).await?;
         drop(held);

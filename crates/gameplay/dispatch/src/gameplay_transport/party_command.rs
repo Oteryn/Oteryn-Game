@@ -856,6 +856,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             break outcome;
         };
+        if intent.is_some() {
+            let (stored, changed) = match &outcome {
+                Ok(Ok(Some((receipt, source, ..)))) => (
+                    Some(&source.source),
+                    receipt
+                        .as_ref()
+                        .is_some_and(|receipt| receipt.disposition == "APPLIED"),
+                ),
+                Ok(_) => (None, false),
+                // The commit may have landed without its answer.
+                Err(_) => {
+                    self.states.kill_copies.forget_all();
+                    (None, true)
+                }
+            };
+            if changed {
+                runtime.note_party_change(*fence.character_id.as_bytes(), stored);
+            }
+        }
         match outcome {
             Ok(Ok(None)) if let Some((payload, snapshot)) = hunt_reply => {
                 let _ = runtime.project_world_party(actor, admitted.game_session_id, snapshot);

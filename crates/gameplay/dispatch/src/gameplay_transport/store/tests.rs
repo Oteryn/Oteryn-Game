@@ -489,8 +489,9 @@ fn store_furniture_arrives_in_decoration_kits() -> Result<(), &'static str> {
 
 #[test]
 fn store_pack_units_mint_under_their_own_repeatable_command() -> Result<(), String> {
+    let session = [1, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 7];
     let command = CommandRef::new(
-        crate::foundation::GameSessionId::from_bytes([7; 16]).map_err(|error| format!("{error:?}"))?,
+        crate::foundation::GameSessionId::decode(&session).map_err(|error| format!("{error:?}"))?,
         CommandId::new(5).map_err(|error| format!("{error:?}"))?,
     );
     let first = unit_command(command, &[1; 16]).ok_or("first unit")?;
