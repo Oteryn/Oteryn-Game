@@ -10,8 +10,8 @@ forbidden_package_fragments = ["canary","protocol-core","transport","game-sessio
 
 # Every crates/gameplay member has a layer, including the existing supporting leaf crates.
 [gameplay_layers]
-l0 = ["oteryn-gameplay-domain","oteryn-gameplay-weather","oteryn-gameplay-world-change","oteryn-gameplay-source-critical-baseline","oteryn-gameplay-character-recovery-fence","oteryn-gameplay-admission-evidence","oteryn-gameplay-node-files"]
-l1 = ["oteryn-gameplay-content","oteryn-gameplay-native-admission-source"]
+l0 = ["oteryn-gameplay-domain","oteryn-gameplay-weather","oteryn-gameplay-source-critical-baseline","oteryn-gameplay-character-recovery-fence","oteryn-gameplay-admission-evidence","oteryn-gameplay-node-files"]
+l1 = ["oteryn-gameplay-content","oteryn-gameplay-native-admission-source","oteryn-gameplay-world-change"]
 l2 = ["oteryn-gameplay-foundation","oteryn-gameplay-entities","oteryn-gameplay-content-promotion"]
 l3 = ["oteryn-gameplay-characters","oteryn-gameplay-progression","oteryn-gameplay-items","oteryn-gameplay-economy","oteryn-gameplay-quests","oteryn-gameplay-housing","oteryn-gameplay-combat-rules","oteryn-gameplay-spell-rules","oteryn-gameplay-encounter-rules","oteryn-gameplay-social-rules"]
 l4 = ["oteryn-gameplay-durability","oteryn-gameplay-world","oteryn-gameplay-combat","oteryn-gameplay-spell","oteryn-gameplay-monster-ai","oteryn-gameplay-npc","oteryn-gameplay-encounters","oteryn-gameplay-social"]
