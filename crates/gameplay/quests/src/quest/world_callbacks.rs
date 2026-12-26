@@ -4852,6 +4852,12 @@ mod tests {
                     {
                         assert_eq!(callback.quest, "oteryn:quest.roshamuul_quest");
                         "oteryn:quest-progress/roshamuul/dream-warden/"
+                    } else if callback
+                        .key
+                        .starts_with("oteryn:quest-callback/authored-ferumbras-well/")
+                    {
+                        assert_eq!(callback.quest, "oteryn:quest.ferumbras_ascension_quest");
+                        "oteryn:quest-progress/fa/well/"
                     } else {
                         "oteryn:quest-progress/chosen/"
                     };

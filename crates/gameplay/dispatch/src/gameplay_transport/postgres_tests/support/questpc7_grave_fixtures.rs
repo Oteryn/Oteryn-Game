@@ -477,8 +477,8 @@ pub(super) async fn exercise(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(
-        entry_pin, "d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a",
-        "fresh entry must retain the published Grave Danger save pin after citation refresh"
+        entry_pin, "890287ace9f140629fb561d9fe71818e5aea353839bb825cd6c78f5079cc9ae4",
+        "fresh entry must write the published Grave Danger save pin"
     );
     for i in 0..12 {
         let c = callback(&rows, &format!("survey-{i}"))?;
