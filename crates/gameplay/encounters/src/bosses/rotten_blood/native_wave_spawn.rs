@@ -44,9 +44,45 @@ pub trait NativeWaveSpawnMap {
     ) -> Option<(MovementLocalPosition, bool)>;
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WaveRule {
+    limit: u8,
+    close_population: bool,
+    mushroom_offset: u8,
+    allow_mushroom: bool,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WaveRules {
+    bosses: BTreeMap<String, WaveRule>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static WAVE_RULES: std::sync::LazyLock<WaveRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/rotten-blood-waves.json"
+    ))
+    .expect("invalid embedded WaveRules")
+});
+
+#[test]
+fn loads_wave_rules() {
+    assert!(
+        !WAVE_RULES.bosses.is_empty()
+            && WAVE_RULES
+                .bosses
+                .values()
+                .all(|row| row.limit > 0 && row.mushroom_offset > 0)
+    );
+}
+
 pub struct NativeWaveSpawnOwner {
     boss: ExactActorRef,
     key: &'static str,
+    rule: &'static WaveRule,
     scope: RuntimeScopeRefV1,
     generation: ScopeOwnershipGeneration,
     content: [u8; 32],
@@ -104,17 +140,12 @@ impl NativeWaveSpawnOwner {
     pub fn for_boss(runtime: &ChannelRuntimeV1, boss: ExactActorRef) -> Option<Self> {
         let snapshot = runtime.companion_snapshot(boss).ok()?;
         let key = &snapshot.state.policy.definition_key;
-        let key = match key.as_str() {
-            "oteryn:creature.ichgahal" => "oteryn:creature.ichgahal",
-            "oteryn:creature.murcion" => "oteryn:creature.murcion",
-            "oteryn:creature.vemiath" => "oteryn:creature.vemiath",
-            "oteryn:creature.bakragore" => "oteryn:creature.bakragore",
-            _ => return None,
-        };
+        let (key, rule) = WAVE_RULES.bosses.get_key_value(key.as_str())?;
         let binding = runtime.binding();
         Some(Self {
             boss,
             key,
+            rule,
             scope: binding.runtime_scope(),
             generation: binding.scope_generation(),
             content: runtime.content_pin().server_artifact_digest(),
@@ -205,15 +236,12 @@ impl NativeWaveSpawnOwner {
             };
         }
         // Source maximum requests per committed callback, not a placement grant.
-        let limit = match self.key {
-            "oteryn:creature.bakragore" => 13,
-            "oteryn:creature.vemiath" => 9,
-            _ => 12,
-        };
-        let close_population = matches!(
-            self.key,
-            "oteryn:creature.vemiath" | "oteryn:creature.bakragore"
-        );
+        let WaveRule {
+            limit,
+            close_population,
+            mushroom_offset,
+            allow_mushroom,
+        } = *self.rule;
         if ordinal >= limit {
             return Err(NativeWaveSpawnError::InvalidSource);
         }
@@ -225,14 +253,10 @@ impl NativeWaveSpawnOwner {
         else {
             return Err(NativeWaveSpawnError::InvalidSource);
         };
-        let mushroom_offset = if self.key == "oteryn:creature.ichgahal" {
-            2
-        } else {
-            1
-        };
+
         let offset = match (*creature_key, placement) {
             ("oteryn:creature.mushroom", SummonPlacement::Close { offset_tiles })
-                if self.key != "oteryn:creature.vemiath" && *offset_tiles == mushroom_offset =>
+                if allow_mushroom && *offset_tiles == mushroom_offset =>
             {
                 *offset_tiles
             }

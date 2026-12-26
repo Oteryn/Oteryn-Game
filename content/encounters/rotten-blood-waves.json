@@ -1,0 +1,28 @@
+{
+  "bosses": {
+    "oteryn:creature.ichgahal": {
+      "limit": 12,
+      "close_population": false,
+      "mushroom_offset": 2,
+      "allow_mushroom": true
+    },
+    "oteryn:creature.murcion": {
+      "limit": 12,
+      "close_population": false,
+      "mushroom_offset": 1,
+      "allow_mushroom": true
+    },
+    "oteryn:creature.vemiath": {
+      "limit": 9,
+      "close_population": true,
+      "mushroom_offset": 1,
+      "allow_mushroom": false
+    },
+    "oteryn:creature.bakragore": {
+      "limit": 13,
+      "close_population": true,
+      "mushroom_offset": 1,
+      "allow_mushroom": true
+    }
+  }
+}

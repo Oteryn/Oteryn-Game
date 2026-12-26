@@ -1,0 +1,23 @@
+{
+  "creatures": {
+    "oteryn:boss.ichgahal": "oteryn:creature.ichgahal",
+    "oteryn:boss.murcion": "oteryn:creature.murcion",
+    "oteryn:boss.vemiath": "oteryn:creature.vemiath",
+    "oteryn:boss.chagorz": "oteryn:creature.chagorz",
+    "oteryn:boss.bakragore": "oteryn:creature.bakragore"
+  },
+  "bakragore_partitions": [
+    {
+      "floor": 15,
+      "y": 32392,
+      "first_x": 33010,
+      "last_x": 33014
+    },
+    {
+      "floor": 15,
+      "y": 32398,
+      "first_x": 33074,
+      "last_x": 33078
+    }
+  ]
+}

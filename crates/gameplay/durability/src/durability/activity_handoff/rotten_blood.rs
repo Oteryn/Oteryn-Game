@@ -1,5 +1,41 @@
 //! Publish only five pinned Rotten Blood recipes under current native authority.
 use super::*;
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LeverPartition {
+    floor: i16,
+    y: i32,
+    first_x: i32,
+    last_x: i32,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RottenActivities {
+    bakragore_partitions: [LeverPartition; 2],
+    creatures: std::collections::HashMap<String, String>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static ROTTEN_ACTIVITIES: std::sync::LazyLock<RottenActivities> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/rotten-blood-activities.json"
+    ))
+    .expect("invalid embedded RottenActivities")
+});
+
+#[test]
+fn loads_rotten_activities() {
+    assert!(
+        !ROTTEN_ACTIVITIES.creatures.is_empty()
+            && ROTTEN_ACTIVITIES.creatures.values().all(|key| {
+                oteryn_gameplay_quests::quest::rotten_blood::RottenBloodBoss::from_creature_key(key)
+                    .is_some()
+            })
+    );
+}
+
 impl ActivityHandoffOwner {
     pub async fn activate_rotten_blood_boss_catalogue(
         &self,
@@ -115,28 +151,32 @@ pub(super) async fn validate_entry(
     _now: i64,
     source_room: bool,
 ) -> Result<bool> {
-    let creature = match request.activity_key.as_str() {
-        "oteryn:boss.ichgahal" => "oteryn:creature.ichgahal",
-        "oteryn:boss.murcion" => "oteryn:creature.murcion",
-        "oteryn:boss.vemiath" => "oteryn:creature.vemiath",
-        "oteryn:boss.chagorz" => "oteryn:creature.chagorz",
-        "oteryn:boss.bakragore" => "oteryn:creature.bakragore",
-        _ => return Ok(false),
+    let Some(creature) = ROTTEN_ACTIVITIES
+        .creatures
+        .get(request.activity_key.as_str())
+    else {
+        return Ok(false);
     };
     let boss =
         oteryn_gameplay_quests::quest::rotten_blood::RottenBloodBoss::from_creature_key(creature)
             .ok_or(DurabilityError::InvalidStoredState)?;
     // Crystal rotten_bakragore.lua lever partitions are source cells; the
     // unpublished catalogue fallback admits at its own lever cells.
-    if source_room && boss == oteryn_gameplay_quests::quest::rotten_blood::RottenBloodBoss::Bakragore {
+    if source_room
+        && boss == oteryn_gameplay_quests::quest::rotten_blood::RottenBloodBoss::Bakragore
+    {
         let mut selected = None;
         for participant in &request.participants {
             let p = participant.source_position.cell;
-            let partition = if p.floor == 15 && p.y == 32392 && (33010..=33014).contains(&p.x) {
-                0
-            } else if p.floor == 15 && p.y == 32398 && (33074..=33078).contains(&p.x) {
-                1
-            } else {
+            let Some(partition) = ROTTEN_ACTIVITIES
+                .bakragore_partitions
+                .iter()
+                .position(|row| {
+                    p.floor == row.floor
+                        && p.y == row.y
+                        && (row.first_x..=row.last_x).contains(&p.x)
+                })
+            else {
                 return Ok(false);
             };
             if selected.is_some_and(|before| before != partition) {
@@ -161,12 +201,5 @@ pub(super) async fn validate_entry(
 }
 
 pub(super) fn is_rotten(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:boss.murcion"
-            | "oteryn:boss.ichgahal"
-            | "oteryn:boss.vemiath"
-            | "oteryn:boss.chagorz"
-            | "oteryn:boss.bakragore"
-    )
+    ROTTEN_ACTIVITIES.creatures.contains_key(key)
 }
