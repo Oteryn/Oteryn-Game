@@ -4,7 +4,7 @@ use super::source_quest_rewards_fixtures::{OUTFOX_CLAIM, accept_outfox_mission, 
 
 use super::fixture::{Harness, debug, id, run};
 use super::quest_callbacks_fixtures::{
-    source_world_positions_with_aisle, wire_use_targets_retained,
+    source_world_positions, wire_use_targets_retained,
 };
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::channel_content_pin::ChannelContentPin;
@@ -159,7 +159,7 @@ fn scenario(chest: &Chest, cohort: &[Chest]) -> TestResult {
         let generation = controller.active().ok_or("generation")?;
         let native = generation.native_gameplay().ok_or("native")?;
         let world =
-            source_world_positions_with_aisle(chest.position, &choices, chest.appearance)?;
+            source_world_positions(chest.position, &choices, chest.appearance)?;
         let bound = crate::content::world_reward_claims::bind_embedded_reward_claims(
             world.base().as_ref(),
             &|_| true,
