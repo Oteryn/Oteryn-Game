@@ -169,20 +169,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+impl SoulKills {
+    fn take_change(
+        &self,
+        character: CharacterId,
+        promotion: PromotionSnapshot,
+    ) -> Result<Option<SoulWindowChange>, ()> {
+        self.take_change_with(character, promotion, |_| false)
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #![allow(clippy::expect_used)]
 
     use super::*;
-
-    impl SoulKills {
-        fn take_change(
-            &self,
-            character: CharacterId,
-            promotion: PromotionSnapshot,
-        ) -> Result<Option<SoulWindowChange>, ()> {
-            self.take_change_with(character, promotion, |_| false)
-        }
-    }
 
     fn id(last: u8) -> CharacterId {
         let mut bytes = [0x11; 16];

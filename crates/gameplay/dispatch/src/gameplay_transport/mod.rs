@@ -3020,7 +3020,7 @@ fn respawn_cell(bytes: &[u8]) -> Option<crate::foundation::MovementLocalPosition
 
 fn unix_seconds() -> Option<i64> {
     #[cfg(test)]
-    if let Some(now) = monk_save::postgres_tests::host_now() {
+    if let Some(now) = monk_save::test_hooks::host_now() {
         return Some(now);
     }
     let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
