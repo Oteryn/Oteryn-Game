@@ -256,7 +256,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         }
         let (none, legacy, bundle_doors);
         let blocking: &dyn crate::map::floor::CellBlocker = if self
-            .rooms()
+            .rooms
             .gate_source_world()
             .is_some_and(|room| room.source_world().is_some())
         {
