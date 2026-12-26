@@ -22,9 +22,9 @@
     34153
   ],
   "arena_goblets": [
-    ["oteryn:item.tibia.i5805", "warlord"],
-    ["oteryn:item.tibia.i5806", "scrapper"],
-    ["oteryn:item.tibia.i5807", "greenhorn"]
+    ["oteryn:item.tibia.i5805", "warlord", "."],
+    ["oteryn:item.tibia.i5806", "scrapper", "."],
+    ["oteryn:item.tibia.i5807", "greenhorn", ""]
   ],
   "inscribed_items": ["oteryn:item.tibia.i10427", "oteryn:item.tibia.i10428", "oteryn:item.tibia.i10429"]
 }

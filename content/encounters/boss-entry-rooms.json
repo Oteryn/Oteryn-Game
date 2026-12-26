@@ -1,0 +1,50 @@
+{
+  "rotten_blood": [
+    {
+      "boss": "oteryn:boss.murcion",
+      "creature": "oteryn:creature.murcion",
+      "room": "rotten-blood-murcion",
+      "arrival": null
+    },
+    {
+      "boss": "oteryn:boss.ichgahal",
+      "creature": "oteryn:creature.ichgahal",
+      "room": "rotten-blood-ichgahal",
+      "arrival": [
+        33004,
+        32343,
+        15
+      ]
+    },
+    {
+      "boss": "oteryn:boss.vemiath",
+      "creature": "oteryn:creature.vemiath",
+      "room": "rotten-blood-vemiath",
+      "arrival": [
+        33043,
+        32344,
+        15
+      ]
+    },
+    {
+      "boss": "oteryn:boss.chagorz",
+      "creature": "oteryn:creature.chagorz",
+      "room": "rotten-blood-chagorz",
+      "arrival": null
+    },
+    {
+      "boss": "oteryn:boss.bakragore",
+      "creature": "oteryn:creature.bakragore",
+      "room": "rotten-blood-bakragore",
+      "arrival": null
+    }
+  ],
+  "soul_war": {
+    "oteryn:boss.goshnar_s_greed": "soul-war-greed",
+    "oteryn:boss.goshnar_s_malice": "soul-war-malice",
+    "oteryn:boss.goshnar_s_spite": "soul-war-spite",
+    "oteryn:boss.goshnar_s_hatred": "soul-war-hatred",
+    "oteryn:boss.goshnar_s_cruelty": "soul-war-cruelty",
+    "oteryn:boss.goshnar_s_megalomania": "soul-war-megalomania"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "centres": {
+    "oteryn:creature.ichgahal": [
+      33008,
+      32334,
+      15
+    ],
+    "oteryn:creature.murcion": [
+      33008,
+      32367,
+      15
+    ],
+    "oteryn:creature.vemiath": [
+      33043,
+      32335,
+      15
+    ],
+    "oteryn:creature.bakragore": [
+      33043,
+      32397,
+      15
+    ]
+  },
+  "compact_creatures": [
+    "oteryn:creature.vemiath",
+    "oteryn:creature.bakragore"
+  ],
+  "compact_offset": 1,
+  "default_offset": 2
+}

@@ -214,7 +214,8 @@ struct ItemLookContent {
     #[serde(rename = "source")]
     _source: &'static str,
     inscribed_items: [&'static str; 3],
-    arena_goblets: [(&'static str, &'static str); 3],
+    // Item, difficulty and the period after the inscription.
+    arena_goblets: [(&'static str, &'static str, &'static str); 3],
     spellbook_item_ids: [u16; 19],
 }
 // Invalid embedded content is a build defect.
@@ -714,7 +715,7 @@ async fn observe_look_item(
         .arena_goblets
         .iter()
         .find(|row| row.0 == definition.production_key)
-        .map(|row| row.1);
+        .map(|row| (row.1, row.2));
     if let ItemKey::Instance(instance) = key
         && (arena_difficulty.is_some()
             || LOOK_ITEMS
@@ -752,12 +753,11 @@ async fn observe_look_item(
             return Err(unavailable.into());
         }
         if let Some(inscription) = inscription {
-            let description = if let Some(difficulty) = arena_difficulty
+            let description = if let Some((difficulty, period)) = arena_difficulty
                 && let Some(name) = inscription
                     .strip_prefix("Awarded to ")
                     .and_then(|name| name.strip_suffix('.'))
             {
-                let period = if difficulty == "greenhorn" { "" } else { "." };
                 format!(
                     "It is given to the courageous victor of the barbarian arena in {difficulty} difficulty. Awarded to {name}{period}"
                 )
