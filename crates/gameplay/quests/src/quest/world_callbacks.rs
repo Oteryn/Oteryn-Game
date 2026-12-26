@@ -18,6 +18,7 @@ pub mod spike_mound;
 mod vengoth_tests;
 
 mod wave;
+mod witness;
 pub use wave::Wave;
 
 pub(super) const INQUISITION_WARDS: &str =

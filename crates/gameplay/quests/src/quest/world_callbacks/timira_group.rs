@@ -1,6 +1,6 @@
 //! The shared Timira run owns room gates and chest claims for its enrolled party.
 use super::{
-    ActorKind, Callback, Position, Trigger,
+    ActorKind, Callback, Trigger,
     timira_chest::{self, Room},
 };
 use crate::quest::{QuestComparison, QuestEffectKind, QuestTransition};
@@ -95,6 +95,12 @@ pub fn shared_transition(
 }
 
 pub fn native_lever(callback: &Callback) -> bool {
+    let Some(row) = super::witness::TIDES.get(LEVER) else {
+        return false;
+    };
+    let Some(expected) = row.effects.encounter.as_ref() else {
+        return false;
+    };
     callback.key == LEVER
         && callback.quest == QUEST
         && callback.trigger == Trigger::Use
@@ -106,57 +112,21 @@ pub fn native_lever(callback: &Callback) -> bool {
         && callback.item_on_target.is_none()
         && callback.offerings.is_empty()
         && callback.requires_world_admission
-        && callback.selector.native.as_ref().is_some_and(|source| {
-            source.position
-                == Position {
-                    x: 33810,
-                    y: 32702,
-                    floor: -8,
-                }
-                && source.ordinal == 1
-                && source.appearance == 39271
-        })
+        && callback.selector.native == row.selector.native
         && callback
             .effects
             .encounter
             .as_ref()
             .is_some_and(|encounter| {
-                encounter.minimum_level == 250
+                encounter.minimum_level == expected.minimum_level
                     && encounter.phase.is_none()
                     && encounter.timing.is_none()
-                    && encounter.return_after_ms == Some(1_200_000)
+                    && encounter.return_after_ms == expected.return_after_ms
                     && encounter
                         .monsters
                         .iter()
-                        .map(|monster| monster.creature.as_str())
-                        .eq([
-                            "oteryn:creature.rogue_naga",
-                            "oteryn:creature.corrupt_naga",
-                            "oteryn:creature.rogue_naga",
-                            "oteryn:creature.corrupt_naga",
-                            "oteryn:creature.rogue_naga",
-                            "oteryn:creature.corrupt_naga",
-                        ])
-                    && encounter
-                        .players
-                        .iter()
-                        .map(|player| (player.from, player.to))
-                        .eq((33805..=33809)
-                            .rev()
-                            .zip([33787, 33788, 33789, 33786, 33785])
-                            .map(|(from, to)| {
-                                (
-                                    Position {
-                                        x: from,
-                                        y: 32702,
-                                        floor: -8,
-                                    },
-                                    Position {
-                                        x: to,
-                                        y: 32680,
-                                        floor: -10,
-                                    },
-                                )
-                            }))
+                        .map(|m| &m.creature)
+                        .eq(expected.monsters.iter().map(|m| &m.creature))
+                    && encounter.players == expected.players
             })
 }

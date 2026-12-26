@@ -23,40 +23,51 @@ impl Callback {
     }
 
     pub(super) fn is_foolish_pie_confiscation(&self) -> bool {
-        self.quest == "oteryn:quest.what_a_foolish_quest"
-            && self.selector.native.as_ref().is_some_and(|anchor| {
-                anchor.ordinal == 0
-                    && anchor.appearance == 103
-                    && anchor.position.floor == -7
-                    && anchor.position.y == 31787
-                    && matches!(
-                        (anchor.position.x, self.key.as_str()),
-                        (33190, "oteryn:quest-callback/foolish-confiscate-pies-33190")
-                            | (33191, "oteryn:quest-callback/foolish-confiscate-pies-33191")
-                            | (33192, "oteryn:quest-callback/foolish-confiscate-pies-33192")
-                    )
-            })
+        if !self
+            .key
+            .starts_with("oteryn:quest-callback/foolish-confiscate-pies-")
+        {
+            return false;
+        }
+        let Some(row) = super::witness::FOOLISH.get(&self.key) else {
+            return false;
+        };
+        let (Some(pie), Some(empty)) = (&row.item_on_target, &row.effects.item_reward) else {
+            return false;
+        };
+        self.quest == row.quest
+            && self.selector.native == row.selector.native
             && self.item_on_target.as_ref().is_some_and(|input| {
-                input.on_step && input.item == "oteryn:item.tibia.i119" && input.count == 1
+                input.on_step && input.item == pie.item && input.count == pie.count
             })
             && self.effects.item_reward.as_ref().is_some_and(|reward| {
-                reward.item == "oteryn:item.tibia.i3135"
-                    && reward.count == 1
+                reward.item == empty.item
+                    && reward.count == empty.count
                     && reward.contents.is_empty()
             })
     }
 
     fn is_tattered_feather_step(&self) -> bool {
-        self.quest == "oteryn:quest.threatened_dreams_quest"
+        if !self
+            .key
+            .starts_with("oteryn:quest-callback/authored-threatened-dreams/swan-feather-")
+        {
+            return false;
+        }
+        let Some(row) = super::witness::THREATENED.get(&self.key) else {
+            return false;
+        };
+        self.quest == row.quest
             && self.selector.position.is_some()
-            && self.selector.ordinal == Some(0)
-            && self.effects.item_reward.as_ref().is_some_and(|reward| {
-                reward.item == "oteryn:item.tibia.i25244" && reward.count == 1
-            })
+            && self.selector.ordinal == row.selector.ordinal
             && self
-                .key
-                .strip_prefix("oteryn:quest-callback/authored-threatened-dreams/swan-feather-")
-                .is_some_and(|number| matches!(number, "1" | "2" | "3" | "4" | "5"))
+                .effects
+                .item_reward
+                .as_ref()
+                .zip(row.effects.item_reward.as_ref())
+                .is_some_and(|(reward, expected)| {
+                    reward.item == expected.item && reward.count == expected.count
+                })
     }
     /// Each new native flower revision may grant again after its shared regrowth.
     pub fn has_fenced_regrowth_reward(&self) -> bool {

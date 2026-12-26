@@ -33,7 +33,9 @@ pub(super) fn valid_pair(callback: &Callback, callbacks: &[Callback]) -> bool {
                         callback.key.as_str(),
                         "oteryn:quest-callback/thieves-guild-sarina-lock-pick-break"
                             | "oteryn:quest-callback/thieves-guild-sarina-vase"
-                    ) && callback.quest == "oteryn:quest.the_thieves_guild_quest"
+                    ) && super::witness::CONTACTS
+                        .get(&callback.key)
+                        .is_some_and(|row| callback.quest == row.quest)
                         && callback
                             .selector
                             .native

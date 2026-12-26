@@ -192,34 +192,30 @@ impl CharacterRequirements {
 
 /// Both native Marapur vortices require a worn diver's helmet.
 pub fn marapur_dive(callback: &super::Callback) -> bool {
-    use super::{ActorKind, Position, StepInTransition, Trigger};
-    let (x, y, appearance, to_x, to_y, scripted_teleport) = match callback.key.as_str() {
-        "oteryn:quest-callback/authored-within-the-tides/reef-dive" => {
-            (33743, 32778, 21739, 33742, 32775, false)
-        }
-        "oteryn:quest-callback/authored-within-the-tides/lovers-pearl-dive" => {
-            (33884, 32741, 39725, 33884, 32740, true)
-        }
-        _ => return false,
+    use super::{ActorKind, StepInTransition, Trigger};
+    if !matches!(
+        callback.key.as_str(),
+        "oteryn:quest-callback/authored-within-the-tides/reef-dive"
+            | "oteryn:quest-callback/authored-within-the-tides/lovers-pearl-dive"
+    ) {
+        return false;
+    }
+    let Some(row) = super::witness::TIDES.get(&callback.key) else {
+        return false;
     };
-    let entrance = Position { x, y, floor: -7 };
-    let destination = Position {
-        x: to_x,
-        y: to_y,
-        floor: -8,
+    let Some(destination) = row.teleport else {
+        return false;
     };
-    callback.quest == "oteryn:quest.within_the_tides_quest"
+    callback.quest == row.quest
         && callback.trigger == Trigger::StepIn
         && callback.actor_kind == ActorKind::Player
         && callback.requires_world_admission
         && callback.return_on_failure
-        && callback.selector.native.as_ref().is_some_and(|source| {
-            (source.position, source.ordinal, source.appearance) == (entrance, 1, appearance)
-        })
+        && callback.selector.native == row.selector.native
         && callback.teleport == Some(destination)
         && *callback.effects
             == super::CallbackEffects {
-                scripted_teleport,
+                scripted_teleport: row.effects.scripted_teleport,
                 step_in_transition: Some(StepInTransition::Teleport { destination }),
                 ..Default::default()
             }
