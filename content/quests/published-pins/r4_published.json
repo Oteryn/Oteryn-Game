@@ -1945,7 +1945,7 @@
     {
       "kind": "gameplay",
       "quest": "oteryn:quest.the_dream_courts_quest",
-      "current": "02c24b5c24f3d53458bd1ef028a2b3a580b25b4b772a72047c9c9157da4fc1be",
+      "current": "09516af406282f56d6abaa18d25b4cfb3ab3fb053ee9e4dcd76002bd84d83eb0",
       "previous": [
         "98c56662279e833a7eb8ac51c9b7f50617da843296f61af6b8d3a69d306464b5"
       ],
@@ -2852,7 +2852,7 @@
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_dream_courts_quest",
       "unit": "98c56662279e833a7eb8ac51c9b7f50617da843296f61af6b8d3a69d306464b5",
-      "train": "02c24b5c24f3d53458bd1ef028a2b3a580b25b4b772a72047c9c9157da4fc1be",
+      "train": "09516af406282f56d6abaa18d25b4cfb3ab3fb053ee9e4dcd76002bd84d83eb0",
       "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
     },
     {
