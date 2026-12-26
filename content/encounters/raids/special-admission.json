@@ -1,0 +1,9 @@
+{
+  "shared_creature": "oteryn:creature.dryad",
+  "choice_creature": "oteryn:creature.cake_golem",
+  "choice_raid": "oteryn:raid.piece_of_cake",
+  "hare_raid": "oteryn:raid.kazordoon_raids.the_halloween_hare",
+  "feroxa_raid": "raid:edron.feroxa",
+  "shared_amount": 25,
+  "choice_count": 2
+}

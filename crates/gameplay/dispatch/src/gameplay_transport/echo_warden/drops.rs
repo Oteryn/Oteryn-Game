@@ -2,6 +2,7 @@
 use crate::combat::{LootDefinitionRef, LootTableDefinition, LootTableEntry};
 use crate::content::creature_reward::CreatureRewardTable;
 use crate::foundation::ChannelRuntimeV1;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::echo_warden::WARDEN;
 use oteryn_gameplay_domain::domain::soulpit::{
     DropFacts, SOUL_CORE_SOURCE_IDS, SOUL_PRISM_SOURCE_ID, SourceMonsterFacts, plan_drop,
     soul_core_name, source_bestiary_candidates, source_monster,
@@ -95,7 +96,13 @@ pub(in crate::gameplay_transport) fn warden_scroll(
     table: &CreatureRewardTable,
     occurrence: [u8; 16],
 ) -> Option<LootDefinitionRef> {
-    let id = super::draw(runtime, occurrence, "ECHO_WARDEN_SCROLL", 53751, 53774)?;
+    let id = super::draw(
+        runtime,
+        occurrence,
+        "ECHO_WARDEN_SCROLL",
+        WARDEN.first_scroll,
+        WARDEN.last_scroll,
+    )?;
     table.admitted_source_item(id).cloned()
 }
 
@@ -111,10 +118,10 @@ pub(in crate::gameplay_transport) fn warden_catalyst(
         occurrence,
         "ECHO_WARDEN_CATALYST",
         0,
-        2,
+        WARDEN.catalysts.len() as u32 - 1,
     )?)
     .ok()?;
-    let id = *[54_266, 51_588, 51_589].get(index)?;
+    let id = *WARDEN.catalysts.get(index)?;
     table.admitted_source_item(id).cloned()
 }
 

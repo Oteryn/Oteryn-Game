@@ -10,11 +10,17 @@ use sqlx::{Postgres, Transaction};
 
 use super::QuestWorldPartyMember;
 
-pub const KEY: &str = "oteryn:boss.phosphorus";
-pub const FINAL_CREATURE: &str = "oteryn:creature.phosphorus_final";
-pub const AURIC_MOON_SIGIL: &str = "oteryn:item.tibia.i54480";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/bosses/phosphorus-keys.json"),
+    key: Key,
+    auric_moon_sigil: Key,
+    lever: Key,
+);
+
+pub const KEY: &str = PROFILE.key;
+pub const FINAL_CREATURE: &str = oteryn_gameplay_entities::carrier::PHOSPHORUS_FINAL;
+pub const AURIC_MOON_SIGIL: &str = PROFILE.auric_moon_sigil;
 const MAX_MEMBERS: usize = 5;
-const LEVER: &str = "oteryn:quest-callback/authored-make-believe/phosphorus-lever";
+const LEVER: &str = PROFILE.lever;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PhosphorusSelection {

@@ -1,0 +1,13 @@
+{
+  "boss": "oteryn:creature.goshnar_s_cruelty",
+  "boss_spawn": [
+    33856,
+    31866,
+    7
+  ],
+  "eye_spawn": [
+    33856,
+    31858,
+    7
+  ]
+}

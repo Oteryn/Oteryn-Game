@@ -8,7 +8,30 @@ use oteryn_gameplay_encounters::bosses::goshnars_hatred::Effect;
 use oteryn_gameplay_encounters::bosses::goshnars_hatred::HatredRoom;
 use oteryn_gameplay_entities::carrier::soul_war_hatred::HatredEmpowerment;
 
-pub const HATRED: &str = "oteryn:creature.goshnar_s_hatred";
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BurningRules<'a> {
+    pub hatred: &'a str,
+    pub boss: (i32, i32, i16),
+    pub ashes: (i32, i32, i16),
+    pub speech: &'a str,
+    pub empower_percent: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static BURNING_RULES: std::sync::LazyLock<BurningRules<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/encounters/hatred-burning.json"
+        ))
+        .expect("invalid hatred-burning content")
+    });
+
+#[test]
+fn loads_burning_rules() {
+    assert!(BURNING_RULES.boss != BURNING_RULES.ashes);
+}
 
 #[derive(Debug)]
 pub struct HatredCallbacks {
@@ -48,7 +71,7 @@ impl HatredCallbacks {
             runtime.binding().runtime_scope(),
             crate::foundation::RuntimeScopeRefV1::Instance { .. }
         ) || !qualifies_source(runtime, native)
-            || source_actor(runtime, native, boss).as_deref() != Some(HATRED)
+            || source_actor(runtime, native, boss).as_deref() != Some(BURNING_RULES.hatred)
             || source_actor(runtime, native, burning).as_deref() != Some(BurningForm::Ashes.key())
             || !runtime.contains_live_creature(boss)
             || !runtime.contains_live_creature(burning)
@@ -80,18 +103,18 @@ impl HatredCallbacks {
             || !runtime.read_actor_position(boss).is_ok_and(|position| {
                 position.position()
                     == MovementLocalPosition {
-                        x: 33744,
-                        y: 31599,
-                        floor: 14,
+                        x: BURNING_RULES.boss.0,
+                        y: BURNING_RULES.boss.1,
+                        floor: BURNING_RULES.boss.2,
                     }
             })
         {
             return Err(());
         }
         let at = MovementLocalPosition {
-            x: 33743,
-            y: 31599,
-            floor: 14,
+            x: BURNING_RULES.ashes.0,
+            y: BURNING_RULES.ashes.1,
+            floor: BURNING_RULES.ashes.2,
         };
         // boss_lever.lua228-229 creates this literal child with force=true.
         // Read the genuinely qualified current ground, never an injected map grant.
@@ -152,7 +175,7 @@ impl HatredCallbacks {
             .companion_snapshot(self.boss)
             .ok()
             .filter(|snapshot| {
-                snapshot.health > 0 && snapshot.state.policy.definition_key == HATRED
+                snapshot.health > 0 && snapshot.state.policy.definition_key == BURNING_RULES.hatred
             });
         let mut next = self.clock.clone();
         let effects = next.burning_think(occurrence.sequence, current, boss.is_some());
@@ -164,7 +187,7 @@ impl HatredCallbacks {
                 .assert_actor_spell_unreserved(self.boss)
                 .map_err(|_| ())?;
             let value = runtime.soul_war_hatred_percent(self.boss).map_err(|_| ())?;
-            value.checked_add(10).ok_or(())?;
+            value.checked_add(BURNING_RULES.empower_percent).ok_or(())?;
             Some(value)
         } else {
             None
@@ -184,11 +207,7 @@ impl HatredCallbacks {
                         .read_actor_position(self.burning)
                         .map_err(|_| ())?
                         .position();
-                    let _ = speech(
-                        self.burning,
-                        position,
-                        "The fire of hatred fuels and empowers Goshnar's Hate!",
-                    );
+                    let _ = speech(self.burning, position, BURNING_RULES.speech);
                 }
                 Effect::EmpowerBoss(amount) => {
                     runtime
@@ -319,7 +338,8 @@ impl SoulWarCallbacks {
             || owner.boss.runtime_scope() != destination.binding().runtime_scope()
             || owner.boss.scope_generation() != destination.binding().scope_generation()
             || owner.content != native.source_digest()
-            || source_actor(destination, native, owner.boss).as_deref() != Some(HATRED)
+            || source_actor(destination, native, owner.boss).as_deref()
+                != Some(BURNING_RULES.hatred)
             || !destination.contains_live_creature(owner.boss)
         {
             return Err(());

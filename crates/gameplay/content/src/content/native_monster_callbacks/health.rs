@@ -1,7 +1,7 @@
 //! Attached W01 HEALTHCHANGE source data. It grants no current HP authority.
 use super::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub enum NativeHealthEventKind {
     HealthForgotten,
     RuptureHeal,
@@ -9,17 +9,34 @@ pub enum NativeHealthEventKind {
     ReflectToPlayerAttacker,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HealthEvents {
+    events: std::collections::HashMap<String, NativeHealthEventKind>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static HEALTH_EVENTS: std::sync::LazyLock<HealthEvents> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/combat/health-events.json"
+    ))
+    .expect("invalid embedded HealthEvents")
+});
+
+#[test]
+fn loads_health_events() {
+    assert!(
+        !HEALTH_EVENTS.events.is_empty()
+            && HEALTH_EVENTS
+                .events
+                .keys()
+                .all(|key| key.starts_with("oteryn:creature."))
+    );
+}
+
 pub fn requires_native_health_event(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:creature.lady_tenebris"
-            | "oteryn:creature.mounted_thorn_knight"
-            | "oteryn:creature.the_enraged_thorn_knight"
-            | "oteryn:creature.the_shielded_thorn_knight"
-            | "oteryn:creature.rupture"
-            | "oteryn:creature.soulcatcher"
-            | "oteryn:creature.zarcorix_of_yalahar"
-    )
+    HEALTH_EVENTS.events.contains_key(key)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,7 +99,10 @@ fn qualify(
     parent: &Ref,
 ) -> Result<Option<QualifiedNativeHealthEvent>, NativeCallbackError> {
     use NativeHealthEventKind as K;
-    if parent.key == "oteryn:creature.zarcorix_of_yalahar" {
+    let Some(&kind) = HEALTH_EVENTS.events.get(&parent.key) else {
+        return Ok(None);
+    };
+    if kind == K::ReflectToPlayerAttacker {
         native_callback_creature_document(document, parent)?;
         // Crystal actions_bosses_levers.lua:545 attaches the first event when
         // spawning Zarcorix. The base monster file has no event assignment.
@@ -120,29 +140,23 @@ fn qualify(
             registration_index: 0,
         }));
     }
-    let (kind, name, path, hash) = match parent.key.as_str() {
-        "oteryn:creature.lady_tenebris"
-        | "oteryn:creature.mounted_thorn_knight"
-        | "oteryn:creature.the_enraged_thorn_knight"
-        | "oteryn:creature.the_shielded_thorn_knight" => (
-            K::HealthForgotten,
+    let (name, path, hash) = match kind {
+        K::HealthForgotten => (
             "HealthForgotten",
             "data-otservbr-global/scripts/quests/forgotten_knowledge/creaturescripts_healthchange_forgotten.lua",
             "3bf777975003746480e6fa7c1da5fc0b2351e61a7602c49076c9b1d44114cde7",
         ),
-        "oteryn:creature.rupture" => (
-            K::RuptureHeal,
+        K::RuptureHeal => (
             "RuptureHeal",
             "data-otservbr-global/scripts/quests/heart_of_destruction/creaturescripts_rupture_heal.lua",
             "93a333558e110b20234d961a18f351b38ca9d15a24bf57a8c0d6ba9785b3dbe5",
         ),
-        "oteryn:creature.soulcatcher" => (
-            K::SoulcatcherSummon,
+        K::SoulcatcherSummon => (
             "SoulcatcherSummon",
             "data-otservbr-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua",
             "4a88ea5b5b51a184f90ff45eb30fc8e0e3de3a2551984f1846c48e174a149e1d",
         ),
-        _ => return Ok(None),
+        K::ReflectToPlayerAttacker => return Ok(None),
     };
     native_callback_creature_document(document, parent)?;
     let witness = witness()?;

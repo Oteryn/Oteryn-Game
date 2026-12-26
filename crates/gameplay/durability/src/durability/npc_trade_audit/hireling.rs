@@ -55,7 +55,7 @@ pub(super) fn check_kit(trade: &OneItemNpcTradeV1) -> Result<(), AuditError> {
         || target.revision_ref != "definition-r1"
         || minted.definition.as_ref().is_none_or(|definition| {
             definition.family != "Item"
-                || definition.production_key != "oteryn:item.tibia.i23398"
+                || definition.production_key != crate::durability::store::FURNITURE_KIT
                 || definition.revision_ref != target.revision_ref
         })
     {

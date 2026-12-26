@@ -437,7 +437,7 @@ fn captured_items_resolve_with_visible_sprites() -> TestResult {
             sprites.insert(sprite);
             let rgba = sheets.cell_rgba(sprite, 0, 0)?;
             assert!(
-                rgba.chunks_exact(4).any(|pixel| pixel[3] != 0),
+                rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0),
                 "item {id}, sprite {sprite}"
             );
         }

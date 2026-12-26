@@ -76,7 +76,7 @@ pub use native_creature_event_birth::PreparedNativeCreatureEventBirth;
 pub use native_health_change::{
     NativeHealthChangeObservation, NativeHealthGuardName, NativeHealthNameRead,
 };
-pub use native_null_health::NativeNullHealthSample;
+pub use native_null_health::{NativeNullHealthSample, time_guardian_forms};
 pub use native_retained_caster::NativeRetainedCallbackCaster;
 pub use native_retained_teleport::NativeRetainedCallbackTeleport;
 
@@ -97,6 +97,7 @@ pub mod moonsnow;
 pub mod native_source_death;
 pub mod native_translation_events;
 mod phosphorus;
+pub use phosphorus::PHOSPHORUS_FINAL;
 mod primal;
 pub mod rotten_blood;
 mod rotten_blood_presentation;

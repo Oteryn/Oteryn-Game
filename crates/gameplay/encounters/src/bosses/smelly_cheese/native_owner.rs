@@ -21,7 +21,9 @@ impl SmellyCheeseCarrierExt for ChannelRuntimeV1 {
                 target_identity,
                 health,
                 ..
-            } if target_identity.as_ref() == b"oteryn:creature.smelly_cheese" && *health > 0 => {}
+            } if target_identity.as_ref()
+                == super::smelly_encounter_dispatch::CREATURE.as_bytes()
+                && *health > 0 => {}
             _ => return Err(CarrierError::NotCreature),
         }
         let at = self.read_encounter_position(caster)?;

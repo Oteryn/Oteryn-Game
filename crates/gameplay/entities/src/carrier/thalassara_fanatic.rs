@@ -2,10 +2,12 @@
 use super::*;
 use crate::CompanionSnapshot;
 
-pub const ELITE_FANATIC: &str = "oteryn:creature.elite_fanatic";
-pub const PETRIFIED_FANATIC: &str = "oteryn:creature.petrified_fanatic";
-const ELITE_HEALTH: i64 = 6_000;
-const STATUE_HEALTH: i64 = 2_000;
+pub use oteryn_gameplay_content::content::bosses::activity_template::thalassara_fanatic::{
+    ELITE_FANATIC, PETRIFIED_FANATIC,
+};
+use oteryn_gameplay_content::content::bosses::activity_template::thalassara_fanatic::{
+    ELITE_HEALTH, STATUE_HEALTH,
+};
 
 /// The owner computes the cap after replay checks, retaining the original hit
 /// in the damage receipt, including when the hit would otherwise be lethal.

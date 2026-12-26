@@ -12,7 +12,48 @@ use oteryn_gameplay_combat_rules::attack::ranged::shot_hits;
 use oteryn_gameplay_combat_rules::attack::ranged::wand_formula;
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RangedContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    pub wand_ranges: [(&'static str, u8); 2],
+    pub throwing: [(&'static str, Consumption); 16],
+    pub arrows: [(&'static str, ScriptedArrow); 8],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static RANGED: std::sync::LazyLock<RangedContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/combat/ranged-weapons.json"
+    ))
+    .expect("invalid ranged content")
+});
+
+#[test]
+fn ranged_content_invariants() {
+    assert_eq!(RANGED.wand_ranges.len(), 2);
+    assert!(RANGED.wand_ranges.windows(2).all(|w| w[0].0 < w[1].0));
+    assert_eq!(RANGED.throwing.len(), 16);
+    assert!(
+        RANGED
+            .throwing
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !RANGED.throwing[..i].iter().any(|prior| prior.0 == row.0))
+    );
+    assert_eq!(RANGED.arrows.len(), 8);
+    assert!(
+        RANGED
+            .arrows
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !RANGED.arrows[..i].iter().any(|prior| prior.0 == row.0))
+    );
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub enum ScriptedArrow {
     Poison,
     Burst,
@@ -135,7 +176,7 @@ pub struct RangedLoadout {
     pub damage: RangedDamage,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub enum Consumption {
     Always,
     Break(u8),
@@ -171,17 +212,12 @@ impl RangedLoadout {
     }
 
     pub fn scripted_arrow(&self) -> Option<ScriptedArrow> {
-        match self.projectile.as_ref()?.definition.production_key.as_str() {
-            "oteryn:item.tibia.i3448" => Some(ScriptedArrow::Poison),
-            "oteryn:item.tibia.i3449" => Some(ScriptedArrow::Burst),
-            "oteryn:item.tibia.i35901" => Some(ScriptedArrow::Diamond),
-            "oteryn:item.tibia.i53168" => Some(ScriptedArrow::Shatterstorm),
-            "oteryn:item.tibia.i53169" => Some(ScriptedArrow::Firestorm),
-            "oteryn:item.tibia.i53170" => Some(ScriptedArrow::Terrastorm),
-            "oteryn:item.tibia.i53171" => Some(ScriptedArrow::Froststorm),
-            "oteryn:item.tibia.i53172" => Some(ScriptedArrow::Thunderstorm),
-            _ => None,
-        }
+        let key = &self.projectile.as_ref()?.definition.production_key;
+        RANGED
+            .arrows
+            .iter()
+            .find(|row| row.0 == key)
+            .map(|row| row.1)
     }
 
     pub fn hits_target(

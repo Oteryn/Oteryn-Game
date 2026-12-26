@@ -10,8 +10,7 @@ use oteryn_gameplay_quests::quest::make_believe;
 use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::mimar::Attempt;
-
-const CRYSTAL: &str = "oteryn:item.tibia.i54267";
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::mimar::EXCAVATION;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_mimar_crystal(
@@ -46,9 +45,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let in_arena = |runtime: &ChannelRuntimeV1| {
             runtime.read_actor_position(actor).ok().filter(|origin| {
-                origin.position().floor == 15
-                    && (33858..=33884).contains(&origin.position().x)
-                    && (32675..=32698).contains(&origin.position().y)
+                origin.position().floor == EXCAVATION.lower_floor
+                    && (EXCAVATION.lower_x.0..=EXCAVATION.lower_x.1).contains(&origin.position().x)
+                    && (EXCAVATION.lower_y.0..=EXCAVATION.lower_y.1).contains(&origin.position().y)
             })
         };
         if in_arena(&*self.runtime.lock().await).is_none() {
@@ -113,7 +112,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| ())?;
         let definition = native
             .item_index()
-            .and_then(|index| index.definition_ref("Item", CRYSTAL, "definition-r1"))
+            .and_then(|index| index.definition_ref("Item", EXCAVATION.crystal, "definition-r1"))
             .ok_or(())?;
         let wanted = inventory
             .backpack
@@ -122,7 +121,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .chain(inventory.nested.iter().map(|(_, entry)| entry))
             .map(|entry| &entry.item)
             .find(|item| {
-                item.definition.production_key == CRYSTAL
+                item.definition.production_key == EXCAVATION.crystal
                     && match intent.target {
                         UseTarget::Item(_) => {
                             selected == Some(ItemKey::Instance(item.item_instance_id))
@@ -217,10 +216,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(());
         }
         if fired {
-            self.states.chat.push_quest_feedback(
-                command.game_session_id,
-                "Both Energy Cannons fired. Mimar Haffar's shield is down.",
-            );
+            self.states
+                .chat
+                .push_quest_feedback(command.game_session_id, EXCAVATION.discharge);
         }
         reject(result.disposition)
     }

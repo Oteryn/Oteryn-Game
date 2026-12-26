@@ -21,6 +21,18 @@ facts!(
     LIQUID_BLACK_SHORTCUT_EAST: str = liquid_black_shortcut_east,
     STARTED: i64 = started,
     MACHINE_READY: i64 = machine_ready,
+    NAME_WORD: str = name_word,
+    QUIREFANG_WORD: str = quirefang_word,
+    VISITOR_WORD: str = visitor_word,
+    MACHINE_WORD: str = machine_word,
+    YES_WORD: str = yes_word,
+    NO_WORD: str = no_word,
+    SCRUTINON_DIALOGUE: str = scrutinon_dialogue,
+    SCRUTINON_SOURCE: str = scrutinon_source,
+    SPECTULUS_DIALOGUE: str = spectulus_dialogue,
+    SPECTULUS_SOURCE: str = spectulus_source,
+    DIALOGUE_FIELD: str = dialogue_field,
+
 );
 const DIALOGUE: &str = include_str!("../../../../../content/dialogues/liquid-black.json");
 const STATE: &str = include_str!("../../../../../content/quests/liquid-black-npc-state.json");
@@ -105,13 +117,13 @@ pub fn choose(
         Npc::Scrutinon => {
             // npc_system/keyword_handler.lua:58 uses an unbounded string.find;
             // npc_handler.lua:448 tries StdModule before the default callback.
-            if message.contains("name") {
+            if message.contains(NAME_WORD) {
                 reply(Reply::ScrutinonName, topic)
             } else if super::quests_2_focus::intercepts(&message) {
                 None
-            } else if contains(&message, "quirefang") {
+            } else if contains(&message, QUIREFANG_WORD) {
                 reply(Reply::ScrutinonQuirefang, Some(Topic::ScrutinonVisitor))
-            } else if topic == Some(Topic::ScrutinonVisitor) && contains(&message, "visitor") {
+            } else if topic == Some(Topic::ScrutinonVisitor) && contains(&message, VISITOR_WORD) {
                 Some(Choice {
                     reply: Some(Reply::ScrutinonVisitor),
                     transition: (questline < STARTED).then_some(START),
@@ -125,9 +137,9 @@ pub fn choose(
             if super::quests_2_focus::intercepts(&message) {
                 return None;
             }
-            if contains(&message, "machine") && visitor == MACHINE_READY {
+            if contains(&message, MACHINE_WORD) && visitor == MACHINE_READY {
                 reply(Reply::SpectulusMachine, Some(Topic::Spectulus21))
-            } else if contains(&message, "yes") && visitor == MACHINE_READY {
+            } else if contains(&message, YES_WORD) && visitor == MACHINE_READY {
                 match topic {
                     Some(Topic::Spectulus21) => {
                         reply(Reply::SpectulusYes21, Some(Topic::Spectulus22))
@@ -142,7 +154,10 @@ pub fn choose(
                     }),
                     _ => None,
                 }
-            } else if !contains(&message, "yes") && contains(&message, "no") && topic.is_some() {
+            } else if !contains(&message, YES_WORD)
+                && contains(&message, NO_WORD)
+                && topic.is_some()
+            {
                 // spectulus.lua:360-376 clears all source topics;21-24 have no refusal text.
                 Some(Choice {
                     reply: None,
@@ -217,8 +232,8 @@ fn parse_dialogue(text: &str) -> Result<Vec<Keyword>, String> {
     for record in document.records {
         let declaration = record.declaration;
         let expected = match declaration.identity.key.as_str() {
-            "oteryn:dialogue.npc.scrutinon" => "data-global/npc/scrutinon.lua",
-            "oteryn:dialogue.npc.spectulus" => "data-global/npc/spectulus.lua",
+            SCRUTINON_DIALOGUE => SCRUTINON_SOURCE,
+            SPECTULUS_DIALOGUE => SPECTULUS_SOURCE,
             _ => return Err("Liquid Black dialogue NPC".into()),
         };
         if !npcs.insert(declaration.identity.key) {
@@ -227,7 +242,7 @@ fn parse_dialogue(text: &str) -> Result<Vec<Keyword>, String> {
         let source = declaration
             .fields
             .iter()
-            .find(|field| field.field_path == "oteryn:source.quest.liquid_black.dialogue")
+            .find(|field| field.field_path == DIALOGUE_FIELD)
             .ok_or("Liquid Black dialogue source")?;
         let source: Source =
             serde_json::from_str(&source.value.value).map_err(|error| error.to_string())?;

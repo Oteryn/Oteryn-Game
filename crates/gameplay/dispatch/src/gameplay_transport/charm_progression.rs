@@ -40,7 +40,8 @@ macro_rules! composed_methods {
             self.charm_progression_ready()
         }
         fn charm_progression_offers_available(&self) -> (bool, bool) {
-            let item_index_available = self.active_generation
+            let item_index_available = self
+                .active_generation
                 .and_then(crate::content::ActiveGeneration::native_gameplay)
                 .and_then(|native| native.item_index())
                 .is_some_and(|index| !index.is_empty());

@@ -1,8 +1,8 @@
 """Semantic regression checks for source conflicts and fail-closed Item admission."""
 import copy
-from datetime import date
 import json
 import unittest
+from datetime import date
 from unittest.mock import patch
 
 import eligibility_evidence as eligibility
@@ -196,12 +196,12 @@ class EligibilityEvidenceTests(unittest.TestCase):
             self.assertEqual(native["allowed_types"][key], tier)
 
     def test_canonical_existence_and_revisioned_names_guard_reference_namespace(self):
-        # E06 minted i49160 from the pinned client; i53192 still has no canonical Item.
+        # E06 minted i49160 from the pinned client, followed by the sailor's backpack.
         self.assertEqual(self.items[49160]["item_ref"], {"family": "Item",
             "key": "oteryn:item.tibia.i49160", "revision": "definition-r1"})
         self.assertEqual(self.items[49160]["binding_status"], "CLIENT_AND_CANONICAL_NAME")
-        self.assertIsNone(self.items[53192]["item_ref"])
-        self.assertEqual(self.items[53192]["binding_status"], "CANONICAL_ITEM_ABSENT")
+        self.assertEqual(self.items[53192]["item_ref"]["key"], "oteryn:item.tibia.i53192")
+        self.assertEqual(self.items[53192]["binding_status"], "CLIENT_AND_CANONICAL_NAME")
         for row in self.items.values():
             if row["binding_status"] == "CANONICAL_CLIENT_NAME_DISPUTE":
                 self.assertIsNone(row["item_ref"])
@@ -220,19 +220,29 @@ class EligibilityEvidenceTests(unittest.TestCase):
         self.assertEqual(self.packet["target"], "global-tibia-current-2026-10-01")
         self.assertEqual(eligibility.TARGET_DATE, date(2026, 10, 1))
         self.assertEqual(row["allowed_types"], {"featherweight": 3})
-        self.assertEqual(row["status"], "CANONICAL_ITEM_ABSENT")
-        self.assertIsNone(row["item_ref"])
+        self.assertEqual(row["status"], "COMMUNITY_SINGLE_SOURCE")
+        self.assertEqual(row["item_ref"]["key"], "oteryn:item.tibia.i53192")
         self.assertEqual(row["target_time_status"], "PRE_TARGET_RELEASE_CONTINUITY_UNVERIFIED")
         self.assertEqual(row["target_time_evidence"]["date"], "2026-08-04")
         self.assertEqual(self.packet["summary"]["typed_items"], 629)
         self.assertEqual(self.packet["summary"]["target_candidate_typed_items"], 629)
-        # E06 adds the canonical i49160 identity without inventing i53192.
-        self.assertEqual(self.packet["summary"]["target_candidate_bound_items"], 628)
+        self.assertEqual(self.packet["summary"]["target_candidate_bound_items"], 629)
         self.assertNotIn("POST_TARGET_RELEASE_EXCLUDED", self.packet["summary"]["target_time_status_counts"])
         packet = copy.deepcopy(self.packet)
         packet["normalized_sources"]["release_dates"]["15.32.fc9100"]["date"] = "2026-07-01"
         with self.assertRaisesRegex(ValueError, "release date differs from pinned source"):
             eligibility.build(packet)
+
+    def test_missing_backpack_cannot_gain_a_reference_from_its_name(self):
+        prior = eligibility.binding.canonical_items()
+        del prior["oteryn:item.tibia.i53192"]
+        with patch.object(eligibility.binding, "canonical_items", return_value=prior):
+            result = eligibility.build(self.packet)
+        row = next(r for r in result["items"] if r["client_id"] == 53192)
+        self.assertIsNone(row["item_ref"])
+        self.assertEqual(row["binding_status"], "CANONICAL_ITEM_ABSENT")
+        self.assertEqual(row["status"], "CANONICAL_ITEM_ABSENT")
+        self.assertEqual(result["summary"]["target_candidate_bound_items"], 628)
 
     def test_source_release_day_boundary_is_inclusive(self):
         for target_date, excluded in ((date(2026, 8, 3), True), (date(2026, 8, 4), False)):
@@ -241,7 +251,7 @@ class EligibilityEvidenceTests(unittest.TestCase):
                 row = next(r for r in result["items"] if r["client_id"] == 53192)
                 self.assertEqual(row["target_time_status"] == "POST_TARGET_RELEASE_EXCLUDED", excluded)
                 self.assertEqual(row["allowed_types"], {"featherweight": 3})
-                self.assertIsNone(row["item_ref"])
+                self.assertEqual(row["item_ref"]["key"], "oteryn:item.tibia.i53192")
 
     def test_future_release_remains_excluded_until_its_day(self):
         # A synthetic fixture exercises a release after the new current target;

@@ -1,0 +1,37 @@
+{
+  "key": "oteryn:quest-callback/cradle-of-monsters-battle-lever",
+  "boss": "oteryn:boss.the_monster",
+  "exit": [
+    33810,
+    32587,
+    -12
+  ],
+  "players": 5,
+  "actors": [
+    [
+      33834,
+      32589,
+      "antenna"
+    ],
+    [
+      33840,
+      32589,
+      "antenna"
+    ],
+    [
+      33834,
+      32593,
+      "antenna"
+    ],
+    [
+      33840,
+      32593,
+      "antenna"
+    ],
+    [
+      33838,
+      32591,
+      "doctor_marrow"
+    ]
+  ]
+}

@@ -3,6 +3,31 @@ use super::super::terrain_tool::{MapMutation, TerrainScope};
 use super::*;
 use oteryn_gameplay_items::event_planting as fishing;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HarvestGates {
+    daily_flower: u16,
+    world_change: &'static str,
+    repeat_progress: u16,
+}
+
+// Invalid embedded data must never produce partial rules.
+#[allow(clippy::expect_used)]
+static HARVEST_GATES: std::sync::LazyLock<HarvestGates> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/craft/harvest-gates.json"
+    ))
+    .expect("invalid craft/harvest-gates")
+});
+
+#[test]
+fn harvest_gates_loads() {
+    assert!(
+        HARVEST_GATES.daily_flower != HARVEST_GATES.repeat_progress
+            && !HARVEST_GATES.world_change.is_empty()
+    );
+}
+
 #[derive(Debug, Clone)]
 pub struct MapHarvestOperand {
     pub scope: TerrainScope,
@@ -104,6 +129,7 @@ impl DurabilityRoot {
             return Ok(Some(result(UseDisposition::Rejected, false)));
         }
         permit.check_scope(fence.runtime_scope)?;
+        std::sync::LazyLock::force(&HARVEST_GATES);
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -239,8 +265,8 @@ async fn write<C: ItemLoopContent>(
         let position = (x, y, z as i8);
         // The ID is provenance from the native daily constructor, not appearance/coordinate
         // guessing: a player's ordinary flower at this same tile never enters this branch.
-        if appearance != 13842
-            || before != 13842
+        if appearance != HARVEST_GATES.daily_flower
+            || before != HARVEST_GATES.daily_flower
             || !oteryn_gameplay_world_change::daily::THAWING_ICE_FLOWERS.contains(&position)
             || operand.source_position
                 != super::super::map_item_mint_audit::map_item_spatial_position(x, y, -(z as i8))
@@ -253,7 +279,7 @@ async fn write<C: ItemLoopContent>(
         let Some(day) = super::super::world_event::changes::load(tx, world, epoch).await? else {
             return Ok(UseDisposition::Rejected);
         };
-        if !oteryn_gameplay_world_change::owner::is_active(&day, "thawing") {
+        if !oteryn_gameplay_world_change::owner::is_active(&day, HARVEST_GATES.world_change) {
             return Ok(UseDisposition::Rejected);
         }
     }
@@ -465,7 +491,7 @@ async fn write<C: ItemLoopContent>(
     let (achievement, total) = plan.achievement;
     let held: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_account_achievements a JOIN game_character_roots c USING(account_id) WHERE c.character_id=encode($1,'hex')::uuid AND a.achievement_key=$2)")
         .bind(fence.character_id.as_bytes().as_slice()).bind(achievement).fetch_one(&mut ***tx).await?;
-    if before == 3699 || !held {
+    if before == HARVEST_GATES.repeat_progress || !held {
         super::super::account_achievement::add_progress(
             tx,
             fence.character_id,

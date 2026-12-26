@@ -1,0 +1,14 @@
+{
+  "source": "Global anniversary surprise bags and admitted event creature loot tables",
+  "bags": ["oteryn:item.tibia.i6570", "oteryn:item.tibia.i6571"],
+  "tables": [
+    "oteryn:loot.creature.bones",
+    "oteryn:loot.creature.chayenne",
+    "oteryn:loot.creature.fluffy",
+    "oteryn:loot.creature.hacker",
+    "oteryn:loot.creature.pinata_dragon",
+    "oteryn:loot.creature.primitive",
+    "oteryn:loot.creature.the_mutated_pumpkin",
+    "oteryn:loot.creature.undead_minion"
+  ]
+}

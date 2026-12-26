@@ -495,7 +495,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 fn at_hall(at: MovementLocalPosition) -> bool {
-    at.floor == 6 && (32220..=32260).contains(&at.x) && (31080..=31105).contains(&at.y)
+    super::arena_match::at_entrance(at)
 }
 fn entry_room(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -781,7 +781,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::item_ref_admission::generation_item_facts(native, &bag.backpack.definition)
                     .ok()?
             }
-            None => facts(2854)?,
+            None => facts(DROME_HALL.container)?,
         };
         let pin = format!(
             "sha256:{}",
@@ -803,7 +803,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 production_key: claim_key,
                 revision_ref: pin.clone(),
             },
-            source_placement: "oteryn:tibiadrome/potion".into(),
+            source_placement: DROME_HALL.potion_source.into(),
             item: facts(item)?,
             quantity: 1,
             contents: Vec::new(),
@@ -926,4 +926,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         true
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DromeHall<'a> {
+    container: u16,
+    potion_source: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DROME_HALL: std::sync::LazyLock<DromeHall<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/tibiadrome-hall.json"
+    ))
+    .expect("invalid tibiadrome-hall content")
+});
+
+#[test]
+fn loads_drome_hall() {
+    std::sync::LazyLock::force(&DROME_HALL);
+    assert!(super::arena_match::at_entrance(
+        super::arena_match::entrance_minimum()
+    ));
 }

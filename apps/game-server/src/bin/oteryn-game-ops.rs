@@ -6,6 +6,10 @@
 //! incarnation, and writes the complete request for every database or fence
 //! mutation durably under its validated state directory before submitting it.
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/services/travel/newhaven-start.json"),
+    islet: (u16,u16,u8),
+);
+
 mod offline;
 
 use oteryn_game_server::character_bootstrap_intent::CharacterInterpretationV1;
@@ -987,7 +991,7 @@ fn starts_on_the_newhaven_islet(world: Option<&WorldBundleConfig>) -> bool {
             world.start_x,
             world.start_y,
             world.start_floor.unsigned_abs(),
-        ) == (32534, 32513, 7)
+        ) == PROFILE.islet
     })
 }
 

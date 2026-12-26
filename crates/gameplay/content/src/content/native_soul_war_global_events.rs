@@ -6,6 +6,11 @@ use super::project::native_spell_world::PinnedActivitySourceRoom;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QualifiedSpiteGlobalEvent {
     content: [u8; 32],
+    name: &'static str,
+    encounter_key: &'static str,
+    positions: [[i32; 3]; 4],
+    interval_ms: u64,
+    expiry_ms: u64,
     body: [u8; 32],
 }
 impl QualifiedSpiteGlobalEvent {
@@ -16,24 +21,19 @@ impl QualifiedSpiteGlobalEvent {
         self.body
     }
     pub const fn name(&self) -> &'static str {
-        "CreateGoshnarSpiteFire"
+        self.name
     }
     pub const fn encounter_key(&self) -> &'static str {
-        "oteryn:encounter.soul_war_taint_zones"
+        self.encounter_key
     }
     pub const fn positions(&self) -> [[i32; 3]; 4] {
-        [
-            [33743, 31628, 14],
-            [33736, 31632, 14],
-            [33750, 31632, 14],
-            [33742, 31637, 14],
-        ]
+        self.positions
     }
     pub const fn interval_ms(&self) -> u64 {
-        14_000
+        self.interval_ms
     }
     pub const fn expiry_ms(&self) -> u64 {
-        5_000
+        self.expiry_ms
     }
 }
 
@@ -113,11 +113,20 @@ impl super::native_gameplay::NativeGameplayState {
         if !matches_capture(data) {
             return None;
         }
-        self.item_index()?
-            .definition_ref("Item", "oteryn:item.tibia.i33877", "definition-r1")?;
+        let event = captured_event()?.get("events")?.get(0)?;
+        self.item_index()?.definition_ref(
+            "Item",
+            event["item"]["key"].as_str()?,
+            "definition-r1",
+        )?;
         let proof = QualifiedSpiteGlobalEvent {
             content: self.source_digest(),
             body: [0; 32],
+            name: event["name"].as_str()?,
+            encounter_key: event["encounter"]["key"].as_str()?,
+            positions: serde_json::from_value(event["positions"].clone()).ok()?,
+            interval_ms: event["interval_ms"].as_u64()?,
+            expiry_ms: event["removal_delay_ms"].as_u64()?,
         };
         for [x, y, floor] in proof.positions() {
             if let Some(map) = room.source_world() {

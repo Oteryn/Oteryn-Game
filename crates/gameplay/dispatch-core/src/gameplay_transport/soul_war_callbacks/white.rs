@@ -22,11 +22,19 @@ impl WhiteTileState {
 
 pub fn bounds(
     room: &QualifiedNativeEntryRoom,
-) -> Result<(std::ops::RangeInclusive<i32>, std::ops::RangeInclusive<i32>), ()> {
+) -> Result<
+    (
+        std::ops::RangeInclusive<i32>,
+        std::ops::RangeInclusive<i32>,
+        i16,
+    ),
+    (),
+> {
     use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Role;
-    match room.pinned_activity_source_room() {
-        Some(Role::GoshnarsMalice) => Ok((33699..=33718, 31590..=31607)),
-        Some(Role::GoshnarsMegalomania) => Ok((33701..=33719, 31626..=31642)),
+    let (x0, y0, x1, y1, z) = match room.pinned_activity_source_room() {
+        Some(Role::GoshnarsMalice) => Ok(SOUL_ROOMS.malice),
+        Some(Role::GoshnarsMegalomania) => Ok(realm::MEGALOMANIA_ROOM),
         _ => Err(()),
-    }
+    }?;
+    Ok((x0..=x1, y0..=y1, z))
 }

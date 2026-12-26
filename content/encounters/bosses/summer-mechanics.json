@@ -1,0 +1,24 @@
+{
+  "cannon_charge_per_crystal": 10,
+  "fanatic_count": 8,
+  "cannon_quotas": [
+    100,
+    100
+  ],
+  "plate_quotas": [
+    20,
+    30
+  ],
+  "cannon_ms": 45000,
+  "crystal_ms": 30000,
+  "plate_ms": 20000,
+  "rivals_ms": 40000,
+  "disruptive_ms": 4000,
+  "curse_interval_ms": 12000,
+  "curse_tick_ms": 2000,
+  "curse_chance_ppm": 1000000,
+  "caster": "oteryn:creature.phosphorus_final",
+  "ability": "oteryn:ability.spell.phosphorus_curse",
+  "condition": "oteryn:effect.spell.phosphorus_curse.effect-condition-1",
+  "stations": 3
+}

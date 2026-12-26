@@ -8,18 +8,40 @@ use oteryn_gameplay_progression::wheel::WHEEL_LEVEL_OFFSET;
 
 pub(in crate::durability) const PROMOTION_SCROLL_CAUSE: u32 = 3358;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'static"))]
+struct PromotionScrolls {
+    points: [(&'static str, std::num::NonZeroU32); 5],
+}
+
+// Invalid embedded data must never produce partial rules.
+#[allow(clippy::expect_used)]
+static PROMOTION_SCROLLS: std::sync::LazyLock<PromotionScrolls> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/items/promotion-scrolls.json"
+    ))
+    .expect("invalid items/promotion-scrolls")
+});
+
+#[test]
+fn promotion_scrolls_loads() {
+    assert!(
+        PROMOTION_SCROLLS
+            .points
+            .windows(2)
+            .all(|pair| pair[0].0 < pair[1].0)
+    );
+}
+
 pub fn points(family: &str, key: &str) -> Option<u32> {
     if family != "Item" {
         return None;
     }
-    match key {
-        "oteryn:item.tibia.i43946" => Some(3),
-        "oteryn:item.tibia.i43947" => Some(5),
-        "oteryn:item.tibia.i43948" => Some(9),
-        "oteryn:item.tibia.i43949" => Some(13),
-        "oteryn:item.tibia.i43950" => Some(20),
-        _ => None,
-    }
+    PROMOTION_SCROLLS
+        .points
+        .iter()
+        .find(|(item, _)| *item == key)
+        .map(|(_, points)| points.get())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

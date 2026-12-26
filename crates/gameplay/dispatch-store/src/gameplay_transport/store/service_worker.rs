@@ -107,19 +107,40 @@ pub(super) fn alarm(subject: &str, reason: &'static str) {
 pub(super) const DEATH_REDEMPTION: &str = "store:death-redemption";
 pub(super) const WEEKLY_TASK_EXPANSION: &str = "store:permanent-weekly-task-expansion";
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UnsoldServices {
+    services: std::collections::BTreeMap<String, StoreService>,
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static UNSOLD_SERVICES: std::sync::LazyLock<UnsoldServices> = std::sync::LazyLock::new(|| {
+    let catalogue: UnsoldServices = serde_json::from_str(include_str!(
+        "../../../../../../content/services/unsold-store-services.json"
+    ))
+    .expect("invalid embedded unsold-store-services");
+    assert!(catalogue.services.values().all(|service| matches!(
+        service,
+        StoreService::TempleTeleport
+            | StoreService::InstantRewardAccess { .. }
+            | StoreService::MainCharacterChange
+            | StoreService::Blessings { .. }
+    ) && service.matches_price(1)));
+    catalogue
+});
+
+#[test]
+fn loads_unsold_store_services() {
+    assert!(!UNSOLD_SERVICES.services.is_empty());
+}
+
 /// Services whose keys Platform does not sell yet. Offer and grant have the same key.
 fn unsold(grant_key: &str) -> Option<StoreServiceEffect> {
-    let blessings = |blessing_id, count| StoreService::Blessings { blessing_id, count };
     Some(StoreServiceEffect::Service(match grant_key {
         DEATH_REDEMPTION => return Some(StoreServiceEffect::DeathRedemption(None)),
         WEEKLY_TASK_EXPANSION => StoreService::WeeklyTaskExpansion,
-        "store:temple-teleport" => StoreService::TempleTeleport,
-        "store:instant-reward-access-30" => StoreService::InstantRewardAccess { count: 30 },
-        "store:main-character-change" => StoreService::MainCharacterChange,
-        "store:blessings:all-regular-1" => blessings(None, 1),
-        "store:blessings:all-regular-5" => blessings(None, 5),
-        "store:blessings:twist-of-fate-5" => blessings(Some(1), 5),
-        _ => return None,
+        _ => *UNSOLD_SERVICES.services.get(grant_key)?,
     }))
 }
 

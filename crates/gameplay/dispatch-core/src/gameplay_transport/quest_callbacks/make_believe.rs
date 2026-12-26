@@ -7,6 +7,48 @@ use oteryn_gameplay_quests::quest::make_believe::gong::LENGTH;
 use oteryn_gameplay_quests::quest::make_believe::gong::PULSE_INTERVAL_US;
 use std::collections::BTreeMap;
 
+pub fn ship_hold() -> MovementLocalPosition {
+    let (x, y, floor) = VOYAGE.ship_hold;
+    MovementLocalPosition { x, y, floor }
+}
+
+pub fn salgadora() -> MovementLocalPosition {
+    let (x, y, floor) = VOYAGE.salgadora;
+    MovementLocalPosition { x, y, floor }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Voyage<'a> {
+    pub arrival: &'a str,
+    pub story: &'a str,
+    pub storehouse: &'a str,
+    pub departed_at: &'a str,
+    pub voyage_seconds: i64,
+    pub ship_hold: (i32, i32, i16),
+    pub salgadora: (i32, i32, i16),
+    pub story_stage: i64,
+    pub storehouse_stage: i64,
+    pub gong_x: i32,
+    pub gong_y: i32,
+    pub gong_floor: i16,
+    pub gong_radius: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static VOYAGE: std::sync::LazyLock<Voyage<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/make-believe-voyage.json"
+    ))
+    .expect("invalid make-believe-voyage content")
+});
+
+#[test]
+fn loads_voyage() {
+    assert!(VOYAGE.ship_hold != VOYAGE.salgadora);
+}
+
 pub const CARGO_CRATE_DISGUISE: &str =
     "oteryn:quest-callback/authored-make-believe/storehouse-crate";
 
@@ -55,7 +97,9 @@ impl GongPulses {
                 || states.is_dead(active.actor)
                 || !runtime.read_actor_position(active.actor).is_ok_and(|at| {
                     let at = at.position();
-                    at.floor == 8 && at.x.abs_diff(34091) <= 7 && at.y.abs_diff(32367) <= 7
+                    at.floor == VOYAGE.gong_floor
+                        && at.x.abs_diff(VOYAGE.gong_x) <= VOYAGE.gong_radius
+                        && at.y.abs_diff(VOYAGE.gong_y) <= VOYAGE.gong_radius
                 })
             {
                 return false;

@@ -1,3 +1,27 @@
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EncounterIcons {
+    echo_name: String,
+    cradle: (u8, u8, std::num::NonZeroU8),
+    torment: (String, u8, u8),
+    shield: (String, u8, u8, u16),
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static ENCOUNTER_ICONS: std::sync::LazyLock<EncounterIcons> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/presentations/encounter-icons.json"
+    ))
+    .expect("invalid embedded presentations/encounter-icons.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_encounter_icons() {
+    assert!(!ENCOUNTER_ICONS.echo_name.is_empty() && !ENCOUNTER_ICONS.shield.0.is_empty());
+}
+
 use super::*;
 #[path = "house_hireling_view.rs"]
 mod house_hireling_view;
@@ -342,7 +366,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if runtime.echo_variant(entry.actor)
                             == Some(crate::domain::echo_warden::EchoVariant::Warden)
                         {
-                            "Echo Warden"
+                            &ENCOUNTER_ICONS.echo_name
                         } else {
                             &snapshot.state.policy.display_name
                         },
@@ -514,15 +538,21 @@ fn source_icons(
             project_player_source_icons(keys, hazard, torment, red_shield)
         }
         world_spatial::VisibleKind::Creature
-            if runtime.matches_live_creature_identity(actor, b"oteryn:creature.the_monster") =>
+            if runtime.matches_live_creature_identity(
+                actor,
+                oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::cradle_boss()
+                    .as_bytes(),
+            ) =>
         {
             use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;
             match runtime.encounter_damage_rule(actor) {
-                Some(EncounterDamageRule::Reduction { percent }) if percent >= 5 => {
+                Some(EncounterDamageRule::Reduction { percent })
+                    if percent >= ENCOUNTER_ICONS.cradle.2.get() =>
+                {
                     vec![NativeCreatureIcon {
-                        category: 0,
-                        id: 9,
-                        count: u16::from(percent / 5),
+                        category: ENCOUNTER_ICONS.cradle.0,
+                        id: ENCOUNTER_ICONS.cradle.1,
+                        count: u16::from(percent / ENCOUNTER_ICONS.cradle.2.get()),
                     }]
                 }
                 _ => Vec::new(),
@@ -543,8 +573,86 @@ fn source_icons(
     NativeCreatureIcons::new(&icons).unwrap_or_default()
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TimiraBonus {
+    #[serde(rename = "water_x")]
+    _water_x: serde::de::IgnoredAny,
+    #[serde(rename = "water_y")]
+    _water_y: serde::de::IgnoredAny,
+    corruption_x: [i32; 2],
+    corruption_y: [i32; 2],
+    #[serde(rename = "passage_x")]
+    _passage_x: serde::de::IgnoredAny,
+    #[serde(rename = "passage_y")]
+    _passage_y: serde::de::IgnoredAny,
+    #[serde(rename = "water_gate")]
+    _water_gate: serde::de::IgnoredAny,
+    #[serde(rename = "corruption_gate")]
+    _corruption_gate: serde::de::IgnoredAny,
+    #[serde(rename = "duration_us")]
+    _duration_us: serde::de::IgnoredAny,
+    #[serde(rename = "open")]
+    _open: serde::de::IgnoredAny,
+    #[serde(rename = "closed")]
+    _closed: serde::de::IgnoredAny,
+    #[serde(rename = "water_minimum")]
+    _water_minimum: serde::de::IgnoredAny,
+    #[serde(rename = "water_floor")]
+    _water_floor: serde::de::IgnoredAny,
+    #[serde(rename = "corruption_minimum")]
+    _corruption_minimum: serde::de::IgnoredAny,
+    corruption_floor: i16,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static TIMIRA: std::sync::LazyLock<TimiraBonus> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/timira-bonus.json"
+    ))
+    .expect("invalid embedded quests/timira-bonus.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_timira() {
+    assert!(
+        TIMIRA.corruption_x[0] <= TIMIRA.corruption_x[1]
+            && TIMIRA.corruption_y[0] <= TIMIRA.corruption_y[1]
+    );
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TimiraShield {
+    room: String,
+    charges: String,
+    at: String,
+    stage: i64,
+    charges_range: [i64; 2],
+    seconds: i64,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static SHIELD: std::sync::LazyLock<TimiraShield> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/timira-shield.json"
+    ))
+    .expect("invalid embedded quests/timira-shield.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_shield() {
+    assert!(SHIELD.charges_range[0] < SHIELD.charges_range[1] && SHIELD.seconds > 0);
+}
+
 fn timira_charge_room(at: crate::foundation::MovementLocalPosition) -> bool {
-    at.floor == 9 && (33784..=33805).contains(&at.x) && (32701..=32713).contains(&at.y)
+    at.floor == TIMIRA.corruption_floor
+        && (TIMIRA.corruption_x[0]..=TIMIRA.corruption_x[1]).contains(&at.x)
+        && (TIMIRA.corruption_y[0]..=TIMIRA.corruption_y[1]).contains(&at.y)
 }
 
 // Crystal actions_boss_timira_fight.lua:14 and 345–366.
@@ -553,17 +661,14 @@ fn timira_red_shield(
     now: i64,
     shared: Option<bool>,
 ) -> bool {
-    const ROOM: &str = "oteryn:quest-progress/authored/within-the-tides/timira-room";
-    const CHARGES: &str = "oteryn:quest-progress/authored/within-the-tides/timira-corruption";
-    const AT: &str = "oteryn:quest-progress/authored/within-the-tides/timira-charge-at";
     shared.unwrap_or_else(|| {
-        tracks.get(ROOM) == Some(&2)
-            && tracks
-                .get(CHARGES)
-                .is_some_and(|charges| (1..5).contains(charges))
+        tracks.get(&SHIELD.room) == Some(&SHIELD.stage)
+            && tracks.get(&SHIELD.charges).is_some_and(|charges| {
+                (SHIELD.charges_range[0]..SHIELD.charges_range[1]).contains(charges)
+            })
     }) && tracks
-        .get(AT)
-        .is_some_and(|at| *at > 0 && (0..8).contains(&now.saturating_sub(*at)))
+        .get(&SHIELD.at)
+        .is_some_and(|at| *at > 0 && (0..SHIELD.seconds).contains(&now.saturating_sub(*at)))
 }
 
 // All source keys must be combined before Creature's three-icon wire bound.
@@ -582,12 +687,20 @@ fn project_player_source_icons(
                 .filter(|count| *count != 0)
                 .map(|count| ("hazard", 0, 22, count)),
         )
-        .chain(
-            torment
-                .filter(|count| *count != 0)
-                .map(|count| ("goshnars-hatred-damage", 0, 2, count)),
-        )
-        .chain(red_shield.then_some(("timira-secondStage", 0, 10, 1)))
+        .chain(torment.filter(|count| *count != 0).map(|count| {
+            (
+                ENCOUNTER_ICONS.torment.0.as_str(),
+                ENCOUNTER_ICONS.torment.1,
+                ENCOUNTER_ICONS.torment.2,
+                count,
+            )
+        }))
+        .chain(red_shield.then_some((
+            ENCOUNTER_ICONS.shield.0.as_str(),
+            ENCOUNTER_ICONS.shield.1,
+            ENCOUNTER_ICONS.shield.2,
+            ENCOUNTER_ICONS.shield.3,
+        )))
         .collect();
     // Crystal Creature::icons is std::map<string,CreatureIcon>; the protocol
     // takes its first three entries, including distinct keys sharing an ID.

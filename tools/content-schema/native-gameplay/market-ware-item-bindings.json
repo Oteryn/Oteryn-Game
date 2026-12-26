@@ -399,6 +399,18 @@
     "source_key": "oteryn:source.crystalserver",
     "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
     "identity_namespace": "ots/item_server_id",
+    "external_id": "53009",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53009",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
     "external_id": "53142",
     "target": {
       "family": "Item",
@@ -567,6 +579,270 @@
     "source_key": "oteryn:source.crystalserver",
     "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
     "identity_namespace": "ots/item_server_id",
+    "external_id": "53174",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53174",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53175",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53175",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53176",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53176",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53177",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53177",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53178",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53178",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53179",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53179",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53180",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53180",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53181",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53181",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53182",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53182",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53183",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53183",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53184",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53184",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53185",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53185",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53186",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53186",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53187",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53187",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53188",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53188",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53189",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53189",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53190",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53190",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53191",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53191",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53192",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53192",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53287",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53287",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53288",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53288",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "53423",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i53423",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
     "external_id": "53633",
     "target": {
       "family": "Item",
@@ -631,6 +907,18 @@
     "target": {
       "family": "Item",
       "key": "oteryn:item.tibia.i53855",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "54755",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i54755",
       "revision": "definition-r1"
     },
     "disposition": "EXACT"

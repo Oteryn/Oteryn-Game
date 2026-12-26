@@ -2,10 +2,12 @@
 //! Crystal 201189f: monster/quests/soul_war/{goshnars_greed,weak_soul,
 //! strong_soul,powerful_soul,soulsnatcher,soul_sphere}.lua and
 //! data-global/lib/quests/soul_war.lua:954-976. No client event advances a clock.
+use crate::content::native_soul_war_callbacks::realm;
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition, ThinkOccurrence};
 use crate::gameplay_transport::host::{ChannelAttackStates, ChannelSpellStates};
 use crate::movement::monster_map::CurrentMonsterMap;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::soul_war_callbacks::SOUL_ROOMS;
 use oteryn_gameplay_encounters::bosses::goshnars_greed::{
     self as greed_model, GreedEffect, GreedMinion,
 };
@@ -44,8 +46,8 @@ pub fn initial_helper_key(
         Role::GoshnarsHatred => {
             Some(oteryn_gameplay_encounters::bosses::goshnars_hatred::BurningForm::Ashes.key())
         }
-        Role::GoshnarsCruelty => Some(cruelty::EYE),
-        Role::GoshnarsMegalomania => Some(megalomania::ASPECT),
+        Role::GoshnarsCruelty => Some(SOUL_ROOMS.eye),
+        Role::GoshnarsMegalomania => Some(realm::ASPECT),
         _ => None,
     }
 }
@@ -80,7 +82,8 @@ fn soul_damage(root: [u8; 32], actor: ExactActorRef, sequence: u64, ordinal: u64
     let occurrence = DecisionOccurrenceId::from_bytes(occurrence);
     // Rejection sampling preserves uniform 500..=1000; modulo alone biases the
     // source's inclusive integer draw. A failed derivation refuses the callback.
-    let limit = u64::MAX - u64::MAX % 501;
+    let width = u64::from(SOUL_ROOMS.damage_span.get());
+    let limit = u64::MAX - u64::MAX % width;
     for draw in 0..64 {
         let Ok(value) =
             deterministic_decision_u64(&root, occurrence, "soul_war_soulsnatcher", draw)
@@ -88,7 +91,7 @@ fn soul_damage(root: [u8; 32], actor: ExactActorRef, sequence: u64, ordinal: u64
             return 0;
         };
         if value < limit {
-            return 500 + (value % 501) as u32;
+            return SOUL_ROOMS.minimum_damage + (value % width) as u32;
         }
     }
     0
@@ -190,12 +193,7 @@ pub(super) async fn spawn_source_child(
     now: u64,
     event: u64,
 ) -> Option<ExactActorRef> {
-    if forced
-        != matches!(
-            child,
-            greed_model::SOUL_SPHERE | "oteryn:creature.soul_cage"
-        )
-    {
+    if forced != (child == greed_model::SOUL_SPHERE || child == realm::CAGE) {
         return None;
     }
     let center_admits = map.read(runtime, center).await;

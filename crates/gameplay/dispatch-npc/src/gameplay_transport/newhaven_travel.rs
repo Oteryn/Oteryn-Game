@@ -7,6 +7,7 @@ use super::{npc_command, npc_trade_command};
 use crate::content::newhaven_travel::NewhavenRoute;
 use crate::durability::npc_travel::{PendingArrival, TravelOccurrence, TravelRefusal};
 use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::gameplay_transport::npc_command::dialogue::travel_and_hirelings::TEXT as LINES;
 use oteryn_gameplay_npc::travel_prompt::TravelConfirmation;
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
@@ -215,9 +216,9 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             return NpcConversations::bank_reply(
                 &intent,
                 if passage {
-                    "You need to be at least level 8 to travel to Targuna. Keep training!"
+                    LINES.newhaven_travel_targuna_level
                 } else {
-                    "You need to be at least level 8 to travel."
+                    LINES.newhaven_travel_level
                 }
                 .into(),
             );
@@ -236,7 +237,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 if anna && cancelled && text != "bye" {
                     return NpcConversations::bank_reply(
                         &intent,
-                        "No problem. Come back when you're ready to explore Targuna!".into(),
+                        LINES.newhaven_travel_cancelled.into(),
                     );
                 }
                 return ordinary;
@@ -254,13 +255,11 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 return NpcConversations::bank_reply(
                     &intent,
                     if anna {
-                        "I'm offering a ferry service to the island {Targuna}, are you interested?"
-                            .into()
+                        LINES.newhaven_travel_ferry.into()
                     } else {
-                        format!(
-                            "Do you want a free passage to {}?",
-                            route.key().replace('_', " ")
-                        )
+                        LINES
+                            .newhaven_travel_passage
+                            .render([&route.key().replace('_', " ")])
                     },
                 );
             }
@@ -279,7 +278,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 TravelConfirmation::RepeatConfirmation => {
                     return NpcConversations::bank_reply(
                         &intent,
-                        "This passage is one way. Are you sure?".into(),
+                        LINES.newhaven_travel_one_way.into(),
                     );
                 }
                 TravelConfirmation::Ready(selected) => {
@@ -360,16 +359,22 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
         let known = self.host.reconcile_newhaven_travel(actor, session).await;
         match known {
             Some(TravelOutcome::Completed) => {
-                let mut reply = NpcConversations::bank_reply(&intent, if anna {
-                    "Very well, I'll take you to Targuna then. The locals there could use a helping hand!"
-                } else { "Safe travels." }.into());
+                let mut reply = NpcConversations::bank_reply(
+                    &intent,
+                    if anna {
+                        LINES.newhaven_travel_targuna_departure
+                    } else {
+                        LINES.newhaven_travel_departure
+                    }
+                    .into(),
+                );
                 if let Some(conversation) = reply.conversation.as_mut() {
                     conversation.open = None;
                 }
                 reply
             }
             Some(TravelOutcome::Refused(_)) => {
-                NpcConversations::bank_reply(&intent, "You cannot take this passage yet.".into())
+                NpcConversations::bank_reply(&intent, LINES.newhaven_travel_refused.into())
             }
             None => npc_command::NpcTalkOutcome {
                 unknown: true,

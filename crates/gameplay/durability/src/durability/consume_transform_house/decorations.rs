@@ -69,13 +69,18 @@ pub(in crate::durability) async fn transform_allowed(
         return Ok(false);
     };
     let rules = catalogue()?;
-    let Some(requirements) = rules.native_transforms.iter()
+    let Some(requirements) = rules
+        .native_transforms
+        .iter()
         .find(|rule| rule.item_id == id && rule.kind == "USE")
         .and_then(|rule| rule.requires_progress.as_ref())
     else {
         return Ok(true);
     };
-    let tracks: Vec<_> = requirements.iter().map(|rule| rule.track.as_str()).collect();
+    let tracks: Vec<_> = requirements
+        .iter()
+        .map(|rule| rule.track.as_str())
+        .collect();
     let minima: Vec<_> = requirements.iter().map(|rule| rule.minimum).collect();
     sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_character_quest_tracks t
@@ -134,48 +139,74 @@ fn catalogue() -> Result<&'static Catalogue, DurabilityError> {
 }
 
 pub(in crate::durability) fn completion_kit(quest: &str) -> Result<Option<u32>, DurabilityError> {
-    Ok(catalogue()?.completion_kits.iter().find(|rule| rule.quest == quest).map(|rule| rule.target))
+    Ok(catalogue()?
+        .completion_kits
+        .iter()
+        .find(|rule| rule.quest == quest)
+        .map(|rule| rule.target))
 }
 
 fn item_id(key: &str) -> Option<u32> {
     key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PlacedActions {
+    rotations: [NativeTransform; 3],
+    south: [u32; 3],
+    east: [u32; 3],
+    harps: [u32; 2],
+    green_notes: u16,
+    binding: &'static str,
+    escape_odds: u64,
+    drawer: (u32, u32, u16, u16),
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(super) static PLACED: std::sync::LazyLock<PlacedActions> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/houses/placed-actions.json"
+    ))
+    .expect("invalid houses/placed-actions.json")
+});
+
+#[test]
+fn loads_placed() {
+    assert!(
+        PLACED.escape_odds > 0
+            && PLACED
+                .rotations
+                .iter()
+                .all(|r| r.kind == "ROTATE" && r.item_id != r.target)
+    );
+}
+
 fn placed_transform(rules: &Catalogue, id: u32, rotate: bool) -> Option<&NativeTransform> {
-    static DORMANT_DRACOYLE_ROTATION: OnceLock<NativeTransform> = OnceLock::new();
-    static DRAWER_ROTATION: OnceLock<NativeTransform> = OnceLock::new();
-    static VERDANT_HEAD_ROTATION: OnceLock<NativeTransform> = OnceLock::new();
-    let special = match (rotate, id) {
-        // Global requires an enchanted emerald to charge either dormant form.
-        // The inverse dormant pair is explicit in Crystal XML.
-        (true, 9040) => Some((&DORMANT_DRACOYLE_ROTATION, 9035, "data/items/items.xml:24109-24129")),
-        (true, 17358) => Some((&DRAWER_ROTATION, 17356, "data/items/items.xml:35424-35427")),
-        (true, 26096) => Some((&VERDANT_HEAD_ROTATION, 23398, "data/items/items.xml:51333-51342")),
-        _ => None,
-    };
-    if let Some((rule, target, donor)) = special {
-        return Some(rule.get_or_init(|| NativeTransform {
-            item_id: id,
-            target,
-            kind: "ROTATE".into(),
-            donor: donor.into(),
-            noop: false,
-            requires_progress: None,
-        }));
+    if rotate && let Some(rule) = PLACED.rotations.iter().find(|rule| rule.item_id == id) {
+        return Some(rule);
     }
     let kind = if rotate { "ROTATE" } else { "USE" };
-    rules.native_transforms.iter().find(|rule| rule.item_id == id && rule.kind == kind)
+    rules
+        .native_transforms
+        .iter()
+        .find(|rule| rule.item_id == id && rule.kind == kind)
 }
 
 pub fn is_placed_house_rotatable(key: &str) -> bool {
-    catalogue().ok().zip(item_id(key)).is_some_and(|(rules, id)| {
-        placed_transform(rules, id, true).is_some()
-    })
+    catalogue()
+        .ok()
+        .zip(item_id(key))
+        .is_some_and(|(rules, id)| placed_transform(rules, id, true).is_some())
 }
 
 pub(in crate::durability) fn native_rotation_key(key: &str) -> Option<String> {
     let id = item_id(key)?;
-    let rule = catalogue().ok()?.native_transforms.iter()
+    let rule = catalogue()
+        .ok()?
+        .native_transforms
+        .iter()
         .find(|rule| rule.item_id == id && rule.kind == "ROTATE" && !rule.noop)?;
     Some(format!("oteryn:item.tibia.i{}", rule.target))
 }
@@ -264,9 +295,9 @@ pub(super) async fn plan(
         if before == kit.south[0] || before == kit.east[0] {
             return Ok(Some(Err(UseDisposition::NothingToUse)));
         }
-        let south = [2491, 5501, 15506].contains(&before)
+        let south = PLACED.south.contains(&before)
             || rules.bed_kits.iter().any(|entry| entry.south[0] == before);
-        let east = [2489, 5499, 15508].contains(&before)
+        let east = PLACED.east.contains(&before)
             || rules.bed_kits.iter().any(|entry| entry.east[0] == before);
         let (name, pair) = if south {
             ("south", kit.south)
@@ -357,13 +388,13 @@ pub(super) async fn plan(
                         // 1697-1709: runtime items insert before equal orders;
                         // authored items retain load order. The top is the last.
                         let (placed, stack) = *ordinal;
-                        let rank = (order, !placed, if placed { u64::MAX - stack } else { stack });
+                        let rank = (
+                            order,
+                            !placed,
+                            if placed { u64::MAX - stack } else { stack },
+                        );
                         if top.as_ref().is_none_or(|(prior, _, _)| rank > *prior) {
-                            top = Some((
-                                rank,
-                                attributes.blocks_movement,
-                                attributes.has_height,
-                            ));
+                            top = Some((rank, attributes.blocks_movement, attributes.has_height));
                         }
                     }
                     None => return Ok(Some(Err(UseDisposition::NotPossible))),
@@ -409,7 +440,7 @@ pub(super) async fn plan(
                 )
                 .ok_or(DurabilityError::InvalidStoredState)?;
             cooldown_effect = Some(json!({"key":key,"before":previous,"until":until}));
-            achievement_progress.push(json!({"key":"oteryn:achievement/vanity","target":300}));
+            achievement_progress.push(json!({"key":super::super::TRANSFORM_REWARDS.vanity,"target":super::super::TRANSFORM_REWARDS.mirror_uses}));
         }
     } else if id == rules.bathtub.item_id && context.rotation.is_none() {
         family = "bathtub";
@@ -453,8 +484,8 @@ pub(super) async fn plan(
         donor = &rule.donor;
         // Both harp forms emit Green Notes in Tibia GLOBAL.
         // https://tibia.fandom.com/wiki/Harp
-        let (effect_id, binding) = if matches!(id, 2963 | 2964) {
-            (19, "canary.appearance:effect/sound_green")
+        let (effect_id, binding) = if PLACED.harps.contains(&id) {
+            (PLACED.green_notes, PLACED.binding)
         } else {
             (rule.effect_id, rule.effect_binding.as_str())
         };
@@ -467,7 +498,7 @@ pub(super) async fn plan(
         family = "birdcage";
         donor = &rules.birdcage.donor;
         // https://tibia.fandom.com/wiki/Birdcage: 0.1% die; other draws emit yellow notes.
-        if draw(0xd9, 1000)? == 0 {
+        if draw(0xd9, PLACED.escape_odds)? == 0 {
             target = rules.birdcage.target;
         } else {
             cues.push(json!({"effect_id":rules.birdcage.effect_id,"binding":rules.birdcage.effect_binding}));
@@ -488,7 +519,8 @@ pub(super) async fn plan(
         target = rule.target;
     } else if let Some(rule) = placed_transform(rules, id, context.rotation.is_some()) {
         if context.rotation.is_none()
-            && !transform_allowed(tx, context.fence.character_id, &definition.production_key).await?
+            && !transform_allowed(tx, context.fence.character_id, &definition.production_key)
+                .await?
         {
             return Ok(Some(Err(UseDisposition::NotPossible)));
         }
@@ -526,14 +558,23 @@ pub(super) async fn plan(
         };
         // Crystal game.cpp:3084-3148 updates the container in place, keeping the
         // maxSize assigned by Container::Container (containers/container.cpp:25-45).
-        let drawer = (id, target, before.container_capacity, after.container_capacity)
-            == (17358, 17356, Some(8), Some(10));
+        let (from, to, old, new) = PLACED.drawer;
+        let drawer = (
+            id,
+            target,
+            before.container_capacity,
+            after.container_capacity,
+        ) == (from, to, Some(old), Some(new));
         if before.container_capacity != after.container_capacity && !drawer {
             return Ok(Some(Err(UseDisposition::NotPossible)));
         }
         house_container_capacity = crate::durability::item_loop_move::rotated_drawer_capacity(
-            tx, request.source, definition,
-        ).await?.or(before.container_capacity);
+            tx,
+            request.source,
+            definition,
+        )
+        .await?
+        .or(before.container_capacity);
         if before.decay.is_some() || after.decay.is_some() {
             let after_ref = TypedDefinitionRef {
                 family: definition.family.clone(),
@@ -588,7 +629,11 @@ mod tests {
     #[test]
     fn golden_display_has_independent_gated_use_cycles() -> Result<(), Box<dyn std::error::Error>> {
         let rules = &catalogue()?.native_transforms;
-        let golden = |id, kind| rules.iter().find(|row| row.item_id == id && row.kind == kind);
+        let golden = |id, kind| {
+            rules
+                .iter()
+                .find(|row| row.item_id == id && row.kind == kind)
+        };
         for start in 31509..=31512 {
             let mut current = start;
             for step in 1..=4 {
@@ -596,7 +641,9 @@ mod tests {
                 assert_eq!(rule.requires_progress.as_ref().map(Vec::len), Some(2));
                 assert_ne!(
                     rule.target,
-                    golden(current, "ROTATE").ok_or("missing orientation")?.target
+                    golden(current, "ROTATE")
+                        .ok_or("missing orientation")?
+                        .target
                 );
                 current = rule.target;
                 assert_eq!(current == start, step == 4);

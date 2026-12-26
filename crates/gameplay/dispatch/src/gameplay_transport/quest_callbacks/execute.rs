@@ -4,14 +4,90 @@ use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::gameplay_transport::paced_movement::special_movement::ghost_swimming_blocked;
 use crate::map::facts::QuestCallbackProjection;
 
+// Project only the fields used here. The quest owner validates both complete records.
+#[derive(serde::Deserialize)]
+struct MeadStages {
+    drinking: i64,
+    passed: i64,
+}
+#[derive(serde::Deserialize)]
+struct FairyRelease<'a> {
+    fairy_appearance: u16,
+    fairy_effect: u16,
+    fairy_release: &'a str,
+}
+
+#[allow(clippy::expect_used)]
+static MEAD: std::sync::LazyLock<MeadStages> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/barbarian-mead.json"
+    ))
+    .expect("invalid mead stages")
+});
+#[allow(clippy::expect_used)]
+static FAIRY: std::sync::LazyLock<FairyRelease<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/mechanic-facts/threatened-dreams.json"
+    ))
+    .expect("invalid fairy release")
+});
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CallbackEffects<'a> {
+    nest: &'a str,
+    nest_creatures: Vec<(u8, u8, &'a str)>,
+    nest_outfit: u32,
+    pythius_portal: u16,
+    restored_tree: u16,
+    smithhammer: &'a str,
+    mechanism_prefix: &'a str,
+    mechanism_source: &'a str,
+    asura: &'a str,
+    library_door: &'a str,
+    mead_reply: &'a str,
+    flame_reply: &'a str,
+    public_travel: [u16; 2],
+    first_mechanism: u16,
+    last_mechanism: u16,
+    door_suffixes: Vec<&'a str>,
+    flame_effect: u16,
+    observations: Vec<&'a str>,
+    garden: Vec<&'a str>,
+    loot_effect: u16,
+    fairy_transform: u16,
+    merchant_effect: u16,
+    tree_effect: u16,
+    speech: Vec<&'a str>,
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static EFFECTS: std::sync::LazyLock<CallbackEffects<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/callback-effects.json"
+    ))
+    .expect("invalid embedded callback-effects")
+});
+
+#[test]
+fn loads_callback_effects() {
+    assert!(
+        MEAD.drinking != MEAD.passed
+            && FAIRY.fairy_effect > 0
+            && !EFFECTS.nest_creatures.is_empty()
+            && EFFECTS
+                .nest_creatures
+                .iter()
+                .all(|&(lo, hi, key)| lo <= hi && hi <= 100 && !key.is_empty())
+    );
+}
+
 fn nest_creature(draw: u8) -> Option<&'static str> {
-    match draw {
-        61..=70 => Some("oteryn:creature.spider"),
-        71..=80 => Some("oteryn:creature.larva"),
-        81..=90 => Some("oteryn:creature.scarab"),
-        91..=100 => Some("oteryn:creature.tarantula"),
-        _ => None,
-    }
+    EFFECTS
+        .nest_creatures
+        .iter()
+        .find_map(|&(low, high, creature)| (low..=high).contains(&draw).then_some(creature))
 }
 
 fn shared_projection_target(
@@ -311,16 +387,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !runtime
             .player_control_facts(actor, session)
             .is_ok_and(|f| f.control_loss.is_none())
-            || (callback
-                .key
-                .starts_with("oteryn:quest-callback/spike/nest-")
+            || (callback.key.starts_with(EFFECTS.nest)
                 && !ingress_settled
                 && !states.get(runtime, actor, session).is_some_and(|state| {
-                    state.owned_conditions().outfit_at(self.owner_now().get()) == Some(307)
+                    state.owned_conditions().outfit_at(self.owner_now().get())
+                        == Some(EFFECTS.nest_outfit)
                 }))
-            || (callback
-                .key
-                .starts_with("oteryn:quest-callback/spike/transform-")
+            || (callback.key.starts_with(ROUTES.spike_transform)
                 && !states.get(runtime, actor, session).is_some_and(|state| {
                     let now = self.owner_now().get();
                     let outfit = crate::domain::condition::ConflictKey::Outfit;
@@ -684,7 +757,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if callback.key == super::pythius_portal::FIGHT
             && !map.facts.movement_items(pos).iter().any(|entry| {
-                entry.facts.appearance_id == 1949
+                entry.facts.appearance_id == EFFECTS.pythius_portal
                     && matches!(entry.source, crate::map::view::EntrySource::Added(id)
                         if map.facts.quest_callback_presence_readset(pos, id).is_some())
             })
@@ -1087,8 +1160,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             match projection {
                 Some(crate::map::facts::QuestCallbackProjection::TimedRemoval { .. }) => {}
                 Some(QuestCallbackProjection::ItemPresence { .. })
-                    if !close
-                        && callback.key == "oteryn:quest-callback/beregar/open-pythius-portal" =>
+                    if !close && callback.key == super::pythius_portal::OPEN =>
                 {
                     remove_source_with_presence = true;
                 }
@@ -1137,7 +1209,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let barricade = if let Some(entrance) = callback.effects.merchant_entrance {
                 let at = tile(entrance);
-                let Some(tree) = map.facts.movement_item_facts(3682) else {
+                let Some(tree) = map.facts.movement_item_facts(EFFECTS.restored_tree) else {
                     return refused();
                 };
                 if tree.pickupable
@@ -1302,9 +1374,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // Crystal giant_smithhammer/lever.lua:7-14 handles every USE but
             // changes neither object in the two discordant source states.
-            if callback.key == "oteryn:quest-callback/giant-smithhammer"
-                && map.facts.base_hidden(*passage) != close
-            {
+            if callback.key == EFFECTS.smithhammer && map.facts.base_hidden(*passage) != close {
                 return UseDisposition::Committed;
             }
             // Source asymmetric levers refuse to toggle if a remote passage is
@@ -1381,16 +1451,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let blocked = super::super::pvp_live::pz_blocked(states, actor, session, self.owner_now());
         // The lowered N4 bindings preserve the exact Crystal mechanism source.
         // Its default teleportTo call uses FLAG_NOLIMIT and derives arrival facing.
-        let yalahar_mechanism = callback.key.as_str()
-            .strip_prefix("oteryn:quest-callback/batch3/in_service_of_yalahar/mechanism-")
+        let yalahar_mechanism = callback
+            .key
+            .as_str()
+            .strip_prefix(EFFECTS.mechanism_prefix)
             .and_then(|uid| uid.parse::<u16>().ok())
-            .filter(|uid| matches!(*uid, 1018 | 1019 | 3091..=3102))
-            .filter(|_| callback.trigger == Trigger::Use
-                && callback.effects.teleport_departure_effect
-                && callback.remote_teleport.is_none()
-                && callback.sources.iter().any(|source| source.starts_with(
-                    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/in_service_of_yalahar/actions_mechanism.lua:"
-                )));
+            .filter(|uid| {
+                EFFECTS.public_travel.contains(uid)
+                    || (EFFECTS.first_mechanism..=EFFECTS.last_mechanism).contains(uid)
+            })
+            .filter(|_| {
+                callback.trigger == Trigger::Use
+                    && callback.effects.teleport_departure_effect
+                    && callback.remote_teleport.is_none()
+                    && callback
+                        .sources
+                        .iter()
+                        .any(|source| source.starts_with(EFFECTS.mechanism_source))
+            });
         if blocked && callback.effects.requires_no_pz_lock {
             return UseDisposition::NotPossible;
         }
@@ -1447,10 +1525,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             callback.teleport
         };
         if let Some(target) = destination
-            && callback
-                .key
-                .starts_with("oteryn:quest-callback/engenc/asura/")
-            && (callback.key.ends_with("/door") || callback.key.ends_with("/library-door"))
+            && callback.key.starts_with(EFFECTS.asura)
+            && EFFECTS
+                .door_suffixes
+                .iter()
+                .any(|suffix| callback.key.ends_with(*suffix))
             && let Some(at) = native(expected.position())
         {
             // The same authorized USE can cross in either direction.
@@ -1480,7 +1559,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
             }
         }
-        if callback.key == "oteryn:quest-callback/engenc/asura/orchid/library-door"
+        if callback.key == EFFECTS.library_door
             && let Some(landing) = destination
             && let Ok(arrival) = crate::map::floor::resolve_teleport_arrival(
                 self.movement_cells(),
@@ -2630,9 +2709,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // The tool is bound with the first durable context. A replay keeps
                 // that exact binding instead of the replaying caller's tool.
                 if record.context.is_none() {
-                    if callback
-                        .key
-                        .starts_with("oteryn:quest-callback/spike/nest-")
+                    if callback.key.starts_with(EFFECTS.nest)
                         && let QuestCause::Use(command) = cause
                     {
                         use std::hash::{BuildHasher, RandomState};
@@ -3168,9 +3245,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if callback.native_rule == Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::BarbarianMead)
                             && committed.changes.iter().any(|change|
                                 change.track == oteryn_gameplay_quests::quest::barbarian_mead::TRACKS[0]
-                                    && change.before == 2 && change.after == 3)
+                                    && change.before == MEAD.drinking && change.after == MEAD.passed)
                         {
-                            success_preface = Some("The world seems to spin but you manage to stay on your feet.");
+                            success_preface = Some(EFFECTS.mead_reply);
                         }
                     }
                     #[cfg(test)]
@@ -3234,7 +3311,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(QuestTransitionOutcome::Refused(oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch))
                     if flame.as_ref().and_then(|input|input.no_change()).is_some() => {
                     if flame.as_ref().and_then(|input|input.no_change())==Some(crate::durability::quest_state::rotten_flame::FlameNoChange::AlreadyActive){
-                        self.states.chat.push_quest_feedback(session,"This flame has already been activated.");
+                        self.states.chat.push_quest_feedback(session,EFFECTS.flame_reply);
                     }
                     if let Ok(mut pending)=self.states.quest_callbacks.records.lock(){pending.remove(&session);}
                     return UseDisposition::Committed;
@@ -3434,7 +3511,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(at) = native(expected.position()) else {
                     return refused();
                 };
-                if !map.facts.emit_movement_effect(at, 13) {
+                if !map.facts.emit_movement_effect(at, EFFECTS.flame_effect) {
                     return refused();
                 }
                 record.flame_effect_sent = true;
@@ -3506,7 +3583,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     due, ..
                 }) = &mut projection
             {
-                let Some(deadline) = self.owner_now().get().checked_add(300_000_000) else {
+                let Some(delay) = callback.effects.reset_after_ms else {
+                    return UseDisposition::Exhausted;
+                };
+                let Some(deadline) = self.owner_now().get().checked_add(u64::from(delay) * 1_000)
+                else {
                     return UseDisposition::Exhausted;
                 };
                 *due = deadline;
@@ -3520,12 +3601,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || callback.has_item_reward()
                 || callback.effects.transient_spawn.is_some()
                 || timira_personal_source
-                || matches!(
-                    callback.key.as_str(),
-                    "oteryn:quest-callback/m09-treasure-telescope-legacy"
-                        | "oteryn:quest-callback/authored-courtyard-sightline-inspect"
-                        | super::cook_quest::FILL_RATHA_CONTAINER
-                ))
+                || EFFECTS.observations.contains(&callback.key.as_str())
+                || callback.key == super::cook_quest::FILL_RATHA_CONTAINER)
                 && callback.effects.item_reward_cycle.is_none()
                 && (!callback.effects.item_reward_per_use || timira_personal_source)
                 && callback.world_change.is_none()
@@ -3545,7 +3622,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let dive_preserves_object = world_callbacks::marapur_dive(callback);
             // These source mechanisms only move the player. Both uses of a
             // projected revision must leave the shared scenery unchanged.
-            let public_yalahar_travel = matches!(yalahar_mechanism, Some(1018 | 1019));
+            let public_yalahar_travel =
+                yalahar_mechanism.is_some_and(|uid| EFFECTS.public_travel.contains(&uid));
             let apply_scene = || {
                 if let Some(reservation) = fenced_scene {
                     let Some(scene) = reservation.lock().ok().and_then(|mut scene| scene.take())
@@ -3783,11 +3861,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // Crystal 201189f data-global/scripts/actions/other/dryad_garden.lua:18-19:
             // publish at the committed destination, never at the source or on refusal.
-            if matches!(
-                callback.key.as_str(),
-                "oteryn:quest-callback/dryad-garden-enter"
-                    | "oteryn:quest-callback/dryad-garden-leave"
-            ) {
+            if EFFECTS.garden.contains(&callback.key.as_str()) {
                 states.sounds.record_item_effect(
                     runtime,
                     actor,
@@ -3898,7 +3972,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::foundation::owner_timer::SemanticTimeMicros::from_micros(self.owner_now().get()),
         );
         if callback.effects.loot_merchant {
-            map.facts.emit_movement_effect(pos, 46);
+            map.facts.emit_movement_effect(pos, EFFECTS.loot_effect);
         }
         if let Some(magic) = &callback.effects.magic
             && (callback.effects.transient_spawn.is_none() || fresh_effects)
@@ -3907,18 +3981,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(tile)
                 .or_else(|| native(expected.position()))
         {
-            if callback.effects.transform == Some(25797)
+            if callback.effects.transform == Some(EFFECTS.fairy_transform)
                 && callback
                     .selector
                     .native
                     .as_ref()
-                    .is_some_and(|source| source.appearance == 25796)
-                && callback
-                    .key
-                    .starts_with("oteryn:quest-callback/authored-threatened-dreams/fairy-release-")
+                    .is_some_and(|source| source.appearance == FAIRY.fairy_appearance)
+                && callback.key.starts_with(FAIRY.fairy_release)
             {
                 // Crystal action_fairies_release.lua:49–51 emits purple smoke before green light.
-                map.facts.emit_movement_effect(position, 170);
+                map.facts.emit_movement_effect(position, FAIRY.fairy_effect);
             }
             if !super::threatened_dreams::publish_gathering_cues(map, callback, magic.effect) {
                 map.facts.emit_movement_effect(position, magic.effect);
@@ -3934,11 +4006,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 states.owner_wake.notify_one();
             }
         }
-        if let Some(effect) = callback
-            .effects
-            .teleport_effect
-            .or_else(|| callback.starts_merchant_wave().then_some(45))
-            && callback.step_any().is_none()
+        if let Some(effect) = callback.effects.teleport_effect.or_else(|| {
+            callback
+                .starts_merchant_wave()
+                .then_some(EFFECTS.merchant_effect)
+        }) && callback.step_any().is_none()
             && let Some(destination) = callback.teleport
         {
             map.facts.emit_movement_effect(tile(destination), effect);
@@ -3953,13 +4025,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             for (x, y) in oteryn_gameplay_quests::quest::dreamer_fire_bug::IGNITION_POSITIONS {
                 map.facts.emit_movement_effect(
-                    crate::map::overlay::TilePos { x, y, floor: -9 },
+                    crate::map::overlay::TilePos {
+                        x,
+                        y,
+                        floor: oteryn_gameplay_quests::quest::dreamer_fire_bug::SOURCE.floor,
+                    },
                     oteryn_gameplay_quests::quest::dreamer_fire_bug::IGNITION_EFFECT,
                 );
             }
         }
         for position in restored_trees {
-            map.facts.emit_movement_effect(position, 13);
+            map.facts
+                .emit_movement_effect(position, EFFECTS.tree_effect);
         }
         for effect in (&callback.effects)
             .into_iter()
@@ -3997,14 +4074,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                     &message,
                 );
-            } else if matches!(
-                callback.key.as_str(),
-                oteryn_gameplay_quests::quest::barbarian_mead::KEY
-                    | "oteryn:quest-callback/barbarian-test/fill-horn"
-                    | "oteryn:quest-callback/barbarian-test/stun-bear"
-                    | "oteryn:quest-callback/barbarian-test/hug-bear"
-                    | "oteryn:quest-callback/qm48/mammoth"
-            ) {
+            } else if callback.key == oteryn_gameplay_quests::quest::barbarian_mead::KEY
+                || ROUTES.bear_actions.contains(&callback.key.as_str())
+                || EFFECTS.speech.contains(&callback.key.as_str())
+            {
                 self.states
                     .chat
                     .publish_quest_speech(runtime, actor, session, &message);

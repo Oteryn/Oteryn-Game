@@ -104,5 +104,5 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{pillow_speech, snow_footprint_event, snow_transform, swimming_definition};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{SWIMMING_LOOK_TYPE, SnowDeparture, TileEntries, Trap, command_movement_policy, ghost_swimming_blocked, publish_snow_departures, snow_departures, swimming_selection, tile_entries, trap};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{SnowDeparture, TileEntries, Trap, command_movement_policy, ghost_swimming_blocked, publish_snow_departures, snow_departures, swimming_selection, tile_entries, trap};
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{tile_position, transform, transform_trap};

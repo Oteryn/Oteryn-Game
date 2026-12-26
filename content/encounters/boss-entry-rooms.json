@@ -1,0 +1,37 @@
+{
+  "rotten_blood": [
+    {
+      "boss": "oteryn:boss.murcion",
+      "creature": "oteryn:creature.murcion",
+      "room": "rotten-blood-murcion"
+    },
+    {
+      "boss": "oteryn:boss.ichgahal",
+      "creature": "oteryn:creature.ichgahal",
+      "room": "rotten-blood-ichgahal"
+    },
+    {
+      "boss": "oteryn:boss.vemiath",
+      "creature": "oteryn:creature.vemiath",
+      "room": "rotten-blood-vemiath"
+    },
+    {
+      "boss": "oteryn:boss.chagorz",
+      "creature": "oteryn:creature.chagorz",
+      "room": "rotten-blood-chagorz"
+    },
+    {
+      "boss": "oteryn:boss.bakragore",
+      "creature": "oteryn:creature.bakragore",
+      "room": "rotten-blood-bakragore"
+    }
+  ],
+  "soul_war": {
+    "oteryn:boss.goshnar_s_greed": "soul-war-greed",
+    "oteryn:boss.goshnar_s_malice": "soul-war-malice",
+    "oteryn:boss.goshnar_s_spite": "soul-war-spite",
+    "oteryn:boss.goshnar_s_hatred": "soul-war-hatred",
+    "oteryn:boss.goshnar_s_cruelty": "soul-war-cruelty",
+    "oteryn:boss.goshnar_s_megalomania": "soul-war-megalomania"
+  }
+}

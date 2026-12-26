@@ -26,6 +26,7 @@ mod cake;
 pub mod carried_demand;
 pub use cake::CakeBakerContext;
 mod dispenser;
+pub(in crate::durability) use dispenser::FLASKS;
 #[path = "consume_transform_ground.rs"]
 mod ground;
 #[path = "consume_transform_planting.rs"]
@@ -46,14 +47,62 @@ pub(in crate::durability) use house::{completion_kit, transform_allowed};
 pub(super) use house::native_rotation_key;
 pub use house::{HouseActionContext, HouseDecorationBaseItem, HouseReceiptContext, is_placed_house_rotatable};
 
-pub const CRYSTAL_PACKAGE: &str = "oteryn:item.tibia.i15802";
-const UNPACK_CRYSTAL: &str = "oteryn:bigfoot.unpack-crystal";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/consume-recipes.json"),
+    unpacked_crystal: Key,
+    neck_slot: Key,
+    ring_slot: Key,
+    crystal_package: Key,
+    unpack_crystal: Key,
+    secret_agent_jam: Key,
+);
+
+pub const CRYSTAL_PACKAGE: &str = PROFILE.crystal_package;
+const UNPACK_CRYSTAL: &str = PROFILE.unpack_crystal;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TransformRewards {
+    unpacked_crystal: u32,
+    barkeeper: &'static str,
+    blood_uses: u32,
+    bad_timing: &'static str,
+    jam_uses: u32,
+    full_cage: u64,
+    empty_cage: &'static str,
+    oops: &'static str,
+    rockstar: &'static str,
+    music_uses: u32,
+    vanity: &'static str,
+    mirror_uses: u32,
+    beast: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TRANSFORM_REWARDS: std::sync::LazyLock<TransformRewards> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/transform-rewards.json"
+    ))
+    .expect("invalid items/transform-rewards.json")
+});
+
+#[test]
+fn loads_transform_rewards() {
+    assert!(
+        TRANSFORM_REWARDS.unpacked_crystal != 0
+            && TRANSFORM_REWARDS.full_cage != 0
+            && TRANSFORM_REWARDS.music_uses > 0
+            && TRANSFORM_REWARDS.mirror_uses > 0
+    );
+}
 
 fn crystal_plan(
     native: &NativeGameplayState,
     definition: &TypedDefinitionRef,
 ) -> Option<ActionPlan> {
-    let output = native.item_policy_for_source_id(15801)?.record();
+    let output = native
+        .item_policy_for_source_id(TRANSFORM_REWARDS.unpacked_crystal)?
+        .record();
     if definition.family != "Item"
         || definition.production_key != CRYSTAL_PACKAGE
         || !output.admission.materializable
@@ -66,12 +115,12 @@ fn crystal_plan(
         outputs: Vec::new(),
         consume_source: false,
         source_count: 0,
-        effects: json!({"kind": "transform", "after": "oteryn:item.tibia.i15801"}),
+        effects: json!({"kind": "transform", "after": format!("oteryn:item.tibia.i{}", TRANSFORM_REWARDS.unpacked_crystal)}),
         extra_inputs: Vec::new(),
     })
 }
 
-const SECRET_AGENT_JAM: &str = "oteryn:tool.secret-agent-jam";
+const SECRET_AGENT_JAM: &str = PROFILE.secret_agent_jam;
 
 #[derive(Debug, Clone)]
 pub struct ConsumeTransformRequest {
@@ -598,8 +647,8 @@ async fn write<C: ItemLoopContent>(
         (!matches!(ground, ActionContext::DispenserHouseTarget(_))).then_some(ground_fences.permit);
     let world = fence.runtime_scope.world_id();
     // The Character fence/root lock precedes item locks and equipment admission.
-    let source = sqlx::query("SELECT to_jsonb(i) AS before_item,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,uuid_send(coalesce(e.parent_item_instance_id,n.parent_item_instance_id)) AS parent,coalesce(e.placement_ordinal,n.placement_ordinal,h.slot,1)::text AS ordinal,CASE WHEN h.item_instance_id IS NOT NULL THEN 2 WHEN n.item_instance_id IS NOT NULL THEN 4 ELSE 1 END AS custody,CASE WHEN h.item_instance_id IS NOT NULL THEN to_jsonb(h) WHEN n.item_instance_id IS NOT NULL THEN to_jsonb(n) ELSE to_jsonb(e) END AS source_location FROM game_item_instances i LEFT JOIN game_item_container_entries e ON e.item_instance_id=i.item_instance_id AND e.character_id=encode($2,'hex')::uuid LEFT JOIN game_item_container_slots b ON b.character_id=e.character_id AND b.item_instance_id=e.parent_item_instance_id LEFT JOIN game_item_nested_entries n ON n.item_instance_id=i.item_instance_id LEFT JOIN LATERAL game_item_loop_owner(n.parent_item_instance_id) owner ON n.item_instance_id IS NOT NULL LEFT JOIN game_character_equipment_slots h ON h.item_instance_id=i.item_instance_id AND h.character_id=encode($2,'hex')::uuid AND (h.slot=1 OR $4 OR (h.slot=10 AND i.definition_production_key IN ('oteryn:item.tibia.i23734','oteryn:item.tibia.i23738')) OR (h.slot=2 AND i.definition_production_key='oteryn:item.tibia.i22767') OR (h.slot=9 AND i.definition_production_key='oteryn:item.tibia.i9392')) AND h.world_id=i.world_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($3,'hex')::uuid AND i.lifecycle=1 AND ((e.world_id=i.world_id AND b.world_id=i.world_id) OR h.item_instance_id IS NOT NULL OR (n.world_id=i.world_id AND owner.owner_character=encode($2,'hex')::uuid AND owner.depth BETWEEN 0 AND 7)) FOR UPDATE OF i")
-        .bind(request.source.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(matches!(ground, ActionContext::CakeBaker(_))).fetch_optional(&mut ***tx).await?;
+    let source = sqlx::query("SELECT to_jsonb(i) AS before_item,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,uuid_send(coalesce(e.parent_item_instance_id,n.parent_item_instance_id)) AS parent,coalesce(e.placement_ordinal,n.placement_ordinal,h.slot,1)::text AS ordinal,CASE WHEN h.item_instance_id IS NOT NULL THEN 2 WHEN n.item_instance_id IS NOT NULL THEN 4 ELSE 1 END AS custody,CASE WHEN h.item_instance_id IS NOT NULL THEN to_jsonb(h) WHEN n.item_instance_id IS NOT NULL THEN to_jsonb(n) ELSE to_jsonb(e) END AS source_location FROM game_item_instances i LEFT JOIN game_item_container_entries e ON e.item_instance_id=i.item_instance_id AND e.character_id=encode($2,'hex')::uuid LEFT JOIN game_item_container_slots b ON b.character_id=e.character_id AND b.item_instance_id=e.parent_item_instance_id LEFT JOIN game_item_nested_entries n ON n.item_instance_id=i.item_instance_id LEFT JOIN LATERAL game_item_loop_owner(n.parent_item_instance_id) owner ON n.item_instance_id IS NOT NULL LEFT JOIN game_character_equipment_slots h ON h.item_instance_id=i.item_instance_id AND h.character_id=encode($2,'hex')::uuid AND (h.slot=1 OR $4 OR (h.slot=10 AND i.definition_production_key IN ($5,$6)) OR (h.slot=2 AND i.definition_production_key=$7) OR (h.slot=9 AND i.definition_production_key=$8)) AND h.world_id=i.world_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($3,'hex')::uuid AND i.lifecycle=1 AND ((e.world_id=i.world_id AND b.world_id=i.world_id) OR h.item_instance_id IS NOT NULL OR (n.world_id=i.world_id AND owner.owner_character=encode($2,'hex')::uuid AND owner.depth BETWEEN 0 AND 7)) FOR UPDATE OF i")
+        .bind(request.source.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(matches!(ground, ActionContext::CakeBaker(_))).bind(oteryn_gameplay_items::novelty_items::GHOSTSILVER_LANTERN_KEYS[0]).bind(oteryn_gameplay_items::novelty_items::GHOSTSILVER_LANTERN_KEYS[1]).bind(PROFILE.neck_slot).bind(PROFILE.ring_slot).fetch_optional(&mut ***tx).await?;
     let Some(source) = source else {
         return Ok(ConsumeTransformResult::refused(UseDisposition::StaleState));
     };
@@ -1418,8 +1467,8 @@ async fn persist_action(
         super::account_achievement::add_progress(
             tx,
             fence.character_id,
-            "oteryn:achievement/demonic_barkeeper",
-            250,
+            TRANSFORM_REWARDS.barkeeper,
+            TRANSFORM_REWARDS.blood_uses,
             oteryn_gameplay_progression::achievement_granters::TRANSFORM_SOURCE_KIND,
             event.as_bytes(),
         )
@@ -1428,8 +1477,8 @@ async fn persist_action(
         super::account_achievement::add_progress(
             tx,
             fence.character_id,
-            "oteryn:achievement/bad_timing",
-            10,
+            TRANSFORM_REWARDS.bad_timing,
+            TRANSFORM_REWARDS.jam_uses,
             oteryn_gameplay_progression::achievement_granters::TRANSFORM_SOURCE_KIND,
             &super::item_mint::uuid_text(&event)?,
         )
@@ -1490,8 +1539,8 @@ async fn persist_action(
         .bind(native.source_digest().as_slice()).bind(source_location).bind(i64::from(plan.source_count)).bind(&audit_context).bind(audit_commitment).execute(&mut ***tx).await?;
     super::consume_transform_cosmetics::apply(tx, fence, request, plan, &transaction).await?;
     if plan.recipe == UNPACK_CRYSTAL {
-        sqlx::query("UPDATE game_item_instances SET definition_production_key='oteryn:item.tibia.i15801',last_transaction_id=$2::uuid WHERE item_instance_id=encode($1,'hex')::uuid")
-            .bind(request.source.as_slice()).bind(&transaction).execute(&mut ***tx).await?;
+        sqlx::query("UPDATE game_item_instances SET definition_production_key=$3,last_transaction_id=$2::uuid WHERE item_instance_id=encode($1,'hex')::uuid")
+            .bind(request.source.as_slice()).bind(&transaction).bind(PROFILE.unpacked_crystal).execute(&mut ***tx).await?;
     }
     if source_kind == 5 {
         house::apply_in_transaction(tx, &transaction).await?;
@@ -1773,13 +1822,14 @@ async fn apply_achievements(
         // Crystal birdcage.lua:3-9 transforms a full cage to 2975 on the rare roll.
         // TibiaWiki awards Oops on the use that leaves the cage empty.
         if family == Some("birdcage")
-            && effects.get("source_item_id").and_then(Value::as_u64) == Some(2976)
-            && effects["house_after"]["key"].as_str() == Some("oteryn:item.tibia.i2975")
+            && effects.get("source_item_id").and_then(Value::as_u64)
+                == Some(TRANSFORM_REWARDS.full_cage)
+            && effects["house_after"]["key"].as_str() == Some(TRANSFORM_REWARDS.empty_cage)
         {
             super::account_achievement::grant_missing(
                 tx,
                 fence.character_id,
-                &["oteryn:achievement/oops"],
+                &[TRANSFORM_REWARDS.oops],
                 oteryn_gameplay_progression::item_use_achievement::SOURCE_KIND,
                 &event,
             )
@@ -1791,14 +1841,14 @@ async fn apply_achievements(
             .ok_or(DurabilityError::InvalidStoredState)?;
         let rule = match family {
             // Crystal data-global/scripts/actions/other/music.lua:65-66.
-            Some("music") => Some(("oteryn:achievement/rockstar", 10000)),
+            Some("music") => Some((TRANSFORM_REWARDS.rockstar, TRANSFORM_REWARDS.music_uses)),
             // TibiaWiki page 62811, revision 844405 excludes exhausted mirror uses.
             Some("mirror")
                 if effects
                     .get("decoration_cooldown")
                     .is_some_and(Value::is_object) =>
             {
-                Some(("oteryn:achievement/vanity", 300))
+                Some((TRANSFORM_REWARDS.vanity, TRANSFORM_REWARDS.mirror_uses))
             }
             _ => None,
         };
@@ -1856,7 +1906,7 @@ async fn apply_achievements(
             super::account_achievement::grant_missing(
                 tx,
                 fence.character_id,
-                &["oteryn:achievement/number_of_the_beast"],
+                &[TRANSFORM_REWARDS.beast],
                 kind,
                 &event,
             )

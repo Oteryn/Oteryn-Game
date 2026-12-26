@@ -77,10 +77,10 @@ async fn next(h: &Harness) -> TestResult<Option<Snapshot>> {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    h.root
+    Ok(h.root
         .next_public_v2(&authority, Family::WorldDaily, &[])
         .await
-        .map_err(Into::into)
+        .map_err(debug)?)
 }
 
 /// The deliverable record; it must also pass the wire codec.
@@ -103,10 +103,10 @@ async fn ack(h: &Harness, snapshot: &Snapshot) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    h.root
+    Ok(h.root
         .ack_public_v2(&authority, snapshot)
         .await
-        .map_err(Into::into)
+        .map_err(debug)?)
 }
 
 async fn assert_withheld(h: &Harness) -> TestResult {
@@ -125,7 +125,8 @@ async fn assert_withheld(h: &Harness) -> TestResult {
     let facts = h
         .root
         .public_v2_facts(&authority, Family::WorldDaily)
-        .await?;
+        .await
+        .map_err(debug)?;
     assert!(
         facts
             .oldest_undelivered_ms

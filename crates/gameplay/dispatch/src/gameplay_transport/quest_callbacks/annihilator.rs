@@ -3,18 +3,12 @@ use super::*;
 use crate::durability::{DurabilityError, reward_claim_mint::RewardClaimMintError};
 use crate::foundation::{CharacterLease, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use crate::gameplay_transport::AdmissionRetryBudget;
-
-const ENTRY: &str = "oteryn:quest-callback/annihilator-entry";
-const CLAIM: &str = "oteryn:reward-claim.quest.u7_24.the_annihilator.reward";
-
-const REWARD_ROOM: Position = Position {
-    x: 33227,
-    y: 31659,
-    floor: -13,
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::annihilator::{
+    ANNIHILATOR_EXIT, reward_room,
 };
 
 pub(super) fn owns(callback: &Callback) -> bool {
-    callback.key == ENTRY
+    callback.key == ANNIHILATOR_EXIT.entry
 }
 
 pub(super) fn lever_spent(
@@ -131,7 +125,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             self.character,
                             self.holder,
                             fence.item_fence(),
-                            CLAIM.to_owned(),
+                            ANNIHILATOR_EXIT.claim.to_owned(),
                         )
                         .await
                         .map_err(|error| match error {
@@ -179,7 +173,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
                 session,
                 expected,
-                local(REWARD_ROOM),
+                local(reward_room()),
                 &closed,
             ) else {
                 return false;
@@ -212,7 +206,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, before),
                 underwater(map, after.position()),
             );
-            map.facts.emit_movement_effect(tile(REWARD_ROOM), 11);
+            map.facts
+                .emit_movement_effect(tile(reward_room()), ANNIHILATOR_EXIT.effect);
         }
         true
     }

@@ -1376,6 +1376,15 @@ impl Script {
     /// The callback and reward rows that the script names.
     fn named_rows(&self) -> impl Iterator<Item = String> + '_ {
         let own = match &self.on {
+            // A plain use starts the script directly. Its name is not a world row.
+            On::Callback(key)
+                if mechanic_tables::get()
+                    .use_starts
+                    .iter()
+                    .any(|start| start.starts == *key) =>
+            {
+                None
+            }
             On::Callback(key) | On::Reward(key) | On::Credited(key) | On::Missed(key) => {
                 Some(key.clone())
             }

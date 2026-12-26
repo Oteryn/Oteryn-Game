@@ -58,6 +58,7 @@ pub use rotten_footprint::{
 };
 pub use rotten_portal::{
     RottenPortalCallback, RottenPortalSource, execute_rotten_portal_callback_in_transaction,
+    massive_room_center,
 };
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
@@ -67,6 +68,71 @@ type ProfileAbilityProposal = crate::foundation::profile_schedule::ProfileAbilit
     crate::content::ProjectV2Magnitude,
 >;
 type Result<T> = std::result::Result<T, SpellItemError>;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SourceItems {
+    gaz_action: u32,
+    portal_action: u32,
+    cloak: &'static str,
+    herald: String,
+    gaz: String,
+    soul: String,
+    ugly_monster: String,
+    rotten: Vec<String>,
+    portal: Vec<String>,
+    footprint_create: Vec<String>,
+    footprint_transform: Vec<String>,
+    footprint_remove: Vec<String>,
+    minion: [String; 1],
+    soul_create: Vec<String>,
+    soul_transform: Vec<String>,
+    soul_expire: [String; 3],
+    #[serde(skip)]
+    ugly_monster_drop: Vec<String>,
+    drome: Vec<String>,
+    anomaly: Vec<String>,
+    destroy: Vec<String>,
+    transforms: std::collections::HashMap<String, Vec<String>>,
+    timed_transform: [String; 2],
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static SOURCE_ITEMS: std::sync::LazyLock<SourceItems> = std::sync::LazyLock::new(|| {
+    let mut data: SourceItems = serde_json::from_str(include_str!(
+        "../../../../../content/items/creature-source-items.json"
+    ))
+    .expect("invalid embedded SourceItems");
+    data.ugly_monster_drop =
+        oteryn_gameplay_quests::quest::world_callbacks::boss_room::ugly_monster_drops(
+            &data.ugly_monster,
+        )
+        .expect("invalid Ugly Monster drops");
+    data
+});
+
+#[test]
+fn herald_fields_require_the_registered_parent_in_instance_scope() {
+    for rule in [
+        CreatureEventRule::HeraldFieldRefresh,
+        CreatureEventRule::HeraldFieldClear,
+    ] {
+        assert!(rule.permits_source(&SOURCE_ITEMS.herald, 2));
+        assert!(!rule.permits_source(&SOURCE_ITEMS.herald, 1));
+        assert!(!rule.permits_source(&SOURCE_ITEMS.gaz, 2));
+    }
+}
+
+#[test]
+fn loads_source_items() {
+    assert!(
+        SOURCE_ITEMS
+            .transforms
+            .get(&SOURCE_ITEMS.timed_transform[0])
+            .is_some_and(|targets| targets.contains(&SOURCE_ITEMS.timed_transform[1]))
+    );
+}
 
 /// Sealed cause is created by the trusted current Creature source dispatcher,
 /// after immutable native ability membership and owner fence validation.
@@ -92,28 +158,20 @@ impl CreatureEventRule {
     fn permits_source(self, parent: &str, scope_kind: i16) -> bool {
         match self {
             Self::HeraldFieldRefresh | Self::HeraldFieldClear => {
-                scope_kind == 2 && parent == "oteryn:creature.herald_of_fire"
+                scope_kind == 2 && parent == SOURCE_ITEMS.herald
             }
             Self::GazMinionCreate | Self::GazMinionExpire => {
-                matches!(scope_kind, 1 | 2) && parent == "oteryn:creature.minion_of_gaz_haragoth"
+                matches!(scope_kind, 1 | 2) && parent == SOURCE_ITEMS.gaz
             }
             Self::CorruptedSoulCreate
             | Self::CorruptedSoulTransform
             | Self::CorruptedSoulExpire => {
-                matches!(scope_kind, 1 | 2) && parent == "oteryn:creature.corrupted_soul"
+                matches!(scope_kind, 1 | 2) && parent == SOURCE_ITEMS.soul
             }
             Self::UglyMonsterDrop => {
-                matches!(scope_kind, 1 | 2) && parent == "oteryn:creature.ugly_monster"
+                matches!(scope_kind, 1 | 2) && parent == SOURCE_ITEMS.ugly_monster
             }
-            _ => {
-                scope_kind == 2
-                    && matches!(
-                        parent,
-                        "oteryn:creature.vemiath"
-                            | "oteryn:creature.chagorz"
-                            | "oteryn:creature.bakragore"
-                    )
-            }
+            _ => scope_kind == 2 && SOURCE_ITEMS.rotten.iter().any(|key| key == parent),
         }
     }
     fn key(self) -> &'static str {
@@ -136,13 +194,13 @@ impl CreatureEventRule {
     }
     fn action_id(self) -> Option<u32> {
         if self == Self::GazMinionCreate {
-            return Some(33542);
+            return Some(SOURCE_ITEMS.gaz_action);
         }
         matches!(
             self,
             Self::RottenPortalCreate | Self::RottenPortalExpire | Self::RottenPortalStep
         )
-        .then_some(50001)
+        .then_some(SOURCE_ITEMS.portal_action)
     }
     fn permits_items(self, items: &[TypedDefinitionRef]) -> bool {
         if items
@@ -159,51 +217,21 @@ impl CreatureEventRule {
         let [item] = items else {
             return false;
         };
-        let key = item.production_key.as_str();
-        match self {
-            Self::HeraldFieldRefresh | Self::HeraldFieldClear => false,
+        let allowed: &[String] = match self {
+            Self::HeraldFieldRefresh | Self::HeraldFieldClear => return false,
             Self::RottenPortalCreate | Self::RottenPortalExpire | Self::RottenPortalStep => {
-                key == "oteryn:item.tibia.i37000"
+                &SOURCE_ITEMS.portal
             }
-            Self::RottenFootprintCreate => {
-                matches!(key, "oteryn:item.tibia.i43589" | "oteryn:item.tibia.i43294")
-            }
-            Self::RottenFootprintTransform => matches!(
-                key,
-                "oteryn:item.tibia.i43590"
-                    | "oteryn:item.tibia.i43297"
-                    | "oteryn:item.tibia.i43625"
-                    | "oteryn:item.tibia.i43295"
-            ),
-            Self::RottenFootprintRemove => {
-                matches!(key, "oteryn:item.tibia.i43297" | "oteryn:item.tibia.i43625")
-            }
-            Self::GazMinionCreate | Self::GazMinionExpire => key == "oteryn:item.tibia.i20121",
-            Self::CorruptedSoulCreate => key == "oteryn:item.tibia.i23726",
-            Self::CorruptedSoulTransform => {
-                matches!(key, "oteryn:item.tibia.i23727" | "oteryn:item.tibia.i23728")
-            }
-            Self::CorruptedSoulExpire => matches!(
-                key,
-                "oteryn:item.tibia.i23726"
-                    | "oteryn:item.tibia.i23727"
-                    | "oteryn:item.tibia.i23728"
-            ),
-            Self::UglyMonsterDrop => matches!(
-                key,
-                "oteryn:item.tibia.i836"
-                    | "oteryn:item.tibia.i3577"
-                    | "oteryn:item.tibia.i3582"
-                    | "oteryn:item.tibia.i3586"
-                    | "oteryn:item.tibia.i3587"
-                    | "oteryn:item.tibia.i3591"
-                    | "oteryn:item.tibia.i3593"
-                    | "oteryn:item.tibia.i3601"
-                    | "oteryn:item.tibia.i30059"
-                    | "oteryn:item.tibia.i30060"
-                    | "oteryn:item.tibia.i30061"
-            ),
-        }
+            Self::RottenFootprintCreate => &SOURCE_ITEMS.footprint_create,
+            Self::RottenFootprintTransform => &SOURCE_ITEMS.footprint_transform,
+            Self::RottenFootprintRemove => &SOURCE_ITEMS.footprint_remove,
+            Self::GazMinionCreate | Self::GazMinionExpire => &SOURCE_ITEMS.minion,
+            Self::CorruptedSoulCreate => &SOURCE_ITEMS.soul_create,
+            Self::CorruptedSoulTransform => &SOURCE_ITEMS.soul_transform,
+            Self::CorruptedSoulExpire => &SOURCE_ITEMS.soul_expire,
+            Self::UglyMonsterDrop => &SOURCE_ITEMS.ugly_monster_drop,
+        };
+        allowed.contains(&item.production_key)
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -323,8 +351,9 @@ where
                     || match (&t.target.decay, &t.intrinsic_decay_clock) {
                         (None, None) => false,
                         (Some(decay), Some(clock)) => {
-                            r.definition.production_key != "oteryn:item.tibia.i43590"
-                                || t.target.definition.production_key != "oteryn:item.tibia.i43297"
+                            r.definition.production_key != SOURCE_ITEMS.timed_transform[0]
+                                || t.target.definition.production_key
+                                    != SOURCE_ITEMS.timed_transform[1]
                                 || t.target.definition.revision_ref != "definition-r1"
                                 || decay.duration_millis != 248_000
                                 || decay.target.is_some()
@@ -337,20 +366,12 @@ where
                     || !t.target.decay_chain.is_empty()
                     || !cause.source_items().contains(&t.target.definition)
                     || t.target.content_generation_digest != cause.content()
-                    || !matches!(
-                        (
-                            r.definition.production_key.as_str(),
-                            t.target.definition.production_key.as_str()
-                        ),
-                        ("oteryn:item.tibia.i43589", "oteryn:item.tibia.i43590")
-                            | (
-                                "oteryn:item.tibia.i43590",
-                                "oteryn:item.tibia.i43297" | "oteryn:item.tibia.i43625"
-                            )
-                            | ("oteryn:item.tibia.i43294", "oteryn:item.tibia.i43295")
-                            | ("oteryn:item.tibia.i23726", "oteryn:item.tibia.i23727")
-                            | ("oteryn:item.tibia.i23727", "oteryn:item.tibia.i23728")
-                    )
+                    || !SOURCE_ITEMS
+                        .transforms
+                        .get(&r.definition.production_key)
+                        .is_some_and(|targets| {
+                            targets.contains(&t.target.definition.production_key)
+                        })
                 {
                     return Err(SpellItemError::Rejected("closed source Ground transform"));
                 }
@@ -1251,13 +1272,7 @@ async fn prepare_creature_source_removals_in_transaction<
         use crate::content::ProjectV2AbilityArea;
         use crate::content::creature_attack_geometry::{Facing, offsets};
         if !owner.same_drome_run(proposal)
-            || !keys.eq([
-                "oteryn:item.tibia.i2128",
-                "oteryn:item.tibia.i2129",
-                "oteryn:item.tibia.i2130",
-                "oteryn:item.tibia.i10181",
-                "oteryn:item.tibia.i10182",
-            ])
+            || !keys.eq(SOURCE_ITEMS.drome.iter().map(String::as_str))
         {
             return Err(SpellItemError::Rejected("Drome field removal binding"));
         }
@@ -1274,7 +1289,7 @@ async fn prepare_creature_source_removals_in_transaction<
         positions.sort_unstable();
         positions
     } else {
-        if !keys.eq(["oteryn:item.tibia.i2130", "oteryn:item.tibia.i2129"]) {
+        if !keys.eq(SOURCE_ITEMS.anomaly.iter().map(String::as_str)) {
             return Err(SpellItemError::Rejected(
                 "source Anomaly ordered Item identities",
             ));
@@ -1664,14 +1679,7 @@ async fn prepare_creature_source_destroy_in_transaction<
         })
         .collect();
     // This helper is reachable only after the sealed source body/current cast guard.
-    if listed.iter().map(|r| r.key.as_str()).collect::<Vec<_>>()
-        != [
-            "oteryn:item.tibia.i10181",
-            "oteryn:item.tibia.i2128",
-            "oteryn:item.tibia.i10182",
-            "oteryn:item.tibia.i2130",
-        ]
-    {
+    if !listed.iter().map(|r| &r.key).eq(&SOURCE_ITEMS.destroy) {
         return Err(SpellItemError::Rejected(
             "Destroy ordered source identities",
         ));

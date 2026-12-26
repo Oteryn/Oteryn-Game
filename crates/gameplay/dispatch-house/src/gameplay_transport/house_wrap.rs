@@ -15,9 +15,32 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 #[path = "house_wrap/catalogue.rs"]
 pub mod catalogue;
 
+// HOUSE-ITEM-WIRE-1 selects the oven. Its kit comes from furniture.json.
+const OVEN: u32 = 6355;
+static OVEN_KEYS: std::sync::LazyLock<Option<(String, String)>> = std::sync::LazyLock::new(|| {
+    let kit = furniture_catalog::wrapped_to(OVEN)?;
+    Some((
+        format!("oteryn:item.tibia.i{OVEN}"),
+        format!("oteryn:item.tibia.i{kit}"),
+    ))
+});
+#[cfg(test)]
 const FURNITURE: &str = "oteryn:item.tibia.i6355";
+#[cfg(test)]
 const KIT: &str = "oteryn:item.tibia.i6371";
 
+#[test]
+fn oven_keys_follow_the_reversible_catalogue_pair() {
+    assert!(
+        OVEN_KEYS
+            .as_ref()
+            .is_some_and(|(oven, kit)| oven == FURNITURE && kit == KIT)
+    );
+    assert_eq!(
+        furniture_catalog::wrapped_to(OVEN).and_then(furniture_catalog::construction_kit_to),
+        Some(OVEN)
+    );
+}
 pub fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
     let mut out: Vec<_> = base
         .iter()
@@ -47,7 +70,8 @@ fn draft(
 ) -> Option<String> {
     // Crystal src/game/game.cpp:4876-4880 selects unwrap for the decoration
     // kit; its appearance eligibility never authorizes a wrap-to-self action.
-    if request.action == wire::Action::Wrap && definition == "oteryn:item.tibia.i23398" {
+    if request.action == wire::Action::Wrap && definition == crate::durability::store::FURNITURE_KIT
+    {
         return None;
     }
     if let Some(target) = target {
@@ -90,7 +114,7 @@ fn draft(
         // Crystal src/game/game.cpp:4898 uses the common decoration kit;
         // items.cpp:238-241/item_parse.cpp:203-206 establish eligibility.
         // Preserve the existing explicit HOUSE-ITEM-WIRE-1 oven reference pair.
-        wire::Action::Wrap if source_id != 6355 && native_wrap_eligible(source_id) => {
+        wire::Action::Wrap if source_id != OVEN && native_wrap_eligible(source_id) => {
             (Action::Wrap, DECORATION_KIT_ITEM_ID)
         }
         wire::Action::Wrap => (Action::Wrap, furniture_catalog::wrapped_to(source_id)?),
@@ -232,11 +256,12 @@ pub async fn execute<H: HouseHost>(
                     return Ok(refuse(wire::Refusal::Stale));
                 };
                 // The pair comes from reference evidence; its definitions must belong to this pin.
-                if index
-                    .definition_ref("Item", FURNITURE, "definition-r1")
-                    .is_none()
-                    || index.definition_ref("Item", KIT, "definition-r1").is_none()
-                {
+                if !OVEN_KEYS.as_ref().is_some_and(|(oven, kit)| {
+                    index
+                        .definition_ref("Item", oven, "definition-r1")
+                        .is_some()
+                        && index.definition_ref("Item", kit, "definition-r1").is_some()
+                }) {
                     return Ok(refuse(wire::Refusal::NotWrapable));
                 }
 

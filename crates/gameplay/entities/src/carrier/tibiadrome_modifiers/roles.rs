@@ -1,5 +1,6 @@
 //! ARENA1 A4 lines110-116 known mechanics; this creates no native creature profile.
 use super::*;
+use oteryn_gameplay_content::content::bosses::activity_template::drome_roles as roles;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DromeCreatureRole {
     Domestikion,
@@ -11,25 +12,25 @@ pub enum DromeCreatureRole {
 impl DromeCreatureRole {
     pub const fn base_health(self) -> u64 {
         match self {
-            Self::Domestikion => 750,
-            Self::Hoodinion => 800,
-            Self::Mearidion => 850,
-            Self::Scissorion => 950,
-            Self::Murmillion => 1100,
+            Self::Domestikion => roles::DOMESTIKION.1,
+            Self::Hoodinion => roles::HOODINION.1,
+            Self::Mearidion => roles::MEARIDION.1,
+            Self::Scissorion => roles::SCISSORION.1,
+            Self::Murmillion => roles::MURMILLION.1,
         }
     }
     pub const fn base_maximum_hit(self) -> u32 {
         match self {
-            Self::Domestikion => 150,
-            Self::Hoodinion => 300,
-            Self::Mearidion => 250,
-            Self::Scissorion => 220,
-            Self::Murmillion => 80,
+            Self::Domestikion => roles::DOMESTIKION.2,
+            Self::Hoodinion => roles::HOODINION.2,
+            Self::Mearidion => roles::MEARIDION.2,
+            Self::Scissorion => roles::SCISSORION.2,
+            Self::Murmillion => roles::MURMILLION.2,
         }
     }
     pub const fn paralyze_duration_ms(self) -> Option<u32> {
         if matches!(self, Self::Murmillion) {
-            Some(5000)
+            Some(roles::PARALYZE_MS)
         } else {
             None
         }
@@ -43,11 +44,11 @@ impl DromeCreatureRole {
     ];
     pub const fn key(self) -> &'static str {
         match self {
-            Self::Domestikion => "oteryn:creature.domestikion",
-            Self::Hoodinion => "oteryn:creature.hoodinion",
-            Self::Mearidion => "oteryn:creature.mearidion",
-            Self::Murmillion => "oteryn:creature.murmillion",
-            Self::Scissorion => "oteryn:creature.scissorion",
+            Self::Domestikion => roles::DOMESTIKION.0,
+            Self::Hoodinion => roles::HOODINION.0,
+            Self::Mearidion => roles::MEARIDION.0,
+            Self::Murmillion => roles::MURMILLION.0,
+            Self::Scissorion => roles::SCISSORION.0,
         }
     }
     pub(in crate::carrier) fn from_key(key: &str) -> Option<Self> {
@@ -155,10 +156,10 @@ impl ChannelRuntimeV1 {
         }
         let role = self.drome_role_state_mut(actor)?;
         role.center = Some(center);
-        role.next_paralyze =
-            (role.kind == DromeCreatureRole::Murmillion).then(|| now.saturating_add(10_000_000));
-        role.next_invisibility =
-            (role.kind == DromeCreatureRole::Scissorion).then(|| now.saturating_add(1_000_000));
+        role.next_paralyze = (role.kind == DromeCreatureRole::Murmillion)
+            .then(|| now.saturating_add(roles::PARALYZE_INTERVAL_US));
+        role.next_invisibility = (role.kind == DromeCreatureRole::Scissorion)
+            .then(|| now.saturating_add(roles::INVISIBLE_START_US));
         Ok(true)
     }
     pub fn tibiadrome_field_tile(
@@ -231,7 +232,8 @@ impl ChannelRuntimeV1 {
         if !self.drome_role_paralyze_due(actor, now) {
             return Err(CarrierError::PlanConflict);
         }
-        self.drome_role_state_mut(actor)?.next_paralyze = Some(now.saturating_add(10_000_000));
+        self.drome_role_state_mut(actor)?.next_paralyze =
+            Some(now.saturating_add(roles::PARALYZE_INTERVAL_US));
         Ok(())
     }
     pub(in crate::carrier) fn drome_aura_percent(&self, actor: ExactActorRef) -> u32 {
@@ -288,7 +290,9 @@ impl ChannelRuntimeV1 {
         let definition = ConditionDefinition::new(
             "oteryn:condition.drome.scissorion.invisible",
             1,
-            ConditionValues::Invisible { duration_ms: 3000 },
+            ConditionValues::Invisible {
+                duration_ms: roles::INVISIBLE_MS,
+            },
         )
         .ok_or(CarrierError::InvalidDamage)?;
         let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
@@ -345,7 +349,8 @@ impl ChannelRuntimeV1 {
             return Ok(false);
         }
         self.drome_scissorion_invisible(actor, now)?;
-        self.drome_role_state_mut(actor)?.next_invisibility = Some(now.saturating_add(6_000_000));
+        self.drome_role_state_mut(actor)?.next_invisibility =
+            Some(now.saturating_add(roles::INVISIBLE_INTERVAL_US));
         Ok(true)
     }
     pub fn drome_role_attack_started(

@@ -7,29 +7,11 @@ use oteryn_gameplay_encounters::bosses::the_welter::native_owner::{
     WelterCarrierExt, WelterConsumeLedger, WelterPrey,
 };
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::monster_ai_cycle::companion::welter::WELTER_RULES;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::monster_ai_cycle::companion::welter::WelterBrood;
 use oteryn_gameplay_dispatch_core::gameplay_transport::monster_ai_cycle::companion::welter::{
-    EGG, WELTER,
+    BROOD_RULES, CUES, PRESENTATION,
 };
-#[cfg(test)]
-#[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::monster_ai_cycle::companion::welter::{
-    HATCH_RETRY_US, HATCH_US,
-};
-
-const SPAWN: &str = "oteryn:creature.spawn_of_the_welter";
-const LAY_PERCENT: u64 = 9;
-const DEVOUR_PERCENT: u64 = 8;
-/// It lays no egg where ten eggs or spawns are this near, on its floor.
-const BROOD: usize = 10;
-const BROOD_TILES: u16 = 50;
-/// Crystal `utils_definitions.hpp`.
-const DRAW_BLOOD: u16 = 1;
-const GREEN_RINGS: u16 = 9;
-const TELEPORT: u16 = 11;
-const MAGIC_BLUE: u16 = 13;
-const HIT_BY_POISON: u16 = 17;
-const POISON_AREA: u16 = 21;
 
 impl CompanionTurn<'_> {
     /// Runs the brood of each Welter that thought this turn, and hatches the due eggs.
@@ -47,10 +29,10 @@ impl CompanionTurn<'_> {
             }
         }
         for welter in due {
-            if self.rolls(welter, "welter.lay", LAY_PERCENT) {
+            if self.rolls(welter, "welter.lay", BROOD_RULES.lay_percent) {
                 self.lay(runtime, welter);
             }
-            if self.rolls(welter, "welter.devour", DEVOUR_PERCENT) {
+            if self.rolls(welter, "welter.devour", WELTER_RULES.chance_ppm / 10_000) {
                 self.devour(runtime, &mut brood.devoured, welter);
             }
         }
@@ -71,7 +53,7 @@ impl CompanionTurn<'_> {
             return;
         };
         let at = at.position();
-        let Ok(near) = runtime.positioned_actors_near(at, BROOD_TILES) else {
+        let Ok(near) = runtime.positioned_actors_near(at, BROOD_RULES.brood_tiles) else {
             return;
         };
         let brood = near
@@ -79,25 +61,27 @@ impl CompanionTurn<'_> {
             .filter(|(actor, position, session)| {
                 session.is_none()
                     && position.position().floor == at.floor
-                    && [EGG, SPAWN].iter().any(|creature| {
-                        runtime.matches_live_creature_identity(*actor, creature.as_bytes())
-                    })
+                    && [WELTER_RULES.egg(), WELTER_RULES.spawn()]
+                        .iter()
+                        .any(|creature| {
+                            runtime.matches_live_creature_identity(*actor, creature.as_bytes())
+                        })
             })
             .count();
-        if brood >= BROOD {
+        if brood >= BROOD_RULES.brood {
             return;
         }
-        let cue = self.effect(runtime, welter, welter, GREEN_RINGS);
+        let cue = self.effect(runtime, welter, welter, CUES.lay);
         self.emit(runtime, cue);
         // Refused only at the Channel's creature limit; the next lay tries again.
-        let _ = runtime.admit_native_creature_in_place_of(welter, EGG);
+        let _ = runtime.admit_native_creature_in_place_of(welter, WELTER_RULES.egg());
     }
 
     /// `false` where the Channel is at its creature limit; the egg stays.
     fn hatch(&self, runtime: &mut ChannelRuntimeV1, egg: ExactActorRef) -> bool {
-        let cue = self.effect(runtime, egg, egg, POISON_AREA);
+        let cue = self.effect(runtime, egg, egg, CUES.hatch);
         if runtime
-            .admit_native_creature_in_place_of(egg, SPAWN)
+            .admit_native_creature_in_place_of(egg, WELTER_RULES.spawn())
             .is_err()
         {
             return false;
@@ -108,7 +92,7 @@ impl CompanionTurn<'_> {
                 .remove_current_native_encounter_subject(
                     stamp,
                     egg,
-                    EGG,
+                    WELTER_RULES.egg(),
                     self.content.source_digest(),
                 )
                 .is_ok()
@@ -125,20 +109,23 @@ impl CompanionTurn<'_> {
     ) {
         let registration = {
             let read = |creature| runtime.companion_policy(creature).ok();
-            let (Some(boss), Some(egg), Some(spawn)) = (read(WELTER), read(EGG), read(SPAWN))
-            else {
+            let (Some(boss), Some(egg), Some(spawn)) = (
+                read(WELTER_RULES.welter()),
+                read(WELTER_RULES.egg()),
+                read(WELTER_RULES.spawn()),
+            ) else {
                 return;
             };
             let Ok(health) = u64::try_from(boss.maximum_health) else {
                 return;
             };
             runtime.bind_welter_pinned_definition(
-                WELTER,
+                WELTER_RULES.welter(),
                 &boss.display_name,
                 health,
-                EGG,
+                WELTER_RULES.egg(),
                 &egg.display_name,
-                SPAWN,
+                WELTER_RULES.spawn(),
                 &spawn.display_name,
             )
         };
@@ -154,17 +141,17 @@ impl CompanionTurn<'_> {
             return;
         };
         let effect = match prey {
-            WelterPrey::Egg => HIT_BY_POISON,
-            WelterPrey::Spawn => DRAW_BLOOD,
+            WelterPrey::Egg => CUES.egg,
+            WelterPrey::Spawn => CUES.spawn,
         };
         let cue = self.effect_at(runtime, welter, on, effect);
         self.emit(runtime, cue);
         let line = ProjectV2Voice {
-            text: "<the welter devours his spawn and heals himself>".to_owned(),
+            text: PRESENTATION.line.clone(),
             mode: ProjectV2SpeechMode::Say,
         };
         self.chat.publish_monster_speech(runtime, welter, &line);
-        let cue = self.effect(runtime, welter, welter, MAGIC_BLUE);
+        let cue = self.effect(runtime, welter, welter, CUES.healing);
         self.emit(runtime, cue);
     }
 
@@ -176,7 +163,7 @@ impl CompanionTurn<'_> {
     ) {
         for followup in followups {
             for actor in &followup.born {
-                let cue = self.effect(runtime, *actor, *actor, TELEPORT);
+                let cue = self.effect(runtime, *actor, *actor, CUES.followup);
                 self.emit(runtime, cue);
             }
             self.chat.publish_monster_line(
@@ -202,7 +189,10 @@ mod tests {
                 .admit_monster_lab_creature(MovementLocalPosition { x, y: 1, floor: -7 }, key, 800)
                 .expect("creature")
         };
-        let (welter, egg) = (creature(1, WELTER), creature(2, EGG));
+        let (welter, egg) = (
+            creature(1, WELTER_RULES.welter()),
+            creature(2, WELTER_RULES.egg()),
+        );
         let thought = [welter, egg, creature(3, "oteryn:creature.rat")];
         let mut brood = WelterBrood::default();
         for second in 0..10 {
@@ -211,13 +201,16 @@ mod tests {
             assert_eq!(due.contains(&welter), second > 0 && second % 2 == 0);
             assert!(brood.take_hatching(now).is_empty());
         }
-        assert_eq!(brood.take_hatching(HATCH_US), [egg]);
-        assert!(brood.take_hatching(HATCH_US).is_empty(), "it hatches once");
+        assert_eq!(brood.take_hatching(BROOD_RULES.hatch_us), [egg]);
+        assert!(
+            brood.take_hatching(BROOD_RULES.hatch_us).is_empty(),
+            "it hatches once"
+        );
         assert_eq!((brood.welters.len(), brood.eggs.len()), (1, 0));
-        brood.hatch_later(egg, HATCH_US);
-        assert!(brood.take_hatching(HATCH_US).is_empty());
+        brood.hatch_later(egg, BROOD_RULES.hatch_us);
+        assert!(brood.take_hatching(BROOD_RULES.hatch_us).is_empty());
         assert_eq!(
-            brood.take_hatching(HATCH_US + HATCH_RETRY_US),
+            brood.take_hatching(BROOD_RULES.hatch_us + BROOD_RULES.hatch_retry_us),
             [egg],
             "an egg without room for its spawn tries again"
         );

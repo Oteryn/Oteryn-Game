@@ -1,5 +1,6 @@
 //! Malice's source room callbacks; Crystal201189f soul_war.lua:979-1147.
 use super::soul_war_callbacks as shared;
+use crate::content::native_soul_war_callbacks::realm;
 use crate::content::{
     QualifiedNativeEntryRoom, bosses::activity_template::PinnedActivitySourceRoom,
     native_gameplay::NativeGameplayState,
@@ -11,12 +12,10 @@ use oteryn_gameplay_encounters::bosses::goshnars_malice::{MaliceEffect, MaliceRo
 use oteryn_gameplay_entities::carrier::soul_war::SoulWarCreatureChange;
 use std::sync::Arc;
 
-const CAGE: &str = "oteryn:creature.soul_cage";
-const CAGE_AT: MovementLocalPosition = MovementLocalPosition {
-    x: 33709,
-    y: 31596,
-    floor: 14,
-};
+pub fn cage_at() -> MovementLocalPosition {
+    let (x, y, floor) = MALICE_RULES.cage_at;
+    MovementLocalPosition { x, y, floor }
+}
 
 /// A copied CreatureEvent, independent of ordinary corpse/reward admission.
 /// The original death identity also fences a retry after another handler waits.
@@ -73,7 +72,7 @@ fn cage(runtime: &ChannelRuntimeV1, native: &NativeGameplayState) -> Option<Exac
         .into_iter()
         .find_map(|(actor, _, session)| {
             (session.is_none()
-                && shared::source_actor(runtime, native, actor).as_deref() == Some(CAGE))
+                && shared::source_actor(runtime, native, actor).as_deref() == Some(realm::CAGE))
             .then_some(actor)
         })
 }
@@ -161,7 +160,17 @@ async fn apply(
             MaliceEffect::SpawnCage => {
                 // Lua schedules removal even if the forced create returns nil.
                 let _ = shared::spawn_source_child(
-                    runtime, room, native, map, &source, boss, CAGE, CAGE_AT, true, now, sequence,
+                    runtime,
+                    room,
+                    native,
+                    map,
+                    &source,
+                    boss,
+                    realm::CAGE,
+                    cage_at(),
+                    true,
+                    now,
+                    sequence,
                 )
                 .await;
             }
@@ -177,8 +186,8 @@ async fn apply(
                         runtime,
                         boss,
                         SoulWarCreatureChange::Buff {
-                            defense: 10,
-                            reflection: 10,
+                            defense: MALICE_RULES.defense,
+                            reflection: realm::CAGE_REFLECTION,
                             maximum_health: 0,
                             health: 0,
                         },
@@ -215,7 +224,7 @@ pub fn prepare_due_timer(
     })
 }
 pub fn due_timer_cells() -> [MovementLocalPosition; 1] {
-    [CAGE_AT]
+    [cage_at()]
 }
 
 /// Synchronous publication while the detached read transaction still holds
@@ -265,7 +274,7 @@ pub fn publish_due_timer(
     {
         return Err(());
     }
-    if effects.contains(&MaliceEffect::SpawnCage) && map.blocks_solid(CAGE_AT).is_none() {
+    if effects.contains(&MaliceEffect::SpawnCage) && map.blocks_solid(cage_at()).is_none() {
         return Err(());
     }
     if effects.contains(&MaliceEffect::BuffMalice)
@@ -280,13 +289,13 @@ pub fn publish_due_timer(
             MaliceEffect::SpawnCage => {
                 // This source create is forced. A proved existing centre is
                 // sufficient even when occupied/solid; absent is not a tile.
-                if map.blocks_solid(CAGE_AT).is_none() {
+                if map.blocks_solid(cage_at()).is_none() {
                     return Err(());
                 }
                 let _ = runtime.spawn_soul_war_child_from_source(
                     &source,
-                    CAGE,
-                    CAGE_AT,
+                    realm::CAGE,
+                    cage_at(),
                     |current, _| map.matches(current).then_some(true),
                 );
             }
@@ -309,8 +318,8 @@ pub fn publish_due_timer(
                         runtime,
                         actor.actor,
                         SoulWarCreatureChange::Buff {
-                            defense: 10,
-                            reflection: 10,
+                            defense: MALICE_RULES.defense,
+                            reflection: realm::CAGE_REFLECTION,
                             maximum_health: 0,
                             health: 0,
                         },
@@ -325,4 +334,24 @@ pub fn publish_due_timer(
     }
     states.soul_war_callbacks.malice.as_mut().ok_or(())?.clock = next;
     Ok(())
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MaliceRules {
+    pub defense: u32,
+    pub cage_at: (i32, i32, i16),
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static MALICE_RULES: std::sync::LazyLock<MaliceRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/soul-war-malice.json"
+    ))
+    .expect("invalid soul-war-malice content")
+});
+
+#[test]
+fn loads_malice_rules() {
+    assert!(shared::SOUL_ROOMS.malice_center != MALICE_RULES.cage_at);
 }

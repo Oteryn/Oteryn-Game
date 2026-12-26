@@ -4,7 +4,9 @@ use crate::gameplay_transport::lock_runtime_and_spell_states;
 
 /// The winches of the elevator.
 pub(super) fn is_winch(position: TilePos) -> bool {
-    position.x == 33052 && position.y == 32099 && [-6, -7].contains(&position.floor)
+    position.x == elevator::WINCH_X
+        && position.y == elevator::UPPER.y
+        && [elevator::UPPER.floor, elevator::LOWER.floor].contains(&position.floor)
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -98,10 +100,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .is_sole_current_actor_on_cell(actor)
                         .unwrap_or(false))
             {
-                self.states.chat.push_quest_feedback(
-                    command.game_session_id,
-                    "Step inside the elevator to use it.",
-                );
+                self.states
+                    .chat
+                    .push_quest_feedback(command.game_session_id, elevator::REFUSAL);
                 return UseDisposition::Rejected;
             }
             let from = local(Position {
@@ -168,7 +169,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .emit_movement_speech(crate::map::facts::MovementSpeech {
                     speaker: actor,
                     position: TilePos {
-                        x: 33052,
+                        x: elevator::WINCH_X,
                         ..plan.from
                     },
                     talk_type: 36,
@@ -250,4 +251,11 @@ mod tests {
                 Ok(())
             })
     }
+}
+
+use oteryn_gameplay_quests::quest::goblin_merchant as elevator;
+
+#[test]
+fn loads_winch() {
+    assert!(elevator::UPPER.floor != elevator::LOWER.floor);
 }

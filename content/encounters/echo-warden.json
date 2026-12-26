@@ -1,0 +1,15 @@
+{
+  "portal_item_id": 54133,
+  "portal_delay_ms": 30000,
+  "portal_ttl_ms": 120000,
+  "child_ttl_ms": 600000,
+  "spawn_chance_num": 100,
+  "spawn_chance_den": 200000,
+  "warden_adds": 4,
+  "warden_dust": 50,
+  "aura_range": 5,
+  "aura_interval_ms": 2000,
+  "spawn_step_ms": 400,
+  "basic_scroll_min": 53751,
+  "basic_scroll_max": 53774
+}

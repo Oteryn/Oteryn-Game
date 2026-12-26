@@ -1,0 +1,104 @@
+{
+  "harvested": 13843,
+  "cleared": 12065,
+  "fungus": [
+    [
+      12059,
+      110
+    ],
+    [
+      12060,
+      130
+    ],
+    [
+      12061,
+      150
+    ],
+    [
+      12062,
+      150
+    ],
+    [
+      12063,
+      130
+    ]
+  ],
+  "fungus_x": [
+    33306,
+    33369
+  ],
+  "fungus_y": [
+    31847,
+    31919
+  ],
+  "lake": [
+    12558,
+    12563
+  ],
+  "clearing_x": [
+    32414,
+    32422
+  ],
+  "clearing_y": [
+    31698,
+    31706
+  ],
+  "grimvale_x": [
+    33330,
+    33350
+  ],
+  "grimvale_y": [
+    31670,
+    31690
+  ],
+  "fungus_floor": -9,
+  "fungus_chance": 30,
+  "deck_floor": -6,
+  "clearing_floor": -7,
+  "deck_removals": [
+    [
+      33096,
+      32882,
+      4977
+    ],
+    [
+      33096,
+      32883,
+      4977
+    ],
+    [
+      33096,
+      32883,
+      4920
+    ],
+    [
+      33096,
+      32884,
+      4920
+    ],
+    [
+      33096,
+      32885,
+      4920
+    ]
+  ],
+  "trees": [
+    3682,
+    3622
+  ],
+  "stump": 7958,
+  "full_moon": [
+    "oteryn:creature.wereboar",
+    "oteryn:creature.werebadger"
+  ],
+  "ordinary": [
+    "oteryn:creature.bandit",
+    "oteryn:creature.badger",
+    "oteryn:creature.blue_butterfly",
+    "oteryn:creature.yellow_butterfly"
+  ],
+  "skip_permille": 982,
+  "water": 486,
+  "respawn_ms": 90000,
+  "grimvale_floor": -7
+}

@@ -1,0 +1,6 @@
+{
+  "npc": "oteryn:npc.benevola",
+  "handover": "oteryn:quest-transition/worldchange/benevola/handover",
+  "wolf": "oteryn:item.tibia.i12369",
+  "position": [32596, 31745, 7]
+}

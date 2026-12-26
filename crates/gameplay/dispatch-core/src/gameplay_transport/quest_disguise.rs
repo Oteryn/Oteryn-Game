@@ -49,3 +49,25 @@ pub fn qualified_carried_disguise(
         })
     })
 }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpikeDisguise<'a> {
+    pub stamp: &'a str,
+    pub creature: &'a str,
+    pub seconds: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static SPIKE_DISGUISE: std::sync::LazyLock<SpikeDisguise<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/quests/spike-disguise.json"
+        ))
+        .expect("invalid spike-disguise content")
+    });
+
+#[test]
+fn loads_spike_disguise() {
+    assert!(SPIKE_DISGUISE.seconds > 0);
+}

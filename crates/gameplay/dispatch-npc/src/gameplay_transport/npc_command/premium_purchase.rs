@@ -8,6 +8,7 @@ use crate::durability::npc_purchase::{
     QuestBlessingOffer, quest_blessing_price,
 };
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::quests::TEXT as LINES;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::premium_purchase::PendingPurchase;
 
@@ -71,7 +72,7 @@ pub(super) fn prepare<H: NpcHost>(
             return Some(if valid {
                 Step::Buy(Box::new(pending))
             } else {
-                Step::Reply("The offer has expired.".into())
+                Step::Reply(LINES.premium_purchase_expired.into())
             });
         }
         return None;
@@ -80,7 +81,7 @@ pub(super) fn prepare<H: NpcHost>(
         let terms = callback.blessing_purchase.as_ref()?;
         let transition = catalogue.transition(&callback.key)?;
         if catalogue.evaluate(transition, &quest_tracks?, 0).is_err() {
-            return Some(Step::Reply("You have another stop to make first.".into()));
+            return Some(Step::Reply(LINES.premium_purchase_stop.into()));
         }
         let source = entry
             .premium_services
@@ -99,10 +100,9 @@ pub(super) fn prepare<H: NpcHost>(
                     quest_blessing_price(blessing.price(quest_level?), terms.discount_gold)?;
                 (
                     price,
-                    format!(
-                        "Will you continue? {} costs {price} gold if you do not already hold it.",
-                        blessing.name
-                    ),
+                    LINES
+                        .premium_purchase_continue_offer
+                        .render([&blessing.name, &price]),
                 )
             }
             _ => (0, oteryn_gameplay_npc::npc_promotion::prompt(source)),
@@ -247,9 +247,7 @@ async fn quote_wisdom<H: NpcHost>(
     // Crystal's Eremo wording, using the Global price curve shared by settlement.
     Some(NpcConversations::bank_reply(
         intent,
-        format!(
-            "Would you like to receive that protection for a sacrifice of {price} gold, child?"
-        ),
+        LINES.premium_purchase_protection.render([&price]),
     ))
 }
 
@@ -526,12 +524,14 @@ pub(super) async fn apply<H: NpcHost>(
     let Some(index) = super::host::pinned_index(&runtime, admission.active_generation) else {
         return rejected();
     };
-    let Some(default_backpack_revision) = index.revision("oteryn:item.tibia.i2854") else {
+    let Some(default_backpack_revision) =
+        index.revision(crate::gameplay_transport::npc_command::DEFAULT_BACKPACK)
+    else {
         return rejected();
     };
     let default_backpack = crate::durability::item_mint::TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i2854".into(),
+        production_key: crate::gameplay_transport::npc_command::DEFAULT_BACKPACK.into(),
         revision_ref: default_backpack_revision.into(),
     };
     drop(runtime);
@@ -635,23 +635,19 @@ pub(super) async fn apply<H: NpcHost>(
                 PurchaseRefusal::NotEligible
                     if service.key() == "oteryn:service.blessing.henricus" =>
                 {
-                    "You must complete The Inquisition Quest first."
+                    LINES.premium_purchase_inquisition_required
                 }
-                PurchaseRefusal::NotEligible => "You are not eligible for this service yet.",
+                PurchaseRefusal::NotEligible => LINES.premium_purchase_ineligible,
                 PurchaseRefusal::AlreadyHeld
                     if service.key() == "oteryn:service.blessing.henricus" =>
                 {
-                    "You already have all five regular blessings."
+                    LINES.premium_purchase_full_set
                 }
-                PurchaseRefusal::PartialOwnership => {
-                    "You already have a regular blessing. I can only provide the complete set."
-                }
-                PurchaseRefusal::AlreadyHeld => "You already have this blessing.",
-                PurchaseRefusal::PremiumRequired => "You need current Premium for this service.",
-                PurchaseRefusal::QuestOfferChanged => "The price changed. Ask for a new offer.",
-                PurchaseRefusal::InsufficientFunds => {
-                    "You do not have enough gold for this service."
-                }
+                PurchaseRefusal::PartialOwnership => LINES.premium_purchase_partial_set,
+                PurchaseRefusal::AlreadyHeld => LINES.premium_purchase_held,
+                PurchaseRefusal::PremiumRequired => LINES.premium_purchase_premium,
+                PurchaseRefusal::QuestOfferChanged => LINES.premium_purchase_price_changed,
+                PurchaseRefusal::InsufficientFunds => LINES.premium_purchase_funds,
             }
             .into(),
         ),
@@ -673,19 +669,17 @@ fn completion<H: NpcHost>(
     let preparation = receipt.service.key()
         == crate::content::npc_catalogue::premium_services::PHOENIX_PREPARATION;
     let line = match receipt.service {
-        PurchaseService::Blessing(_) if preparation => {
-            "You are prepared. Ask Pydar for the Spark of the Phoenix."
-        }
-        PurchaseService::Promotion(_) => "You are now promoted.",
+        PurchaseService::Blessing(_) if preparation => LINES.premium_purchase_prepared,
+        PurchaseService::Promotion(_) => LINES.premium_purchase_promoted,
         PurchaseService::Blessing(ref key) if key == "oteryn:service.blessing.henricus" => {
-            "You have received the blessings of the Inquisition."
+            LINES.premium_purchase_inquisition
         }
         PurchaseService::Blessing(_)
             if receipt.quest_transition.is_some() && receipt.price == 0 =>
         {
-            "You already hold this blessing. Continue your pilgrimage."
+            LINES.premium_purchase_pilgrimage
         }
-        PurchaseService::Blessing(_) => "You have received the blessing.",
+        PurchaseService::Blessing(_) => LINES.premium_purchase_blessed,
     };
     let line = receipt
         .quest_transition

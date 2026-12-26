@@ -1,0 +1,9 @@
+{
+  "closed": "The season is closed.",
+  "active": "The threat is active. Help defeat one of the seasonal bosses.",
+  "participated": "Your contribution is recorded. Return for your reward if the world wins.",
+  "failed": "The world did not defeat the threat in time.",
+  "ineligible": "The world won. You did not qualify for an individual reward.",
+  "eligible": "The world won. Ask about your reward.",
+  "claimed": "Your participation award has been recorded."
+}

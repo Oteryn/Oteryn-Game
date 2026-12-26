@@ -31,13 +31,8 @@ const ITEM_KEY_PREFIX: &str = "oteryn:item.";
 /// ITEM-ADD-1 owner 2a: the accepted current-appearance-only cohort, absent from donor XML, plus
 /// the admitted Snowball with Ice Shards appearance 53855 (D283a) and the r25 spell-profile
 /// appearance 40450 (ITEM-KEY-R25-1).
-pub const APPEARANCE_ONLY_ITEM_IDS: [u64; 62] = [
-    21887, 35384, 35388, 35600, 35846, 36929, 39949, 40450, 40522, 43666, 43762, 43771, 43778,
-    43779, 43780, 43781, 43782, 43946, 43947, 43959, 44048, 44432, 44433, 44447, 44664, 44665,
-    44666, 44667, 44668, 44669, 44670, 44671, 44684, 44685, 44686, 44687, 44709, 44713, 44717,
-    48108, 48112, 48271, 48349, 48353, 48366, 48382, 48403, 48404, 48405, 48406, 48414, 48416,
-    49124, 51276, 51302, 51560, 53197, 53199, 53201, 53203, 53205, 53855,
-];
+pub static APPEARANCE_ONLY_ITEM_IDS: std::sync::LazyLock<&'static [u64]> =
+    std::sync::LazyLock::new(|| &DATA.appearance_only);
 
 /// SHARDS-I1: independently identified current-source Item, held by the historical import.
 /// Crystal Summer 00ce02a57ca5a12e48f32a3476e37471167e4c3f items.xml, Git blob
@@ -45,7 +40,33 @@ pub const APPEARANCE_ONLY_ITEM_IDS: [u64; 62] = [
 /// 13a8773e34085daad1a716465c0510060d1f2255c4bc69995fd160c8b4afcece, identifies
 /// 54610 distinctly from 34017. Admission here grants identity only, never gameplay facts.
 /// The frozen historical held-id list and the appearance-only cohort remain unchanged.
-pub const CURRENT_SOURCE_HELD_ITEM_IDS: [u64; 1] = [54610];
+pub static CURRENT_SOURCE_HELD_ITEM_IDS: std::sync::LazyLock<&'static [u64]> =
+    std::sync::LazyLock::new(|| &DATA.current_source_held);
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue {
+    #[serde(rename = "source")]
+    _source: String,
+    appearance_only: Vec<u64>,
+    current_source_held: [u64; 1],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/identity-cohorts.json"
+    ))
+    .expect("invalid embedded identity-cohorts")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.appearance_only.len(), 62);
+    assert!(DATA.appearance_only.windows(2).all(|w| w[0] < w[1]));
+    assert!(!DATA.appearance_only.contains(&DATA.current_source_held[0]));
+}
 
 /// The retired named Item keys as code constants (D147): each is the Tibia key of the item the
 /// name stood for. The retired strings resolve only through the alias table.

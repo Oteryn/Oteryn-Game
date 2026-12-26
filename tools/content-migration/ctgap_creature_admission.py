@@ -329,7 +329,12 @@ def _write_cohort(root, world, cohort, digest):
 
 def apply_native(root, generated):
     """Project the World cohort into the existing Creature and Presentation providers."""
-    from cake_native_successor import CREATURES, PRESENTATIONS, read_project_document, union_profiles
+    from cake_native_successor import (
+        CREATURES,
+        PRESENTATIONS,
+        read_project_document,
+        union_profiles,
+    )
     from crystal_creature_parity import RACES
     from import_spell_families import canonical_bytes
 

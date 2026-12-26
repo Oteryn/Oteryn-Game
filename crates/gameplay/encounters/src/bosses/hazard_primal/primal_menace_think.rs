@@ -1,15 +1,40 @@
 //! Crystal the_primal_menace.lua:156-347 (onThink): beast and pod waves and beast decay.
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/primal/waves.json",
+    spawn_radius_tiles: u32,
+    spawn_attempts: u8,
+    spawn_warmup_ms: u64,
+    beast_lifetime_ms: u64,
+    first_beast_wave_ms: u64,
+    first_pod_wave_ms: u64,
+    beast_interval_base_ms: u32,
+    beast_per_tenth_missing_permille: u32,
+    beast_per_hazard_permille: u32,
+    beast_count_base: u32,
+    beast_variance_rate_permille: u32,
+    beast_growth_per_hazard_permille: u32,
+    beast_count_max: u32,
+    pod_interval_base_ms: u32,
+    pod_per_tenth_missing_permille: u32,
+    pod_per_hazard_permille: u32,
+    pod_count_base: u32,
+    pod_variance_rate_permille: u32,
+    pod_growth_per_hazard_permille: u32,
+    pod_count_max: u32,
+    warnings_ms: [u64; 2],
+}
+
 use oteryn_gameplay_entities::MovementLocalPosition;
 
 pub use oteryn_gameplay_content::content::bosses::primal_closure::{
     FUNGOSAURUS_KEY, PRIMAL_BEAST_POOL, PRIMAL_MENACE_KEY,
 };
-pub const SPAWN_RADIUS_TILES: u32 = 5;
-pub const SPAWN_ATTEMPTS: u8 = 6;
-pub const SPAWN_WARMUP_MS: u64 = 3_000;
-pub const BEAST_LIFETIME_MS: u64 = 20_000;
-pub const FIRST_BEAST_WAVE_MS: u64 = 10_000;
-pub const FIRST_POD_WAVE_MS: u64 = 20_000;
+pub const SPAWN_RADIUS_TILES: u32 = FACTS.spawn_radius_tiles;
+pub const SPAWN_ATTEMPTS: u8 = FACTS.spawn_attempts;
+pub const SPAWN_WARMUP_MS: u64 = FACTS.spawn_warmup_ms;
+pub const BEAST_LIFETIME_MS: u64 = FACTS.beast_lifetime_ms;
+pub const FIRST_BEAST_WAVE_MS: u64 = FACTS.first_beast_wave_ms;
+pub const FIRST_POD_WAVE_MS: u64 = FACTS.first_pod_wave_ms;
 pub const DRAW_PPM: u32 = 1_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,22 +49,22 @@ pub struct WaveConfig {
 }
 
 pub const BEAST_WAVE: WaveConfig = WaveConfig {
-    interval_base_ms: 30_000.0,
-    per_tenth_missing: 0.98,
-    per_hazard: 0.985,
-    count_base: 4.0,
-    variance_rate: 0.5,
-    growth_per_hazard: 1.05,
-    count_max: 6,
+    interval_base_ms: FACTS.beast_interval_base_ms as f64,
+    per_tenth_missing: FACTS.beast_per_tenth_missing_permille as f64 / 1000.0,
+    per_hazard: FACTS.beast_per_hazard_permille as f64 / 1000.0,
+    count_base: FACTS.beast_count_base as f64,
+    variance_rate: FACTS.beast_variance_rate_permille as f64 / 1000.0,
+    growth_per_hazard: FACTS.beast_growth_per_hazard_permille as f64 / 1000.0,
+    count_max: FACTS.beast_count_max,
 };
 pub const POD_WAVE: WaveConfig = WaveConfig {
-    interval_base_ms: 30_000.0,
-    per_tenth_missing: 0.98,
-    per_hazard: 0.985,
-    count_base: 2.0,
-    variance_rate: 0.5,
-    growth_per_hazard: 1.1,
-    count_max: 4,
+    interval_base_ms: FACTS.pod_interval_base_ms as f64,
+    per_tenth_missing: FACTS.pod_per_tenth_missing_permille as f64 / 1000.0,
+    per_hazard: FACTS.pod_per_hazard_permille as f64 / 1000.0,
+    count_base: FACTS.pod_count_base as f64,
+    variance_rate: FACTS.pod_variance_rate_permille as f64 / 1000.0,
+    growth_per_hazard: FACTS.pod_growth_per_hazard_permille as f64 / 1000.0,
+    count_max: FACTS.pod_count_max,
 };
 
 /// hazard.lua:30-50: minimum level among damage-map players, else 1.
@@ -243,7 +268,7 @@ fn schedule_wave(
     let count = wave_count(config, hazard, variance, sign);
     for _ in 0..count {
         let position = spawn_position(centre, draw_ppm, tile_free)?;
-        for delay_ms in [1_000, 2_000, SPAWN_WARMUP_MS] {
+        for delay_ms in [FACTS.warnings_ms[0], FACTS.warnings_ms[1], SPAWN_WARMUP_MS] {
             effects.push(PrimalMenaceEffect::SpawnSparkle {
                 position,
                 at_ms: now_ms.saturating_add(delay_ms),

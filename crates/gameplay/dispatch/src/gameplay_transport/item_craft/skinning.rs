@@ -5,6 +5,7 @@ use crate::durability::item_craft::{SkinningOutcome, SkinningRequest};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::gameplay_transport::channel_journal::Corpses;
+use crate::gameplay_transport::npc_command::dialogue::encounters::TEXT as LINES;
 use crate::gameplay_transport::{detect_parked_command, within_operation};
 use oteryn_gameplay_items::fishing;
 
@@ -367,11 +368,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Some(feet) = result.rabbit_feet {
             let message = match feet {
-                0 => {
-                    "Your attempt to skin the rabbit failed. None of the rabbit's feet are in an acceptable condition to create a lucky charm."
-                }
-                1 => "You successfully gathered a rabbit's foot in excellent condition.",
-                _ => "You successfully gathered two rabbit's feet in excellent condition.",
+                0 => LINES.skinning_failed,
+                1 => LINES.skinning_one,
+                _ => LINES.skinning_two,
             };
             self.states
                 .chat

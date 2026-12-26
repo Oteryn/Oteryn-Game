@@ -1,0 +1,18 @@
+{
+  "entrance_floor": 6,
+  "entrance_x": [
+    32220,
+    32260
+  ],
+  "entrance_y": [
+    31080,
+    31105
+  ],
+  "pit_floor": 7,
+  "pit_radius": 6,
+  "reward_x": 20,
+  "reward_y": 30,
+  "summon_y": 2,
+  "award_category": 4,
+  "award": "Awarded to {}."
+}

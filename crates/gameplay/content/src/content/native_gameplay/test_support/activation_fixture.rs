@@ -661,8 +661,9 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 assert_eq!(table.algorithm, "IndependentBernoulliPpm");
                 source_loot_assertions::entries(&row.loot_table.entries, expected, &loot.items);
                 if policy.definition_key == "oteryn:creature.sugar_daddy" {
-                    // W02 admits the unchanged source table and all its 22 Items.
-                    assert_eq!(table.entries.len(), 22);
+                    // The donor rolls the ring of temptation twice (its second row is a
+                    // mislabelled brigadeiro); the table keeps the original roll.
+                    assert_eq!(table.entries.len(), 21);
                 } else if policy.definition_key == "oteryn:creature.amenef_the_burning" {
                     assert_eq!(corpse.key, "oteryn:item.tibia.i31646");
                     assert_eq!(table.entries.len(), 37);

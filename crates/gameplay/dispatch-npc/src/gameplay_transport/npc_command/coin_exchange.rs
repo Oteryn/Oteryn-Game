@@ -3,12 +3,12 @@ use super::*;
 use crate::durability::coin_exchange::CoinExchangeRequest;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::banking::TEXT as LINES;
 use oteryn_gameplay_economy::coin_exchange::CoinExchange;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::coin_exchange::Pending;
 use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::coin_exchange::Topic;
 
-const CANCEL: &str = "Well, can I help you with something else?";
 pub(super) enum Step {
     Reply(String),
     /// The confirmed exchange, and its quote for a refusal that sent nothing.
@@ -29,18 +29,14 @@ fn contains_keyword(text: &str, keyword: &str) -> bool {
 }
 fn amount_prompt(exchange: CoinExchange) -> &'static str {
     match exchange {
-        CoinExchange::GoldToPlatinum => "How many platinum coins would you like to get?",
-        CoinExchange::PlatinumToGold => {
-            "How many platinum coins would you like to change into gold?"
-        }
-        CoinExchange::PlatinumToCrystal => "How many crystal coins would you like to get?",
-        CoinExchange::CrystalToPlatinum => {
-            "How many crystal coins would you like to change into platinum?"
-        }
+        CoinExchange::GoldToPlatinum => LINES.coin_exchange_buy_platinum,
+        CoinExchange::PlatinumToGold => LINES.coin_exchange_sell_platinum,
+        CoinExchange::PlatinumToCrystal => LINES.coin_exchange_buy_crystal,
+        CoinExchange::CrystalToPlatinum => LINES.coin_exchange_sell_crystal,
     }
 }
 fn platinum_destination_prompt() -> &'static str {
-    "Would you like to change your platinum coins into gold or crystal?"
+    LINES.coin_exchange_destination
 }
 fn parse_amount(text: &str) -> Option<u64> {
     let digits: String = text
@@ -72,22 +68,18 @@ fn quote(exchange: CoinExchange, amount: u64) -> String {
     // Crystal 201189f8 data-global/npc/paulie.lua:277-283,324-330 quotes
     // the smaller input and larger output when changing to a lower denomination.
     match exchange {
-        CoinExchange::GoldToPlatinum => format!(
-            "So you would like me to change {} of your gold coins into {amount} platinum coins?",
-            amount * 100
-        ),
-        CoinExchange::PlatinumToGold => format!(
-            "So you would like me to change {amount} of your platinum coins into {} gold coins for you?",
-            amount * 100
-        ),
-        CoinExchange::PlatinumToCrystal => format!(
-            "So you would like me to change {} of your platinum coins into {amount} crystal coins for you?",
-            amount * 100
-        ),
-        CoinExchange::CrystalToPlatinum => format!(
-            "So you would like me to change {amount} of your crystal coins into {} platinum coins for you?",
-            amount * 100
-        ),
+        CoinExchange::GoldToPlatinum => LINES
+            .coin_exchange_gold_to_platinum
+            .render([&(amount * 100), &amount]),
+        CoinExchange::PlatinumToGold => LINES
+            .coin_exchange_platinum_to_gold
+            .render([&amount, &(amount * 100)]),
+        CoinExchange::PlatinumToCrystal => LINES
+            .coin_exchange_platinum_to_crystal
+            .render([&(amount * 100), &amount]),
+        CoinExchange::CrystalToPlatinum => LINES
+            .coin_exchange_crystal_to_platinum
+            .render([&amount, &(amount * 100)]),
     }
 }
 
@@ -163,7 +155,7 @@ pub(super) fn prepare<H: NpcHost>(
                 } else if contains_keyword(&text, "crystal") {
                     Topic::Amount(CoinExchange::PlatinumToCrystal)
                 } else {
-                    return Some(Step::Reply(CANCEL.into()));
+                    return Some(Step::Reply(LINES.coin_exchange_cancel.into()));
                 }
             }
             Topic::Amount(exchange) => {
@@ -187,7 +179,7 @@ pub(super) fn prepare<H: NpcHost>(
                         pending,
                     )))
                 } else {
-                    Step::Reply(CANCEL.into())
+                    Step::Reply(LINES.coin_exchange_cancel.into())
                 });
             }
         }

@@ -3,6 +3,7 @@ use super::*;
 use oteryn_protocol_oteryn::{analyser::AnalyserDamageSource, zones_nologout::ServerMessage};
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::moonsnow::Attempt;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::moonsnow::FLOCK;
 
 pub(super) const ENTRY: &str = "oteryn:quest-callback/authored-shards/magnolia-entry";
 
@@ -41,7 +42,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             if !attempt.escape_open && runtime.retains_corpse_projection(attempt.boss) {
                 attempt.escape_open = true;
-                say(self, *session, "The chamber collapses. Find a way out.");
+                say(self, *session, FLOCK.collapse);
             }
             show_escape |= attempt.escape_open;
             if runtime.moonsnow_revival_due(attempt.boss) {
@@ -50,7 +51,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         runtime,
                         *player,
                         *session,
-                        5000,
+                        FLOCK.ice_damage,
                         crate::player_lethal::PlayerHitKind::Ice,
                         crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now),
                         AnalyserDamageSource::Creature(None),
@@ -58,21 +59,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_some()
                 {
                     runtime.finish_moonsnow_revival(attempt.boss);
-                    say(
-                        self,
-                        *session,
-                        "You have defeated me, come here and take your prize!",
-                    );
+                    say(self, *session, FLOCK.victory);
                     if let Some(at) = runtime
                         .read_actor_position(*player)
                         .ok()
                         .and_then(|at| native(at.position()))
                     {
-                        map.facts.emit_movement_effect(at, 43);
+                        map.facts.emit_movement_effect(at, FLOCK.effect);
                     }
                 }
             } else if attempt.bring_birds(runtime, &mut visit.creatures, now) {
-                say(self, *session, "Come feast, my darlings!");
+                say(self, *session, FLOCK.feast);
             }
         }
         super::escape_sources::sync(map, show_escape);
@@ -109,11 +106,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .as_mut()
             .is_some_and(|attempt| attempt.delay_birds(runtime, self.owner_now().get()));
         if played {
-            say(
-                self,
-                session,
-                "The old song... What is this? I strictly forbade anyone from playing it! ... Ah, the pain of remembering!",
-            );
+            say(self, session, FLOCK.song);
         }
         played
     }
@@ -132,12 +125,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let fence = command.item_fence?;
         if super::super::super::use_admission::rules_out(command, Some(item), |definition| {
-            definition.production_key == "oteryn:item.tibia.i28493"
+            definition.production_key == FLOCK.fiddle
         }) {
             return None;
         }
         let in_room = |at: MovementLocalPosition| {
-            at.floor == 9 && (33924..=33934).contains(&at.x) && (32748..=32765).contains(&at.y)
+            at.floor == FLOCK.floor
+                && (FLOCK.fiddle_x.0..=FLOCK.fiddle_x.1).contains(&at.x)
+                && (FLOCK.fiddle_y.0..=FLOCK.fiddle_y.1).contains(&at.y)
         };
         if !self
             .runtime
@@ -161,7 +156,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .chain(inventory.nested.iter().map(|(_, item)| item))
             .any(|entry| {
                 entry.item.item_instance_id == id
-                    && entry.item.definition.production_key == "oteryn:item.tibia.i28493"
+                    && entry.item.definition.production_key == FLOCK.fiddle
             });
         if !selected {
             return None;

@@ -1,5 +1,76 @@
 //! Core part of `gameplay_transport::monster_profile_cycle::native_callbacks`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrainHeal {
+    pub ability: String,
+    pub position: [i32; 3],
+    pub target: String,
+    pub missile: String,
+    pub effect: String,
+    pub minimum: i64,
+    pub maximum: i64,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+pub static BRAIN_HEAL: std::sync::LazyLock<BrainHeal> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/brain-head/healing.json"
+    ))
+    .expect("invalid embedded encounters/brain-head/healing.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_brain_heal() {
+    assert!(BRAIN_HEAL.minimum > 0 && BRAIN_HEAL.minimum <= BRAIN_HEAL.maximum);
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutburstActivity {
+    pub levers: Vec<[i32; 3]>,
+    #[serde(rename = "entry")]
+    _entry: serde::de::IgnoredAny,
+    pub entry_count: u8,
+    #[serde(rename = "boss")]
+    _boss: serde::de::IgnoredAny,
+    #[serde(rename = "exit")]
+    _exit: serde::de::IgnoredAny,
+    #[serde(rename = "boss_key")]
+    _boss_key: serde::de::IgnoredAny,
+    #[serde(rename = "template_key")]
+    _template_key: serde::de::IgnoredAny,
+    #[serde(rename = "creature_key")]
+    _creature_key: serde::de::IgnoredAny,
+    #[serde(rename = "minimum_players")]
+    _minimum_players: serde::de::IgnoredAny,
+    #[serde(rename = "minimum_level")]
+    _minimum_level: serde::de::IgnoredAny,
+    #[serde(rename = "cooldown_seconds")]
+    _cooldown_seconds: serde::de::IgnoredAny,
+    #[serde(rename = "time_limit_seconds")]
+    _time_limit_seconds: serde::de::IgnoredAny,
+    #[serde(rename = "after_kill_seconds")]
+    _after_kill_seconds: serde::de::IgnoredAny,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+pub static OUTBURST: std::sync::LazyLock<OutburstActivity> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/callback-outburst/activity.json"
+    ))
+    .expect("invalid embedded encounters/callback-outburst/activity.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_outburst() {
+    assert!(OUTBURST.levers.len() == usize::from(OUTBURST.entry_count));
+}
+
 pub mod bog;
 pub mod casts;
 pub mod conditions;
@@ -301,9 +372,10 @@ impl NativeCallbackState {
             .drive(active, runtime, room, native, map, proposals, now)
             .await?;
         states.encounter_phases.hear_casts(runtime, proposals);
-        if !proposals.iter().any(|proposal| {
-            proposal.ability.key == "oteryn:ability.creature.cerebellum.field-fill-heal_brain_head"
-        }) {
+        if !proposals
+            .iter()
+            .any(|proposal| proposal.ability.key == BRAIN_HEAL.ability)
+        {
             return Ok(());
         }
         if !self
@@ -320,13 +392,15 @@ impl NativeCallbackState {
         let Some(context) = self.source_context.as_ref() else {
             return Ok(());
         };
-        let Some((x, y, floor)) = context.source_frame().physical_position([31954, 32325, 10])
+        let Some((x, y, floor)) = context
+            .source_frame()
+            .physical_position(BRAIN_HEAL.position)
         else {
             return Ok(());
         };
         let target_position = MovementLocalPosition { x, y, floor };
         for p in proposals {
-            if p.ability.key != "oteryn:ability.creature.cerebellum.field-fill-heal_brain_head" {
+            if p.ability.key != BRAIN_HEAL.ability {
                 continue;
             }
             if !matches!(
@@ -420,12 +494,8 @@ impl NativeCallbackState {
                 Some(crate::spell::spell_presentations::Cue::Projectile(missile)),
                 Some(crate::spell::spell_presentations::Cue::Effect(effect)),
             ) = (
-                crate::spell::spell_presentations::resolve_source_cue(
-                    "canary.appearance:missile/holy",
-                ),
-                crate::spell::spell_presentations::resolve_source_cue(
-                    "canary.appearance:effect/magic_blue",
-                ),
+                crate::spell::spell_presentations::resolve_source_cue(&BRAIN_HEAL.missile),
+                crate::spell::spell_presentations::resolve_source_cue(&BRAIN_HEAL.effect),
             )
             else {
                 continue;
@@ -441,7 +511,7 @@ impl NativeCallbackState {
                 continue;
             };
             if let Some(target) = top.filter(|actor| {
-                runtime.matches_live_creature_identity(*actor, b"oteryn:creature.brain_head")
+                runtime.matches_live_creature_identity(*actor, BRAIN_HEAL.target.as_bytes())
             }) {
                 if self.catalog.is_none() {
                     self.catalog =
@@ -473,9 +543,11 @@ impl NativeCallbackState {
                 ) else {
                     continue;
                 };
-                let draw =
-                    oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(draw, 300, 500)
-                        as u64;
+                let draw = oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(
+                    draw,
+                    BRAIN_HEAL.minimum,
+                    BRAIN_HEAL.maximum,
+                ) as u64;
                 if runtime
                     .commit_source_creature_heal_batch(
                         native.source_digest(),
@@ -546,7 +618,7 @@ impl NativeCallbacks {
             || position.coordinate_frame_digest != pin.frame_binding_digest()
             || position.map_revision_digest != pin.map_revision_digest()
             || position.server_artifact_digest != pin.server_artifact_digest()
-            || extra.pad_ordinal() >= 5
+            || extra.pad_ordinal() >= OUTBURST.entry_count
         {
             return Err(());
         }
@@ -554,7 +626,12 @@ impl NativeCallbacks {
             crate::content::bosses::activity_template::PinnedActivitySourceRoom::CallbackOutburst).ok_or(())?;
         let expected = context
             .source_frame()
-            .physical_position([32207, 31284 + i32::from(extra.pad_ordinal()), 14])
+            .physical_position(
+                *OUTBURST
+                    .levers
+                    .get(usize::from(extra.pad_ordinal()))
+                    .ok_or(())?,
+            )
             .ok_or(())?;
         let (actor, current) = runtime
             .positioned_player_for_session(source.game_session_id)

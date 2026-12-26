@@ -115,6 +115,7 @@ async fn release_fixture(clients: &SeamClients<'_>, index: usize) {
 
 /// Opening bank gold for the runes and Items the caster buys from live vendors.
 const CASTER_GOLD: i64 = 100_000;
+const CRYSTAL_COIN: u32 = 3043;
 
 pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
     rune_rows(clients, world).await;
@@ -230,12 +231,7 @@ pub(super) async fn challenge_caster(
     if !price.is_multiple_of(coin.worth()) {
         return Err("promotion price is not a whole number of crystal coins".into());
     }
-    character_prep::grant_item(
-        &knight,
-        character_prep::item_id(coin.production_key())?,
-        u32::try_from(price / coin.worth())?,
-    )
-    .await?;
+    character_prep::grant_item(&knight, CRYSTAL_COIN, u32::try_from(price / coin.worth())?).await?;
     harness_support::seed_logout(&mut knight).await?;
     drop(knight);
     let funded = connect_character(clients, 0xd6, 0).await?;

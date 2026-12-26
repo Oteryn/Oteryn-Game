@@ -1,0 +1,6 @@
+{
+  "separator": ", ",
+  "last_separator": " and ",
+  "alternative_separator": " or ",
+  "reply": "Of course, just browse through my wares. You can also look at {alternatives}."
+}

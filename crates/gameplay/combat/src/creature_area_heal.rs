@@ -350,29 +350,23 @@ impl AreaHealSource {
         .into();
         let source_load_magnitude = if caster.key == "oteryn:creature.minotaur_cult_prophet" {
             let filter = ep.affects.as_ref().ok_or(E::InvalidSource)?;
-            let expected = [
-                "oteryn:creature.minotaur_cult_follower",
-                "oteryn:creature.minotaur_cult_prophet",
-                "oteryn:creature.minotaur_cult_zealot",
-            ];
-            if minimum != 200
-                || maximum != 350
-                || filter.kind != ProjectV2AffectsKind::NamedCreatures
+            let expected = PROPHET.as_ref().ok_or(E::InvalidSource)?;
+            if minimum != expected.minimum
+                || maximum != expected.maximum
+                || filter.kind != expected.affects.kind
                 || !filter.includes_caster
                 || filter.excludes_caster_name
                 || !filter.top_creature_only
-                || filter.creatures.len() != 3
-                || !expected.iter().all(|key| {
-                    filter.creatures.iter().any(|v| {
-                        v.key == *key
-                            && v.family == ProjectV2Family::Creature
-                            && v.revision == "definition-r1"
-                    })
-                })
+                || filter.creatures.len() != expected.affects.creatures.len()
+                || !expected
+                    .affects
+                    .creatures
+                    .iter()
+                    .all(|reference| filter.creatures.contains(reference))
             {
                 return Err(E::InvalidSource);
             }
-            Some(project_prophet_source_load_magnitude(fingerprint))
+            Some(project_prophet_source_load_magnitude(fingerprint, expected))
         } else {
             None
         };
@@ -822,17 +816,73 @@ impl AreaHealOwner {
     }
 }
 
+// This defense rolls once per load. Compare live inputs with the authored
+// source, independently of the caller's draft and without changing its fingerprint.
+struct ProphetHeal {
+    minimum: u64,
+    maximum: u64,
+    affects: ProjectV2EffectAffects,
+}
+
+fn source_record(shard: &str, key: &str) -> Option<serde_json::Value> {
+    let document: serde_json::Value = serde_json::from_str(shard).ok()?;
+    let mut rows = document["records"]
+        .as_array()?
+        .iter()
+        .filter(|row| row["definition"]["identity"]["key"] == key);
+    let row = rows.next()?;
+    rows.next().is_none().then(|| row.clone())
+}
+
+static PROPHET: std::sync::LazyLock<Option<ProphetHeal>> = std::sync::LazyLock::new(|| {
+    let effect = source_record(
+        include_str!("../../../../content/abilities/effects/effects-03000-03499.json"),
+        "oteryn:effect.creature.minotaur_cult_prophet.field-fill-defenses-1",
+    )?;
+    let formula = source_record(
+        include_str!("../../../../content/abilities/formulas/formulas-03500-03999.json"),
+        effect["definition"]["formula"]["key"].as_str()?,
+    )?;
+    let ProjectV2FormulaAuthoring::Range { minimum, maximum } =
+        serde_json::from_value(formula["authoring"]["profile"].clone()).ok()?
+    else {
+        return None;
+    };
+    let affects: ProjectV2EffectAffects =
+        serde_json::from_value(effect["authoring"]["profile"]["affects"].clone()).ok()?;
+    (minimum <= maximum
+        && maximum <= i64::MAX as u64
+        && affects.kind == ProjectV2AffectsKind::NamedCreatures
+        && affects.includes_caster
+        && !affects.excludes_caster_name
+        && affects.top_creature_only
+        && !affects.creatures.is_empty())
+    .then_some(ProphetHeal {
+        minimum,
+        maximum,
+        affects,
+    })
+});
+
+#[test]
+fn loads_prophet_heal() {
+    assert!(PROPHET.is_some());
+}
+
 /// Explicit local source-load randomness substitute. Same pinned source envelope shares
 /// ONE value for all actors/targets/casts. It is not the unavailable donor Lua RNG output.
-fn project_prophet_source_load_magnitude(source: [u8; 32]) -> u64 {
+fn project_prophet_source_load_magnitude(source: [u8; 32], heal: &ProphetHeal) -> u64 {
     let digest = Sha256::new()
         .chain_update(b"oteryn:project-prophet-load-snapshot:v1")
         .chain_update(source)
         .finalize();
     let mut bytes = [0; 8];
     bytes.copy_from_slice(&digest[..8]);
-    oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(u64::from_le_bytes(bytes), 200, 350)
-        as u64
+    oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(
+        u64::from_le_bytes(bytes),
+        heal.minimum as i64,
+        heal.maximum as i64,
+    ) as u64
 }
 
 #[cfg(test)]

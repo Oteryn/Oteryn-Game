@@ -1,0 +1,21 @@
+{
+  "shield_target": 20,
+  "fire_target": 30,
+  "turns_per_floor": 8,
+  "turn_us": 2000000,
+  "pad_centres": [
+    [
+      33735,
+      32690
+    ],
+    [
+      33751,
+      32690
+    ],
+    [
+      33743,
+      32696
+    ]
+  ],
+  "floor": 15
+}

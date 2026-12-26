@@ -13,6 +13,17 @@
 //! Level and quest doors retain their own predicates. Registered open counterparts retain
 //! their authored pose; house doors stay outside this book.
 
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../content/movement/walkback.json",
+    containers: [u16; 11],
+    actions: [u16; 8],
+    furniture: (u16,u16),
+    lock_actions: [u16; 2],
+}
+
+const LOCK_ACTION: u16 = FACTS.lock_actions[0];
+const ALT_LOCK_ACTION: u16 = FACTS.lock_actions[1];
+
 #[path = "door/key_use_observation.rs"]
 mod key_use_observation;
 
@@ -70,16 +81,10 @@ pub(super) fn walks_back(
     action: Option<u16>,
     quest_bound: impl FnOnce() -> bool,
 ) -> bool {
-    match appearance {
-        2431..=2434 | 2469 | 2472 | 2473 | 2478 | 2480..=2482 => {
-            matches!(
-                action,
-                Some(3099 | 3100 | 9628 | 11418 | 11557 | 14338 | 23644 | 24632)
-            ) || quest_bound()
-        }
-        // These are no containers, so the donor's exception never holds for them.
-        21427..=21434 => true,
-        _ => false,
+    if FACTS.containers.contains(&appearance) {
+        action.is_some_and(|id| FACTS.actions.contains(&id)) || quest_bound()
+    } else {
+        (FACTS.furniture.0..=FACTS.furniture.1).contains(&appearance)
     }
 }
 
@@ -432,7 +437,9 @@ impl DoorBook {
         }
         match (door.initial_state, door.key_forms.is_some(), door.action) {
             (0, false, None) => Some(AuthoredClosedDoor::Plain),
-            (0, true, Some(101 | 1001)) | (2, true, _) => Some(AuthoredClosedDoor::KeyLocked),
+            (0, true, Some(LOCK_ACTION | ALT_LOCK_ACTION)) | (2, true, _) => {
+                Some(AuthoredClosedDoor::KeyLocked)
+            }
             (0, true, _) => Some(AuthoredClosedDoor::KeyUnlocked),
             _ => None,
         }
@@ -475,7 +482,7 @@ impl DoorBook {
             || (current & 3 == 0
                 && door.required_level.is_none()
                 && door.required_storage.is_none()
-                && matches!(door.action, Some(101 | 1001)))
+                && matches!(door.action, Some(LOCK_ACTION | ALT_LOCK_ACTION)))
         {
             return Some(DoorUse::Locked);
         }

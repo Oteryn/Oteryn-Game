@@ -1,0 +1,58 @@
+{
+  "corpsefire_skull": "oteryn:content.mount.corpsefire_skull",
+  "doom_skull": "oteryn:content.mount.doom_skull",
+  "first_banner": "home/banner_armouredarcher.png",
+  "second_banner": "home/banner_podiumoftenacity.png",
+  "delay_seconds": 10,
+  "hire": [
+    1108,
+    1107
+  ],
+  "outfits": [
+    [
+      2001,
+      1110,
+      1109
+    ],
+    [
+      2002,
+      1114,
+      1113
+    ],
+    [
+      2003,
+      1116,
+      1115
+    ],
+    [
+      2004,
+      1112,
+      1111
+    ],
+    [
+      2005,
+      1118,
+      1117
+    ],
+    [
+      2006,
+      1130,
+      1129
+    ],
+    [
+      2007,
+      1132,
+      1131
+    ],
+    [
+      2008,
+      1124,
+      1123
+    ],
+    [
+      2009,
+      1126,
+      1125
+    ]
+  ]
+}

@@ -24,8 +24,8 @@ impl CopiedDeath {
         event: &crate::content::QualifiedNativeDeathEvent,
     ) -> Result<Option<Self>, ()> {
         let (kind, expected) = match event.name() {
-            "SoulWarAspectOfPowerDeath" => (Kind::Aspect, ASPECT),
-            "NecromanticFocusDeath" => (Kind::Focus, "oteryn:creature.necromantic_focus"),
+            "SoulWarAspectOfPowerDeath" => (Kind::Aspect, realm::ASPECT),
+            "NecromanticFocusDeath" => (Kind::Focus, MEGA_RULES.necromantic_focus),
             _ => return Ok(None),
         };
         if begin.definition_key() != expected

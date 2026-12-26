@@ -1,5 +1,33 @@
 //! Core part of `gameplay_transport::echo_warden`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub fn portal_key() -> &'static str {
+    WARDEN.portal
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WardenContent {
+    pub first_scroll: u32,
+    pub last_scroll: u32,
+    pub catalysts: [u32; 3],
+    pub portal: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static WARDEN: std::sync::LazyLock<WardenContent> = std::sync::LazyLock::new(|| {
+    let content: WardenContent =
+        serde_json::from_str(include_str!("../../../../../content/loot/echo-warden.json"))
+            .expect("invalid loot/echo-warden content");
+    assert!(content.first_scroll <= content.last_scroll);
+    content
+});
+
+#[test]
+fn load_warden_content() {
+    assert!(!WARDEN.portal.is_empty());
+}
+
 pub mod rewards;
 
 use crate::content::item_ref::ItemDefinitionIndex;
@@ -11,8 +39,6 @@ use crate::map::view::appearance_id;
 use oteryn_gameplay_domain::domain::echo_warden::PORTAL_ITEM_ID;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 use std::num::NonZeroU32;
-
-pub const PORTAL_KEY: &str = "oteryn:item.tibia.i54133";
 
 pub const PORTAL_MARKER: &[u8] = b"oteryn:echo-portal:v1:";
 
@@ -31,7 +57,7 @@ pub(super) fn portal_entry(entry: &AddedItem) -> Option<EntryFacts> {
     Some(EntryFacts {
         definition: MapDefinition::Item(reference),
         terrain_kind: None,
-        appearance_id: appearance_id(PORTAL_KEY, None),
+        appearance_id: appearance_id(portal_key(), None),
         blocks_projectile: false,
         pickupable: false,
         bound: true,
@@ -56,10 +82,10 @@ pub fn append_portals(
     now_ms: u64,
 ) {
     let Some(index) = index else { return };
-    let Some(revision) = index.revision(PORTAL_KEY) else {
+    let Some(revision) = index.revision(portal_key()) else {
         return;
     };
-    let Some(reference) = index.definition_ref("Item", PORTAL_KEY, revision) else {
+    let Some(reference) = index.definition_ref("Item", portal_key(), revision) else {
         return;
     };
     for portal in runtime.echo_portals(now_ms) {

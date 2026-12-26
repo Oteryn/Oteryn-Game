@@ -77,6 +77,37 @@ pub fn inventory_failure(error: ItemUseError) -> Option<DurabilityError> {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuneRouting {
+    additional_carriers: [u32; 4],
+    without_field_capability: [u32; 9],
+    chameleon: u32,
+    intense_healing: u32,
+    paralyze: u32,
+}
+
+// Malformed embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static RUNES: std::sync::LazyLock<RuneRouting> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/abilities/rune-routing.json"
+    ))
+    .expect("invalid embedded rune-routing")
+});
+
+#[test]
+fn loads_rune_routing() {
+    assert!(
+        RUNES
+            .additional_carriers
+            .iter()
+            .all(|id| RUNES.without_field_capability.contains(id))
+            && RUNES
+                .without_field_capability
+                .contains(&RUNES.intense_healing)
+    );
+}
 /// The rune spell of a carried item that this bridge casts.
 pub fn rune_of<'a>(
     spells: &'a crate::spell::SpellBook,
@@ -93,10 +124,10 @@ pub fn rune_of<'a>(
                 || matches!(
                     s.carrier,
                     crate::spell::Carrier::Rune {
-                        item: 3155 | 3165 | 3177 | 3178,
+                        item,
                         ..
                     }
-                )
+                if RUNES.additional_carriers.contains(&item))
         })
 }
 
@@ -107,10 +138,10 @@ pub fn needs_field_runes(spell: &SpellDefinition) -> bool {
         && !matches!(
             spell.carrier,
             crate::spell::Carrier::Rune {
-                item: 3152 | 3155 | 3165 | 3174 | 3177 | 3178 | 3188 | 3197 | 17512,
+                item,
                 ..
             }
-        )
+        if RUNES.without_field_capability.contains(&item))
 }
 
 /// What the live state of the caster refuses before a fresh rune looks for its target.
@@ -180,8 +211,8 @@ pub fn target(
     if original.use_with.is_some()
         && matches!(
             spell.carrier,
-            crate::spell::Carrier::Rune { item: 3178, .. }
-        )
+            crate::spell::Carrier::Rune { item, .. }
+        if item == RUNES.chameleon )
     {
         return Err(UseDisposition::TargetIllegal.into());
     }
@@ -245,8 +276,8 @@ pub fn target(
         .map_err(|_| UseDisposition::Rejected)?;
     let intense_healing = matches!(
         spell.carrier,
-        crate::spell::Carrier::Rune { item: 3152, .. }
-    );
+        crate::spell::Carrier::Rune { item, .. }
+    if item == RUNES.intense_healing );
     let heals_player = player_support_rune(spell);
     let entity = |a: ExactActorRef| {
         entities
@@ -260,8 +291,9 @@ pub fn target(
             .or_else(|| {
                 (matches!(
                     spell.carrier,
-                    crate::spell::Carrier::Rune { item: 3165, .. }
-                ) || heals_player
+                    crate::spell::Carrier::Rune { item, .. }
+                if item == RUNES.paralyze )
+                    || heals_player
                     || (intense_healing && a == actor)
                     || (damage_to_player && a != actor))
                     .then(|| entities.players.iter().find(|p| p.actor == a))

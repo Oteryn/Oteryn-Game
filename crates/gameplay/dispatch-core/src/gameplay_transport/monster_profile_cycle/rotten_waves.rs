@@ -109,14 +109,31 @@ pub struct RoomWave {
     sequence: u64,
 }
 
+use crate::content::native_rotten_blood_callbacks::rooms;
+use oteryn_gameplay_encounters::bosses::rotten_blood::{
+    bakragore_think, ichgahal_think, murcion_think, vemiath_think,
+};
+
+// Chagorz has a massive attack room but no wave callback.
+const WAVE_CENTRES: &[(&str, (i32, i32, i16))] = &[
+    (ichgahal_think::ICHGAHAL_KEY, rooms::ICHGAHAL),
+    (murcion_think::MURCION_KEY, rooms::MURCION),
+    (vemiath_think::VEMIATH_KEY, rooms::VEMIATH),
+    (bakragore_think::BAKRAGORE_KEY, rooms::BAKRAGORE),
+];
+
+#[test]
+fn wave_centres_loads() {
+    assert!(!WAVE_CENTRES.is_empty() && rooms::COMPACT_CREATURES.iter().all(|key| supports(key)));
+}
+
+fn wave_center(key: &str) -> Option<(i32, i32, i16)> {
+    WAVE_CENTRES
+        .iter()
+        .find_map(|&(boss, centre)| (boss == key).then_some(centre))
+}
 pub fn supports(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:creature.ichgahal"
-            | "oteryn:creature.murcion"
-            | "oteryn:creature.vemiath"
-            | "oteryn:creature.bakragore"
-    )
+    wave_center(key).is_some()
 }
 
 pub struct WaveMap<'a> {
@@ -294,20 +311,14 @@ impl RoomWaveStates {
         let mut monsters = Vec::new();
         let mut maximum = 0;
         // Source fixed centres use the captured source frame, not the moving boss.
-        let source_centre = match key {
-            "oteryn:creature.ichgahal" => [33008, 32334, 15],
-            "oteryn:creature.murcion" => [33008, 32367, 15],
-            "oteryn:creature.vemiath" => [33043, 32335, 15],
-            "oteryn:creature.bakragore" => [33043, 32397, 15],
-            _ => return Err(()),
-        };
+        let source_centre = wave_center(key).ok_or(())?;
         if room.source_world().is_none() {
             return Err(());
         }
         let centre = MovementLocalPosition {
-            x: source_centre[0] - 5854,
-            y: source_centre[1] - 5298,
-            floor: -15,
+            x: source_centre.0 - 5854,
+            y: source_centre.1 - 5298,
+            floor: -source_centre.2,
         };
         for (current, at, session) in rows {
             let at = at.position();

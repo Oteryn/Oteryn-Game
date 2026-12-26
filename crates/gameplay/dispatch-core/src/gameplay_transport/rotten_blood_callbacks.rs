@@ -1,5 +1,39 @@
 //! Core part of `gameplay_transport::rotten_blood_callbacks`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RottenRooms<'a> {
+    pub murcion_range: u32,
+    pub other_range: u32,
+    pub vemiath_range: u32,
+    pub bakragore_range: u32,
+    pub pillar_range: u32,
+    pub mushroom_effect: u16,
+    pub elder_bloodjaw: &'a str,
+    pub bakragore: &'a str,
+    #[serde(skip)]
+    pub radius: u32,
+    pub delay_draw: u32,
+    pub delay_ms: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static ROTTEN_ROOMS: std::sync::LazyLock<RottenRooms<'static>> =
+    std::sync::LazyLock::new(|| {
+        let mut rooms: RottenRooms = serde_json::from_str(include_str!(
+            "../../../../../content/encounters/rotten-blood-rooms.json"
+        ))
+        .expect("invalid rotten-blood-rooms content");
+        rooms.radius = crate::content::native_rotten_blood_callbacks::rooms::RADIUS;
+        rooms
+    });
+
+#[test]
+fn loads_rotten_rooms() {
+    assert!(ROTTEN_ROOMS.delay_draw > 0);
+}
+
 pub mod advanced;
 pub mod mushroom;
 
@@ -221,7 +255,7 @@ impl RottenBloodCallbacks {
         runtime: &ChannelRuntimeV1,
         begin: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
     ) -> Result<u8, ()> {
-        if begin.definition_key() != "oteryn:creature.bakragore"
+        if begin.definition_key() != ROTTEN_ROOMS.bakragore
             || !self.accepts_source_death(runtime, begin)
         {
             return Err(());

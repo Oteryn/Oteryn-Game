@@ -1,4 +1,5 @@
 //! Exact current Ground custody for source-authored item actions on the existing receipt.
+use crate::durability::item_loop_move::PLANTS;
 use super::*;
 use crate::durability::item_loop_move::LoopGround;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
@@ -539,12 +540,12 @@ pub(super) async fn write<C: ItemLoopContent>(
             )
         } else if plan.recipe == "oteryn:planting.ice-flower" {
             if qualified.decay.as_ref().is_none_or(|decay| {
-                decay.duration_millis != 72_000_000
+                decay.duration_millis != PLANTS.decay_ms
                     || decay
                         .target
                         .as_ref()
                         .map(|target| target.production_key.as_str())
-                        != Some("oteryn:item.tibia.i14032")
+                        != Some(PLANTS.decay_target)
             }) {
                 return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
             }

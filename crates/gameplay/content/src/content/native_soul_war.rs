@@ -15,6 +15,42 @@ pub enum QualifiedSoulWarAttackKind {
     MegalomaniaBlue,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AttackRule {
+    file: String,
+    index: usize,
+    interval_ms: u64,
+    chance_ppm: u32,
+    kind: QualifiedSoulWarAttackKind,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SoulWarAttacks {
+    attacks: BTreeMap<String, AttackRule>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static SOUL_WAR_ATTACKS: std::sync::LazyLock<SoulWarAttacks> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/combat/soul-war-attacks.json"
+    ))
+    .expect("invalid embedded SoulWarAttacks")
+});
+
+#[test]
+fn loads_soul_war_attacks() {
+    assert!(
+        !SOUL_WAR_ATTACKS.attacks.is_empty()
+            && SOUL_WAR_ATTACKS
+                .attacks
+                .values()
+                .all(|row| row.interval_ms > 0 && row.chance_ppm <= 1_000_000)
+    );
+}
+
 /// Construction remains private to the pinned W11 source qualifier. These are
 /// complete source schedules, including the original native entries in order.
 #[derive(Debug, Clone)]
@@ -106,37 +142,13 @@ impl NativeGameplayState {
         if current.next()? != &row.native || current.next().is_some() {
             return None;
         }
-        let (file, index, interval, chance, kind) = match creature.key.as_str() {
-            "oteryn:creature.goshnar_s_cruelty" => (
-                "goshnars_cruelty",
-                5,
-                7000,
-                500_000,
-                QualifiedSoulWarAttackKind::CrueltyElemental,
-            ),
-            "oteryn:creature.goshnar_s_megalomania_green" => (
-                "goshnar's_megalomania_green",
-                7,
-                7000,
-                500_000,
-                QualifiedSoulWarAttackKind::MegalomaniaElemental,
-            ),
-            "oteryn:creature.goshnar_s_megalomania_purple" => (
-                "goshnar's_megalomania_purple",
-                7,
-                7000,
-                500_000,
-                QualifiedSoulWarAttackKind::MegalomaniaElemental,
-            ),
-            "oteryn:creature.goshnar_s_megalomania_blue" => (
-                "goshnar's_megalomania_blue",
-                1,
-                6000,
-                1_000_000,
-                QualifiedSoulWarAttackKind::MegalomaniaBlue,
-            ),
-            _ => return None,
-        };
+        let AttackRule {
+            ref file,
+            index,
+            interval_ms: interval,
+            chance_ppm: chance,
+            kind,
+        } = *SOUL_WAR_ATTACKS.attacks.get(&creature.key)?;
         if row.index != index
             || row.kind != kind
             || row.schedule.interval_ms != interval

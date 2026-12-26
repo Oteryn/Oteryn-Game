@@ -336,7 +336,7 @@ impl AdmissionOwners<'_, '_, '_> {
                 .and_then(|active| active.native_gameplay())
                 .ok_or(())?;
             if super::soul_war_callbacks::source_actor(&runtime, native, named.actor).as_deref()
-                != Some("oteryn:creature.goshnar_s_spite")
+                != Some(crate::content::bosses::spite_closure::SPITE_KEY)
             {
                 return Err(KillDrainError::local(()));
             }

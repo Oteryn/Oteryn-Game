@@ -395,13 +395,8 @@ pub fn check_item_use(value: &OneItemUseV1) -> Result<ItemUseShape, AuditError> 
         && !before.definition.as_ref().is_some_and(|definition| {
             definition.family == "Item"
                 && definition.revision_ref == "definition-r1"
-                && matches!(
-                    definition.production_key.as_str(),
-                    "oteryn:item.tibia.i43501"
-                        | "oteryn:item.tibia.i43502"
-                        | "oteryn:item.tibia.i43503"
-                        | "oteryn:item.tibia.i43504"
-                )
+                && oteryn_gameplay_quests::quest::rotten_blood::essence(&definition.production_key)
+                    .is_some()
         })
     {
         return Err(AuditError::InvalidInput);

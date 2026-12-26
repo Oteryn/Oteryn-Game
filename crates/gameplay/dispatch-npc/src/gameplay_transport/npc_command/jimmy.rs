@@ -2,18 +2,18 @@
 use super::*;
 use crate::content::{CollisionClass, LogicalCell};
 use crate::foundation::MovementLocalPosition;
+use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::jimmy::ROOFTOP;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::jimmy::npc;
 use oteryn_gameplay_quests::quest::top_of_the_city as quest;
 
-const ASSASSIN: &str = "oteryn:creature.assassin";
-
 pub fn remaining(tracks: &std::collections::BTreeMap<String, i64>) -> Option<usize> {
-    if tracks.get(quest::STAGE) != Some(&1)
+    if tracks.get(quest::STAGE) != Some(&ROOFTOP.stage)
         || tracks.get(quest::PURSUIT) != Some(&quest::PURSUIT_COMPLETE)
     {
         return None;
     }
     let kills = usize::try_from(*tracks.get(quest::ASSASSINS).unwrap_or(&0)).ok()?;
-    3usize.checked_sub(kills).filter(|count| *count > 0)
+    ROOFTOP.kills.checked_sub(kills).filter(|count| *count > 0)
 }
 
 pub fn greet<H: NpcHost>(
@@ -24,21 +24,20 @@ pub fn greet<H: NpcHost>(
     let Ok(mut roster) = admission.host.npc_conversations().jimmy_assassins.lock() else {
         return Err(NpcIntentDisposition::Rejected);
     };
-    roster.retain(|actor| runtime.matches_live_creature_identity(*actor, ASSASSIN.as_bytes()));
+    roster.retain(|actor| {
+        runtime.matches_live_creature_identity(*actor, ROOFTOP.assassin.as_bytes())
+    });
     admission
         .quest_catalogue
         .as_deref()
         .and_then(|catalogue| {
-            oteryn_gameplay_quests::quest::native_kills::counter_for(
-                catalogue,
-                "oteryn:quest-transition/native-kills/top-of-the-city-assassins",
-            )
+            oteryn_gameplay_quests::quest::native_kills::counter_for(catalogue, ROOFTOP.transition)
         })
         .and_then(|counter| counter.death_area)
         .ok_or(NpcIntentDisposition::Rejected)?;
     let missing = remaining.saturating_sub(roster.len());
     if missing > 0 {
-        let Ok(policy) = runtime.companion_policy(ASSASSIN) else {
+        let Ok(policy) = runtime.companion_policy(ROOFTOP.assassin) else {
             return Err(NpcIntentDisposition::Rejected);
         };
         let Ok(occupied) = runtime.positioned_melee_census() else {
@@ -46,13 +45,21 @@ pub fn greet<H: NpcHost>(
         };
         let (_, jimmy) = runtime
             .npc_atlas_positions()
-            .find(|(key, _)| *key == "oteryn:npc.jimmy")
+            .find(|(key, _)| *key == ROOFTOP.npc)
             .ok_or(NpcIntentDisposition::Rejected)?;
         let mut placements = Vec::new();
-        for y in 31379..=31384 {
-            for x in 32857..=32858 {
-                let cell = LogicalCell { x, y, z: 6 };
-                let at = MovementLocalPosition { x, y, floor: 6 };
+        for y in ROOFTOP.y.0..=ROOFTOP.y.1 {
+            for x in ROOFTOP.x.0..=ROOFTOP.x.1 {
+                let cell = LogicalCell {
+                    x,
+                    y,
+                    z: i32::from(ROOFTOP.floor),
+                };
+                let at = MovementLocalPosition {
+                    x,
+                    y,
+                    floor: ROOFTOP.floor,
+                };
                 if (x, y, at.floor) != (jimmy.x, jimmy.y, jimmy.floor)
                     && !occupied.iter().any(|(_, pos, _)| pos.position() == at)
                     && admission
@@ -61,7 +68,7 @@ pub fn greet<H: NpcHost>(
                         .lookup(admission.movement_cells.scope(), cell)
                         == Ok(CollisionClass::Walkable)
                 {
-                    placements.push((ASSASSIN, policy.maximum_health, at));
+                    placements.push((ROOFTOP.assassin, policy.maximum_health, at));
                 }
             }
         }
@@ -73,5 +80,5 @@ pub fn greet<H: NpcHost>(
         };
         roster.extend(spawned);
     }
-    Ok("Get him!!")
+    Ok(ROOFTOP.greeting)
 }

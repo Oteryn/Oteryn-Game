@@ -1,0 +1,15 @@
+{
+  "proposed": "Your marriage proposal has been recorded.",
+  "engaged": "You are now engaged. Prepare for the celebration.",
+  "cancelled": "Your proposal has been removed. Your wedding ring and outfit box have been returned.",
+  "married": "You are now married. Take your engraved wedding ring.",
+  "divorced": "You are now divorced.",
+  "no_partner": "No eligible partner or pending marriage stage was found.",
+  "different_world": "Your partner must belong to this world.",
+  "stage_unavailable": "This marriage stage is not available. Existing proposals and couples cannot be overwritten.",
+  "missing_items": "The native wedding items are unavailable.",
+  "backpack": "Keep your wedding items in your main backpack.",
+  "required_items": "You need a plain wedding ring and wedding outfit box in your main backpack.",
+  "missing_weight": "The native wedding item weight is unavailable.",
+  "overweight": "You cannot carry the wedding items. Make room first."
+}

@@ -7,6 +7,7 @@ use super::stage::SAY;
 use super::stage::Stage;
 use super::stage::YELL;
 use super::*;
+use crate::gameplay_transport::npc_command::dialogue::encounters::TEXT as LINES;
 use crate::player_lethal::PlayerHitKind;
 use oteryn_gameplay_entities::carrier::OwnerDamageCommand;
 use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;
@@ -14,21 +15,9 @@ use oteryn_gameplay_quests::quest::world_callbacks::GraveDanger;
 use oteryn_gameplay_quests::quest::world_callbacks::GraveFight;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
-const FIRE: &str = "You have been transformed into a Fire Elemental!";
-
-const WATER: &str = "You have been transformed into a Water Elemental!";
-
-const SPHERE_HEALS: &str = "The sphere's power heals the earl!";
-
-const SPLINTER: &str = "The broken soul absorbs the power of the soul splinter!";
-
-const SOUL_WHOLE: &str = "MY SOUL IS WHOLE AGAIN!";
-
-const GALTHEN: &str = "Galthen... is that you?";
-
-const SCREAM: &str = "AHHHHHHHHHHH!";
-
-const CHESTPLATE: &str = "You hold the old chestplate of Galthein in front of you. It does not fit and far too old to withstand any attack.";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/bosses/grave-danger-items.json"),
+    cleansed_splinter: u16,
+);
 
 const POFF: u16 = 3;
 
@@ -57,7 +46,7 @@ const HOLY_AREA: u16 = 50;
 const THUNDER: u16 = 73;
 
 /// Crystal's Cleansed Soul Splinter, left where a Tainted Soul Splinter died.
-const CLEANSED_SPLINTER: u16 = 31160;
+const CLEANSED_SPLINTER: u16 = PROFILE.cleansed_splinter;
 
 pub const FREE: EncounterDamageRule = EncounterDamageRule::Reduction { percent: 0 };
 
@@ -336,11 +325,16 @@ impl Grave {
                         Some((player.0, session, mix(now_us ^ self.sequence) & 1 == 0))
                     })
                     .collect();
-                feedback.extend(
-                    self.forms
-                        .iter()
-                        .map(|form| (form.1, if form.2 { FIRE } else { WATER })),
-                );
+                feedback.extend(self.forms.iter().map(|form| {
+                    (
+                        form.1,
+                        if form.2 {
+                            LINES.grave_danger_fire
+                        } else {
+                            LINES.grave_danger_water
+                        },
+                    )
+                }));
                 self.cycle = Some(now_us);
                 self.pulses = 0;
                 self.next_cycle = Some(now_us + u64::from(cycle_ms) * 1_000);
@@ -475,7 +469,7 @@ impl Grave {
                     runtime.remove_encounter_actor(actor)?;
                     self.adds.remove(index);
                     self.effect(center, MAGIC_GREEN);
-                    self.say(SAY, SPHERE_HEALS);
+                    self.say(SAY, LINES.grave_danger_sphere_heals);
                     continue;
                 }
                 if relocate(runtime, stage, actor, next) {
@@ -624,7 +618,7 @@ impl Grave {
             self.set_health(runtime, health, now_us)?;
             runtime.set_encounter_damage_rule(self.boss, EncounterDamageRule::Immune)?;
             self.effect(at, HOLY_DAMAGE);
-            self.say(SAY, SPLINTER);
+            self.say(SAY, LINES.grave_danger_splinter);
         }
         // A player's healing counts too: a full soul returns.
         if self.absorbed < self.needed && health < soul.maximum_health {
@@ -646,7 +640,7 @@ impl Grave {
         self.last_health = boss_health(runtime, self.boss)?;
         let at = self.boss_at(runtime)?;
         self.effect(at, MORT_AREA);
-        self.say(YELL, SOUL_WHOLE);
+        self.say(YELL, LINES.grave_danger_soul_whole);
         Ok(())
     }
 
@@ -694,7 +688,7 @@ impl Grave {
                 return Ok(());
             }
             if boss.health < self.scarlett.locked_health {
-                self.say(SAY, SCREAM);
+                self.say(SAY, LINES.grave_danger_scream);
                 self.effect(boss.position, POFF);
                 let burst = boss.maximum_health * i64::from(burst_health_percent) / 100;
                 for wave in 0..2 {
@@ -736,7 +730,7 @@ impl Grave {
                     .all(|(&at, id)| (stage.mirror)(at, mirrors) == Some(id))
         });
         if solved {
-            self.say(SAY, GALTHEN);
+            self.say(SAY, LINES.grave_danger_galthen);
             self.scarlett.window_until = None;
             self.scarlett.locked_health = boss.health;
             self.scarlett.locked_until = Some(now_us + u64::from(lock_ms) * 1_000);
@@ -821,7 +815,7 @@ impl Grave {
                 self.scarlett.window_until = Some(now_us + u64::from(window_ms) * 1_000);
                 self.scarlett.shuffle_at = Some(now_us + u64::from(shuffle_after_ms) * 1_000);
                 self.effect(super::opposed_forces::local(at), THUNDER);
-                feedback.push((player.1, CHESTPLATE));
+                feedback.push((player.1, LINES.grave_danger_chestplate));
             }
             return true;
         }

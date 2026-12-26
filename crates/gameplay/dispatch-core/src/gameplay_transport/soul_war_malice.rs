@@ -5,6 +5,7 @@ use super::soul_war_scene as scene;
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::content::native_soul_war_callbacks::realm;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use crate::foundation::MovementLocalPosition;
@@ -13,13 +14,10 @@ use oteryn_gameplay_encounters::bosses::rotten_blood::RoomPosition;
 use oteryn_gameplay_entities::carrier::soul_war::SoulWarSpawnSource;
 use std::sync::Arc;
 
-const BOSS: &str = "oteryn:creature.goshnar_s_malice";
-
-const CENTER: RoomPosition = RoomPosition {
-    x: 33709,
-    y: 31599,
-    floor: 14,
-};
+pub fn center() -> RoomPosition {
+    let (x, y, floor) = shared::SOUL_ROOMS.malice_center;
+    RoomPosition { x, y, floor }
+}
 
 #[derive(Debug)]
 pub struct MaliceCallbacks {
@@ -39,19 +37,19 @@ impl MaliceCallbacks {
     ) -> Result<Self, ()> {
         if room.pinned_activity_source_room() != Some(PinnedActivitySourceRoom::GoshnarsMalice)
             || !shared::qualifies_source(runtime, native)
-            || shared::source_actor(runtime, native, boss).as_deref() != Some(BOSS)
+            || shared::source_actor(runtime, native, boss).as_deref() != Some(realm::MALICE)
             || runtime.content_pin().frame_binding_digest() != room.frame_binding().digest()
             || runtime.map_revision_digest() != room.map_revision_digest()
             || !runtime.read_actor_position(boss).is_ok_and(|at| {
                 at.position()
                     == MovementLocalPosition {
-                        x: CENTER.x,
-                        y: CENTER.y,
-                        floor: CENTER.floor,
+                        x: center().x,
+                        y: center().y,
+                        floor: center().floor,
                     }
             })
             || scene::source_map(room)
-                .and_then(|map| map.facts.movement_item_facts(409))
+                .and_then(|map| map.facts.movement_item_facts(shared::SOUL_ROOMS.white))
                 .is_none()
         {
             return Err(());

@@ -7,7 +7,6 @@
 extern crate oteryn_game_server as production_server;
 extern crate self as oteryn_game_server;
 pub use oteryn_gameplay_dispatch::gameplay_transport;
-pub use oteryn_gameplay_social::platform_streams;
 pub use production_server::admission_evidence;
 pub use production_server::{
     character_bootstrap_intent, character_recovery_fence, domain, durability, foundation,
@@ -2548,9 +2547,14 @@ mod npc_travel_postgres_cases;
 // no CI-run PostgreSQL target includes. Runs without a database.
 #[path = "support/postgres_target_aggregation.rs"]
 mod postgres_target_aggregation;
+// The crate builds its Premium test producer only for its own tests, so it is mounted beside it.
 #[allow(dead_code, unused_imports)]
-#[path = "../../../crates/gameplay/social/src/premium/mod.rs"]
-mod premium;
+#[path = "../../../crates/gameplay/social/src/premium/test_producer.rs"]
+mod premium_test_producer;
+mod premium {
+    pub(crate) use crate::premium_test_producer as test_producer;
+    pub use oteryn_gameplay_social::premium::*;
+}
 // PREM-WIRE-1 Premium activation latch (migration 0085) on the same harness.
 #[path = "support/premium_activation_latch_postgres_cases.rs"]
 mod premium_activation_latch_postgres_cases;

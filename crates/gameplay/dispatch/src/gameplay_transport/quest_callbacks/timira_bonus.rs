@@ -4,6 +4,7 @@ use oteryn_gameplay_quests::quest::world_callbacks::timira_chest::{APPEARANCE, R
 use oteryn_gameplay_quests::quest::world_callbacks::timira_group::{Operation, Route, route};
 use std::sync::Mutex;
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timira_bonus::BONUS_TRIAL;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::timira_bonus::{
     Attempt, GroupTurn,
 };
@@ -28,7 +29,7 @@ pub(super) fn start(
         party: party.to_vec(),
         opened: [false; 2],
         admission,
-        expires: now.saturating_add(1_200_000_000),
+        expires: now.saturating_add(BONUS_TRIAL.duration_us),
         group: GroupProgress::default(),
     });
     project(map, [false; 2]);

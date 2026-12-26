@@ -368,7 +368,24 @@ fn the_fights_of_each_group_load() -> Result<(), Box<dyn std::error::Error>> {
     // four rooms, two brothers, a boss whose death charges the cooldown, two fights that
     // items on a creature drive, the six warzones, Ferumbras, the crystals of the emperor,
     // the plants of the Keeper, a fight that wounds begin and an open room without a door.
-    let file: File = serde_json::from_str(include_str!("boss_room_fights.json"))?;
+    let mut file: File = serde_json::from_str(include_str!("boss_room_fights.json"))?;
+    let ugly = super::ugly_monster_callback()?;
+    let drops = super::ugly_monster_drops("oteryn:creature.ugly_monster")?;
+    assert_eq!(
+        drops
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        11
+    );
+    assert_eq!(drops.len(), 11);
+    assert!(super::ugly_monster_drops("oteryn:creature.azerus").is_err());
+    let before_azerus = file
+        .callbacks
+        .iter()
+        .position(|row| row.key.ends_with("-azerus"))
+        .ok_or("missing Azerus")?;
+    file.callbacks.insert(before_azerus, ugly);
     super::super::validate_callbacks(&file.callbacks)?;
     let rooms: Vec<_> = file
         .callbacks

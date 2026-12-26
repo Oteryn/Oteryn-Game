@@ -1,0 +1,17 @@
+{
+  "mission": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/mission",
+  "killed": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/herald_killed",
+  "quest": "oteryn:quest.targuna_quest",
+  "transitions": [
+    "oteryn:quest-transition/crystalserver/targuna/herald-death/mission-1",
+    "oteryn:quest-transition/crystalserver/targuna/herald-death/mission-2",
+    "oteryn:quest-transition/crystalserver/targuna/herald-death/progressed"
+  ],
+  "mission_max": 5,
+  "killed_value": 1,
+  "progressed": 3,
+  "branches": [
+    1,
+    2
+  ]
+}

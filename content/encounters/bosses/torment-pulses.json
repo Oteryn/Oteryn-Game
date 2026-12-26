@@ -1,0 +1,6 @@
+{
+  "symbol": "oteryn:creature.symbol_of_hatred",
+  "hatred_pulse": [30, 33744, 31599, 14, 3000],
+  "forms": ["oteryn:creature.goshnar_s_megalomania_purple", "oteryn:creature.goshnar_s_megalomania_green", "oteryn:creature.goshnar_s_megalomania_blue"],
+  "megalomania_pulse": [36, 33710, 31634, 14, 10000]
+}

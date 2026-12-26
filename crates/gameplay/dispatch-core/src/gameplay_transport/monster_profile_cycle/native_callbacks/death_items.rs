@@ -13,6 +13,28 @@ use crate::gameplay_transport::source_death::PreparedSourceDeathAction;
 use crate::gameplay_transport::source_death::SourceDeathPreparation;
 use std::sync::Arc;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeathItemsContent {
+    #[serde(borrow)]
+    pub events: Vec<(&'static str, &'static str)>,
+    pub static_items: Vec<u16>,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static DEATH_ITEMS: std::sync::LazyLock<DeathItemsContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/death-item-events.json"
+    ))
+    .expect("invalid encounters/death-item-events content")
+});
+
+#[test]
+fn load_death_items_content() {
+    assert!(!DEATH_ITEMS.events.is_empty());
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Family {
     Expiry,
@@ -67,11 +89,10 @@ impl NativeDeathItems {
                 return Err(());
             }
         }
-        if !matches!(
-            (action.begin().definition_key(), action.event().name()),
-            ("oteryn:creature.minion_of_gaz_haragoth", "MinionGazDeath")
-                | ("oteryn:creature.corrupted_soul", "CorruptedSoul")
-        ) {
+        if !DEATH_ITEMS
+            .events
+            .contains(&(action.begin().definition_key(), action.event().name()))
+        {
             return Ok(SourceDeathPreparation::Busy);
         }
         use crate::map::boot::BundleCollisionIndexExt;
@@ -96,7 +117,9 @@ impl NativeDeathItems {
         // the tile of this death do not change, so the callback is passed and logged.
         if stack.entries.iter().any(|entry| {
             matches!(entry.source, crate::map::view::EntrySource::Base { .. })
-                && matches!(entry.facts.appearance_id, 20121 | 23726 | 23727 | 23728)
+                && DEATH_ITEMS
+                    .static_items
+                    .contains(&entry.facts.appearance_id)
         }) {
             return Ok(SourceDeathPreparation::Unported);
         }

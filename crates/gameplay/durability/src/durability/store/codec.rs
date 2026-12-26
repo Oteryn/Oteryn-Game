@@ -3,7 +3,19 @@ use sha2::{Digest, Sha256};
 pub const MAX_ANSWER_BYTES: usize = 8_192;
 pub const MAX_RECEIPT_BYTES: usize = 4_096;
 /// The decoration kit in which Store furniture arrives.
-pub const FURNITURE_KIT: &str = "oteryn:item.tibia.i23398";
+pub const FURNITURE_KIT: &str =
+    include!("../../../../../../content/houses/store-furniture-kit.json");
+
+#[test]
+fn store_furniture_kit_loads() -> Result<(), serde_json::Error> {
+    let key: &str = serde_json::from_str(include_str!(
+        "../../../../../../content/houses/store-furniture-kit.json"
+    ))?;
+    assert_eq!(key, FURNITURE_KIT);
+    assert!(key.starts_with("oteryn:item.tibia.i"));
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreValidationError {
     InvalidUuid,

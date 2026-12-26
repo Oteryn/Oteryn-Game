@@ -1,0 +1,9 @@
+{
+  "creature": "oteryn:creature.omrafir",
+  "marker": "source.monster.omrafir.regeneration-marker.88888",
+  "mana_interval_ms": 1000,
+  "heal_effect": 13,
+  "boom_effect": 37,
+  "entry_index": 2,
+  "range_tiles": 0
+}

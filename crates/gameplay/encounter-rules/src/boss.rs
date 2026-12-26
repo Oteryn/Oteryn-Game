@@ -68,16 +68,30 @@ pub fn reward_eligibility(participants: &[RewardParticipation]) -> Vec<bool> {
         .collect()
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RewardsData {
+    overlords: [String; 4],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static REWARDS: std::sync::LazyLock<RewardsData> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/encounters/bosses/reward-eligibility.json"
+    ))
+    .expect("invalid encounters/bosses/reward-eligibility")
+});
+
+#[test]
+fn rewards_content_loads() {
+    assert!(REWARDS.overlords.iter().all(|key| !key.is_empty()));
+}
+
 /// Ordinary reward bosses retain boss-rewards-v1's damage and fair-share guard.
 /// Only Elemental Spheres uses the donor's nonzero-score exception.
 pub fn reward_eligibility_for_boss(boss: &str, participants: &[RewardParticipation]) -> Vec<bool> {
-    if matches!(
-        boss,
-        "oteryn:creature.earth_overlord"
-            | "oteryn:creature.energy_overlord"
-            | "oteryn:creature.fire_overlord"
-            | "oteryn:creature.ice_overlord"
-    ) {
+    if REWARDS.overlords.iter().any(|key| key == boss) {
         return reward_eligibility(participants);
     }
     let dealers = participants.iter().filter(|p| p.damage_dealt > 0).count() as u128;

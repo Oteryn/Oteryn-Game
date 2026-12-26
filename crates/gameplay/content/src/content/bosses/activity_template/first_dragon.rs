@@ -7,7 +7,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 pub(super) const PATH: &str = "content/encounters/bosses/selected-first-dragon.json";
-const QUEST: &str = "oteryn:quest.the_first_dragon_quest";
+use super::dragon_binding::QUEST;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,12 +48,12 @@ pub(super) fn candidate() -> Result<BossLeverCandidate, ActivityTemplateRefusal>
     ));
     if document.schema != "OTERYN_SELECTED_QUEST_ACTIVITY/v1"
         || document.quest != QUEST
-        || document.stage != "s5"
+        || document.stage != super::dragon_binding::STAGE
         || document.basis != "CHOSEN_OTERYN_APPROXIMATION"
         || !super::hex_digest(&document.recipe_sha256)
         || document.candidate.path != PATH
         || document.candidate.sha256 != digest
-        || document.candidate.creature_key.as_deref() != Some("oteryn:creature.the_first_dragon")
+        || document.candidate.creature_key.as_deref() != Some(super::dragon_binding::CREATURE)
         || document.sources.len() != 4
         || document.sources.iter().any(|source| {
             source.revision != "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d"
@@ -88,7 +88,7 @@ pub(super) fn qualify(
     }
     // Execution belongs to the existing native death/QuestState owners. The
     // activity runtime validates that compiled consumer before it creates actors.
-    let fingerprint = native.creature_profile_fingerprint("oteryn:creature.the_first_dragon")?;
+    let fingerprint = native.creature_profile_fingerprint(super::dragon_binding::CREATURE)?;
     if selected.native_profile_sha256.as_deref() != Some(hex(&fingerprint).as_str()) {
         return None;
     }

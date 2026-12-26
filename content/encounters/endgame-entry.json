@@ -1,0 +1,69 @@
+{
+  "bosses": {
+    "oteryn:creature.the_primal_menace": {
+      "family": "PrimalOrdeal",
+      "final_boss": true,
+      "lever": [33547, 32752, 14]
+    },
+    "oteryn:creature.goshnar_s_cruelty": {
+      "family": "SoulWar",
+      "final_boss": false,
+      "lever": [33853, 31854, 6]
+    },
+    "oteryn:creature.goshnar_s_greed": {
+      "family": "SoulWar",
+      "final_boss": false,
+      "lever": [33775, 31665, 14]
+    },
+    "oteryn:creature.goshnar_s_hatred": {
+      "family": "SoulWar",
+      "final_boss": false,
+      "lever": [33772, 31601, 14]
+    },
+    "oteryn:creature.goshnar_s_malice": {
+      "family": "SoulWar",
+      "final_boss": false,
+      "lever": [33678, 31599, 14]
+    },
+    "oteryn:creature.goshnar_s_spite": {
+      "family": "SoulWar",
+      "final_boss": false,
+      "lever": [33773, 31634, 14]
+    },
+    "oteryn:creature.goshnar_s_megalomania_purple": {
+      "family": "SoulWar",
+      "final_boss": true,
+      "lever": [33675, 31634, 14]
+    },
+    "oteryn:creature.ichgahal": {
+      "family": "RottenBlood",
+      "final_boss": false,
+      "lever": [32979, 32333, 15]
+    },
+    "oteryn:creature.murcion": {
+      "family": "RottenBlood",
+      "final_boss": false,
+      "lever": [32979, 32365, 15]
+    },
+    "oteryn:creature.vemiath": {
+      "family": "RottenBlood",
+      "final_boss": false,
+      "lever": [33079, 32333, 15]
+    },
+    "oteryn:creature.chagorz": {
+      "family": "RottenBlood",
+      "final_boss": false,
+      "lever": [33079, 32367, 15]
+    },
+    "oteryn:creature.bakragore": {
+      "family": "RottenBlood",
+      "final_boss": true,
+      "lever": [33015, 32392, 15]
+    }
+  },
+  "aliases": {
+    "oteryn:creature.goshnar_s_megalomania": "oteryn:creature.goshnar_s_megalomania_purple",
+    "oteryn:creature.goshnar_s_megalomania_blue": "oteryn:creature.goshnar_s_megalomania_purple",
+    "oteryn:creature.goshnar_s_megalomania_green": "oteryn:creature.goshnar_s_megalomania_purple"
+  }
+}

@@ -1,5 +1,51 @@
 //! Core part of `gameplay_transport::soul_war_callbacks`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoulRooms<'a> {
+    pub eye: &'a str,
+    pub minimum_damage: u32,
+    pub damage_span: std::num::NonZeroU32,
+    pub widths: [i32; 13],
+    pub telegraph_effect: u16,
+    pub cross_y: i32,
+    pub cross_x: i32,
+    pub greed: (i32, i32, i32, i32, i16),
+    pub malice: (i32, i32, i32, i32, i16),
+    pub spite: (i32, i32, i32, i32, i16),
+    pub hatred: (i32, i32, i32, i32, i16),
+    pub cruelty: (i32, i32, i32, i32, i16),
+    pub brachiodemon: (i32, i32, i16, i32, i32, i16),
+    pub bony_sea_devil: (i32, i32, i16, i32, i32, i16),
+    pub cloak_of_terror: (i32, i32, i16, i32, i32, i16),
+    pub branchy_crawler: (i32, i32, i16, i32, i32, i16),
+    pub many_faces: (i32, i32, i16, i32, i32, i16),
+    pub malice_center: (i32, i32, i16),
+    pub mushroom: &'a str,
+    pub protected_tiles: [u16; 6],
+    pub white: u16,
+    pub dark: u16,
+    pub effect: u16,
+    pub outfit: u32,
+    pub duration_ms: u32,
+    pub telegraph_us: u64,
+    pub taint_check_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static SOUL_ROOMS: std::sync::LazyLock<SoulRooms<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/soul-war-rooms.json"
+    ))
+    .expect("invalid soul-war-rooms content")
+});
+
+#[test]
+fn loads_soul_rooms() {
+    assert!(SOUL_ROOMS.white != SOUL_ROOMS.dark);
+}
+
 pub mod attacks;
 pub mod cruelty;
 pub mod entry;
@@ -16,6 +62,7 @@ pub mod white;
 use super::actor_spell::ChannelSpellStates;
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::content::native_soul_war_callbacks::realm;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use crate::foundation::MovementLocalPosition;
@@ -380,9 +427,10 @@ pub fn at(position: RoomPosition) -> MovementLocalPosition {
 }
 
 pub fn in_greed(position: MovementLocalPosition) -> bool {
-    position.floor == 14
-        && (33737..=33755).contains(&position.x)
-        && (31658..=31673).contains(&position.y)
+    taints::in_boss(
+        crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsGreed,
+        position,
+    )
 }
 
 pub fn source_actor(

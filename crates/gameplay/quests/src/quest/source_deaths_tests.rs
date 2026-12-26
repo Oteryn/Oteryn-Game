@@ -300,6 +300,20 @@ fn ratmiral_source_death_binds_the_existing_damage_credit_transition() -> Result
         crate::quest::npc_rules::legacy_defaults(catalogue.catalogue(), &rule.quest, &hash)
             .is_some()
     );
+    let mount = rules()?
+        .iter()
+        .find(|other| other.quest == rule.quest && other.mount_reward.is_some())
+        .ok_or("missing mount credit")?;
+    let live = catalogue.catalogue();
+    let mut before_mount = live.transitions.clone();
+    for transitions in [&mut before_mount, &mut previous] {
+        transitions.insert(
+            mount.transition.clone(),
+            Rule::computed_predecessor(mount.transition()?),
+        );
+        let prior = crate::quest::definition_hash(&rule.quest, &live.tracks, transitions);
+        assert!(crate::quest::npc_rules::legacy_defaults(live, &rule.quest, &prior).is_some());
+    }
     let reward = rule.outfit_reward.as_ref().ok_or("Rascoohan base reward")?;
     assert_eq!(reward.grant_key(0), "oteryn:outfit.rascoohan/quest-grant/0");
     assert_eq!(reward.addons, 0);

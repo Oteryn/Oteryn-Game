@@ -26,7 +26,7 @@ pub struct TaintOne {
 impl TaintOne {
     pub fn at_birth(now: u64) -> Self {
         Self {
-            next_check: now.checked_add(2_000_000),
+            next_check: now.checked_add(SOUL_ROOMS.taint_check_us),
             ..Default::default()
         }
     }

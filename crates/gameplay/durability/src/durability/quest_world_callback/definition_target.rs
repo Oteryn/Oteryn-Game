@@ -56,7 +56,7 @@ pub(super) async fn require(
          AND runtime_scope_ownership_generation=$4::text::numeric \
          AND (map_revision=$5 OR map_revision='sha256:'||encode(sha256(convert_to($5,'UTF8')),'hex')) \
          AND content_revision=$6 AND native_room_placement_context=$7 \
-         AND ($8<>'oteryn:item.tibia.i7535' OR game_quest_fresh_corpse(item_instance_id,$8))",
+         AND ($8<>$9 OR game_quest_fresh_corpse(item_instance_id,$8))",
     )
     .bind(target.item.as_slice())
     .bind(world_id.as_bytes().as_slice())
@@ -66,6 +66,7 @@ pub(super) async fn require(
     .bind(&context.content_revision)
     .bind(&context.placement_context)
     .bind(definition)
+    .bind(QUEST_ITEMS.koshei_corpse)
     .fetch_optional(&mut **tx)
     .await?;
     let Some((position, native_axes)) = position else {
@@ -221,12 +222,13 @@ impl crate::durability::DurabilityRoot {
                  WHERE g.item_instance_id=encode($1,'hex')::uuid
                    AND g.world_id=encode($2,'hex')::uuid AND g.channel_id=encode($3,'hex')::uuid
                    AND g.scope_kind=1 AND g.runtime_scope_ownership_generation=$4::text::numeric
-                   AND game_quest_fresh_corpse(g.item_instance_id,'oteryn:item.tibia.i7535')",
+                   AND game_quest_fresh_corpse(g.item_instance_id,$5)",
                     )
                     .bind(item.as_slice())
                     .bind(world_id.as_bytes().as_slice())
                     .bind(channel_id.as_bytes().as_slice())
                     .bind(fence.scope_ownership_generation.get().to_string())
+                    .bind(QUEST_ITEMS.koshei_corpse)
                     .fetch_optional(&mut *tx)
                     .await?;
                     super::super::db::commit_semantic_read(tx, deadline).await?;

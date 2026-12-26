@@ -2,6 +2,7 @@
 //! attacks themselves are in `oteryn-gameplay-dispatch-monsters`.
 use super::*;
 use crate::durability::creature_source_items::RottenPortalCallback;
+use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::ROTTEN_ROOMS;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::massive::Stage;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::rotten_blood_callbacks::advanced::massive::{Pending, set_paused};
@@ -33,7 +34,7 @@ pub(super) fn schedule(
     }
     for (actor, position, session) in recipients {
         if let Some(session) = session
-            && near(centre, pos(position.position()), 15)
+            && near(centre, pos(position.position()), ROTTEN_ROOMS.radius)
             && let Some(position) = owner.wire_observation(runtime, super::super::at(centre))
         {
             owner.states.chat.publish_rotten_massive_warning(

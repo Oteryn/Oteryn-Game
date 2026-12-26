@@ -5,9 +5,11 @@ use oteryn_gameplay_entities::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 
-pub const BOSS: &str = "oteryn:creature.arbaziloth";
-pub const FORGEMASTER: &str = "oteryn:creature.the_forgemaster";
-const ENRAGED: &str = "oteryn:creature.enraged_arbaziloth";
+use oteryn_gameplay_content::content::bosses::activity_template::arbaziloth::ENRAGED;
+pub use oteryn_gameplay_content::content::bosses::activity_template::arbaziloth::{
+    BOSS, FORGEMASTER,
+};
+
 const ENRAGED_ROLES: &[Role] = &[Role {
     creature: ENRAGED,
     after: 0,

@@ -33,22 +33,16 @@ fn catalogue() -> io::Result<&'static Catalogue> {
             "oteryn:item.tibia.i48401",
             "oteryn:item.tibia.i49120",
         ];
-        // Keys minted after every numeric-file catalogue (q115 train 2, cr1 rewards); no bare index names them.
-        const LATER: [&str; 7] = [
-            "oteryn:item.tibia.i44525",
-            "oteryn:item.tibia.i44527",
-            "oteryn:item.tibia.i44528",
-            "oteryn:item.tibia.i44832",
-            "oteryn:item.tibia.i48397",
-            "oteryn:item.tibia.i48402",
-            "oteryn:item.tibia.i54610",
-        ];
+        // Keys minted after every numeric-file catalogue (q115 train 2 onwards); no bare index names them.
+        let later: std::collections::BTreeSet<&str> =
+            serde_json::from_str(include_str!("later_item_keys.json"))
+                .map_err(|e| e.to_string())?;
         let original: Vec<_> = active
             .iter()
             .copied()
             .filter(|key| {
                 !TRAIN_A.contains(key)
-                    && !LATER.contains(key)
+                    && !later.contains(key)
                     && !matches!(
                         *key,
                         "oteryn:item.tibia.i36547" | "oteryn:item.tibia.i36548"

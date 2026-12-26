@@ -1,0 +1,34 @@
+{
+  "participants": [
+    [
+      "oteryn:creature.elyrax_s_soulcage",
+      "Elyrax's Soulcage",
+      "elyraxs_soulcage.lua",
+      120000
+    ],
+    [
+      "oteryn:creature.myzareth_s_soulcage",
+      "Myzareth's Soulcage",
+      "myzareths_soulcage.lua",
+      120000
+    ],
+    [
+      "oteryn:creature.scarith_s_soulcage",
+      "Scarith's Soulcage",
+      "scariths_soulcage.lua",
+      120000
+    ],
+    [
+      "oteryn:creature.zharvorin_s_soulcage",
+      "Zharvorin's Soulcage",
+      "zharvorins_soulcage.lua",
+      120000
+    ],
+    [
+      "oteryn:creature.bonelord_s_phylactery",
+      "Bonelord's Phylactery",
+      "bonelords_phylactery.lua",
+      50000
+    ]
+  ]
+}

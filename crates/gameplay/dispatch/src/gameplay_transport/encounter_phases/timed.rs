@@ -1,5 +1,6 @@
 //! Physical adapter for authored timed phases on the native encounter registry.
 use super::*;
+use crate::gameplay_transport::npc_command::dialogue::encounters::TEXT as LINES;
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     connection::{UseCommand, UseOutcome},
@@ -9,10 +10,8 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::timed::TimedFight;
 use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::timed::{
-    DREAM_CATCHER, Mechanic, config, local,
+    DREAM_CATCHER, EMPTY_POLE, Mechanic, config, local,
 };
-
-const EMPTY_POLE: u16 = 29275;
 
 fn reaches(a: MovementLocalPosition, b: MovementLocalPosition) -> bool {
     a.floor == b.floor && a.x.abs_diff(b.x) <= 1 && a.y.abs_diff(b.y) <= 1
@@ -132,7 +131,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             map.facts.emit_movement_effect(spawn, 3);
             self.states
                 .chat
-                .push_quest_feedback(session, "You can rip off a dream catcher!");
+                .push_quest_feedback(session, LINES.timed_dream_catcher);
             states.owner_wake.notify_one();
             outcome.disposition = UseDisposition::Committed;
             return Some(outcome);
@@ -239,10 +238,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 *next_sleep_ms = now.saturating_add(1_000);
                 self.states
                     .chat
-                    .push_quest_feedback(target_session, "You have a feeling of dread.");
+                    .push_quest_feedback(target_session, LINES.timed_dread);
                 self.states
                     .chat
-                    .push_quest_feedback(session, "You take the dreamcurse on yourself!");
+                    .push_quest_feedback(session, LINES.timed_dreamcurse);
                 outcome.disposition = UseDisposition::Committed;
             }
             return Some(outcome);

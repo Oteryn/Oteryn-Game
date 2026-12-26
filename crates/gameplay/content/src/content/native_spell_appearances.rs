@@ -294,7 +294,31 @@ fn qualified_project_illusionable_record(record: &SpellAppearanceRecord) -> bool
         .contains(&record.qualification_sha256.as_str())
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StagAppearance {
+    creature: String,
+    outfit: String,
+    look: u32,
+}
+
+static STAG_APPEARANCE: std::sync::LazyLock<Result<StagAppearance, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/cosmetics/stag-appearance.json"
+        ))
+    });
+
+#[test]
+fn stag_appearance_loads() -> Result<(), &'static serde_json::Error> {
+    let data = STAG_APPEARANCE.as_ref()?;
+    assert!(data.outfit.ends_with(&data.look.to_string()));
+    Ok(())
+}
 fn qualified_crystal_stag(record: &SpellAppearanceRecord) -> bool {
+    let Ok(data) = STAG_APPEARANCE.as_ref() else {
+        return false;
+    };
     let Some(creature) = &record.creature else {
         return false;
     };
@@ -303,10 +327,10 @@ fn qualified_crystal_stag(record: &SpellAppearanceRecord) -> bool {
     };
     record.source.revision == CRYSTAL_PIN
         && creature.family == ProjectV2Family::Creature
-        && creature.key == "oteryn:creature.stag"
+        && creature.key == data.creature
         && creature.revision == "definition-r1"
-        && record.outfit_key == "oteryn:outfit.source.crystal.look1913"
-        && record.look_type == 1913
+        && record.outfit_key == data.outfit
+        && record.look_type == data.look
         && record.source.path == STAG_PATH
         && record.source.git_blob == STAG_BLOB
         && record.source.sha256 == STAG_SHA
@@ -318,7 +342,7 @@ fn qualified_crystal_stag(record: &SpellAppearanceRecord) -> bool {
         && record.source.explicit_fields.len() == 7
         && record.source.explicit_fields.iter().all(|(key, value)| {
             if key == "lookType" {
-                *value == 1913
+                *value == data.look
             } else {
                 *value == 0
                     && matches!(

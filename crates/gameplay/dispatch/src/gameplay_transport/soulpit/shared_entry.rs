@@ -3,6 +3,7 @@ use super::super::connection::{ConnectionIdentifiers, UseOutcome};
 use super::super::native_activity::NativeActivityOutcome;
 use super::super::{ComposedFreshAdmission, SecureIdentifiers};
 use super::{SoulpitEntryIntent, outcome};
+use crate::content::soulpit_activity::layout::STAGING;
 use crate::durability::activity_handoff::{
     ActivityContentPin, ActivityEnterRequest, ActivityParticipant, ActivityReturnReason,
 };
@@ -73,8 +74,8 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 let mut occupants = census.iter().filter(|(_, at, session)| {
                     let at = at.position();
                     session.is_some()
-                        && at.x == 32375
-                        && at.y == 31158 + slot as i32
+                        && at.x == STAGING[0]
+                        && at.y == STAGING[1] + slot as i32
                         && matches!(at.floor, -8 | 8)
                 });
                 let Some((actor, at, Some(session))) = occupants.next() else {
@@ -137,7 +138,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         };
         if !participants
             .iter()
-            .any(|p| p.source == fence && p.source_position.cell.y == 31158)
+            .any(|p| p.source == fence && p.source_position.cell.y == STAGING[1])
         {
             return Ok(Some(outcome(UseDisposition::TooFar)));
         }

@@ -1,5 +1,41 @@
 //! Core part of `gameplay_transport::source_death`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeathSources<'a> {
+    pub outburst: &'a str,
+    pub necromantic_focus: &'a str,
+    pub mounted_thorn_knight: &'a str,
+    pub the_shielded_thorn_knight: &'a str,
+    pub charging_outburst: &'a str,
+    pub charged_anomaly: &'a str,
+    pub disgusting_ooze: &'a str,
+    pub bone_capsule: &'a str,
+    pub possessed_tree: &'a str,
+    pub minion_of_gaz_haragoth: &'a str,
+    pub corrupted_soul: &'a str,
+    pub transition: &'a str,
+    pub vortex: [i32; 3],
+    pub sealed: u16,
+    pub opened: u16,
+    pub action: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static DEATH_SOURCES: std::sync::LazyLock<DeathSources<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/encounters/source-death-creatures.json"
+        ))
+        .expect("invalid source-death-creatures content")
+    });
+
+#[test]
+fn loads_death_sources() {
+    assert!(DEATH_SOURCES.sealed != DEATH_SOURCES.opened);
+}
+
 pub mod death_scripts;
 pub mod heart;
 pub mod prepare_reward;
@@ -32,7 +68,7 @@ impl From<()> for SourceDeathHold {
 /// admits a reward, so no entry can follow. Two copied handlers project their own death,
 /// where a projection proves nothing.
 pub fn kill_settlement_ended(runtime: &ChannelRuntimeV1, begin: &SourceCreatureDeathSeal) -> bool {
-    begin.definition_key() != "oteryn:creature.outburst"
+    begin.definition_key() != DEATH_SOURCES.outburst
         && begin.prepare_players().is_empty()
         && runtime.retains_corpse_projection(begin.actor())
 }

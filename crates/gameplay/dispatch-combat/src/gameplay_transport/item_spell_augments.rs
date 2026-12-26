@@ -1,5 +1,28 @@
 //! Numerical Item and Wheel contributions from the same fenced cast snapshot.
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReductionsContent {
+    #[serde(borrow)]
+    pub stages: Vec<(&'static str, u8)>,
+    pub individual_us: u64,
+    pub focus_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub static REDUCTIONS: std::sync::LazyLock<ReductionsContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/combat/wheel-cooldowns.json"
+    ))
+    .expect("invalid combat/wheel-cooldowns content")
+});
+
+#[test]
+fn load_reductions_content() {
+    assert!(!REDUCTIONS.stages.is_empty());
+}
+
 pub mod leech_projection;
 
 use crate::spell::SpellDefinition;
@@ -51,17 +74,16 @@ pub fn cooldown(
     let wheel_reduction = if matches!(spell.carrier, crate::spell::Carrier::Instant { .. })
         && owned.has_current_wheel(now.get())
     {
-        let required_stage = match spell.name.as_str() {
-            "Mystic Repulse" => Some(1),
-            "Thousand Fist Blows" => Some(2),
-            _ => None,
-        };
+        let required_stage = REDUCTIONS
+            .stages
+            .iter()
+            .find_map(|&(name, stage)| (spell.name == name).then_some(stage));
         if let Some(required_stage) = required_stage {
             let stage = owned
                 .wheel_stage(&spell.name, now.get())
                 .map_err(|_| SpellCastDisposition::Rejected)?;
             if stage >= required_stage {
-                4_000_000
+                REDUCTIONS.individual_us
             } else {
                 0
             }
@@ -112,7 +134,7 @@ pub fn cooldown(
         let duration = current
             .get()
             .saturating_sub(now.get())
-            .saturating_sub(2_000_000);
+            .saturating_sub(REDUCTIONS.focus_us);
         if duration == 0 {
             next.cooldowns.groups.remove(&group.key);
         } else {
