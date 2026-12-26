@@ -35,7 +35,7 @@ static PREPARE_DEATH_REWARDS: std::sync::LazyLock<
     Result<Vec<PrepareDeathReward>, serde_json::Error>,
 > = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!(
-        "../../../../../content/quests/prepare-death-rewards.json"
+        "../../../../../content/encounters/prepare-death-rewards.json"
     ))
 });
 
