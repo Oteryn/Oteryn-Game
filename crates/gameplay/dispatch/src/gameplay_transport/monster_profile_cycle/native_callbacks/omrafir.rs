@@ -418,8 +418,8 @@ impl NativeOmrafir {
                 continue;
             };
             if !runtime.matches_live_creature_identity(p.issuer, OMRAFIR.creature.as_bytes())
-                || p.entry_index != 2
-                || p.range_tiles != 0
+                || p.entry_index != OMRAFIR.entry_index
+                || p.range_tiles != OMRAFIR.range_tiles
                 || p.magnitude.is_some()
             {
                 return Err(());
@@ -455,7 +455,7 @@ impl NativeOmrafir {
                 .and_then(|s| s.split_once(':'))
                 .ok_or(())?;
             let sequence = sequence.parse::<u64>().map_err(|_| ())?;
-            if tail != format!("{label}:2") {
+            if tail != format!("{label}:{}", OMRAFIR.entry_index) {
                 return Err(());
             }
             if self
@@ -1115,6 +1115,9 @@ fn create_birth(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OmrafirContent {
+    entry_index: usize,
+    range_tiles: u16,
+
     creature: &'static str,
     marker: &'static str,
     sub_id: u32,

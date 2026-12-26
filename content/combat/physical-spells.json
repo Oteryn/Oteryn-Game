@@ -4,5 +4,8 @@
     "oteryn:creature.lady_tenebris",
     "oteryn:creature.eruption_of_destruction"
   ],
-  "arrow": 3
+  "arrow": 3,
+  "mushroom": "oteryn:creature.mushroom",
+  "curse": "oteryn:ability.spell.phosphorus_curse",
+  "hunter_arrow": "oteryn:ability.creature.hunter.attack-2"
 }

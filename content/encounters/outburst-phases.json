@@ -43,5 +43,7 @@
     14
   ],
   "health": 290000,
-  "range": 10
+  "range": 10,
+  "creature": "oteryn:creature.outburst",
+  "charging": "oteryn:creature.charging_outburst"
 }

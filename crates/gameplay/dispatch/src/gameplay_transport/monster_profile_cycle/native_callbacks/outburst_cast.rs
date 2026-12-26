@@ -137,7 +137,7 @@ impl OutburstCasts {
         plan: &CallbackStagePlan,
         now: u64,
     ) -> Result<bool, ()> {
-        if plan.source().creature_key != "oteryn:creature.charging_outburst" {
+        if plan.source().creature_key != super::outburst_events::OUTBURST.charging {
             return Ok(true);
         }
         if !self.0.iter().any(|p| p.id == plan.id()) {
@@ -167,7 +167,7 @@ impl OutburstCasts {
                 .creature_profiles()
                 .records
                 .iter()
-                .find(|r| r.profile.target.key == "oteryn:creature.outburst")
+                .find(|r| r.profile.target.key == super::outburst_events::OUTBURST.creature)
                 .ok_or(())?
                 .profile
                 .target

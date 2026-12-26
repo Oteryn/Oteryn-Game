@@ -110,11 +110,11 @@ impl NativeOutburstEvents {
         eligible_through_us: u64,
         now: u64,
     ) -> Result<(), ()> {
-        const KEY: &[u8] = b"oteryn:creature.outburst";
+        let key = OUTBURST.creature.as_bytes();
         if !self.has_work()
             && !occurrences
                 .iter()
-                .any(|o| runtime.matches_live_creature_identity(o.actor, KEY))
+                .any(|o| runtime.matches_live_creature_identity(o.actor, key))
         {
             return Ok(());
         }
@@ -133,7 +133,7 @@ impl NativeOutburstEvents {
         }
         let source = self.source.as_ref().ok_or(())?;
         for occurrence in occurrences {
-            if !runtime.matches_live_creature_identity(occurrence.actor, KEY)
+            if !runtime.matches_live_creature_identity(occurrence.actor, key)
                 || self.seen.iter().any(|seen| {
                     seen.actor == occurrence.actor && seen.sequence >= occurrence.sequence
                 })
@@ -268,6 +268,9 @@ impl NativeOutburstEvents {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct OutburstContent {
+    pub(super) creature: &'static str,
+    pub(super) charging: &'static str,
+
     pub(super) sparks: [[i32; 3]; 4],
     pub(super) center: [i32; 3],
     thresholds: [i128; 4],

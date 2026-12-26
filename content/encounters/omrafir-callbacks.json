@@ -31,5 +31,7 @@
   "boom_y": 32379,
   "boom_floor": 12,
   "radius_x": 8,
-  "radius_y": 9
+  "radius_y": 9,
+  "entry_index": 2,
+  "range_tiles": 0
 }
