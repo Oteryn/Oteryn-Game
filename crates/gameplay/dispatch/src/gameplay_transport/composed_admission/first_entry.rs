@@ -407,6 +407,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return phase.unavailable("tutorial_position_unavailable");
         };
         let left_house = read.house.take();
+        let bought_teleport = read.temple_teleport.take();
         let Ok(decided) = self.tutorial_admission_position(position_fence, read).await else {
             return phase.unavailable("tutorial_position_unavailable");
         };
@@ -420,7 +421,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             None => None,
         };
-        let relocated = temple.map(|temple| decided.relocated(temple, self.world_id));
+        // A Store Temple Teleport moves its buyer at the next login.
+        let store_teleport = match bought_teleport {
+            Some(purchase) if temple.is_none() => self
+                .store_teleport_temple(game_session_id, &decided)
+                .await
+                .map(|(town, temple)| (purchase, town, temple)),
+            _ => None,
+        };
+        let relocated = temple
+            .or(store_teleport.map(|(_, _, temple)| temple))
+            .map(|temple| decided.relocated(temple, self.world_id));
         let placement = relocated.as_ref().unwrap_or(&decided);
         let respawn_vitals = if let last_position::AdmissionPosition::Respawn(pending) = &decided {
             let Some(death) = pending_death.filter(|death| death.occurrence == pending.occurrence)
@@ -778,7 +789,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 state.bed_rest_snapshot(self.owner_now().get())[1],
             ));
         }
-        let relocation = if temple.is_some() {
+        let relocation = if relocated.is_some() {
             let Ok(position) = runtime.read_actor_position(actor) else {
                 return phase.channel_refused("channel_relocation");
             };
@@ -793,9 +804,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         drop(runtime);
         phase.set("premium_relocation");
-        if let Some(placed) = relocation
-            && let Err(cause) = self
-                .commit_premium_ended_relocation(
+        if let Some(placed) = relocation {
+            let saved = if let Some((purchase, town, _)) = store_teleport {
+                self.commit_store_teleport(game_session_id, actor, placed, town, purchase)
+                    .await
+            } else {
+                self.commit_premium_ended_relocation(
                     game_session_id,
                     actor,
                     &decided,
@@ -803,8 +817,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     on_premium_tile,
                 )
                 .await
-        {
-            return phase.unavailable(cause);
+            };
+            if let Err(cause) = saved {
+                return phase.unavailable(cause);
+            }
         }
         let decided = relocated.unwrap_or(decided);
         drop(permit);

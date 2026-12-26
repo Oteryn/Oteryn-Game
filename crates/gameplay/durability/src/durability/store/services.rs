@@ -60,6 +60,7 @@ pub enum StoreService {
         #[serde(default = "one_access")]
         count: i16,
     },
+    TempleTeleport,
     PremiumTime { days: u16 },
     Blessings { blessing_id: Option<u8>, count: i16 },
 }
@@ -71,7 +72,7 @@ const fn one_access() -> i16 {
 impl StoreService {
     pub fn matches_price(self, price: u64) -> bool {
         match self {
-            Self::PreyWildcards { .. } | Self::WeeklyTaskExpansion => price > 0,
+            Self::PreyWildcards { .. } | Self::WeeklyTaskExpansion | Self::TempleTeleport => price > 0,
             Self::InstantRewardAccess { count } => matches!(count, 1 | 30) && price > 0,
             Self::PremiumTime { days } => matches!(days, 30 | 90 | 180 | 360) && price > 0,
             Self::Blessings { blessing_id, count } => {
@@ -99,6 +100,7 @@ impl StoreService {
             Self::Blessings { .. } => "BLESSINGS",
             Self::WeeklyTaskExpansion => "WEEKLY_TASK_EXPANSION",
             Self::InstantRewardAccess { .. } => "INSTANT_REWARD_ACCESS",
+            Self::TempleTeleport => "TEMPLE_TELEPORT",
             Self::PremiumTime { .. } => "PREMIUM_TIME",
         }
     }
@@ -108,7 +110,7 @@ impl StoreService {
             Self::PreyWildcards { count } => count.quantity(),
             Self::XpBoost { tier } => tier,
             Self::Blessings { count, .. } | Self::InstantRewardAccess { count } => count,
-            Self::WeeklyTaskExpansion => 1,
+            Self::WeeklyTaskExpansion | Self::TempleTeleport => 1,
             Self::PremiumTime { days } => i16::try_from(days).unwrap_or_default(),
         }
     }
@@ -453,6 +455,7 @@ pub(in crate::durability) async fn settle_service(
         // authenticated intent registers delivery. Game's premium snapshot remains authoritative here.
         StoreService::WeeklyTaskExpansion
         | StoreService::InstantRewardAccess { .. }
+        | StoreService::TempleTeleport
         | StoreService::PremiumTime { .. } => {}
     }
     Ok(Ok(receipt))
@@ -486,6 +489,7 @@ fn retained_service(kind: &str, amount: i16, keys: &[String]) -> Option<StoreSer
         "INSTANT_REWARD_ACCESS" if keys.is_empty() && matches!(amount, 1 | 30) => {
             Some(StoreService::InstantRewardAccess { count: amount })
         }
+        "TEMPLE_TELEPORT" if keys.is_empty() && amount == 1 => Some(StoreService::TempleTeleport),
         "PREMIUM_TIME" if keys.is_empty() && matches!(amount, 30 | 90 | 180 | 360) => {
             Some(StoreService::PremiumTime {
                 days: u16::try_from(amount).ok()?,
@@ -593,6 +597,16 @@ async fn reserve(
         StoreService::InstantRewardAccess { count } => {
             let owned = super::reward_access::available(tx, &request.character_id, world).await?;
             if owned + i64::from(count) > super::reward_access::MOST_ACCESSES {
+                return Ok(false);
+            }
+            None
+        }
+        StoreService::TempleTeleport => {
+            // One waits for the next login; a second would only burn at the same temple.
+            if super::temple_teleport::waiting(tx, &request.character_id, world)
+                .await?
+                .is_some()
+            {
                 return Ok(false);
             }
             None
