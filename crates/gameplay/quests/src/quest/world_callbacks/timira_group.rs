@@ -5,11 +5,13 @@ use super::{
 };
 use crate::quest::{QuestComparison, QuestEffectKind, QuestTransition};
 
-pub const QUEST: &str = "oteryn:quest.within_the_tides_quest";
-pub const STORY: &str = "oteryn:quest-progress/authored/within-the-tides/story";
-const LEVER: &str = "oteryn:quest-callback/authored-within-the-tides/timira-lever";
-const PREFIX: &str = "oteryn:quest-callback/authored-within-the-tides/";
-const PROGRESS: &str = "oteryn:quest-progress/authored/within-the-tides/";
+crate::quest::const_profile::profile! { "timira-group.json";
+    pub QUEST: &'static str = quest: text,
+    pub STORY: &'static str = story: text,
+    LEVER: &'static str = lever: text,
+    pub(super) PREFIX: &'static str = prefix: text,
+    SHARED_TRACKS: [&'static str; 5] = shared_tracks: text[5],
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
@@ -59,16 +61,7 @@ pub fn route(callback: &Callback) -> Option<Route> {
 }
 
 pub fn shared_track(key: &str) -> bool {
-    matches!(
-        key.strip_prefix(PROGRESS),
-        Some(
-            "timira-water"
-                | "timira-corruption"
-                | "timira-water-chest"
-                | "timira-corruption-chest"
-                | "timira-room"
-        )
-    )
+    SHARED_TRACKS.contains(&key)
 }
 
 /// The World owner admits the shared gates. The Character owner still checks the

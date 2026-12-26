@@ -94,19 +94,52 @@ impl Json {
         let y = self.word();
         self.token(b',');
         self.field("floor");
-        let floor = self.number();
-        assert!(floor >= -15 && floor <= 0);
+        let floor = self.floor();
         self.token(b'}');
-        Position {
-            x,
-            y,
-            floor: floor as i8,
-        }
+        Position { x, y, floor }
     }
 
     pub const fn tile(&mut self) -> (u16, u16, i8) {
         let p = self.position();
         (p.x, p.y, p.floor)
+    }
+
+    pub const fn pair(&mut self) -> (u16, u16) {
+        self.token(b'[');
+        let x = self.word();
+        self.token(b',');
+        let y = self.word();
+        self.token(b']');
+        (x, y)
+    }
+
+    pub const fn triple(&mut self) -> (u16, u16, u16) {
+        self.token(b'[');
+        let x = self.word();
+        self.token(b',');
+        let y = self.word();
+        self.token(b',');
+        let z = self.word();
+        self.token(b']');
+        (x, y, z)
+    }
+
+    pub const fn unsigned(&mut self) -> u32 {
+        let n = self.number();
+        assert!(n >= 0 && n <= u32::MAX as i64);
+        n as u32
+    }
+
+    pub const fn signed(&mut self) -> i32 {
+        let n = self.number();
+        assert!(n >= i32::MIN as i64 && n <= i32::MAX as i64);
+        n as i32
+    }
+
+    pub const fn floor(&mut self) -> i8 {
+        let n = self.number();
+        assert!(n >= -15 && n <= 0);
+        n as i8
     }
 
     pub const fn byte(&mut self) -> u8 {

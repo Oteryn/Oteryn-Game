@@ -1,0 +1,13 @@
+{
+  "quest": "oteryn:quest.within_the_tides_quest",
+  "story": "oteryn:quest-progress/authored/within-the-tides/story",
+  "lever": "oteryn:quest-callback/authored-within-the-tides/timira-lever",
+  "prefix": "oteryn:quest-callback/authored-within-the-tides/",
+  "shared_tracks": [
+    "oteryn:quest-progress/authored/within-the-tides/timira-water",
+    "oteryn:quest-progress/authored/within-the-tides/timira-corruption",
+    "oteryn:quest-progress/authored/within-the-tides/timira-water-chest",
+    "oteryn:quest-progress/authored/within-the-tides/timira-corruption-chest",
+    "oteryn:quest-progress/authored/within-the-tides/timira-room"
+  ]
+}

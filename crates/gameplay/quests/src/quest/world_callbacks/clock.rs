@@ -1,6 +1,15 @@
 //! Clock-only callbacks still require the personal fenced writer.
 use super::Callback;
 
+crate::quest::const_profile::profile! { "clock.json";
+    FLOWER: u16 = flower: word,
+    PICKED: u16 = picked: word,
+    REGROWTH_MS: u32 = regrowth_ms: unsigned,
+    FLOWER_COUNT: u16 = flower_count: word,
+    LAST_INDEX: u8 = last_index: byte,
+    FLOWER_ITEM: &'static str = flower_item: text,
+}
+
 impl Callback {
     /// Native rewards issued by a fenced movement command.
     pub fn has_fenced_step_reward(&self) -> bool {
@@ -16,7 +25,7 @@ impl Callback {
                     .is_some_and(|tail| {
                         tail.len() == 1
                             && tail.as_bytes()[0].is_ascii_digit()
-                            && tail.as_bytes()[0] <= b'7'
+                            && tail.as_bytes()[0] <= (b'0' + LAST_INDEX)
                     })
                 || self.is_tattered_feather_step()
                 || self.is_foolish_pie_confiscation())
@@ -78,19 +87,21 @@ impl Callback {
                 .selector
                 .native
                 .as_ref()
-                .is_some_and(|s| s.appearance == 21388)
-            && self.effects.transform == Some(21935)
-            && self.effects.reset_after_ms == Some(60_000)
+                .is_some_and(|s| s.appearance == FLOWER)
+            && self.effects.transform == Some(PICKED)
+            && self.effects.reset_after_ms == Some(REGROWTH_MS)
             && self
                 .effects
                 .item_reward
                 .as_ref()
-                .is_some_and(|r| r.item == "oteryn:item.tibia.i21389" && r.count == 1)
+                .is_some_and(|r| r.item == FLOWER_ITEM && r.count == FLOWER_COUNT)
             && self.effects.item_reward_cycle.is_none()
             && self
                 .key
                 .strip_prefix("oteryn:quest-callback/m44-lions-flower-")
-                .is_some_and(|tail| tail.len() == 1 && (b'0'..=b'7').contains(&tail.as_bytes()[0]))
+                .is_some_and(|tail| {
+                    tail.len() == 1 && (b'0'..=(b'0' + LAST_INDEX)).contains(&tail.as_bytes()[0])
+                })
     }
     /// Item custody is fenced even when the source writes no personal progress.
     pub fn requires_durable_commit(&self) -> bool {
