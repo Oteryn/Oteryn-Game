@@ -26,7 +26,7 @@ pub(super) use oteryn_gameplay_dispatch_store::gameplay_transport::store::{
     platform_unit_kind, receipt_outbox, service_worker,
 };
 pub(super) use oteryn_gameplay_dispatch_store::gameplay_transport::store::{
-    REJECTED, purchase_refusal, refused, uuid_bytes,
+    REJECTED, offer_paid_awaiting_delivery, purchase_refusal, refused, uuid_bytes,
 };
 pub use oteryn_gameplay_dispatch_store::gameplay_transport::store::{
     ReopenedStoreServices, StorePlatform, StorePurchaseMode, StoreServiceRestoreError,
