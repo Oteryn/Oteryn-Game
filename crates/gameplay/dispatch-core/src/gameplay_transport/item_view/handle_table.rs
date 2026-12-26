@@ -217,7 +217,7 @@ impl ItemHandleTable {
 
     /// A carried instance cannot enter the map-item owner through a handle
     /// issued by its inventory or an open container.
-    pub(in crate::gameplay_transport) fn resolve_on_map(
+    pub fn resolve_on_map(
         &self,
         handle: ItemHandle,
     ) -> Option<ItemKey> {
