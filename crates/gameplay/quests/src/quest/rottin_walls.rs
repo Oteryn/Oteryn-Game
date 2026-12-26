@@ -11,7 +11,9 @@ super::const_facts::facts!(include_str!("../../../../../content/quests/rottin-re
     quest: Key,
     reset_after_ms: u32,
     use_range: u8,
+    minimum: i64,
     maximum: i64,
+    before_hammer_maximum: i64,
     increment: i64,
     hammer: Key,
     count: u16,
@@ -78,7 +80,7 @@ pub(crate) fn callbacks() -> Vec<Callback> {
                 requires_world_admission: true,
                 storage: vec![Storage {
                     track: super::classic_talk::ROTTIN_WALLCOUNT.into(),
-                    minimum: 0,
+                    minimum: DATA.minimum,
                     maximum: DATA.maximum,
                     set: DATA.increment,
                     increment: true,
@@ -158,7 +160,7 @@ pub(super) fn retain_predecessor(catalogue: &mut super::QuestStateCatalogue) -> 
             .cloned()
             .map(|mut track| {
                 if before_hammer && track.key == ROTTIN_WALLCOUNT {
-                    track.max = 0;
+                    track.max = DATA.before_hammer_maximum;
                 }
                 track
             })
@@ -172,7 +174,7 @@ pub(super) fn retain_predecessor(catalogue: &mut super::QuestStateCatalogue) -> 
             .values()
             .filter(|transition| {
                 transition.quest == QUEST
-                    && (transition.key.starts_with("oteryn:quest-transition/")
+                    && (transition.key.starts_with(super::TRANSITION_PREFIX)
                         || (!before_hammer && transition.key.starts_with(PREFIX)))
                     && transition
                         .effects

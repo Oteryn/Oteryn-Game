@@ -373,7 +373,7 @@ fn load_registry(entries: &[(&str, &str)]) -> Result<Registry, String> {
         let new_quest = quests.insert(&doc.quest);
         if entry
             && (!new_quest
-                || !doc.quest.starts_with("oteryn:quest.")
+                || !doc.quest.starts_with(super::const_profile::QUEST_PREFIX)
                 || !super::valid_quest_key(&doc.quest)
                 || doc.rules.is_empty())
         {
