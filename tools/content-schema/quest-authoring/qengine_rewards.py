@@ -614,6 +614,21 @@ def build():
                 - 1
             )
     ram_look_hash = looks[1934]
+    # Crystal marks both looks as Store outfits. Global records their actual unlocks.
+    evidence_path = earned_outfit_catalogue.OUTFIT_EVIDENCE
+    evidence = (ROOT / evidence_path).read_bytes()
+    unlocks = {}
+    for index, record in enumerate(json.loads(evidence)["records"]):
+        facts = record["facts"]
+        name = facts["name"]["value"]
+        if name in ("Dragon Slayer", "Lion of War"):
+            unlocks[name] = {
+                "reference": f"{evidence_path}#/records/{index}/facts/base_acquisition",
+                "revision": facts["base_acquisition"]["sources"][0]["source"],
+                "sha256": sha(evidence),
+            }
+    if len(unlocks) != 2:
+        raise ValueError("missing Dragon Slayer or Lion of War acquisition evidence")
     outfits, mappings = [], []
     for name, sexes in sorted(groups.items()):
         if set(sexes) != {"0", "1"}:
@@ -654,7 +669,7 @@ def build():
                 "starter_addons_female": 0,
                 "starter_addons_male": 0,
                 "premium": female["premium"] == "yes",
-                "unlock_sources": [source],
+                "unlock_sources": [unlocks.get(name, source)],
                 "source": source,
             }
         )
@@ -794,6 +809,21 @@ def build():
     mounts, mount_mappings = qengine_mounts.populate(
         ROOT, inputs, looks, mount_source, item_packet
     )
+    # Fandom page 111172, Infobox Mount. Hash the archived UTF-8 wikitext.
+    djinntaur = {
+        "key": "oteryn:content.mount.djinntaur",
+        "revision": "wiki-111172-r1",
+        "look": {"id": 1978, "source_record_sha256": looks[1978]},
+        "speed_bonus": 10,
+        "premium": False,
+        "source": {
+            "reference": "https://tibia.fandom.com/?curid=111172",
+            "revision": "2026-07-22T21:29:15Z",
+            "sha256": "b50fe8e17491f31abca02e3b4a09432ed1375d7b8781ea1dbfee336cb2c4fcf1",
+        },
+    }
+    mounts.append(djinntaur)
+    mounts.sort(key=lambda row: row["key"])
     mappings.extend(mount_mappings)
     lane_programmes = load_module(
         "questpc7_costume_sources",
@@ -955,12 +985,28 @@ def build():
             if path.startswith("/fallbacks/") or path == "/grant_mappings"
             else "STRUCTURED_REFERENCE_DATA"
         )
+        decision = DECISION
+        if citation == djinntaur["source"]:
+            decision = "owner:bl-storegoods"
+        if citation == djinntaur["source"] and parts[3] == "premium":
+            # Guide:Mounts explicitly permits Store mounts on free accounts.
+            citation = {
+                "reference": "https://tibia.fandom.com/?curid=69407",
+                "revision": "2019-11-23T18:26:19Z",
+                "sha256": "e7f0506be48611a915ba918d22fad32f3f6e12c5e972d0394610af753c6fdef4",
+            }
         if path == "/item_acquisitions":
             citation = acquisition_source
             source_kind = "OWNER_DECISION"
         if path.startswith("/outfits/"):
             row = outfits[int(path.split("/")[2])]
             citation = row["source"]
+            if (
+                parts[3] == "unlock_sources"
+                and row["unlock_sources"][0] in unlocks.values()
+            ):
+                citation = row["unlock_sources"][0]
+                decision = "owner:bl-storegoods"
             if citation == acquisition_source and (
                 path.rsplit("/", 1)[-1] == "premium"
                 or path.rsplit("/", 1)[-1].startswith("starter_")
@@ -977,7 +1023,7 @@ def build():
                 "path": path,
                 "value": cosmetics.pointer(doc, path),
                 "state": "PROMOTED",
-                "decision": DECISION,
+                "decision": decision,
                 "source_kind": source_kind,
                 "source": citation,
             }
