@@ -4,6 +4,7 @@ mod world_fixture;
 use super::super::db::begin_type2_transaction;
 use super::super::reward_claim_mint::quest::QuestRewardAdmission;
 use super::*;
+use oteryn_gameplay_quests::quest::world_change_journals::{LUMBERJACK_PROGRAM, LUMBERJACK_QUEST};
 
 #[cfg(feature = "test-support")]
 #[path = "writer/ground_fixture.rs"]
@@ -25,10 +26,8 @@ struct WriterFacts {
     fire_entry: &'static str,
     fire_world: &'static str,
     hoard: &'static str,
-    lumberjack: &'static str,
     chip: &'static str,
     clearing: &'static str,
-    lumberjack_world: &'static str,
     spike: &'static str,
     chest: &'static str,
     brooch: &'static str,
@@ -1643,10 +1642,10 @@ impl DurabilityRoot {
                             && oteryn_gameplay_quests::quest::reward_callbacks::primary_transition(row)
                                 .is_ok_and(|expected| expected == *transition)
                     });
-                    if transition.quest == WRITER.lumberjack
+                    if transition.quest == LUMBERJACK_QUEST
                         && ((personal_event_dialogue && request.transition_key.ends_with(WRITER.chip))
                             || request.transition_key == WRITER.clearing)
-                        && !super::super::world_event::change_active(&mut tx, fence.runtime_scope.world_id(), WRITER.lumberjack_world).await? {
+                        && !super::super::world_event::change_active(&mut tx, fence.runtime_scope.world_id(), LUMBERJACK_PROGRAM).await? {
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
                     if !personal_event_dialogue && unavailable_personal_event(transition, request.cause, context.is_some(), callback.as_ref(),
