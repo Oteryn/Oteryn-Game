@@ -6,7 +6,7 @@ use crate::durability::player_trade::{
 };
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId};
 use host::{AdmittedSession, ComposedFreshAdmission, ItemKey};
-use oteryn_gameplay_economy::player_trade::{Accept, Phase, Refusal, Trade, TradeFlag};
+use oteryn_gameplay_economy::player_trade::{Accept, Phase, Refusal, Trade};
 use oteryn_gameplay_entities::carrier::ChannelRuntimeAssignmentBinding;
 use oteryn_protocol_oteryn::player_trade::{self as wire, Intent, ResultCode, State};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
@@ -709,30 +709,6 @@ fn identity(command: CommandRef, tag: &[u8]) -> [u8; 16] {
     id[6] = (id[6] & 15) | 0x70;
     id[8] = (id[8] & 63) | 0x80;
     id
-}
-impl PlayerTradeContent for host::NativeItemWeights<'_> {
-    fn player_trade_flags(
-        &self,
-        definition: &crate::durability::item_mint::TypedDefinitionRef,
-    ) -> Option<(TradeFlag, bool)> {
-        use crate::content::ReferenceItemField as F;
-        let s = &self
-            .0
-            .item_policy(&definition.production_key, &definition.revision_ref)?
-            .record()
-            .semantics;
-        let flag = match &s.trade_restrictions {
-            F::Unknown => TradeFlag::Unknown,
-            F::Known(r) => match r.tradeable {
-                F::Unknown => TradeFlag::Unknown,
-                F::Known(v) => TradeFlag::Known(v),
-                _ => TradeFlag::Ambiguous,
-            },
-            _ => TradeFlag::Ambiguous,
-        };
-        let pickupable = matches!(&s.physical, F::Known(p) if p.pickupable == F::Known(true));
-        Some((flag, pickupable))
-    }
 }
 pub(super) use ports::{authority_methods, composed_methods};
 

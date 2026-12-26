@@ -1,15 +1,14 @@
 //! Add the existing live Premium view to item capacity decisions.
-use super::NativeItemWeights;
+use super::{LiveWeightOwner, NativeItemWeights};
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{ItemDefinitionFacts, ItemWeightLookup, ItemWeightRefused};
 use crate::durability::player_trade::PlayerTradeContent;
 use crate::foundation::GameSessionId;
-use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::imbuement_clock::ImbuementAvailability;
 use crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator;
 
-pub(in crate::gameplay_transport) struct WheelItemWeights<'a> {
+pub struct WheelItemWeights<'a> {
     content: NativeItemWeights<'a>,
     premium: Option<&'a SpellPremiumCoordinator>,
     imbuements: Option<ImbuementAvailability>,
@@ -17,10 +16,7 @@ pub(in crate::gameplay_transport) struct WheelItemWeights<'a> {
 }
 
 impl<'a> NativeItemWeights<'a> {
-    pub(in crate::gameplay_transport) fn with_wheel(
-        self,
-        premium: Option<&'a SpellPremiumCoordinator>,
-    ) -> WheelItemWeights<'a> {
+    pub fn with_wheel(self, premium: Option<&'a SpellPremiumCoordinator>) -> WheelItemWeights<'a> {
         WheelItemWeights {
             content: self,
             premium,
@@ -31,10 +27,7 @@ impl<'a> NativeItemWeights<'a> {
 }
 
 impl WheelItemWeights<'_> {
-    pub(in crate::gameplay_transport) fn with_cyclopedia(
-        mut self,
-        membership: Option<Vec<(u32, u32)>>,
-    ) -> Self {
+    pub fn with_cyclopedia(mut self, membership: Option<Vec<(u32, u32)>>) -> Self {
         self.cyclopedia_membership = membership;
         self
     }
@@ -42,35 +35,35 @@ impl WheelItemWeights<'_> {
 
 impl<'a> NativeItemWeights<'a> {
     /// Pickup only needs the recipient's clock. The spell lane keeps it current.
-    pub(in crate::gameplay_transport) fn for_pickup(
+    pub fn for_pickup(
         self,
-        owner: &ComposedFreshAdmission<'a, '_, '_>,
+        owner: &impl LiveWeightOwner<'a>,
         session: GameSessionId,
     ) -> WheelItemWeights<'a> {
-        let mut weights = self.with_wheel(owner.premium_coordinator);
-        weights.imbuements = Some(owner.imbuement_availability(Some(session)));
+        let mut weights = self.with_wheel(owner.live_premium());
+        weights.imbuements = Some(owner.live_imbuements(Some(session)));
         weights
     }
 
     /// A trade uses the same live lookup for both participants.
-    pub(in crate::gameplay_transport) fn for_admission<'w>(
+    pub fn for_admission<'w, 'p: 'w>(
         self,
-        owner: &'w ComposedFreshAdmission<'_, '_, '_>,
+        owner: &'w impl LiveWeightOwner<'p>,
     ) -> WheelItemWeights<'w>
     where
         'a: 'w,
     {
         let content: NativeItemWeights<'w> = self;
-        content.with_suspended_imbuements(owner, owner.premium_coordinator)
+        content.with_suspended_imbuements(owner, owner.live_premium())
     }
 
-    pub(in crate::gameplay_transport) fn with_suspended_imbuements(
+    pub fn with_suspended_imbuements(
         self,
-        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        owner: &impl LiveWeightOwner<'_>,
         premium: Option<&'a SpellPremiumCoordinator>,
     ) -> WheelItemWeights<'a> {
         let mut weights = self.with_wheel(premium);
-        weights.imbuements = Some(owner.imbuement_availability(None));
+        weights.imbuements = Some(owner.live_imbuements(None));
         weights
     }
 }

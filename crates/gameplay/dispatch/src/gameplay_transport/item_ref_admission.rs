@@ -23,11 +23,9 @@ use super::{
 };
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ItemDefinitionIndex;
-use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{
-    ItemStackClass, ItemTransferDestination, ItemTransferError, ItemTransferOutcome,
-    ItemTransferRequest, ItemWeightLookup, ItemWeightRefused,
+    ItemTransferDestination, ItemTransferError, ItemTransferOutcome, ItemTransferRequest,
+    ItemWeightLookup,
 };
 use crate::durability::{CheckoutOutcome, DurabilityError};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, VisibleRuntimeCorpse};
@@ -58,7 +56,7 @@ fn offered_capabilities_when(
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::item_index;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::{
-    native_item_appearance, pinned_index,
+    NativeInboxItemWeights, NativeItemWeights, native_item_appearance, pinned_index,
 };
 pub(super) use oteryn_gameplay_items::item_ref_admission::{
     definition_ref, generation_inbox_item_facts, generation_item_facts,
@@ -342,72 +340,6 @@ async fn player_corpse_position(
         y: cell.y,
         floor: i16::try_from(cell.z).ok()?,
     })
-}
-
-/// D1211: resolve every locked carried definition from this exact admitted native generation.
-pub(super) struct NativeItemWeights<'a>(pub(super) &'a NativeGameplayState);
-
-#[path = "item_ref_admission/wheel_capacity.rs"]
-mod wheel_capacity;
-
-impl ItemWeightLookup for NativeItemWeights<'_> {
-    fn generation_digest(&self) -> [u8; 32] {
-        self.0.source_digest()
-    }
-
-    fn weight_of(&self, definition: &TypedDefinitionRef) -> Result<u32, ItemWeightRefused> {
-        let facts = generation_item_facts(self.0, definition)
-            .map_err(|_| ItemWeightRefused::DefinitionMismatch)?;
-        if facts.stack == ItemStackClass::Unknown {
-            return Err(ItemWeightRefused::DefinitionMismatch);
-        }
-        facts.weight.ok_or(ItemWeightRefused::Unknown)
-    }
-}
-
-/// Inbox custody admits the pinned immovable Hireling lamp without widening
-/// ordinary carried-item admission. Existing carried definitions keep their facts.
-pub(super) struct NativeInboxItemWeights<'a> {
-    native: &'a NativeGameplayState,
-    premium: Option<&'a super::spell_premium_coordinator::SpellPremiumCoordinator>,
-    imbuements: super::imbuement_clock::ImbuementAvailability,
-}
-
-impl<'a> NativeInboxItemWeights<'a> {
-    pub(super) fn new(
-        native: &'a NativeGameplayState,
-        owner: &ComposedFreshAdmission<'a, '_, '_>,
-    ) -> Self {
-        Self {
-            native,
-            premium: owner.premium_coordinator,
-            imbuements: owner.imbuement_availability(None),
-        }
-    }
-}
-
-impl ItemWeightLookup for NativeInboxItemWeights<'_> {
-    fn generation_digest(&self) -> [u8; 32] {
-        self.native.source_digest()
-    }
-
-    fn weight_of(&self, definition: &TypedDefinitionRef) -> Result<u32, ItemWeightRefused> {
-        let facts = generation_inbox_item_facts(self.native, definition)
-            .map_err(|_| ItemWeightRefused::DefinitionMismatch)?;
-        if facts.stack == ItemStackClass::Unknown {
-            return Err(ItemWeightRefused::DefinitionMismatch);
-        }
-        facts.weight.ok_or(ItemWeightRefused::Unknown)
-    }
-
-    fn imbuement_suspended(&self, occurrence: &str) -> bool {
-        self.imbuements.is_suspended(occurrence)
-    }
-
-    fn wheel_premium_current(&self, account: [u8; 16]) -> bool {
-        self.premium
-            .is_some_and(|owner| owner.view(account).premium_gate().premium_current())
-    }
 }
 
 /// The Channel half of a corpse take, decided before any durable call: the corpse is a live
