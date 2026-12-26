@@ -1846,7 +1846,7 @@
     {
       "kind": "gameplay",
       "quest": "oteryn:quest.cults_of_tibia_quest",
-      "current": "c79075fa38baa42addcf991a09e7262cbb80192402760af5f765b0e11954d063",
+      "current": "21c0a577a9ad4e906dab2f1a81ca60127c3c37cb8c031df4fafeeaa9a72cd184",
       "previous": [
         "c298cddb7a619c8b51be6e6df8a4ffa2e23fee4950aa2a7cfe46b5a0a83d776c"
       ],
@@ -2719,7 +2719,7 @@
       "kind": "content_train_successor",
       "quest": "oteryn:quest.cults_of_tibia_quest",
       "unit": "c298cddb7a619c8b51be6e6df8a4ffa2e23fee4950aa2a7cfe46b5a0a83d776c",
-      "train": "c79075fa38baa42addcf991a09e7262cbb80192402760af5f765b0e11954d063",
+      "train": "21c0a577a9ad4e906dab2f1a81ca60127c3c37cb8c031df4fafeeaa9a72cd184",
       "note": "Backlog integration. Measured with load_embedded_quest_state on 6e207f37b2 and 204f4ebfd6."
     },
     {
