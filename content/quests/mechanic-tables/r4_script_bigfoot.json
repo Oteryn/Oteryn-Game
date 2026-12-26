@@ -1,0 +1,2385 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-1-hit-1",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-1-hit-1"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32751,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32751,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32751,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-1-hit-2",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-1-hit-2"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32751,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32751,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32751,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-1-hit-3",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-1-hit-3"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32751,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32751,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32751,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-1-hit-4",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-1-hit-4"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32751,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32751,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32751,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-1-hit-5",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-1-hit-5"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32751,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32751,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32751,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-1-innocent",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-1-innocent"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32751,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32751,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32751,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-2-hit-1",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-2-hit-1"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32753,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32753,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32753,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-2-hit-2",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-2-hit-2"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32753,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32753,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32753,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-2-hit-3",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-2-hit-3"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32753,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32753,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32753,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-2-hit-4",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-2-hit-4"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32753,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32753,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32753,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-2-hit-5",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-2-hit-5"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32753,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32753,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32753,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-2-innocent",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-2-innocent"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32753,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32753,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32753,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-3-hit-1",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-3-hit-1"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32755,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32755,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32755,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-3-hit-2",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-3-hit-2"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32755,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32755,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32755,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-3-hit-3",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-3-hit-3"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32755,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32755,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32755,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-3-hit-4",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-3-hit-4"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32755,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32755,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32755,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-3-hit-5",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-3-hit-5"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32755,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32755,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32755,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/cannon-3-innocent",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/cannon-3-innocent"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 0,
+              "maximum": 4
+            }
+          },
+          "not": false,
+          "message": "You have hit enough targets. Report back!"
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 32755,
+                    "y": 31787,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32755,
+                    "y": 31786,
+                    "floor": -10
+                  },
+                  {
+                    "x": 32755,
+                    "y": 31785,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/ear-exam-start",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/ear-exam-start"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 4000,
+          "only_if": [
+            {
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  },
+                  "to": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  }
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+                  "minimum": 2,
+                  "maximum": 2
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+                  "minimum": 10,
+                  "maximum": 10
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "Gnomedix: Now! Now! Don't panic! It's all over soon!"
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-2"
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 8000,
+          "only_if": [
+            {
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  },
+                  "to": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  }
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+                  "minimum": 3,
+                  "maximum": 3
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+                  "minimum": 10,
+                  "maximum": 10
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "Gnomedix: Let me try a bigger chisel!"
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-3"
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 12000,
+          "only_if": [
+            {
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  },
+                  "to": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  }
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+                  "minimum": 4,
+                  "maximum": 4
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+                  "minimum": 10,
+                  "maximum": 10
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "Gnomedix: We're almost don... holy gnome! What's THIS???"
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-4"
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 16000,
+          "only_if": [
+            {
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  },
+                  "to": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  }
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+                  "minimum": 5,
+                  "maximum": 5
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+                  "minimum": 10,
+                  "maximum": 10
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "Gnomedix: I need a drill! Gnomenursey, quick!"
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-5"
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 20000,
+          "only_if": [
+            {
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  },
+                  "to": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  }
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+                  "minimum": 6,
+                  "maximum": 6
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+                  "minimum": 10,
+                  "maximum": 10
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "Gnomedix: Hold still now! This might tickle a little.."
+              }
+            },
+            {
+              "effect": {
+                "effect": 32,
+                "positions": [
+                  {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-6"
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 24000,
+          "only_if": [
+            {
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  },
+                  "to": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  }
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+                  "minimum": 7,
+                  "maximum": 7
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+                  "minimum": 10,
+                  "maximum": 10
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "Gnomedix: Take this, you evil ... whatever you are!"
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-7"
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 28000,
+          "only_if": [
+            {
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  },
+                  "to": {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  }
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+                  "minimum": 8,
+                  "maximum": 8
+                }
+              }
+            },
+            {
+              "check": {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+                  "minimum": 10,
+                  "maximum": 10
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "Gnomedix: I got it! Yikes! What was that? Uhm, well ... you passed the ear examination. Talk to Gnomaticus for your next test."
+              }
+            },
+            {
+              "effect": {
+                "effect": 4,
+                "positions": [
+                  {
+                    "x": 32767,
+                    "y": 31771,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.strange_slime",
+                "positions": [
+                  {
+                    "x": 32767,
+                    "y": 31772,
+                    "floor": -10
+                  }
+                ]
+              }
+            },
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/bigfoot-burden/ear-credit-8"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_ear.lua:1-34,37-57",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58-59,87",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/bigfoots_burden/strange_slime.lua:1"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-04",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-04"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:4,11-13,42-75,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-05",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-05"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:5,11-13,42-75,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-06",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-06"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:6,11-13,42-75,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-07",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-07"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:7,11-13,42-75,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-08",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-08"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:8,11-13,42-75,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-09",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-09"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:9,11-13,42-75,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-15",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-15"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:15,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-16",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-16"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:16,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-17",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-17"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:17,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-18",
+      "on": {
+        "callback": "oteryn:quest-callback/batch3/bigfoot_burden/gnomebase-18"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:18,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-19",
+      "on": {
+        "callback": "oteryn:quest-callback/batch3/bigfoot_burden/gnomebase-19"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:19,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-20",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-20"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+              "minimum": 120,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "Your rank among the Gnomes is too low.",
+          "effect": 11
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:20,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-21",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-21"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+              "minimum": 120,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "Your rank among the Gnomes is too low.",
+          "effect": 11
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:21,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-22",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-22"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+              "minimum": 120,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "Your rank among the Gnomes is too low.",
+          "effect": 11
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:22,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-23",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-23"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+              "minimum": 120,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "Your rank among the Gnomes is too low.",
+          "effect": 11
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:23,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-24",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-24"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+              "minimum": 480,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "Your rank among the Gnomes is too low.",
+          "effect": 11
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:24,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-25",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-25"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+              "minimum": 480,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "Your rank among the Gnomes is too low.",
+          "effect": 11
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:25,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-26",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-26"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:26,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-27",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-27"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:27,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-28",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-28"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:28,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-29",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-29"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:29,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-30",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-30"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:30,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-31",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-31"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 25,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "Your rank among the Gnomes is too low.",
+          "effect": 11
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:31,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/gnomebase-32",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/gnomebase-32"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it."
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 25,
+              "maximum": 30
+            }
+          },
+          "not": false,
+          "message": "Your rank among the Gnomes is too low.",
+          "effect": 11
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:32,78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58,66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/warzone-1-access",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/warzone-1-access"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+              "minimum": 1440,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "You are not permitted to enter.",
+          "effect": 11
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "You finally have enough renown among the gnomes, ask Gnomission for a mission to fight on the warzones.",
+          "effect": 11
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:2,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/warzone-1-crystal",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/warzone-1-crystal"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+              "minimum": 1440,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "You are not permitted to enter.",
+          "effect": 11
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "You finally have enough renown among the gnomes, ask Gnomission for a mission to fight on the warzones.",
+          "effect": 11
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:2,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/warzone-2-access",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/warzone-2-access"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+              "minimum": 1440,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "You are not permitted to enter.",
+          "effect": 11
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "You finally have enough renown among the gnomes, ask Gnomission for a mission to fight on the warzones.",
+          "effect": 11
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:3,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/warzone-2-crystal",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/warzone-2-crystal"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+              "minimum": 1440,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "You are not permitted to enter.",
+          "effect": 11
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "You finally have enough renown among the gnomes, ask Gnomission for a mission to fight on the warzones.",
+          "effect": 11
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:3,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/warzone-3-access",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/warzone-3-access"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+              "minimum": 1440,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "You are not permitted to enter.",
+          "effect": 11
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "You finally have enough renown among the gnomes, ask Gnomission for a mission to fight on the warzones.",
+          "effect": 11
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:4,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/warzone-3-crystal",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/warzone-3-crystal"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+              "minimum": 1440,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "You are not permitted to enter.",
+          "effect": 11
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          "not": false,
+          "message": "You finally have enough renown among the gnomes, ask Gnomission for a mission to fight on the warzones.",
+          "effect": 11
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:4,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    }
+  ]
+}

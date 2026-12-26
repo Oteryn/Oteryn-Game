@@ -1,0 +1,1934 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/beer",
+      "on": {
+        "reward": "oteryn:quest-reward/bigfoot-burden/beer"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "Your mind feels refreshed!"
+              }
+            },
+            {
+              "say": {
+                "text": "Gulp!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_beer.lua:1-14"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/live-truffle",
+      "on": {
+        "tool": {
+          "items": [
+            "oteryn:item.tibia.i15828"
+          ],
+          "targets": [
+            15830
+          ]
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "appearance": 15830
+            }
+          }
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_mushroom_digger",
+              "minimum": 1,
+              "maximum": 1
+            }
+          }
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mushroom_count",
+              "minimum": 0,
+              "maximum": 2
+            }
+          },
+          "message": "The little pig is stuffed and you better return it home."
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/bigfoot-burden/pig-credit"
+              }
+            },
+            {
+              "message": {
+                "text": "The little pig happily eats the truffles."
+              }
+            },
+            {
+              "transform": {
+                "from": 15830,
+                "to": 15701
+              }
+            },
+            {
+              "effect": {
+                "effect": 35
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_pig.lua:1-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:90",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_truffles.lua:8-25"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-1-tone-1",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-1-tone-1"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-1-tone-2",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-1-tone-2"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-1-tone-3",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-1-tone-3"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-1-tone-4",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-1-tone-4"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-1-tone-5",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-1-tone-5"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-1-tone-6",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-1-tone-6"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-2-tone-1",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-2-tone-1"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-2-tone-2",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-2-tone-2"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-2-tone-3",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-2-tone-3"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-2-tone-4",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-2-tone-4"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-2-tone-5",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-2-tone-5"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-2-tone-6",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-2-tone-6"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-3-tone-1",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-3-tone-1"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-3-tone-2",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-3-tone-2"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-3-tone-3",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-3-tone-3"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-3-tone-4",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-3-tone-4"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-3-tone-5",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-3-tone-5"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-3-tone-6",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-3-tone-6"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-4-tone-1",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-4-tone-1"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-4-tone-2",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-4-tone-2"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-4-tone-3",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-4-tone-3"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-4-tone-4",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-4-tone-4"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-4-tone-5",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-4-tone-5"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/melody-4-tone-6",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot/melody-4-tone-6"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 29,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-16,19-31,40-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:84"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/mushroom",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/mushroom"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "bigfoot/mushroom",
+              "scope": "tile"
+            }
+          },
+          "message": "You have to wait to extract spores from this mushroom."
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "of": 4,
+                  "from": 1,
+                  "to": 1
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "place": {
+                "appearance": 15705,
+                "for_ms": 5000
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "of": 4,
+                  "from": 2,
+                  "to": 2
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "place": {
+                "appearance": 15706,
+                "for_ms": 5000
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "of": 4,
+                  "from": 3,
+                  "to": 3
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "place": {
+                "appearance": 15707,
+                "for_ms": 5000
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "of": 4,
+                  "from": 4,
+                  "to": 4
+                }
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "place": {
+                "appearance": 15708,
+                "for_ms": 5000
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "of": 3,
+                  "from": 1,
+                  "to": 1
+                }
+              }
+            },
+            {
+              "check": {
+                "any": [
+                  {
+                    "object": {
+                      "appearance": 15705
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15706
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15707
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15708
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "lock": {
+                "lock": "bigfoot/mushroom",
+                "scope": "tile",
+                "for_ms": 120000
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "of": 3,
+                  "from": 2,
+                  "to": 2
+                }
+              }
+            },
+            {
+              "check": {
+                "any": [
+                  {
+                    "object": {
+                      "appearance": 15705
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15706
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15707
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15708
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "lock": {
+                "lock": "bigfoot/mushroom",
+                "scope": "tile",
+                "for_ms": 180000
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "of": 3,
+                  "from": 3,
+                  "to": 3
+                }
+              }
+            },
+            {
+              "check": {
+                "any": [
+                  {
+                    "object": {
+                      "appearance": 15705
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15706
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15707
+                    }
+                  },
+                  {
+                    "object": {
+                      "appearance": 15708
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "lock": {
+                "lock": "bigfoot/mushroom",
+                "scope": "tile",
+                "for_ms": 240000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_mushroom.lua:1-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:33657-33679"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/repair-1",
+      "on": {
+        "reward": "oteryn:quest-reward/bigfoot-burden/repair-1"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "The golem has been returned to the gnomish workshop."
+              }
+            },
+            {
+              "effect": {
+                "effect": 12,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_repair.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/repair-2",
+      "on": {
+        "reward": "oteryn:quest-reward/bigfoot-burden/repair-2"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "The golem has been returned to the gnomish workshop."
+              }
+            },
+            {
+              "effect": {
+                "effect": 12,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_repair.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/repair-3",
+      "on": {
+        "reward": "oteryn:quest-reward/bigfoot-burden/repair-3"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "The golem has been returned to the gnomish workshop."
+              }
+            },
+            {
+              "effect": {
+                "effect": 12,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_repair.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/repair-4",
+      "on": {
+        "reward": "oteryn:quest-reward/bigfoot-burden/repair-4"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "The golem has been returned to the gnomish workshop."
+              }
+            },
+            {
+              "effect": {
+                "effect": 12,
+                "positions": [],
+                "on_player": true
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_repair.lua:1-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:67"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/shooting-cap",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/shooting-cap"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+              "minimum": 5,
+              "maximum": 2147483647
+            }
+          }
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "You have hit enough targets. Report back!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-4,27-34"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/versperoth-blood",
+      "on": {
+        "death": {
+          "creatures": [
+            "oteryn:creature.versperoth"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "appearance": 2886,
+                "positions": [
+                  {
+                    "x": 33075,
+                    "y": 31878,
+                    "floor": -12
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/creaturescripts_versperoth_kill.lua:1,18-28,40",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/bigfoots_burden/versperoth.lua:1,16-18"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/bigfoot/wrong-note",
+      "on": {
+        "callback": "oteryn:quest-callback/bigfoot-burden/wrong-note"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+              "minimum": 21,
+              "maximum": 21
+            }
+          }
+        },
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+              "minimum": 1,
+              "maximum": 7
+            }
+          }
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/bigfoot-burden/melody-reset"
+              }
+            },
+            {
+              "effect": {
+                "effect": 20
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-22,32-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:75"
+      ]
+    },
+    {
+      "kind": "stagger",
+      "key": "oteryn:stagger/bigfoot/endurance",
+      "positions": [
+        {
+          "x": 32748,
+          "y": 31774,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31775,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31776,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31777,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31778,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31779,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31780,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31781,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31782,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31783,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31784,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31785,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31786,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31787,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31788,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31789,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31790,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31791,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31792,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31793,
+          "floor": -11
+        },
+        {
+          "x": 32748,
+          "y": 31794,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31774,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31775,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31776,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31777,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31778,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31779,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31780,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31781,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31782,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31783,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31784,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31785,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31786,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31787,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31788,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31789,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31790,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31791,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31792,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31793,
+          "floor": -11
+        },
+        {
+          "x": 32749,
+          "y": 31794,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31774,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31776,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31777,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31778,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31779,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31780,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31781,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31782,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31783,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31784,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31785,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31786,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31787,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31788,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31789,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31790,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31791,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31792,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31793,
+          "floor": -11
+        },
+        {
+          "x": 32750,
+          "y": 31794,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31774,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31775,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31776,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31777,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31778,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31779,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31780,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31781,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31782,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31783,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31784,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31785,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31786,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31787,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31788,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31789,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31790,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31791,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31792,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31793,
+          "floor": -11
+        },
+        {
+          "x": 32751,
+          "y": 31794,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31774,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31775,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31776,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31777,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31778,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31779,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31780,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31781,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31782,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31783,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31784,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31785,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31786,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31787,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31788,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31789,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31790,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31791,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31792,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31793,
+          "floor": -11
+        },
+        {
+          "x": 32752,
+          "y": 31794,
+          "floor": -11
+        }
+      ],
+      "of": 5,
+      "outcomes": [
+        {
+          "draw": 1,
+          "gasp": {
+            "one_in": 10,
+            "message": "<gasp>",
+            "effect": 32
+          }
+        },
+        {
+          "draw": 2,
+          "shift": {
+            "y": 1
+          }
+        },
+        {
+          "draw": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_endurance.lua:7-29,46-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:87",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:340-453"
+      ]
+    },
+    {
+      "kind": "use_start",
+      "key": "oteryn:use-start/bigfoot/mushroom",
+      "appearances": [
+        15704
+      ],
+      "starts": "oteryn:quest-callback/bigfoot-burden/mushroom",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_mushroom.lua:1-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:33657-33679"
+      ]
+    },
+    {
+      "kind": "use_start",
+      "key": "oteryn:use-start/bigfoot/shooting-cap",
+      "callbacks": [
+        "oteryn:quest-callback/bigfoot/cannon-1-hit-1",
+        "oteryn:quest-callback/bigfoot/cannon-1-hit-2",
+        "oteryn:quest-callback/bigfoot/cannon-1-hit-3",
+        "oteryn:quest-callback/bigfoot/cannon-1-hit-4",
+        "oteryn:quest-callback/bigfoot/cannon-1-hit-5",
+        "oteryn:quest-callback/bigfoot/cannon-1-innocent",
+        "oteryn:quest-callback/bigfoot/cannon-2-hit-1",
+        "oteryn:quest-callback/bigfoot/cannon-2-hit-2",
+        "oteryn:quest-callback/bigfoot/cannon-2-hit-3",
+        "oteryn:quest-callback/bigfoot/cannon-2-hit-4",
+        "oteryn:quest-callback/bigfoot/cannon-2-hit-5",
+        "oteryn:quest-callback/bigfoot/cannon-2-innocent",
+        "oteryn:quest-callback/bigfoot/cannon-3-hit-1",
+        "oteryn:quest-callback/bigfoot/cannon-3-hit-2",
+        "oteryn:quest-callback/bigfoot/cannon-3-hit-3",
+        "oteryn:quest-callback/bigfoot/cannon-3-hit-4",
+        "oteryn:quest-callback/bigfoot/cannon-3-hit-5",
+        "oteryn:quest-callback/bigfoot/cannon-3-innocent"
+      ],
+      "starts": "oteryn:quest-callback/bigfoot-burden/shooting-cap",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:3-4,27-34"
+      ]
+    },
+    {
+      "kind": "use_start",
+      "key": "oteryn:use-start/bigfoot/wrong-note",
+      "callbacks": [
+        "oteryn:quest-callback/bigfoot/melody-1-tone-1",
+        "oteryn:quest-callback/bigfoot/melody-1-tone-2",
+        "oteryn:quest-callback/bigfoot/melody-1-tone-3",
+        "oteryn:quest-callback/bigfoot/melody-1-tone-4",
+        "oteryn:quest-callback/bigfoot/melody-1-tone-5",
+        "oteryn:quest-callback/bigfoot/melody-1-tone-6",
+        "oteryn:quest-callback/bigfoot/melody-1-tone-7",
+        "oteryn:quest-callback/bigfoot/melody-2-tone-1",
+        "oteryn:quest-callback/bigfoot/melody-2-tone-2",
+        "oteryn:quest-callback/bigfoot/melody-2-tone-3",
+        "oteryn:quest-callback/bigfoot/melody-2-tone-4",
+        "oteryn:quest-callback/bigfoot/melody-2-tone-5",
+        "oteryn:quest-callback/bigfoot/melody-2-tone-6",
+        "oteryn:quest-callback/bigfoot/melody-2-tone-7",
+        "oteryn:quest-callback/bigfoot/melody-3-tone-1",
+        "oteryn:quest-callback/bigfoot/melody-3-tone-2",
+        "oteryn:quest-callback/bigfoot/melody-3-tone-3",
+        "oteryn:quest-callback/bigfoot/melody-3-tone-4",
+        "oteryn:quest-callback/bigfoot/melody-3-tone-5",
+        "oteryn:quest-callback/bigfoot/melody-3-tone-6",
+        "oteryn:quest-callback/bigfoot/melody-3-tone-7",
+        "oteryn:quest-callback/bigfoot/melody-4-tone-1",
+        "oteryn:quest-callback/bigfoot/melody-4-tone-2",
+        "oteryn:quest-callback/bigfoot/melody-4-tone-3",
+        "oteryn:quest-callback/bigfoot/melody-4-tone-4",
+        "oteryn:quest-callback/bigfoot/melody-4-tone-5",
+        "oteryn:quest-callback/bigfoot/melody-4-tone-6",
+        "oteryn:quest-callback/bigfoot/melody-4-tone-7"
+      ],
+      "starts": "oteryn:quest-callback/bigfoot-burden/wrong-note",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-22,32-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:75"
+      ]
+    }
+  ]
+}
