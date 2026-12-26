@@ -30,17 +30,21 @@ use sha2::{Digest, Sha256};
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::{
     ConsumableReceipt, DrinkCondition, DrinkEffect, Effect, RetainedConsumable,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::{
+    base_vocation, production_ref, record,
+};
 
 use super::ComposedFreshAdmission;
 use super::actor_spell::ChannelSpellStates;
 use super::connection::{EarnedNotice, UseCommand, UseOutcome};
 use super::item_view::ItemKey;
 use super::session_ingress::UseReceipt;
+#[cfg(test)]
+use crate::content::ReferenceBaseVocation;
 use crate::content::native_gameplay::{ItemProfileRecord, NativeGameplayState};
 use crate::content::{
-    ActiveGeneration, ReferenceBaseVocation, ReferenceItemConsumption, ReferenceItemField,
-    ReferenceItemTarget, ReferenceItemUseRequirements, ReferencePotionRestore,
-    ReferenceRestoreResource,
+    ActiveGeneration, ReferenceItemConsumption, ReferenceItemField, ReferenceItemTarget,
+    ReferenceItemUseRequirements, ReferencePotionRestore, ReferenceRestoreResource,
 };
 use crate::durability::character_authority::SERVER_BUILD_ID;
 use crate::durability::consume_transform::ConsumeTransformFences;
@@ -63,6 +67,7 @@ use crate::foundation::DamageSchedule;
 use crate::foundation::{ApplicationFacts, CommandId, CommandRef, ConditionSourceKind};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1};
 use crate::interaction_chest_use::entry_chest;
+#[cfg(test)]
 use crate::spell::Vocation;
 use crate::spell::actor_conditions::eat_food;
 use crate::spell::cast::CharacterCastFacts;
@@ -2815,26 +2820,6 @@ fn unix_ms() -> Result<i64, ()> {
     i64::try_from(elapsed.as_millis()).map_err(|_| ())
 }
 
-/// The content record of exactly `definition`, as `generation_item_facts` resolves it.
-fn record<'n>(
-    native: &'n NativeGameplayState,
-    definition: &TypedDefinitionRef,
-) -> Option<&'n ItemProfileRecord> {
-    native
-        .item_policy(&definition.production_key, &definition.revision_ref)
-        .map(|policy| policy.record())
-        .filter(|record| production_ref(record) == *definition)
-}
-
-fn production_ref(record: &ItemProfileRecord) -> TypedDefinitionRef {
-    let production = &record.production_definition;
-    TypedDefinitionRef {
-        family: production.family.clone(),
-        production_key: production.production_key.clone(),
-        revision_ref: production.revision_ref.clone(),
-    }
-}
-
 /// The flask output (§4.1): a compatible stack with room, else a fresh entry, else `Missing`
 /// (`PARITY_PENDING` until ITEM-MOVE-2b). `None` when content names no flask.
 fn flask_plan(
@@ -2855,25 +2840,6 @@ fn flask_plan(
     inventory
         .plan_flask_for_item(source, definition, || crate::operator_files::uuid_v7().ok())
         .map_err(|_| UseDisposition::Rejected)
-}
-
-/// Whether a character of `vocation` can ever use this item. A level it has yet to reach does not
-/// count, and an item without a stated vocation is for everyone.
-pub(super) fn usable_by_vocation(
-    native: &NativeGameplayState,
-    definition: &TypedDefinitionRef,
-    vocation: Vocation,
-) -> bool {
-    let Some(record) = record(native, definition) else {
-        return true;
-    };
-    match &record.semantics.use_requirements {
-        ReferenceItemField::Known(ReferenceItemUseRequirements {
-            vocations: ReferenceItemField::Known(vocations),
-            ..
-        }) => vocations.contains(&base_vocation(vocation)),
-        _ => true,
-    }
 }
 
 /// Level, magic level and vocation from content (§6.2). A value content does not know is not
@@ -2898,17 +2864,6 @@ fn requirements_met(
             vocations.contains(&base_vocation(facts.vocation))
         })
     })
-}
-
-const fn base_vocation(vocation: Vocation) -> ReferenceBaseVocation {
-    match vocation {
-        Vocation::None => ReferenceBaseVocation::None,
-        Vocation::Druid | Vocation::ElderDruid => ReferenceBaseVocation::Druid,
-        Vocation::Sorcerer | Vocation::MasterSorcerer => ReferenceBaseVocation::Sorcerer,
-        Vocation::Knight | Vocation::EliteKnight => ReferenceBaseVocation::Knight,
-        Vocation::Paladin | Vocation::RoyalPaladin => ReferenceBaseVocation::Paladin,
-        Vocation::Monk | Vocation::ExaltedMonk => ReferenceBaseVocation::Monk,
-    }
 }
 
 /// PRIMARY COMMIT of the effect after a known commit (§5). An actor that died or left meanwhile

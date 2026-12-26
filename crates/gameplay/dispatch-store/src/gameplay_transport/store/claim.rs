@@ -1,16 +1,16 @@
 //! Claim an exact native Inbox item using the Platform-issued CLAIM identity.
-use super::{ComposedFreshAdmission, gameplay_fence, uuid_text, wire};
-use crate::foundation::{CommandId, CommandRef};
 use super::host::AdmittedSession;
 use super::host::NativeItemWeights;
+use super::{Hosted, StoreHost, gameplay_fence, uuid_text, wire};
+use crate::foundation::{CommandId, CommandRef};
 use crate::native_admission_source::store::{OperationCursor, OperationKind};
 use std::time::Duration;
 use tokio::time::{Instant, timeout_at};
 
 const FOREGROUND_PLATFORM_BUDGET: Duration = Duration::from_secs(2);
 
-pub(in crate::gameplay_transport) async fn execute(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn execute(
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     command_id: u64,
     request: wire::StoreInboxClaimRequest,
@@ -34,8 +34,8 @@ pub(in crate::gameplay_transport) async fn execute(
             request.fulfilment_unit_id.clone(),
         )
     };
-    let platform = owner.store.as_ref().ok_or_else(not_issued)?;
-    #[cfg(test)]
+    let platform = owner.host.store().ok_or_else(not_issued)?;
+    #[cfg(any(test, feature = "test-support"))]
     if let Ok(probe) = CLAIM_LOOKUP_PROBE.try_with(std::sync::Arc::clone) {
         if !probe
             .entered
@@ -48,7 +48,7 @@ pub(in crate::gameplay_transport) async fn execute(
         }
     }
     let lookup = read().await;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if matches!(&lookup, Err(crate::durability::store::StoreDurabilityError::Unavailable(error))
         if error.holder_busy().is_some())
         && let Ok(probe) = CLAIM_LOOKUP_PROBE.try_with(std::sync::Arc::clone)
@@ -99,12 +99,27 @@ pub(in crate::gameplay_transport) async fn execute(
         if intent.unit_kind != "ITEM" || intent.quantity.is_none_or(|quantity| quantity == 0) {
             return Err(not_issued());
         }
-        let delivery = super::uuid_bytes(intent.delivery_operation_id.as_deref().ok_or_else(not_issued)?)
-            .ok_or_else(not_issued)?;
+        let delivery = super::uuid_bytes(
+            intent
+                .delivery_operation_id
+                .as_deref()
+                .ok_or_else(not_issued)?,
+        )
+        .ok_or_else(not_issued)?;
         let operation = super::uuid_bytes(&intent.operation_id).ok_or_else(not_issued)?;
-        let item = owner.root
-            .read_store_claim_item(account, character, world, request.fulfilment_unit_id.clone(), delivery, operation)
-            .await.inspect_err(super::flag_claim_checkout).map_err(|_| read_failed())?
+        let item = owner
+            .root
+            .read_store_claim_item(
+                account,
+                character,
+                world,
+                request.fulfilment_unit_id.clone(),
+                delivery,
+                operation,
+            )
+            .await
+            .inspect_err(super::flag_claim_checkout)
+            .map_err(|_| read_failed())?
             .ok_or_else(not_issued)?;
         (delivery, operation, item, true)
     };
@@ -131,24 +146,21 @@ pub(in crate::gameplay_transport) async fn execute(
     let bind_existing = source.is_some() && discovered;
     let (receipt, unit) = if let Some(source) = source {
         owner
-            .states
-            .command_ingress
+            .host
             .remember_use_wire(command, payload)
             .ok_or_else(not_issued)?;
-        owner.states.command_ingress.set_use_receipt(
+        owner.host.set_use_receipt(
             command,
-            Some(
-                super::host::UseReceipt::StoreClaim(
-                    fence.item_fence(),
-                    Recovery {
-                        item,
-                        delivery,
-                        operation,
-                        fulfilment: request.fulfilment_unit_id.clone(),
-                        source_only: true,
-                    },
-                ),
-            ),
+            Some(super::host::UseReceipt::StoreClaim(
+                fence.item_fence(),
+                Recovery {
+                    item,
+                    delivery,
+                    operation,
+                    fulfilment: request.fulfilment_unit_id.clone(),
+                    source_only: true,
+                },
+            )),
         );
         source
     } else {
@@ -157,30 +169,27 @@ pub(in crate::gameplay_transport) async fn execute(
             .and_then(|g| g.native_gameplay())
             .ok_or_else(not_issued)?;
         let permit = super::host::flag_lane_checkout(
-            owner.try_spell_lane_permit().await.checkout_outcome(),
+            owner.host.try_spell_lane_permit().await.checkout_outcome(),
         )
         .ok_or_else(read_failed)?;
         owner
-            .states
-            .command_ingress
+            .host
             .remember_use_wire(command, payload)
             .ok_or_else(not_issued)?;
-        owner.states.command_ingress.set_use_receipt(
+        owner.host.set_use_receipt(
             command,
-            Some(
-                super::host::UseReceipt::StoreClaim(
-                    fence.item_fence(),
-                    Recovery {
-                        item,
-                        delivery,
-                        operation,
-                        fulfilment: request.fulfilment_unit_id.clone(),
-                        source_only: false,
-                    },
-                ),
-            ),
+            Some(super::host::UseReceipt::StoreClaim(
+                fence.item_fence(),
+                Recovery {
+                    item,
+                    delivery,
+                    operation,
+                    fulfilment: request.fulfilment_unit_id.clone(),
+                    source_only: false,
+                },
+            )),
         );
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Ok(probe) = CLAIM_RETRIEVAL_PROBE.try_with(std::sync::Arc::clone) {
             probe.before_retrieval.notify_one();
             probe.continue_retrieval.notified().await;
@@ -201,7 +210,7 @@ pub(in crate::gameplay_transport) async fn execute(
                 operation,
             ),
         );
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let outcome = if LOSE_RETRIEVAL_ACK.try_with(|_| ()).is_ok() {
             let (result, reached) = crate::durability::with_stalled_commit_response(outcome).await;
             assert!(reached, "fault must reach the actual retrieval COMMIT");
@@ -209,9 +218,9 @@ pub(in crate::gameplay_transport) async fn execute(
         } else {
             outcome.await
         };
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         let outcome = outcome.await;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let outcome = if matches!(&outcome, Ok(Ok(Some(_))))
             && super::LOSE_INBOX_CLAIM_COMMIT_ACK.try_with(|()| ()).is_ok()
         {
@@ -230,18 +239,27 @@ pub(in crate::gameplay_transport) async fn execute(
             }
             Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
                 super::host::record_unresolved();
-                let unresolved = || {
-                    super::host::unresolved_write().unwrap_or_else(read_failed)
-                };
-                #[cfg(test)]
-                if super::FAIL_INBOX_CLAIM_INLINE_RECEIPT_READ.try_with(|()| ()).is_ok()
+                let unresolved = || super::host::unresolved_write().unwrap_or_else(read_failed);
+                #[cfg(any(test, feature = "test-support"))]
+                if super::FAIL_INBOX_CLAIM_INLINE_RECEIPT_READ
+                    .try_with(|()| ())
+                    .is_ok()
                     || LOSE_RETRIEVAL_ACK.try_with(|()| ()).is_ok()
                 {
                     return Err(unresolved());
                 }
-                owner.root
-                    .recover_store_inbox_claim(owner.character, fence.item_fence(), command, delivery, operation, item)
-                    .await.inspect_err(super::host::flag_checkout_ref)
+                owner
+                    .root
+                    .recover_store_inbox_claim(
+                        owner.character,
+                        fence.item_fence(),
+                        command,
+                        delivery,
+                        operation,
+                        item,
+                    )
+                    .await
+                    .inspect_err(super::host::flag_checkout_ref)
                     .map_err(|_| unresolved())?
                     .ok_or_else(unresolved)?
             }
@@ -257,9 +275,16 @@ pub(in crate::gameplay_transport) async fn execute(
     // of time or the original generation needs reconciliation.
     let _ = timeout_at(deadline, async {
         if bind_existing {
-            owner.root.remember_store_claim_operation(
-                delivery, operation, receipt.account_id.clone(), request.fulfilment_unit_id.clone(),
-            ).await.ok()?;
+            owner
+                .root
+                .remember_store_claim_operation(
+                    delivery,
+                    operation,
+                    receipt.account_id.clone(),
+                    request.fulfilment_unit_id.clone(),
+                )
+                .await
+                .ok()?;
             if read().await.ok()?? != (delivery, operation, item) {
                 return None;
             }
@@ -293,7 +318,7 @@ pub(in crate::gameplay_transport) async fn execute(
     committed_receipt(operation, request, &receipt).ok_or_else(read_failed)
 }
 
-pub(in crate::gameplay_transport) fn committed_receipt(
+pub fn committed_receipt(
     operation: [u8; 16],
     request: wire::StoreInboxClaimRequest,
     receipt: &crate::durability::store::DeliveryReceipt,
@@ -310,10 +335,10 @@ pub(in crate::gameplay_transport) fn committed_receipt(
     })
 }
 
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::store::claim::Recovery;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::store::claim::Recovery;
 
-pub(in crate::gameplay_transport) async fn recover(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn recover(
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     command: CommandRef,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     recovery: &Recovery,
@@ -336,7 +361,7 @@ pub(in crate::gameplay_transport) async fn recover(
             .inspect_err(super::host::flag_checkout_ref)
             .ok()?
     };
-    let ingress = &owner.states.command_ingress;
+    let ingress = owner.host;
     if matches!(result, None | Some(DepotSearchRetrieval::Retrieved(0))) {
         return ingress.complete_reconciled(command, true, &[]);
     }
@@ -361,9 +386,9 @@ pub(in crate::gameplay_transport) async fn recover(
     ingress.complete_reconciled(command, false, &wire::encode_claim_receipt(&reply).ok()?)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Default)]
-pub(in crate::gameplay_transport) struct ClaimLookupProbe {
+pub struct ClaimLookupProbe {
     pub lookup: tokio::sync::Notify,
     pub continue_lookup: tokio::sync::Notify,
     pub refused: tokio::sync::Notify,
@@ -372,18 +397,18 @@ pub(in crate::gameplay_transport) struct ClaimLookupProbe {
     entered: std::sync::atomic::AtomicBool,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
-    pub(in crate::gameplay_transport) static CLAIM_LOOKUP_PROBE: std::sync::Arc<ClaimLookupProbe>;
-    pub(in crate::gameplay_transport) static LOSE_RETRIEVAL_ACK: ();
+    pub static CLAIM_LOOKUP_PROBE: std::sync::Arc<ClaimLookupProbe>;
+    pub static LOSE_RETRIEVAL_ACK: ();
 }
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Default)]
-pub(in crate::gameplay_transport) struct ClaimRetrievalProbe {
+pub struct ClaimRetrievalProbe {
     pub before_retrieval: tokio::sync::Notify,
     pub continue_retrieval: tokio::sync::Notify,
 }
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
-    pub(in crate::gameplay_transport) static CLAIM_RETRIEVAL_PROBE: std::sync::Arc<ClaimRetrievalProbe>;
+    pub static CLAIM_RETRIEVAL_PROBE: std::sync::Arc<ClaimRetrievalProbe>;
 }

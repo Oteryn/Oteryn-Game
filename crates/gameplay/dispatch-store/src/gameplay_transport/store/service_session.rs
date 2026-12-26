@@ -1,13 +1,13 @@
 //! What the buyer's session does with a paid Store service: it decides the unit
 //! and tells the player that it was applied, refused or is still being processed.
 use super::{
-    AdmittedSession, ComposedFreshAdmission, RuntimeCatalogue, StorePlatform, character_services,
+    AdmittedSession, Hosted, RuntimeCatalogue, StoreHost, StorePlatform, character_services,
     gameplay_fence, hireling, platform_unit_kind, purchase_recovery, refusal, rules,
     service_worker, services, uuid_bytes, uuid_text, wire,
 };
 use crate::durability::store::{
-    DeliveryIdentity, ExperienceRedemption, PurchaseRequest, StoreService, StoreServiceDelivery,
-    StoreServiceOperation, StoreServiceOutcome, StoreServicePresence, StoreServicePurchase,
+    DeliveryIdentity, PurchaseRequest, StoreService, StoreServiceDelivery, StoreServiceOperation,
+    StoreServiceOutcome, StoreServicePresence, StoreServicePurchase,
 };
 use crate::foundation::{CommandId, CommandRef};
 use crate::native_admission_source::store::{
@@ -15,7 +15,6 @@ use crate::native_admission_source::store::{
     service::{ServiceCode, ServiceIntent, ServiceRequest},
 };
 use service_worker::Unsettled;
-use std::sync::Arc;
 
 pub(super) const UNIT_KIND: &str = "SERVICE";
 
@@ -121,7 +120,7 @@ fn requested_binding(
 /// The answer to a repeated request. The same purchase with another name or hireling
 /// is no repetition: the reservation refuses it.
 pub(super) async fn repeated(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     catalogue: &RuntimeCatalogue,
     request: &wire::StorePurchaseRequest,
@@ -140,7 +139,7 @@ pub(super) async fn repeated(
 /// the reservation, so only its stored decision can answer the same request again.
 /// Without a binding the caller has already compared the journal.
 async fn decided(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     account: [u8; 16],
     character: [u8; 16],
     request: &wire::StorePurchaseRequest,
@@ -172,7 +171,7 @@ async fn decided(
 /// Decide an accepted purchase in the session of its buyer. What this session cannot
 /// settle is left to the worker.
 pub(super) async fn settle(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     platform: &StorePlatform,
     binding: &rules::PurchaseStoreOffer,
@@ -285,7 +284,7 @@ fn expansion(
 /// A new permanent Prey slot gets its first list now instead of at the next login,
 /// also when the worker unlocked it. A slot that has a list keeps it.
 pub(super) async fn first_prey_list(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     offer_key: &str,
     result: &wire::StorePurchaseResult,
@@ -294,21 +293,19 @@ pub(super) async fn first_prey_list(
         && super::prey_retry::product(offer_key)
             == Some(crate::durability::store::PreyStoreProduct::PermanentSlot)
     {
-        let _ = owner.admit_prey_with_budget(admitted, None).await;
+        let _ = owner.host.admit_prey_with_budget(admitted, None).await;
     }
 }
 
 async fn decide(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     source: &str,
     intent: &ServiceIntent,
 ) -> Option<Result<crate::durability::store::StoreServiceDecision, Unsettled>> {
     let character = admitted.item_fence?.character_id;
     // An unbound session leaves a Death Redemption open.
-    let redemption = owner
-        .progression_binding(admitted.game_session_id)
-        .map(|binding| -> Arc<dyn ExperienceRedemption> { Arc::new(binding.policy.clone()) });
+    let redemption = owner.host.experience_redemption(admitted.game_session_id);
     let _guard = owner.revision_sequencer.acquire(character).await;
     let presence = StoreServicePresence::Session {
         node: owner.holder.clone(),
@@ -327,7 +324,7 @@ async fn decide(
         && decided.code == ServiceCode::Ok
         && delivery.grant_key == service_worker::DEATH_REDEMPTION
     {
-        owner.states.level_refresh.mark([character]);
+        owner.host.mark_level_refresh(character);
     }
     Some(decision)
 }
@@ -343,7 +340,7 @@ pub(super) fn ids(answer: &super::RetainedAnswer) -> Option<([u8; 16], [u8; 16])
     ))
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::gameplay_transport::store::{

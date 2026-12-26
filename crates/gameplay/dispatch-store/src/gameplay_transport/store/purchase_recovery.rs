@@ -1,21 +1,21 @@
 //! Preserve a foreground purchase while its existing journal/outbox owns fulfilment.
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::store::purchase_recovery::Recovery;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::store::purchase_recovery::Recovery;
 use oteryn_gameplay_dispatch_core::gameplay_transport::store::purchase_recovery::State;
 
-use super::*;
 use super::host::Completion;
-use crate::durability::{DurabilityError, store::StoreDurabilityError};
 use super::host::{ReceiptOutcome, ReceiptReadFailure};
+use super::*;
+use crate::durability::{DurabilityError, store::StoreDurabilityError};
 
 tokio::task_local! {
     static PURCHASE: Recovery;
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
-    pub(in crate::gameplay_transport) static STALL_ANSWER_WRITE: ();
-    pub(in crate::gameplay_transport) static LOSE_TOKEN_COMMIT: ();
-    pub(in crate::gameplay_transport) static NONCOMMIT_PROBE_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub static STALL_ANSWER_WRITE: ();
+    pub static LOSE_TOKEN_COMMIT: ();
+    pub static NONCOMMIT_PROBE_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 fn update(f: impl FnOnce(&mut State)) {
@@ -110,8 +110,8 @@ fn issued(command: CommandRef) {
     }
 }
 
-pub(in crate::gameplay_transport) async fn execute(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn execute(
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     command_id: u64,
     command_type: u32,
@@ -122,21 +122,19 @@ pub(in crate::gameplay_transport) async fn execute(
         return ReceiptOutcome::Committed(REJECTED);
     };
     let command = CommandRef::new(admitted.game_session_id, id);
-    let Some(recovery) = owner.states.command_ingress.bind_store_purchase(
-        command,
-        fence,
-        command_type,
-        payload,
-        || {
-            let recovery = Recovery::default();
-            if let Ok(mut state) = recovery.0.lock() {
-                state.modal = modal;
-                state.owns_command = true;
-                state.original = Some((admitted, command, command_type, payload.to_vec()));
-            }
-            recovery
-        },
-    ) else {
+    let Some(recovery) =
+        owner
+            .host
+            .bind_store_purchase(command, fence, command_type, payload, || {
+                let recovery = Recovery::default();
+                if let Ok(mut state) = recovery.0.lock() {
+                    state.modal = modal;
+                    state.owns_command = true;
+                    state.original = Some((admitted, command, command_type, payload.to_vec()));
+                }
+                recovery
+            })
+    else {
         return ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::RetainedOwner);
     };
     run_attempt(owner, admitted, command, command_type, payload, &recovery).await
@@ -148,7 +146,7 @@ pub(in crate::gameplay_transport) async fn execute(
 /// the connection. The purchase waits here and repeats from its journal, for at most one
 /// command window over all attempts. The wait holds no runtime lock.
 async fn run_attempt(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     command: CommandRef,
     command_type: u32,
@@ -188,13 +186,13 @@ async fn run_attempt(
         break outcome;
     };
     match modal {
-        Some(modal) => super::host::settle_completion(&modal, owner, outcome),
+        Some(modal) => owner.host.settle_completion(&modal, outcome),
         None => outcome,
     }
 }
 
 async fn one_attempt(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     command: CommandRef,
     command_type: u32,
@@ -225,7 +223,7 @@ async fn one_attempt(
 }
 
 async fn checkout_attempt(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     command: CommandRef,
     command_type: u32,
@@ -309,7 +307,7 @@ fn unresolved() -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
 }
 
 async fn classify_attempt(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     recovery: &Recovery,
     reply: (CommandStatus, Vec<u8>),
 ) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
@@ -365,7 +363,7 @@ async fn classify_attempt(
 }
 
 async fn resolve_noncommit_probe(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     recovery: &Recovery,
 ) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
     let journal = {
@@ -377,7 +375,7 @@ async fn resolve_noncommit_probe(
         };
         journal
     };
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Ok(barrier) = NONCOMMIT_PROBE_BARRIER.try_with(std::sync::Arc::clone) {
         barrier.0.notify_one();
         barrier.1.notified().await;
@@ -398,8 +396,8 @@ async fn resolve_noncommit_probe(
     }
 }
 
-pub(in crate::gameplay_transport) async fn recover(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn recover(
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     command: CommandRef,
     recovery: &Recovery,
 ) -> Option<()> {
@@ -413,10 +411,7 @@ pub(in crate::gameplay_transport) async fn recover(
         (state.issued, original)
     };
     if !was_issued {
-        return owner
-            .states
-            .command_ingress
-            .complete_reconciled(command, true, &[]);
+        return owner.host.complete_reconciled(command, true, &[]);
     }
     let (admitted, original, command_type, payload) = original;
     // The original Store owner replays its exact request, journal and complete
@@ -434,11 +429,9 @@ pub(in crate::gameplay_transport) async fn recover(
                 )
                 .ok()?;
             }
-            owner.states.command_ingress.complete_reconciled(
-                command,
-                status == CommandStatus::Rejected,
-                &payload,
-            )
+            owner
+                .host
+                .complete_reconciled(command, status == CommandStatus::Rejected, &payload)
         }
         ReceiptOutcome::NotIssued
         | ReceiptOutcome::ReceiptReadFailed(_)
@@ -447,8 +440,8 @@ pub(in crate::gameplay_transport) async fn recover(
 }
 
 /// Read-only commands share error classification without acquiring a purchase owner.
-pub(in crate::gameplay_transport) async fn read_execute(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn read_execute(
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     command_id: u64,
     command_type: u32,
@@ -478,10 +471,7 @@ pub(super) fn flag_protocol(_: &ProtocolError) {
     read_failure();
 }
 /// Without the negotiated Store extension, preserve the legacy empty refusal.
-pub(in crate::gameplay_transport) fn purchase_refusal(
-    selected: bool,
-    code: wire::StorePurchaseCode,
-) -> (CommandStatus, Vec<u8>) {
+pub fn purchase_refusal(selected: bool, code: wire::StorePurchaseCode) -> (CommandStatus, Vec<u8>) {
     if !selected {
         return REJECTED;
     }
@@ -534,7 +524,7 @@ pub(super) fn delivery_failure(error: &StoreDurabilityError) {
     }
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]

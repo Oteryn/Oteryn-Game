@@ -76,8 +76,14 @@ impl ItemUnit {
     /// What the Store Inbox receives: the item itself, or the decoration kit around furniture.
     /// Crystal data/modules/scripts/gamestore/init.lua:1761-1807.
     pub(super) fn delivered(&self, offer: &str) -> (TypedDefinitionRef, Option<String>) {
-        let furniture = offer.starts_with(HOUSE_OFFER_PREFIX).then(|| self.key.clone());
-        let production_key = if furniture.is_some() { FURNITURE_KIT.into() } else { self.key.clone() };
+        let furniture = offer
+            .starts_with(HOUSE_OFFER_PREFIX)
+            .then(|| self.key.clone());
+        let production_key = if furniture.is_some() {
+            FURNITURE_KIT.into()
+        } else {
+            self.key.clone()
+        };
         (
             TypedDefinitionRef {
                 family: "Item".into(),
@@ -125,8 +131,8 @@ pub(super) struct HirelingOffer {
     pub(super) source_id: u16,
 }
 
-pub(in crate::gameplay_transport) struct RuntimeCatalogue {
-    pub(in crate::gameplay_transport) rules: rules::Catalogue,
+pub struct RuntimeCatalogue {
+    pub rules: rules::Catalogue,
     titles: BTreeMap<String, String>,
     keys: Vec<String>,
     previews: BTreeMap<String, (u8, String)>,
@@ -163,7 +169,7 @@ impl RuntimeCatalogue {
     }
 
     /// `None` for anything but a closed, non-empty v1 document of positive Tibia Coin prices.
-    pub(in crate::gameplay_transport) fn from_json(bytes: &[u8]) -> Option<Self> {
+    pub fn from_json(bytes: &[u8]) -> Option<Self> {
         Self::from_json_with_revision(bytes, None)
     }
 
@@ -188,7 +194,9 @@ impl RuntimeCatalogue {
             let (unit, more) = units.split_first()?;
             let item_unit = |unit: &serde_json::Value| {
                 unit["unit_kind"] == "ITEM"
-                    && unit["grant_key"].as_str().is_some_and(|key| key.starts_with("oteryn:item."))
+                    && unit["grant_key"]
+                        .as_str()
+                        .is_some_and(|key| key.starts_with("oteryn:item."))
             };
             if !more.is_empty() && !units.iter().all(item_unit) {
                 continue; // Platform-only offers may contain several units.
@@ -232,7 +240,10 @@ impl RuntimeCatalogue {
             let blessing = blessing_storage_key(grant).is_some();
             let unlock_key = if !is_item && hireling.is_none() && offer_order.is_none() {
                 if !blessing
-                    && !matches!(grant, CHARM_EXPANSION_UNLOCK | PERMANENT_PREY_SLOT_UNLOCK | PREY_EXPANSION_UNLOCK)
+                    && !matches!(
+                        grant,
+                        CHARM_EXPANSION_UNLOCK | PERMANENT_PREY_SLOT_UNLOCK | PREY_EXPANSION_UNLOCK
+                    )
                     && !crate::content::store_cosmetics::offer(key)
                         .is_some_and(|offer| offer.unlock_key == grant)
                 {
@@ -244,10 +255,16 @@ impl RuntimeCatalogue {
             };
             entries.push(Offer {
                 key: key.into(),
-                category: if blessing { BLESSING_CATEGORY } else { "retained" }.into(),
+                category: if blessing {
+                    BLESSING_CATEGORY
+                } else {
+                    "retained"
+                }
+                .into(),
                 title: key.into(),
                 price: Some(entry.get("unit_price")?.as_str()?.parse().ok()?),
-                offer_order,service:None,
+                offer_order,
+                service: None,
                 enabled: true,
                 currency: "TIBIA_COIN".into(),
                 item,
@@ -293,7 +310,10 @@ impl RuntimeCatalogue {
             if offer.offer_order != character_service_order(&offer.key) {
                 return None;
             }
-            let units: Vec<ItemUnit> = offer.item.iter().chain(&offer.more_items)
+            let units: Vec<ItemUnit> = offer
+                .item
+                .iter()
+                .chain(&offer.more_items)
                 .map(|item| ItemUnit {
                     key: item.key.clone(),
                     revision: item.revision.clone(),
@@ -301,7 +321,9 @@ impl RuntimeCatalogue {
                 })
                 .collect();
             if units.len() > MOST_ITEM_UNITS
-                || units.iter().any(|unit| !(1..=LARGEST_ITEM_UNIT).contains(&unit.count))
+                || units
+                    .iter()
+                    .any(|unit| !(1..=LARGEST_ITEM_UNIT).contains(&unit.count))
                 || (offer.item.is_none() && !offer.more_items.is_empty())
                 || (offer.hireling.is_some() && units.iter().any(|unit| unit.count != 1))
                 || (offer.hireling.is_some() && units.len() > 1)
@@ -314,7 +336,11 @@ impl RuntimeCatalogue {
                 return None;
             }
             let (kind, delivery, eligibility) = if let Some(order) = offer.offer_order {
-                if offer.service.is_some() || offer.item.is_some() || offer.hireling.is_some() || offer.unlock_key.is_some() {
+                if offer.service.is_some()
+                    || offer.item.is_some()
+                    || offer.hireling.is_some()
+                    || offer.unlock_key.is_some()
+                {
                     return None;
                 }
                 offer_orders.insert(offer.key.clone(), order);
@@ -382,8 +408,11 @@ impl RuntimeCatalogue {
                         rules::OfferKind::Item,
                         rules::DeliveryKind::Item {
                             item_key: item.key.clone(),
-                            count: units.iter().filter(|unit| unit.key == item.key)
-                                .map(|unit| u32::from(unit.count)).sum(),
+                            count: units
+                                .iter()
+                                .filter(|unit| unit.key == item.key)
+                                .map(|unit| u32::from(unit.count))
+                                .sum(),
                         },
                         rules::Eligibility::default(),
                     ),
@@ -406,7 +435,9 @@ impl RuntimeCatalogue {
                     (None, Some(unlock_key))
                         if matches!(
                             unlock_key.as_str(),
-                            CHARM_EXPANSION_UNLOCK | PERMANENT_PREY_SLOT_UNLOCK | PREY_EXPANSION_UNLOCK
+                            CHARM_EXPANSION_UNLOCK
+                                | PERMANENT_PREY_SLOT_UNLOCK
+                                | PREY_EXPANSION_UNLOCK
                         ) || crate::content::store_cosmetics::offers().is_some_and(
                             |offers| offers.iter().any(|o| o.unlock_key == *unlock_key),
                         ) =>
@@ -497,9 +528,11 @@ impl RuntimeCatalogue {
         self.titles.get(offer).map_or("", String::as_str)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn item_revision(&self, offer: &str) -> Option<&str> {
-        self.item_units(offer).first().map(|unit| unit.revision.as_str())
+        self.item_units(offer)
+            .first()
+            .map(|unit| unit.revision.as_str())
     }
 
     /// Every stack the offer delivers, empty for an offer without an Item.
@@ -541,7 +574,7 @@ pub(super) const fn currency_text(currency: rules::CurrencyKind) -> &'static str
     }
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 mod tests {
     use super::*;
     const UTF8: &[u8] = include_bytes!(

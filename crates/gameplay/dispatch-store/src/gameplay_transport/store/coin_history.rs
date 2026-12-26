@@ -11,7 +11,11 @@ pub(super) async fn page(
     } else {
         &request.page_cursor
     };
-    let page = client.history(account, before, 32).await.inspect_err(purchase_recovery::flag_protocol).ok()?;
+    let page = client
+        .history(account, before, 32)
+        .await
+        .inspect_err(purchase_recovery::flag_protocol)
+        .ok()?;
     let entries = page
         .entries
         .into_iter()
@@ -44,6 +48,6 @@ pub(super) async fn page(
     Some(result)
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[cfg(test)]
 #[path = "coin_history_tests.rs"]
 mod tests;
