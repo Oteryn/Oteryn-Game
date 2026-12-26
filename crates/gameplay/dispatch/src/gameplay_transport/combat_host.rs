@@ -132,7 +132,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn next_round_trains(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
-        ComposedFreshAdmission::next_round_trains(self, actor, session).await
+        self.owners.next_round_trains(actor, session).await
     }
 
     fn optional_spell_lane_permit(
@@ -143,7 +143,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn owes_training(&self, session: GameSessionId) -> bool {
-        ComposedFreshAdmission::owes_training(self, session)
+        self.owners.owes_training(session)
     }
 
     fn owner_now(&self) -> SemanticTimeMicros {
@@ -162,7 +162,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn rooms(&self) -> &SeamRooms<'_> {
-        ComposedFreshAdmission::rooms(self)
+        self.owners.rooms()
     }
 
     async fn run_deferred_prey_load(&self) {
@@ -224,7 +224,7 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn stands_still(&self) -> bool {
-        ComposedFreshAdmission::stands_still(self)
+        self.owners.stands_still()
     }
 
     async fn training_before_save(

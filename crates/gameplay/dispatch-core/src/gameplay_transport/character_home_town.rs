@@ -52,6 +52,17 @@ const PREMIUM_TILE_EXPIRED_TEXT: &str =
 const STORE_TELEPORT_TEXT: &str = "You have been teleported to your hometown.";
 
 impl AdmissionOwners<'_, '_, '_> {
+    /// The map view of a bundle World, which its movement cells carry; `None` on a fixture
+    /// World.
+    pub fn bundle_map(&self) -> Option<&crate::map::boot::BundleMap> {
+        match self.movement_cells().index() {
+            crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) => {
+                Some(index.map())
+            }
+            _ => None,
+        }
+    }
+
     /// Persist the actual P20 placement and consume its obligation before changing citizenship.
     pub async fn commit_premium_ended_relocation(
         &self,
