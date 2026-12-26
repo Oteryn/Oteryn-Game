@@ -51,7 +51,7 @@ impl SourceActorReservationProof for GroundUseProof {
     }
 }
 
-pub struct GroundUseTurn(pub GroundUseProof, SourceActorReservation);
+pub struct GroundUseTurn(pub GroundUseProof, pub SourceActorReservation);
 
 impl GroundUseTurn {
     pub fn release(self, runtime: &mut ChannelRuntimeV1) {

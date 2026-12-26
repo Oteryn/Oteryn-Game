@@ -175,7 +175,7 @@ impl HouseHost for ComposedFreshAdmission<'_, '_, '_> {
         impl DerefMut<Target = ChannelRuntimeV1>,
         tokio::sync::MutexGuard<'_, ChannelSpellStates>,
     ) {
-        ComposedFreshAdmission::runtime_with_spell_states(self).await
+        self.owners.runtime_with_spell_states().await
     }
 
     fn owner_now(&self) -> SemanticTimeMicros {

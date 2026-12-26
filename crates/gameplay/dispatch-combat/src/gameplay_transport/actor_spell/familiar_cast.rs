@@ -29,8 +29,8 @@ pub struct FamiliarOwnerTurnMeasurement(pub std::time::Instant);
 
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
-    static FAMILIAR_CLEAN_END_FAULT: Option<bool>;
-    static FAMILIAR_CLEAN_END_WRITES: std::cell::Cell<usize>;
+    pub static FAMILIAR_CLEAN_END_FAULT: Option<bool>;
+    pub static FAMILIAR_CLEAN_END_WRITES: std::cell::Cell<usize>;
 }
 
 impl Drop for FamiliarOwnerTurnMeasurement {

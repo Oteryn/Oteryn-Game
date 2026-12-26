@@ -9,7 +9,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpell
 
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
-    static STANCE_READBACK_PAUSE: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub static STANCE_READBACK_PAUSE: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 pub fn stance_spell(spell: &SpellDefinition) -> bool {
