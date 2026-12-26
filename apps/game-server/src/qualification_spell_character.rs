@@ -19,8 +19,9 @@ use crate::durability::character_progression::{
 use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::foundation::{AuthenticatedTransportRefV1, GameSessionAuthoritySnapshot};
+use oteryn_simulation_determinism::ExactI64;
 #[cfg(test)]
-use oteryn_simulation_determinism::{ExactI64, RoundingMode};
+use oteryn_simulation_determinism::RoundingMode;
 
 pub(super) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
