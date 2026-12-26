@@ -308,7 +308,7 @@ impl RuntimeCatalogue {
                 || (offer.key.starts_with(HOUSE_OFFER_PREFIX)
                     && (units.is_empty()
                         || units.iter().any(|unit| {
-                            unit.count != 1 || !super::super::house_wrap::wrappable_furniture(&unit.key)
+                            unit.count != 1 || !super::host::wrappable_furniture(&unit.key)
                         })))
             {
                 return None;

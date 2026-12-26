@@ -46,7 +46,7 @@ pub(super) fn offered(
         return true;
     };
     potion(&offer.category, &unit.key).is_none_or(|production_key| {
-        crate::gameplay_transport::item_use::usable_by_vocation(
+        super::host::usable_by_vocation(
             native,
             &TypedDefinitionRef {
                 family: "Item".into(),
