@@ -1,11 +1,11 @@
 //! Crystal 201189f data-global/scripts/quests/assassin_outfit/movements_erayo_house.lua.
 use super::*;
 
-pub(in crate::gameplay_transport) const STAIRS: MovementLocalPosition = MovementLocalPosition {
-    x: 32517,
-    y: 32910,
-    floor: 8,
-};
+pub(in crate::gameplay_transport) fn stairs() -> MovementLocalPosition {
+    let (x, y, floor) = ERAYO_HUT.stairs;
+    MovementLocalPosition { x, y, floor }
+}
+
 fn ejection() -> MovementLocalPosition {
     let (x, y, floor) = ERAYO_HUT.ejection;
     MovementLocalPosition { x, y, floor }
@@ -96,6 +96,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ErayoHut<'a> {
+    stairs: (i32, i32, i16),
     ejection: (i32, i32, i16),
     ring: &'a str,
     warning: &'a str,

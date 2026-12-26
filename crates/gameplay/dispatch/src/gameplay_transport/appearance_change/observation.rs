@@ -2,7 +2,7 @@
 use super::*;
 use crate::domain::carrier_values::CarrierError;
 use crate::gameplay_transport::paced_movement::special_movement::{
-    SWIMMING_LOOK_TYPE, swimming_selection,
+    swimming_look_type, swimming_selection,
 };
 use oteryn_gameplay_foundation::foundation::condition::{
     ConditionStore, TemporaryDisplayedAppearance,
@@ -819,7 +819,7 @@ fn temporary(
             }
             // Committed movement owns this built-in outfit. Other temporary selections
             // still require membership in the pinned spell appearance registry.
-            if look_type != SWIMMING_LOOK_TYPE || *selection != swimming_selection() {
+            if look_type != swimming_look_type() || *selection != swimming_selection() {
                 let native = generation.native_gameplay()?;
                 let registry = native.spell_appearances()?;
                 if !registry

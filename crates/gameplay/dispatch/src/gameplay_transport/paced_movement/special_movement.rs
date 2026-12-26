@@ -28,7 +28,9 @@ tokio::task_local! {
     pub(in crate::gameplay_transport) static SPECIAL_MOVEMENT_POLICY_CHECKOUT: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
-pub(in crate::gameplay_transport) const SWIMMING_LOOK_TYPE: u32 = 267;
+pub(in crate::gameplay_transport) fn swimming_look_type() -> u32 {
+    SPECIAL_TILES.swimming_look_type
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::gameplay_transport) struct Trap {
@@ -799,7 +801,7 @@ pub(in crate::gameplay_transport) fn swimming_selection() -> AppearanceSelection
 
 fn swimming_definition() -> Option<ConditionDefinition> {
     let selection = swimming_selection();
-    ConditionDefinition::new_permanent_outfit(&selection.outfit_key, 1, SWIMMING_LOOK_TYPE)?
+    ConditionDefinition::new_permanent_outfit(&selection.outfit_key, 1, swimming_look_type())?
         .with_appearance(selection)
 }
 
@@ -869,6 +871,7 @@ enum TrapElement {
 #[serde(deny_unknown_fields)]
 struct SpecialTiles<'a> {
     traps: [TrapRow; 6],
+    swimming_look_type: u32,
     swimming_ground_ids: [u16; 12],
     sewer_tile: (u16, u16, i8),
     snow_decay_us: u64,
