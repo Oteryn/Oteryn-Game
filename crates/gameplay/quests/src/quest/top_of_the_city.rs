@@ -1,17 +1,25 @@
 //! Authored Top of the City pursuit and Jimmy's sealed doorway.
 
-pub const STAGE: &str = "oteryn:quest-progress/authored/top-of-the-city/stage";
-pub const PURSUIT: &str = "oteryn:quest-progress/authored/top-of-the-city/pursuit";
-pub const ASSASSINS: &str = "oteryn:quest-progress/authored/top-of-the-city/assassins";
-pub const PURSUIT_COMPLETE: i64 = 10;
-pub const JIMMY_DOOR_ACTION: u16 = 65534;
-pub const JIMMY_DOOR: super::world_callbacks::Position = super::world_callbacks::Position {
-    x: 32858,
-    y: 31374,
-    floor: -6,
-};
+use super::world_callbacks::Position;
 
-const QUEST: &str = "oteryn:quest.authored.top_of_the_city_quest";
+crate::quest::native_facts::facts!("top-of-the-city.json",
+    stage: &'static str => text,
+    pursuit: &'static str => text,
+    assassins: &'static str => text,
+    quest: &'static str => text,
+    pursuit_complete: i64 => i64,
+    jimmy_door_action: u16 => u16,
+    door: Position => position,
+);
+
+pub const STAGE: &str = FACTS.stage;
+pub const PURSUIT: &str = FACTS.pursuit;
+pub const ASSASSINS: &str = FACTS.assassins;
+pub const PURSUIT_COMPLETE: i64 = FACTS.pursuit_complete;
+pub const JIMMY_DOOR_ACTION: u16 = FACTS.jimmy_door_action;
+pub const JIMMY_DOOR: Position = FACTS.door;
+
+const QUEST: &str = FACTS.quest;
 // Generated with the deployed authored binding from main before the pursuit.
 const PUBLISHED_DEFINITION: [u8; 32] = [
     0x02, 0xb2, 0x92, 0x00, 0x8d, 0xae, 0xa0, 0x05, 0xcd, 0xe5, 0xb3, 0xc6, 0xe9, 0xe7, 0x6d, 0x7e,

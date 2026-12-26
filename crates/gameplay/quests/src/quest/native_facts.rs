@@ -143,3 +143,89 @@ macro_rules! facts {
     };
 }
 pub(super) use facts;
+macro_rules! unsigned {
+    ($ty:ident) => {
+        pub(super) const fn $ty(&mut self) -> $ty {
+            let n = self.u64();
+            assert!(n <= $ty::MAX as u64, "quest integer out of range");
+            n as $ty
+        }
+    };
+}
+
+macro_rules! array {
+    ($name:ident, $ty:ty, $read:ident) => {
+        pub(super) const fn $name<const N: usize>(&mut self) -> [$ty; N] {
+            self.take(b'[');
+            let mut values = [self.$read(); N];
+            let mut i = 1;
+            while i < N {
+                self.take(b',');
+                values[i] = self.$read();
+                i += 1;
+            }
+            self.take(b']');
+            values
+        }
+    };
+}
+
+use super::world_callbacks::Position;
+
+impl Reader {
+    unsigned!(u8);
+    unsigned!(u16);
+    unsigned!(u32);
+    unsigned!(usize);
+
+    pub(super) const fn i64(&mut self) -> i64 {
+        self.space();
+        let negative = self.0[0] == b'-';
+        if negative {
+            self.take(b'-');
+            assert!(self.0[0].is_ascii_digit());
+        }
+        let n = self.u64();
+        assert!(n <= i64::MAX as u64, "quest integer out of range");
+        if negative { -(n as i64) } else { n as i64 }
+    }
+
+    pub(super) const fn position(&mut self) -> Position {
+        self.take(b'[');
+        let x = self.u16();
+        self.take(b',');
+        let y = self.u16();
+        self.take(b',');
+        let floor = self.i64();
+        assert!(floor >= i8::MIN as i64 && floor <= i8::MAX as i64);
+        self.take(b']');
+        Position {
+            x,
+            y,
+            floor: floor as i8,
+        }
+    }
+
+    const fn range(&mut self) -> (i64, i64) {
+        self.take(b'[');
+        let low = self.i64();
+        self.take(b',');
+        let high = self.i64();
+        self.take(b']');
+        assert!(low <= high);
+        (low, high)
+    }
+
+    const fn point(&mut self) -> (u16, u16) {
+        let [x, y] = self.ids();
+        (x, y)
+    }
+
+    array!(positions, Position, position);
+    array!(points, (u16, u16), point);
+    array!(ranges, (i64, i64), range);
+    array!(ids, u16, u16);
+    array!(pairs, [u16; 2], ids);
+    array!(stages, i64, i64);
+    array!(masks, u8, u8);
+}

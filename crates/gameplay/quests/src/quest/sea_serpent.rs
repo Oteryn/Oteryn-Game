@@ -4,43 +4,70 @@ use super::{
     world_callbacks::{NativeSelector, Position},
 };
 
-pub const QUEST: &str = "oteryn:quest.the_hunt_for_the_sea_serpent";
-pub const FISH: &str = "oteryn:quest-progress/sea-serpent/fish";
-pub const TRACKS: [&str; 6] = [
-    "oteryn:quest-progress/sea-serpent/quest-line",
-    "oteryn:quest-progress/sea-serpent/bait",
-    "oteryn:quest-progress/sea-serpent/direction",
-    "oteryn:quest-progress/sea-serpent/success-switch",
-    "oteryn:quest-progress/sea-serpent/access",
-    "oteryn:quest-progress/sea-serpent/observation",
-];
-pub const RANGES: [(i64, i64); 6] = [(1, 1), (0, 1), (0, 4), (0, 1), (0, 1), (0, 17)];
-pub const SOURCE: &str = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua:";
+crate::quest::native_facts::facts!("sea-serpent.json",
+    quest: &'static str => text,
+    fish: &'static str => text,
+    source: &'static str => text,
+    tracks: [&'static str; 6] => texts,
+    messages: [&'static str; 17] => texts,
+    ranges: [(i64, i64); 6] => ranges,
+    telescope: Position => position,
+    ordinal: u8 => u8,
+    appearance: u16 => u16,
+    switched_sides: u8 => u8,
+    normal_sides: u8 => u8,
+    variants: u8 => u8,
+    active: i64 => i64,
+    finished: i64 => i64,
+    access: i64 => i64,
+    escaping: i64 => i64,
+    no_bait: i64 => i64,
+    lost: i64 => i64,
+    water: i64 => i64,
+    speed: i64 => i64,
+    located: i64 => i64,
+    sighting: i64 => i64,
+    water_end: u8 => u8,
+    escape_face: u8 => u8,
+    directions: u8 => u8,
+);
+
+const _: () = {
+    assert!(FACTS.directions > 0 && FACTS.variants > 0);
+    assert!(FACTS.normal_sides >= FACTS.variants && FACTS.switched_sides >= FACTS.variants);
+    assert!(FACTS.water_end < FACTS.escape_face);
+};
+
+pub const QUEST: &str = FACTS.quest;
+pub const FISH: &str = FACTS.fish;
+pub const TRACKS: [&str; 6] = FACTS.tracks;
+pub const RANGES: [(i64, i64); 6] = FACTS.ranges;
+pub const SOURCE: &str = FACTS.source;
 pub const TELESCOPE: NativeSelector = NativeSelector {
-    position: Position {
-        x: 31942,
-        y: 31045,
-        floor: -2,
-    },
-    ordinal: 2,
-    appearance: 938,
+    position: FACTS.telescope,
+    ordinal: FACTS.ordinal,
+    appearance: FACTS.appearance,
 };
 
 pub(super) fn roll_sides(line: i64, bait: i64, direction: i64, switched: i64) -> Option<u8> {
-    (line == 1 && bait == 1 && direction == 0).then_some(if switched == 1 { 240 } else { 216 })
+    (line == FACTS.active && bait == 1 && direction == 0).then_some(if switched == 1 {
+        FACTS.switched_sides
+    } else {
+        FACTS.normal_sides
+    })
 }
 
 pub(super) fn evaluate(mut state: [i64; 6], roll: Option<u8>) -> Result<[i64; 6], QuestRefusal> {
     let [line, bait, direction, switched, ..] = state;
-    if line != 1 {
+    if line != FACTS.active {
         return Err(QuestRefusal::StageMismatch);
     }
     state[5] = if bait == 0 {
-        1
+        FACTS.no_bait
     } else if direction != 0 {
         state[2] = 0;
         state[3] = 0;
-        2
+        FACTS.lost
     } else {
         let sides =
             roll_sides(line, bait, direction, switched).ok_or(QuestRefusal::StageMismatch)?;
@@ -48,29 +75,29 @@ pub(super) fn evaluate(mut state: [i64; 6], roll: Option<u8>) -> Result<[i64; 6]
             .filter(|n| (1..=sides).contains(n))
             .ok_or(QuestRefusal::NotSupported)?
             - 1;
-        let faces = sides / 24;
+        let faces = sides / FACTS.variants;
         let appearance = index % faces + 1;
         let variant = index / faces;
         match appearance {
-            1..=4 => 3,
-            5..=9 => {
+            n if n <= FACTS.water_end => FACTS.water,
+            n if n <= FACTS.escape_face => {
                 if variant % 2 == 1 {
                     state[1] = 0;
                 }
-                let phase = i64::from(variant / 2 / 3);
-                let direction = i64::from(variant / 2 % 3);
-                if appearance == 9 {
-                    state[2] = 4;
-                    4
+                let phase = i64::from(variant / 2 / FACTS.directions);
+                let direction = i64::from(variant / 2 % FACTS.directions);
+                if appearance == FACTS.escape_face {
+                    state[2] = FACTS.escaping;
+                    FACTS.speed
                 } else {
                     state[2] = direction + 1;
-                    6 + phase * 3 + direction
+                    FACTS.sighting + phase * i64::from(FACTS.directions) + direction
                 }
             }
             _ => {
-                state[0] = 2;
-                state[4] = 1;
-                5
+                state[0] = FACTS.finished;
+                state[4] = FACTS.access;
+                FACTS.located
             }
         }
     };
@@ -79,25 +106,7 @@ pub(super) fn evaluate(mut state: [i64; 6], roll: Option<u8>) -> Result<[i64; 6]
 
 pub(super) fn message(changes: &[QuestTrackChange]) -> Option<&'static str> {
     let observation = changes.iter().find(|change| change.track == TRACKS[5])?;
-    const MESSAGES: [&str; 17] = [
-        "You should set a new bait first.",
-        "Oops! You lost it.",
-        "You see water as far as the eye can reach. No sea serpent in sight.",
-        "It's getting away! You should tell the captain to gain speed!",
-        "There are multiple shadows under the surface. This has to be the right location.",
-        "You see dot under the surface straight ahead of you.",
-        "You see dot under the surface. It is to the starboard side.",
-        "You see dot under the surface. It is on the larboard side.",
-        "You see a dot under the surface straight ahead of you.",
-        "You see a dot under the surface. It is to the starboard side.",
-        "You see a dot under the surface. It is on the larboard side.",
-        "You see a shadow under the surface straight ahead of you.",
-        "You see a shadow under the surface. It is to the starboard side.",
-        "You see a shadow under the surface. It is on the larboard side.",
-        "You see a huge shadow under the surface straight ahead of you.",
-        "You see a huge shadow under the surface. It is to the starboard side.",
-        "You see a huge shadow under the surface. It is on the larboard side.",
-    ];
+    const MESSAGES: [&str; 17] = FACTS.messages;
     MESSAGES
         .get(usize::try_from(observation.after.checked_sub(1)?).ok()?)
         .copied()

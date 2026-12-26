@@ -1,0 +1,13 @@
+{
+  "stage": "oteryn:quest-progress/authored/top-of-the-city/stage",
+  "pursuit": "oteryn:quest-progress/authored/top-of-the-city/pursuit",
+  "assassins": "oteryn:quest-progress/authored/top-of-the-city/assassins",
+  "quest": "oteryn:quest.authored.top_of_the_city_quest",
+  "pursuit_complete": 10,
+  "jimmy_door_action": 65534,
+  "door": [
+    32858,
+    31374,
+    -6
+  ]
+}

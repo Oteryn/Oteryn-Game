@@ -2,39 +2,42 @@
 //! OTS_HYPOTHESIS_ONLY; exact four-cell state, five switches and completion branches.
 use super::world_callbacks::{Callback, Position, Storage};
 
-pub const CELLS: [Position; 4] = [
-    Position {
-        x: 33352,
-        y: 31126,
-        floor: -5,
-    },
-    Position {
-        x: 33353,
-        y: 31126,
-        floor: -5,
-    },
-    Position {
-        x: 33354,
-        y: 31126,
-        floor: -5,
-    },
-    Position {
-        x: 33355,
-        y: 31126,
-        floor: -5,
-    },
-];
-pub const PAIRS: [[u16; 2]; 4] = [[9935, 9933], [9936, 9937], [9939, 9934], [9929, 9938]];
-pub const SOLVED: [u16; 4] = [9933, 9936, 9939, 9938];
-pub const SPEECH: &str =
-    "After a cracking noise a deep humming suddenly starts from somewhere below.";
-const MASKS: [u8; 5] = [0b1011, 0b1011, 0b1100, 0b0110, 0b0101];
+crate::quest::native_facts::facts!("children-puzzle.json",
+    prefix: &'static str => text,
+    quest: &'static str => text,
+    questline: &'static str => text,
+    mission: &'static str => text,
+    speech: &'static str => text,
+    citation: &'static str => text,
+    cells: [Position; 4] => positions,
+    pairs: [[u16; 2]; 4] => pairs,
+    solved: [u16; 4] => ids,
+    masks: [u8; 5] => masks,
+    first_lever: Position => position,
+    action: u16 => u16,
+    lever: u16 => u16,
+    pulled: u16 => u16,
+    reset_ms: u32 => u32,
+    active: i64 => i64,
+    completed: i64 => i64,
+    mission_min: i64 => i64,
+    mission_complete: i64 => i64,
+);
+
+const _: () = assert!(FACTS.first_lever.y as usize + MASKS.len() <= u16::MAX as usize + 1);
+
+pub const CELLS: [Position; 4] = FACTS.cells;
+pub const PAIRS: [[u16; 2]; 4] = FACTS.pairs;
+pub const SOLVED: [u16; 4] = FACTS.solved;
+pub const SPEECH: &str = FACTS.speech;
+const MASKS: [u8; 5] = FACTS.masks;
 
 pub fn binding(key: &str) -> Option<(usize, bool)> {
-    let (index, branch) = key
-        .strip_prefix("oteryn:quest-callback/qn1-children-lever-")?
-        .split_once('/')?;
-    let index = index.parse::<usize>().ok().filter(|index| *index < 5)?;
+    let (index, branch) = key.strip_prefix(FACTS.prefix)?.split_once('/')?;
+    let index = index
+        .parse::<usize>()
+        .ok()
+        .filter(|index| *index < MASKS.len())?;
     Some((
         index,
         match branch {
@@ -58,35 +61,38 @@ pub fn toggle(index: usize, mut state: [u16; 4]) -> Option<[u16; 4]> {
 
 pub(crate) fn callbacks() -> Vec<Callback> {
     let mut callbacks = Vec::new();
-    for index in 0..5_u16 {
+    for index in 0..MASKS.len() {
         for solved in [false, true] {
             let mut callback = super::source_world_objects::uneasy_crystal();
             callback.key = format!(
-                "oteryn:quest-callback/qn1-children-lever-{index}/{}",
+                "{}{index}/{}",
+                FACTS.prefix,
                 if solved { "solved" } else { "ordinary" }
             );
-            callback.quest = "oteryn:quest.children_of_the_revolution_quest".into();
+            callback.quest = FACTS.quest.into();
             callback.selector.native = None;
-            callback.selector.action = Some(8013);
-            callback.selector.appearance = Some(9125);
+            callback.selector.action = Some(FACTS.action);
+            callback.selector.appearance = Some(FACTS.lever);
             callback.selector.position = Some(Position {
-                x: 33349,
-                y: 31123 + index,
-                floor: -5,
+                y: FACTS.first_lever.y + index as u16,
+                ..FACTS.first_lever
             });
-            callback.lever = Some([9125, 9126]);
+            callback.lever = Some([FACTS.lever, FACTS.pulled]);
             callback.reversible = true;
             callback.effects.transform = None;
-            callback.effects.reset_after_ms = Some(5000);
+            callback.effects.reset_after_ms = Some(FACTS.reset_ms);
             callback.storage = vec![Storage {
                 set_if: None,
                 add: None,
                 read_only: false,
-                track: "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline"
-                    .into(),
-                minimum: 14,
-                maximum: 14,
-                set: if solved { 17 } else { 14 },
+                track: FACTS.questline.into(),
+                minimum: FACTS.active,
+                maximum: FACTS.active,
+                set: if solved {
+                    FACTS.completed
+                } else {
+                    FACTS.active
+                },
                 preserve: !solved,
                 increment: false,
                 at_least: false,
@@ -97,17 +103,16 @@ pub(crate) fn callbacks() -> Vec<Callback> {
                     add: None,
                     read_only: false,
                     set_if: None,
-                    track: "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/mission04"
-                        .into(),
-                    minimum: -1,
-                    maximum: 5,
-                    set: 5,
+                    track: FACTS.mission.into(),
+                    minimum: FACTS.mission_min,
+                    maximum: FACTS.mission_complete,
+                    set: FACTS.mission_complete,
                     preserve: false,
                     increment: false,
                     at_least: false,
                 });
             }
-            callback.sources = vec!["crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/children_of_the_revolution/actions_mission4_levers_puzzle.lua:1-70".into()];
+            callback.sources = vec![FACTS.citation.into()];
             callbacks.push(callback);
         }
     }
@@ -137,32 +142,5 @@ mod tests {
 }
 
 #[cfg(test)]
-mod catalogue_tests {
-    use super::*;
-    #[test]
-    fn children_completion_commits_both_source_tracks_only_for_solved_branch() -> Result<(), String>
-    {
-        let loaded =
-            crate::quest::loader::load_embedded_quest_state("qn1").map_err(|e| format!("{e:?}"))?;
-        let catalogue = loaded.catalogue();
-        for callback in callbacks() {
-            let (_, solved) = binding(&callback.key).ok_or("binding")?;
-            let transition = catalogue.transition(&callback.key).ok_or("transition")?;
-            let stored = std::collections::BTreeMap::from([
-                (callback.storage[0].track.clone(), 14),
-                (
-                    "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/mission04".into(),
-                    4,
-                ),
-            ]);
-            let changes = catalogue
-                .evaluate(transition, &stored, 0)
-                .map_err(|e| format!("{e:?}"))?;
-            assert_eq!(changes[0].after, if solved { 17 } else { 14 });
-            if solved {
-                assert_eq!(changes[1].after, 5);
-            }
-        }
-        Ok(())
-    }
-}
+#[path = "children_puzzle_catalogue_tests.rs"]
+mod catalogue_tests;
