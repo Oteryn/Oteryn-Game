@@ -1096,8 +1096,8 @@ async fn scenario(
     // from the outside contributor and the party member before the leader kills.
     let foreign_hit = 4..=9;
     // The PZ leader earns XP from five damage and leaves the ally at least as much:
-    // the rat has 20 health and no defence to soften the leader's swing. A staged ally needs
-    // the same bound, or a content-seeded swing can kill the rat before the leader's.
+    // the rat has 20 health and no defence to soften the leader's swing. The monk ally of
+    // the modifier cases needs the same bound: its content-seeded swing can kill the rat.
     let earning_hit = 5..=9;
     let finishing_health = if matches!(case, Case::ForgeForeign) {
         // Keep the leader the top damager even though the other two swing first.
@@ -1120,7 +1120,7 @@ async fn scenario(
                     }
                 ));
             }
-            let command = if foreign_case || staged_ally || matches!(case, Case::Pz) {
+            let command = if foreign_case || matches!(case, Case::Pz | Case::Modifiers) {
                 let staged_hit = if foreign_case {
                     &foreign_hit
                 } else {
