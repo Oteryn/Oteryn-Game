@@ -221,7 +221,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &self.states.spell_states,
         )
         .await;
-        if let Some(pot) = effects.ground {
+        if let Some(pot) = &effects.ground {
             let at = MovementLocalPosition {
                 x: pot.x,
                 y: pot.y,

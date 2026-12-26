@@ -727,6 +727,17 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "raid_schedule_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "step",
+        "error"
+      ],
+      "codes": [],
+      "note": "The raid schedule check failed and will retry; logged once per distinct failure."
+    },
+    {
       "event": "readiness",
       "level": "info",
       "span": false,

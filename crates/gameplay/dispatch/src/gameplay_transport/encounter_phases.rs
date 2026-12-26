@@ -35,7 +35,7 @@ use waves::WaveFight;
 mod timed;
 use timed::TimedFight;
 mod open_rooms;
-pub(super) use open_rooms::{OpenStart, open_room, start_open};
+pub(super) use open_rooms::{OpenStart, open_room};
 mod opposed_forces;
 use opposed_forces::OpposedForces;
 

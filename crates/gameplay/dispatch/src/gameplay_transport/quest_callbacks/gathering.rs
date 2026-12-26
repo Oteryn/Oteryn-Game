@@ -1,7 +1,7 @@
 //! Stations that need one player each: the last step credits the players and moves all of them,
 //! such as the four symbols before Vengoth castle.
 use super::*;
-use crate::durability::item_use::carried_inventory::ItemUseInventory;
+use crate::durability::item_use::ItemUseInventory;
 use crate::durability::quest_state::SourceStepOccurrence;
 use crate::map::floor::{SceneEvacuation, SceneOccupants, prepare_source_scene};
 use std::collections::BTreeMap;

@@ -1447,6 +1447,17 @@
       "note": "Quest USE teleport preparation refusal with its callback key, map positions and typed movement error."
     },
     {
+      "event": "quest_use_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "key",
+        "at"
+      ],
+      "codes": [],
+      "note": "A quest USE was refused by the check at this source line; unnamed when no check named itself, as at the time limit. Callback key only, no player identity."
+    },
+    {
       "event": "quick_loot_refused",
       "level": "warn",
       "span": false,

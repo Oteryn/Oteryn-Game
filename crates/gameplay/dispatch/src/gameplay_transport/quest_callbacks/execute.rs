@@ -184,7 +184,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         stage_refused: Option<&mut bool>,
     ) -> UseDisposition {
         let Some((runtime, states)) = guards.as_mut() else {
-            return UseDisposition::Rejected;
+            return refused();
         };
         let (mut runtime, mut states) = (&mut **runtime, &mut **states);
         if let Some(publication) = publication
@@ -206,7 +206,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             cause,
             self.owner_now().get(),
         ) else {
-            return UseDisposition::Rejected;
+            return refused();
         };
         let shared_entry = timira_group.filter(|turn| turn.joins_existing()).map(|_| {
             let mut callback = callback.clone();
@@ -224,7 +224,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             session,
             &callback.key,
         ) {
-            return UseDisposition::Rejected;
+            return refused();
         }
         if let Some(room) = world_callbacks::timira_chest::room(callback)
             && !self
@@ -238,7 +238,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .is_some_and(|attempt| attempt.admits(runtime, (actor, session), room))
                 })
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         // Another user may have obtained the lane after this caller's first
         // receipt check. Only the original batch or its exact receipt can
@@ -248,10 +248,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .get(runtime, actor, session)
                 .is_none_or(|state| state.character_facts().level < minimum)
         }) {
-            return UseDisposition::Rejected;
+            return refused();
         }
         if self.scene_receipt_pending(map, key) {
-            return UseDisposition::Rejected;
+            return refused();
         }
         if (may_debit(callback)
             || callback.effects.source_appearance.is_some()
@@ -260,7 +260,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 pending.cause == cause && pending.callback == callback.key
             })
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         if callback.effects.encounter.is_none()
             && let Some(catalogue) = self.quest_catalogue.as_deref()
@@ -284,16 +284,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .collect();
             if !sources.is_empty() {
                 let Some(hash) = catalogue.definition_hash(&callback.quest) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let Ok(attack) = self.states.attack.try_lock() else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let Ok(capture) = attack.kills().1.lock() else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 if sources.iter().any(|source| {
                     !capture.encounter_door_allowed(
@@ -304,7 +304,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         lease.generation(),
                     )
                 }) {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
             }
         }
@@ -342,7 +342,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .is_none()
             || !self.states.player_trades.physical(session, None)
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         if callback.effects.direct_use_area.is_some()
             && callback.effects.place_item.is_some()
@@ -352,7 +352,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .player_trades
                     .physical(session, selected_tool.map(|(id, _)| *id)))
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         let room_action = super::super::encounter_phases::room_action(&callback.key);
         let action_time = self.owner_now().get();
@@ -365,7 +365,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 false,
             )
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         if callback.effects.party_transfer.is_some()
             && self
@@ -379,10 +379,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
                 })
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         let Some((pos, mut after)) = callback_source_entry(map, callback, key) else {
-            return UseDisposition::Rejected;
+            return refused();
         };
         if !super::phosphorus::allows_step(
             states,
@@ -392,11 +392,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &callback.key,
             self.owner_now().get(),
         ) {
-            return UseDisposition::Rejected;
+            return refused();
         }
         let Ok(shared_objectives) = oteryn_gameplay_quests::quest::death_objectives::shared()
         else {
-            return UseDisposition::Rejected;
+            return refused();
         };
         for (index, definition) in shared_objectives.iter().enumerate() {
             let ledger = &states.encounter_phases.shared_deaths;
@@ -407,17 +407,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .position(|id| id == &callback.key)
             {
                 let Some([off, on]) = callback.lever else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let open = after.appearance_id == off;
                 if !open && after.appearance_id != on {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 let Some(replacement) = map
                     .facts
                     .quest_callback_replacement(key, if open { on } else { off })
                 else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 return if ledger.activate(
                     index,
@@ -448,7 +448,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .bound_attacker_lease(actor, session)
                     .is_ok_and(|lease| ledger.admits(index, definition, lease.character_id(), now))
             {
-                return UseDisposition::Rejected;
+                return refused();
             }
         }
         let binding = runtime.binding();
@@ -522,7 +522,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(source) =
                 self.serpentine_opening_source(callback, map, key, after.appearance_id)
             else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             // Retain the authored transition key for durable admission and receipt replay.
             // Project the same forcefield removal as the native AID route.
@@ -573,12 +573,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if callback.key == oteryn_gameplay_quests::quest::barbarian_mead::AWAKE_BEAR {
             let QuestCause::Use(command) = cause else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             return self.bite_awake_bear(runtime, states, map, actor, command);
         }
         let Ok(expected) = runtime.read_actor_position(actor) else {
-            return UseDisposition::Rejected;
+            return refused();
         };
         let owns_reservation = |record: &Pending| {
             record.actor == actor
@@ -589,7 +589,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && record.callback == callback.key
         };
         let Ok(lease) = runtime.unfenced_player_lease(actor, session) else {
-            return UseDisposition::Rejected;
+            return refused();
         };
         if let (Some(lease), Some(fence)) = (lease, fence)
             && (lease.character_id().as_bytes() != fence.character_id.as_bytes()
@@ -617,7 +617,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Some(door) = &callback.effects.reward_door {
             let Some(fence) = fence else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             drop(guards.take());
             let claim = self
@@ -631,7 +631,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             *guards = Some(self.lock_callback_guards().await);
             let Some((current_runtime, current_states)) = guards.as_mut() else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             (runtime, states) = (&mut **current_runtime, &mut **current_states);
             if !turn(fence).current(runtime, states, map) {
@@ -645,7 +645,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     return UseDisposition::NotPossible;
                 }
-                Err(_) => return UseDisposition::Rejected,
+                Err(_) => return refused(),
             }
             return self.execute_reward_door(
                 runtime,
@@ -665,7 +665,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if map.facts.quest_callback_presence_readset(pos, id).is_some())
             })
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         let tree_reset = oteryn_gameplay_quests::quest::dreamer_death_ring::shared_reset(callback);
         let group_lease = callback
@@ -750,11 +750,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.states.chat.push_quest_feedback(session, message);
                 }
             }
-            return UseDisposition::Rejected;
+            return refused();
         }
         if callback.opens_quest_door() {
             let Ok(expected) = runtime.read_actor_position(actor) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             if !read_only_gate.is_some_and(|gate| {
                 gate.actor == actor
@@ -772,10 +772,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 || after.appearance_id != callback.selector.appearance.unwrap_or_default()
             {
-                return UseDisposition::Rejected;
+                return refused();
             }
             let Some(origin) = native(expected.position()) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let mut placement = map.overlay.base().digest().to_vec();
             placement.extend_from_slice(&key.to_be_bytes());
@@ -828,7 +828,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if annihilator::owns(callback)
             && !stations.is_some_and(|admission| admission.still_current(runtime, callback))
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         if oteryn_gameplay_quests::quest::world_callbacks::personal_trial::admitted(callback)
             && !self.personal_trial_ready(runtime, callback, key)
@@ -855,7 +855,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && !selected_tool
                 .is_some_and(|(tool, _)| self.states.player_trades.physical(session, Some(*tool)))
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         if let Some(source) = &skinning
             && (tile(source.position) != pos
@@ -880,7 +880,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .quest_callback_replacement(key, appearance)
                     .filter(|replacement| !replacement.pickupable)
                 else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 after = replacement;
             } else {
@@ -889,7 +889,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Some(appearance) = callback.effects.transform {
             let Some(replacement) = map.facts.quest_callback_replacement(key, appearance) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             after = replacement;
             if callback.monk_reward.is_some() {
@@ -936,12 +936,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let reset_delay_ms = match callback.effects.random_reset_seconds {
             Some([minimum, maximum]) => {
                 let Ok(draw) = random("quest.crystal-keeper.reset", 0) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let seconds =
                     crate::spell::uniform_draw(draw, i64::from(minimum), i64::from(maximum));
                 let Ok(seconds) = u32::try_from(seconds) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 Some(seconds * 1000)
             }
@@ -953,12 +953,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .facts
                     .quest_callback_replacement(key, outcome.base_appearance)
                 else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 restore
             } else if let Some(appearance) = callback.effects.reset_to {
                 let Some(restore) = map.facts.quest_callback_replacement(key, appearance) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 restore
             } else {
@@ -974,7 +974,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let Some(mut unlit) = callback.selector.appearance.and_then(|appearance| {
                         map.facts.quest_callback_replacement(key, appearance)
                     }) else {
-                        return UseDisposition::Rejected;
+                        return refused();
                     };
                     unlit.bound = before.bound;
                     unlit.count = before.count;
@@ -1025,7 +1025,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(crate::map::facts::QuestCallbackProjection::TimedTransform { due, restore }) =
                 projection
             else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             projection = Some(crate::map::facts::QuestCallbackProjection::TimedEntrance {
                 due,
@@ -1051,7 +1051,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .quest_callbacks
                 .source_target_available(actor, session, &cause, key, target)
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         let mut remove_source_with_presence = false;
         if callback
@@ -1075,19 +1075,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         create: None,
                     });
                 }
-                Some(_) => return UseDisposition::Rejected,
+                Some(_) => return refused(),
             }
         }
         if callback.effects.loot_merchant {
             if projection.is_some() {
-                return UseDisposition::Rejected;
+                return refused();
             }
             projection =
                 Some(crate::map::facts::QuestCallbackProjection::ReleaseMerchant { position: pos });
         }
         if let Some(appearance) = callback.effects.place_item {
             let Some(facts) = map.facts.movement_item_facts(appearance) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let pos = if callback.effects.direct_use_area.is_some() {
                 let Some(at) = runtime
@@ -1095,7 +1095,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok()
                     .and_then(|p| native(p.position()))
                 else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 if !callback.admits_direct_use(Position {
                     x: at.x,
@@ -1109,12 +1109,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 pos
             };
             if projection.is_some() || facts.pickupable || map.facts.house_tile(pos) {
-                return UseDisposition::Rejected;
+                return refused();
             }
             let barricade = if let Some(entrance) = callback.effects.merchant_entrance {
                 let at = tile(entrance);
                 let Some(tree) = map.facts.movement_item_facts(3682) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 if tree.pickupable
                     || at == pos
@@ -1123,7 +1123,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .facts
                         .quest_callback_blocked(map.overlay.base(), at, false)
                 {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 Some((at, tree))
             } else {
@@ -1141,7 +1141,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|item| item.target_replacement)
         {
             let Some(replacement) = map.facts.quest_callback_replacement(key, appearance) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             after = replacement;
         }
@@ -1167,7 +1167,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok()
                 .and_then(|p| native(p.position()))
             else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             if super::super::map_door::doorway_occupied(runtime, actor, at, position) {
                 return UseDisposition::Occupied;
@@ -1182,7 +1182,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if callback.effects.startup_transform.is_some() {
             let Some(passable) = map.facts.timed_tile_replacement(after) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             replacements.push((key, after, passable));
         }
@@ -1209,7 +1209,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::Occupied;
             }
             let Some(t) = map.overlay.base().tile(p.x, p.y, p.floor) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let candidates = t
                 .ids()
@@ -1233,15 +1233,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             }
             let [passage] = candidates.as_slice() else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             if let Some(appearance) = passage_definition.create_on_close {
                 let Some(created) = map.facts.quest_callback_replacement(*passage, appearance)
                 else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let Some((_, wall_ordinal)) = crate::map::view::placement_of(*passage) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let remove = !close
                     && !map.facts.base_hidden(*passage)
@@ -1291,7 +1291,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         appearance
                     },
                 ) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 replacements.push((
                     *passage,
@@ -1369,7 +1369,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .quest_callbacks
             .endurance_permits((actor, session), callback)
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         if let Some(source) = callback.effects.encounter_victory.as_deref()
             && !self.has_encounter_victory(
@@ -1381,14 +1381,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 expected.position(),
             )
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         if !states
             .quest_combat_gates
             .allows(runtime, callback, self.owner_now().get() / 1_000)
         {
             let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             // A durable attempt admitted while the window was open must settle
             // even if its acknowledgment arrives after the window closes.
@@ -1408,7 +1408,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     records.remove(&session);
                 }
-                return UseDisposition::Rejected;
+                return refused();
             }
         }
         let mut destination = if close && callback.opening_only {
@@ -1429,7 +1429,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .x
                     .checked_add_signed(if target.x > pos.x { -1 } else { 1 })
                 else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 destination = Some(Position {
                     x,
@@ -1441,7 +1441,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .y
                     .checked_add_signed(if target.y > pos.y { -1 } else { 1 })
                 else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 destination = Some(Position {
                     x: pos.x,
@@ -1466,7 +1466,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 u16::try_from(arrival.y),
                 i8::try_from(-arrival.z),
             ) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             destination = Some(Position { x, y, floor });
         }
@@ -1487,7 +1487,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut random_relocation = callback.effects.random_relocation;
         if random_relocation.is_some() && may_debit(callback) {
             let Ok(records) = self.states.quest_callbacks.records.lock() else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             if let Some(pending) = records.get(&session).filter(|p| p.context.is_some()) {
                 // A receipt replay must project the same landing (or no landing)
@@ -1496,9 +1496,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     [] => None,
                     [arrival] => match arrival.destination() {
                         Some(to) => Some(to),
-                        None => return UseDisposition::Rejected,
+                        None => return refused(),
                     },
-                    _ => return UseDisposition::Rejected,
+                    _ => return refused(),
                 };
                 random_relocation = None;
             }
@@ -1523,7 +1523,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(1) => Some(MovementFacing::East),
             Some(2) => Some(MovementFacing::South),
             Some(3) => Some(MovementFacing::West),
-            Some(_) => return UseDisposition::Rejected,
+            Some(_) => return refused(),
         };
         use crate::map::floor::QuestTeleportPolicy;
         let default_policy = if callback.effects.scripted_teleport {
@@ -1539,7 +1539,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 cause,
                 self.active_generation.and_then(|g| g.native_gameplay()),
             ) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let prepare = |to| {
                 if ghost_swimming_blocked(runtime, map, actor, local(to)) {
@@ -1601,7 +1601,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 pending.context.get_or_insert(context).clone()
             } else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let mut placement = map.overlay.base().digest().to_vec();
             placement.extend_from_slice(&key.to_be_bytes());
@@ -1638,7 +1638,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let result = operation.await;
             *guards = Some(self.lock_callback_guards().await);
             let Some((current_runtime, current_states)) = guards.as_mut() else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             (runtime, states) = (&mut **current_runtime, &mut **current_states);
             if !turn(fence).current(runtime, states, map) {
@@ -1662,7 +1662,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .interrupt_after_commit
                         .swap(false, std::sync::atomic::Ordering::AcqRel)
                     {
-                        return UseDisposition::Rejected;
+                        return refused();
                     }
                     let selected = if receipt.consumed { success } else { missing };
                     let Some(selected) = selected else {
@@ -1674,20 +1674,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if let Ok(mut records) = self.states.quest_callbacks.records.lock() {
                         records.remove(&session);
                     }
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 Err(error) => {
                     #[cfg(test)]
                     eprintln!("CARRIED_STEP commit error: {error:?}");
                     #[cfg(not(test))]
                     let _ = error;
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
             }
         } else if let Some(rule) = random_relocation {
             const PURPOSE: &str = "quest.spike-lodestone.relocation";
             let Ok(draw) = random(PURPOSE, 0) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let refuse_threshold = 100 - i64::from(rule.chance_percent);
             if crate::spell::uniform_draw(draw, 1, 100) <= refuse_threshold {
@@ -1826,7 +1826,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 cause,
                 self.active_generation.and_then(|g| g.native_gameplay()),
             ) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let context = QuestWorldContext {
                 map_revision: crate::map::overlay::map_revision(map.overlay.base()),
@@ -1868,7 +1868,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 pending.context.get_or_insert(context).clone()
             } else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let mut placement = map.overlay.base().digest().to_vec();
             placement.extend_from_slice(&key.to_be_bytes());
@@ -1906,7 +1906,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let result = operation.await;
             *guards = Some(self.lock_callback_guards().await);
             let Some((current_runtime, current_states)) = guards.as_mut() else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             (runtime, states) = (&mut **current_runtime, &mut **current_states);
             if !turn(fence).current(runtime, states, map) {
@@ -1934,7 +1934,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .and_then(|ms| ms.checked_mul(1_000))
                         .and_then(|us| self.owner_now().get().checked_add(us))
                     else {
-                        return UseDisposition::Rejected;
+                        return refused();
                     };
                     projection = Some(crate::map::facts::QuestCallbackProjection::TimedTransform {
                         due,
@@ -1947,27 +1947,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .interrupt_after_commit
                         .swap(false, std::sync::atomic::Ordering::AcqRel)
                     {
-                        return UseDisposition::Rejected;
+                        return refused();
                     }
                 }
                 Ok(None) => {
                     if let Ok(mut records) = self.states.quest_callbacks.records.lock() {
                         records.remove(&session);
                     }
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 Err(error) => {
                     #[cfg(test)]
                     eprintln!("SHARED_SWITCH commit error: {error:?}");
                     #[cfg(not(test))]
                     let _ = error;
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
             }
         }
         if let Some(gate) = oteryn_gameplay_quests::quest::shared_switches::gate(&callback.key) {
             let Some(fence) = fence else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let context = QuestWorldContext {
                 map_revision: crate::map::overlay::map_revision(map.overlay.base()),
@@ -1998,28 +1998,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             *guards = Some(self.lock_callback_guards().await);
             let Some((current_runtime, current_states)) = guards.as_mut() else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             (runtime, states) = (&mut **current_runtime, &mut **current_states);
             if !turn(fence).current(runtime, states, map) {
                 return UseDisposition::StaleState;
             }
             let Some(admitted) = admitted else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             if matches!(admitted, shared_gate::GateObservation::OpenUntil(due) if self.owner_now().get() >= due)
             {
-                return UseDisposition::Rejected;
+                return refused();
             }
             let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let Some(record) = records.get_mut(&session).filter(|p| owns_reservation(p)) else {
                 return UseDisposition::StaleState;
             };
             if matches!(admitted, shared_gate::GateObservation::Closed) {
                 records.remove(&session);
-                return UseDisposition::Rejected;
+                return refused();
             }
             if gate.progress.is_some() {
                 record.gate_admitted = true;
@@ -2029,7 +2029,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if stateless_observation_required(callback) {
             let Some(observed) = observed_world else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             if runtime.owner_fence().is_err()
                 || observed.actor != actor
@@ -2063,7 +2063,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && runtime.read_actor_position(actor) == Ok(gate.expected)
             })
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         if let Some(effect) = &callback.effects.shared_trial
             && let Some(result) = self.shared_trial_gate(
@@ -2120,16 +2120,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let party_context = if let Some(plan) = &party {
             let Some(fence) = fence else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             // Read participant fences without holding the runtime and spell owners.
             drop(guards.take());
             let Some(fences) = self.party_fences(plan).await else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             *guards = Some(self.lock_callback_guards().await);
             let Some((current_runtime, current_states)) = guards.as_mut() else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             (runtime, states) = (&mut **current_runtime, &mut **current_states);
             if runtime.binding() != binding
@@ -2160,7 +2160,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .and_then(|generation| generation.native_gameplay()),
                 runtime.content_pin().server_artifact_digest(),
             ) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             Some(condition)
         } else {
@@ -2255,7 +2255,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut success_preface = None;
         let mut mead_blackout = None;
         if callback.effects.encounter.is_some() && callback.has_personal_state() && !durable {
-            return UseDisposition::Rejected;
+            return refused();
         }
         let mut personal_reservation =
             if callback.effects.encounter.is_some() && callback.has_personal_state() {
@@ -2265,7 +2265,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .as_ref()
                         .and_then(|catalogue| catalogue.definition_hash(&callback.quest)),
                 ) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 match self.states.quest_callbacks.personal.reserve(
                     runtime,
@@ -2314,14 +2314,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .iter()
                         .any(|(moving, _, _)| *moving == actor))
             {
-                return UseDisposition::Rejected;
+                return refused();
             }
             if let Some(proof) = scene_moves.as_ref()
                 && runtime
                     .stage_source_scene_relocations(proof.clone())
                     .is_err()
             {
-                return UseDisposition::Rejected;
+                return refused();
             }
             let held = self
                 .states
@@ -2371,7 +2371,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 projection.as_ref(),
                 close,
             ) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             Some(scene)
         } else {
@@ -2381,7 +2381,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let (QuestCause::Use(payment), Some(projection), Some(delay)) =
                 (cause, projection.as_mut(), callback.effects.reset_after_ms)
             else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             if !durable
                 || close
@@ -2389,10 +2389,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || !passages.is_empty()
                 || !replacements.is_empty()
             {
-                return UseDisposition::Rejected;
+                return refused();
             }
             let QuestCallbackProjection::Scene { mutations, .. } = projection else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let [
                 crate::map::facts::QuestSceneMutation::Create {
@@ -2402,14 +2402,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
             ] = mutations.as_mut_slice()
             else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             *identity = Some(payment);
             let Some(scene) =
                 map.facts
                     .stage_timed_scene_creation(key, expected_revision, after, projection)
             else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             Some((scene, u64::from(delay) * 1_000))
         } else {
@@ -2422,7 +2422,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || !passages.is_empty()
                 || !replacements.is_empty()
             {
-                return UseDisposition::Rejected;
+                return refused();
             }
             let Some(staged) = map.facts.stage_timed_item_placement(
                 key,
@@ -2430,7 +2430,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 after,
                 placement.appearance,
             ) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             Some((staged, u64::from(placement.lifetime_ms) * 1_000))
         } else {
@@ -2458,13 +2458,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || !replacements.is_empty()
                 || scene_moves.is_some()
             {
-                return UseDisposition::Rejected;
+                return refused();
             }
             let Some(reserved) = map
                 .facts
                 .reserve_source_boss_lever(key, expected_revision, after)
             else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             Some(reserved)
         } else {
@@ -2475,18 +2475,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let (Some(fence), Some(slot), Some(catalogue)) =
                 (fence, slot, self.quest_catalogue.as_ref())
             else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let paid_arrivals = if !may_debit(callback) {
                 Vec::new()
             } else if let Some(plan) = &party {
                 let Some(arrivals) = plan.paid_arrivals(self, runtime, states) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 arrivals
             } else if let Some(proof) = &teleport {
                 let Some(arrival) = self.paid_arrival(runtime, states, session, proof) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 vec![arrival]
             } else {
@@ -2512,11 +2512,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     session,
                 )
             {
-                return UseDisposition::Rejected;
+                return refused();
             }
             let mut ground_actor_turn = if callback.key == super::cook_quest::FIRE {
                 let QuestCause::Use(command) = cause else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let Some(rival) = super::cook_quest::rival_for(
                     &self.states.quest_callbacks.personal,
@@ -2525,7 +2525,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fence,
                     session,
                 ) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let Some(turn) = self.reserve_ground_actors(
                     runtime,
@@ -2535,16 +2535,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     callback,
                     vec![rival],
                 ) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 Some(turn)
             } else if callback.key == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
                 let QuestCause::Use(command) = cause else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let Some(turn) = self.reserve_tomb_entry(runtime, actor, command, fence, callback)
                 else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 Some(turn)
             } else {
@@ -2636,7 +2636,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     record.ground_actors.clone(),
                 )
             } else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let (
                 resuming_publication,
@@ -2662,7 +2662,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     {
                         pending.remove(&session);
                     }
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 context
             } else {
@@ -2683,7 +2683,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 let Ok(selections) = self.states.quest_callbacks.phosphorus_selections.lock()
                 else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 if let Some(selection) = selections.get(&command) {
                     context = context.with_phosphorus(selection.clone());
@@ -2701,14 +2701,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || callback.key == oteryn_gameplay_quests::quest::make_believe::CULT_PORTAL;
             let condition_proof = if needs_disguise {
                 let Some(native) = self.active_generation.and_then(|g| g.native_gameplay()) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let Some(current) = states.get(runtime, actor, session) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let Some(proof) = crate::durability::reward_claim_mint::QuestActorConditionProof::read_world_current(
                     runtime, actor, fence, cause, &callback.key, native, current.owned_conditions(), self.owner_now().get(),
-                ) else { return UseDisposition::Rejected; };
+                ) else { return refused(); };
                 Some(proof)
             } else {
                 None
@@ -2738,10 +2738,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_some()
                 {
                     let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
-                        return UseDisposition::Rejected;
+                        return refused();
                     };
                     let Some(record) = records.get_mut(&session) else {
-                        return UseDisposition::Rejected;
+                        return refused();
                     };
                     if record.flame.is_none() {
                         record.flame = super::rotten_flame::qualify(
@@ -2756,7 +2756,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         );
                     }
                     let Some(input) = record.flame.clone() else {
-                        return UseDisposition::Rejected;
+                        return refused();
                     };
                     Some(input)
                 } else {
@@ -2771,7 +2771,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         ..
                     }) => Some((*key, *expected, *after)),
                     None => None,
-                    _ => return UseDisposition::Rejected,
+                    _ => return refused(),
                 };
                 let Some(objects) = map
                     .facts
@@ -2780,10 +2780,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.states
                         .quest_callbacks
                         .release_unstaged_encounter(session);
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let Some(reservation) = personal_reservation.as_mut() else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let native = match self.reserve_encounter_deployment(
                     runtime,
@@ -2807,14 +2807,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 };
                 let Ok(mut pending) = self.states.quest_callbacks.records.lock() else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let Some(record) = pending.get_mut(&session) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let participants = native.participant_sessions(session);
                 if !record.participants.is_empty() && record.participants != participants {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 record.participants = participants;
                 Some((native, objects))
@@ -2826,7 +2826,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let (Some(guard), Some(ground_actors)) = (&mut ground_actor_turn, &ground_actors)
                 && !ground_actors.retain(guard)
             {
-                return UseDisposition::Rejected;
+                return refused();
             }
             drop(guards.take());
             #[cfg(test)]
@@ -2919,7 +2919,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             *guards = Some(self.lock_callback_guards().await);
             let Some((current_runtime, current_states)) = guards.as_mut() else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             (runtime, states) = (&mut **current_runtime, &mut **current_states);
             if let Some(turn) = timira_group
@@ -2947,10 +2947,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .interrupt_after_commit
                         .swap(false, std::sync::atomic::Ordering::AcqRel)
                 {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 if matches!(&outcome, Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 if callback.key == super::cook_quest::FIRE {
                     let committed = matches!(
@@ -3005,12 +3005,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     .complete_item_use(command, UseDisposition::Committed)
                                     .is_none()
                             {
-                                return UseDisposition::Rejected;
+                                return refused();
                             }
                             UseDisposition::Committed
                         }
                         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(_)) => {
-                            return UseDisposition::Rejected;
+                            return refused();
                         }
                         _ => UseDisposition::StaleState,
                     };
@@ -3145,7 +3145,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     #[cfg(test)]
                     if self.states.quest_callbacks.interrupt_after_commit.swap(false, std::sync::atomic::Ordering::AcqRel) {
-                        return UseDisposition::Rejected;
+                        return refused();
                     }
                     if fresh_effects
                         && callback.native_rule == Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::BarbarianMead)
@@ -3183,7 +3183,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         && !self.refresh_grizzly_kill_snapshot_in_turn(runtime, session)
                     {
                         self.schedule_quest_refresh(session);
-                        return UseDisposition::Rejected;
+                        return refused();
                     }
                     if callback.effects.encounter.is_none() {
                         self.refresh_grizzly_kill_snapshot_in_runtime(runtime, session, &kill_queue);
@@ -3199,7 +3199,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     #[cfg(test)]
                     eprintln!("quest callback {} unavailable: {error:?}", callback.key);
                     // A storage error can hide a committed receipt; reconcile its original cause.
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 Ok(QuestTransitionOutcome::Refused(oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch))
                     if flame.as_ref().and_then(|input|input.no_change()).is_some() => {
@@ -3241,7 +3241,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         // The source lever still flips on a missing sacrifice.
                         map.facts.apply_quest_callback(key, expected_revision, after, &[], &[], close, None);
                     }
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
             }
         }
@@ -3261,7 +3261,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if !close && let Some(lever) = court_warlock::source_boss_lever(callback) {
             let Some(use_plan) = source_boss_use else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             *use_plan = Some((after, lever));
             return UseDisposition::Committed;
@@ -3274,7 +3274,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .interrupt_after_commit
                 .swap(false, std::sync::atomic::Ordering::AcqRel)
             {
-                return UseDisposition::Rejected;
+                return refused();
             }
             let disposition = self.publish_reserved_encounter(
                 reserved,
@@ -3304,7 +3304,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let merchant_projected = if callback.effects.encounter.is_some() && !close {
             if let Some(kind) = coffin {
                 let Some((runtime_guard, states_guard)) = guards.take() else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let disposition = self
                     .deliver_coffin(
@@ -3392,20 +3392,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut committed_teleport = None;
         if let Some(input) = flame {
             if !super::rotten_flame::publish(runtime, map, &input) {
-                return UseDisposition::Rejected;
+                return refused();
             }
             let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let Some(record) = records.get_mut(&session) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             if !record.flame_effect_sent {
                 let Some(at) = native(expected.position()) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 if !map.facts.emit_movement_effect(at, 13) {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 record.flame_effect_sent = true;
             }
@@ -3454,7 +3454,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }) = &mut projection
             {
                 let Some(delay) = callback.effects.passages_reset_after_ms else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let published = self.owner_now().get();
                 let Some(deadline) = published.checked_add(u64::from(delay) * 1_000) else {
@@ -3463,7 +3463,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 *due = deadline;
                 if let Some((source_due, _)) = source_timer {
                     let Some(delay) = callback.effects.reset_after_ms else {
-                        return UseDisposition::Rejected;
+                        return refused();
                     };
                     let Some(deadline) = published.checked_add(u64::from(delay) * 1_000) else {
                         return UseDisposition::Exhausted;
@@ -3552,7 +3552,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(proof) = scene_moves
                     && runtime.stage_source_scene_relocations(proof).is_err()
                 {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 let Some(scene) = map.facts.stage_scene(
                     key,
@@ -3563,10 +3563,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     projection.as_ref(),
                     close,
                 ) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 // Any Character transition is already settled. The item
                 // batch now owns reconciliation of the staged scene.
@@ -3587,7 +3587,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         #[cfg(test)]
                         eprintln!("QUEST_SCENE_REFUSED commit close={close} error={error:?}");
                         let _ = error;
-                        return UseDisposition::Rejected;
+                        return refused();
                     }
                 };
                 self.publish_scene_positions(
@@ -3600,20 +3600,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else if let Some(creature) = nest_spawn {
                 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
                 let Some(native) = self.active_generation.and_then(|g| g.native_gameplay()) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 if native.install_companion_policies(runtime).is_err() {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 let Ok(policy) = runtime.companion_policy(creature) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let monster = (creature, policy.maximum_health, expected.position());
                 if runtime
                     .commit_quest_creature_spawn_with_projection(&[monster], apply_scene)
                     .is_err()
                 {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
             } else if !merchant_projected
                 && !callback.is_read_only()
@@ -3628,7 +3628,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(proof) = teleport.take() {
                     let Ok(snapshot) = runtime.commit_source_step_and_project(proof, apply_scene)
                     else {
-                        return UseDisposition::Rejected;
+                        return refused();
                     };
                     committed_teleport = Some(snapshot);
                 } else if !(if wave.monsters.is_empty() {
@@ -3638,7 +3638,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .commit_quest_creature_spawn_with_projection(&wave.monsters, apply_scene)
                         .is_ok()
                 }) {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
             }
         }
@@ -3674,7 +3674,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .facts
             .remove_world_change_callback_item(key, expected_revision + 1)
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         if oteryn_gameplay_quests::quest::children_puzzle::binding(&callback.key)
             .is_some_and(|(_, solved)| solved)
@@ -3691,7 +3691,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if callback.effects.restore_disguise {
             let Some(current) = states.get(runtime, actor, session) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let mut next = current.clone();
             let mut conditions = current.owned_conditions().clone();
@@ -3702,7 +3702,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || next.advance_batch_revision().is_err()
                     || !states.commit(runtime, actor, session, next)
                 {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 states.owner_wake.notify_one();
             }
@@ -3730,7 +3730,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.commit_source_step(proof)
             };
             let Ok(snapshot) = result else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             if callback.effects.teleport_departure_effect
                 && let Some(effect) = callback.effects.teleport_effect
@@ -3794,7 +3794,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 true,
             )
         {
-            return UseDisposition::Rejected;
+            return refused();
         }
         if publish_owner_effects {
             super::timira_bonus::complete_room(
