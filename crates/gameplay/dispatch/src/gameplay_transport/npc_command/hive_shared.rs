@@ -1,4 +1,5 @@
 //! Orockle's full-objective turn-in selects existing fenced QuestState transitions.
+use crate::gameplay_transport::npc_command::dialogue::events::TEXT as LINES;
 use super::super::{ComposedFreshAdmission, connection::UseCommand};
 use super::quest_dialogue::{self, Choice, Step};
 use super::*;
@@ -74,7 +75,7 @@ pub(super) fn prepare(
             match scent::select(&text, topic, tracks, scent_open) {
                 Ok(Some(choice)) => {
                     if choice.transition.as_deref() == Some(BUY) {
-                        failure_reply.push("I can only treat your scent while the Hive is open and you have fifty Favour Points.".into());
+                        failure_reply.push(LINES.hive_shared_scent.into());
                     }
                     return Some(choice);
                 }
@@ -84,7 +85,7 @@ pub(super) fn prepare(
                     return Some(Choice {
                         transition: None,
                         next_topic: None,
-                        reply: vec!["I cannot check whether the Hive is open right now. Please try again.".into()],
+                        reply: vec![LINES.hive_shared_unavailable.into()],
                     });
                 }
             }
@@ -95,7 +96,7 @@ pub(super) fn prepare(
                 return Some(Choice {
                     transition: None,
                     next_topic: None,
-                    reply: vec!["When the western tower opens, take an active scent to the insectoid remains. Your missions earn War Experience. The outfit and its addons require totals of 300, 500 and 1,000 points.".into()],
+                    reply: vec![LINES.hive_shared_outfit.into()],
                 });
             }
             let labels = [
@@ -109,7 +110,7 @@ pub(super) fn prepare(
             if let Some(index) = labels.iter().position(|label| text == *label) {
                 // The durable owner distinguishes an active mission in this
                 // cycle from stale progress that must restart in a new cycle.
-                return Some(Choice{transition:Some(oteryn_gameplay_quests::quest::shared_world_progress::accept_key(index)),next_topic:None,reply:vec!["Mission accepted. Ask for trade to buy its reusable tools. Report after completing every objective; dissolved chitin requires eight crawler collections and eight swarmer-drum gatherings.".into()]});
+                return Some(Choice{transition:Some(oteryn_gameplay_quests::quest::shared_world_progress::accept_key(index)),next_topic:None,reply:vec![LINES.hive_shared_accepted.into()]});
             }
             if !matches!(text.as_str(), "mission" | "report" | "completed" | "yes") {
                 return None;
@@ -119,7 +120,7 @@ pub(super) fn prepare(
                     && tracks.get(binding.track).copied().unwrap_or(0) == binding.required
                     && (binding.action!=SharedAction::HiveTask(2) || tracks.get(oteryn_gameplay_quests::quest::shared_world_progress::HATCHLINGS_TRACK).copied().unwrap_or(0)==8)
             });
-            Some(Choice{transition:completed.map(|binding|binding.key.into()),next_topic:None,reply:vec![if completed.is_some(){"Your completed mission has weakened the Hive."}else{"Complete one mission before reporting: blind eight antennae, disrupt seven blobs, collect eight dissolved chitin, stuff seven pores, kill nine Kollos, or destroy five monoliths."}.into()]})
+            Some(Choice{transition:completed.map(|binding|binding.key.into()),next_topic:None,reply:vec![if completed.is_some(){LINES.hive_shared_completed}else{LINES.hive_shared_incomplete}.into()]})
         },
     )
     .map(|step| {

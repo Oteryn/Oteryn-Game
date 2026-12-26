@@ -4,6 +4,7 @@ use super::*;
 use crate::domain::CharacterId;
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::foundation::{CommandId, CommandRef};
+use crate::gameplay_transport::npc_command::dialogue::events::TEXT as LINES;
 use oteryn_gameplay_quests::quest::monk_shrines as quest;
 
 pub(super) struct Step {
@@ -57,24 +58,25 @@ pub(super) fn prepare(
     let started = tracks.get(quest::PILGRIMAGE_TRACK).copied().unwrap_or(0) >= 3;
     let reported = tracks.get(quest::FINAL_TRACK) == Some(&1);
     let (transition, reply) = if manop {
-        (if tracks.get(quest::START_TRACK).copied().unwrap_or(0) < 1 { Some(quest::INVITE) } else { None },
-            "I invite you to follow the Three-Fold Path of the Merudri. Seek Enpa-Deia Pema in Blue Valley and ask about the pilgrimage.".into())
+        (
+            if tracks.get(quest::START_TRACK).copied().unwrap_or(0) < 1 {
+                Some(quest::INVITE)
+            } else {
+                None
+            },
+            LINES.monk_invitation.into(),
+        )
     } else if reported {
-        (None, "You have honoured our legacy and reported your pilgrimage. The Merudri thank you, venerable traveller.".into())
+        (None, LINES.monk_reported.into())
     } else if !started {
-        (Some(quest::START), "Your pilgrimage begins. Honour the ten mainland shrines in order, beginning with Guidance in Targuna, and return to me after Eternity.".into())
+        (Some(quest::START), LINES.monk_start.into())
     } else if completed == 10 {
-        (Some(quest::FINISH), "You have honoured all ten shrines. Your pilgrimage is complete, and your final promotion points are now available in the Wheel of Destiny.".into())
+        (Some(quest::FINISH), LINES.monk_finish.into())
     } else {
         let next = quest::NAMES
             .iter()
             .find(|name| tracks.get(&format!("{}{name}", quest::FLAG_PREFIX)) != Some(&1))?;
-        (
-            None,
-            format!(
-                "You have honoured {completed}/10 mainland shrines. Your next shrine is {next}. Follow the Three-Fold Path and return after Eternity."
-            ),
-        )
+        (None, LINES.monk_progress.render([&completed, &next]))
     };
     Some(Step {
         context,

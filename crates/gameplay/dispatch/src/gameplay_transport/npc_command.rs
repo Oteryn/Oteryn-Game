@@ -3321,4 +3321,23 @@ pub(super) mod dialogue {
         hireling_services_offer: 2 => ["{}", "{}"],
         hireling_services_packages: 1 => ["{}"],
     });
+
+    catalogue!(events, "../../../../../content/npcs/events-dialogue.json", [
+        cake_brutus_help, cake_brutus_machines, cake_brutus_cupcakes, cake_brutus_furniture,
+        cake_brutus_item, cake_brutus_meal, cake_brutus_refused, carried_demand_return_offer,
+        carried_demand_care_offer, decline, carried_demand_help, carried_demand_reward,
+        carried_demand_infant, carried_demand_return_denied, carried_demand_care_denied,
+        world_contributions_inactive, world_contributions_empty, world_contributions_complete,
+        hive_shared_scent, hive_shared_unavailable, hive_shared_outfit, hive_shared_accepted,
+        hive_shared_completed, hive_shared_incomplete, scent_treated, scent_points,
+        scent_closed, scent_offer, monk_invitation, monk_reported, monk_start, monk_finish,
+    ], {
+        world_contributions_delivered: 4 => ["{accepted}", "{}", "{funding}", "{}"],
+        world_contributions_substances: 2 => ["{accepted}", "{after}"],
+        world_contributions_progress: 2 => ["{substances}", "{}"],
+        world_contributions_golems: 1 => ["{golems}"],
+        world_contributions_missing: 1 => ["{}"],
+        world_contributions_full: 1 => ["{}"],
+        monk_progress: 2 => ["{completed}", "{next}"],
+    });
 }
