@@ -7,11 +7,15 @@ use oteryn_gameplay_encounters::bosses::the_welter::native_owner::{
     WelterCarrierExt, WelterConsumeLedger, WelterPrey,
 };
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::monster_ai_cycle::companion::welter::{EGG, WELTER};
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::monster_ai_cycle::companion::welter::WelterBrood;
+use oteryn_gameplay_dispatch_core::gameplay_transport::monster_ai_cycle::companion::welter::{
+    EGG, WELTER,
+};
 #[cfg(test)]
 #[allow(unused_imports)]
-use oteryn_gameplay_dispatch_core::gameplay_transport::monster_ai_cycle::companion::welter::{HATCH_RETRY_US, HATCH_US};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_ai_cycle::companion::welter::WelterBrood;
+use oteryn_gameplay_dispatch_core::gameplay_transport::monster_ai_cycle::companion::welter::{
+    HATCH_RETRY_US, HATCH_US,
+};
 
 const SPAWN: &str = "oteryn:creature.spawn_of_the_welter";
 const LAY_PERCENT: u64 = 9;
@@ -29,7 +33,7 @@ const POISON_AREA: u16 = 21;
 
 impl CompanionTurn<'_> {
     /// Runs the brood of each Welter that thought this turn, and hatches the due eggs.
-    pub(in super::super) fn welter_brood(
+    pub fn welter_brood(
         &self,
         runtime: &mut ChannelRuntimeV1,
         brood: &mut WelterBrood,
@@ -165,7 +169,7 @@ impl CompanionTurn<'_> {
     }
 
     /// Shows what followed the deaths that were recorded since the last turn.
-    pub(in super::super) fn death_followups(
+    pub fn death_followups(
         &self,
         runtime: &mut ChannelRuntimeV1,
         followups: Vec<crate::gameplay_transport::death_followups::DeathFollowup>,
@@ -192,7 +196,7 @@ mod tests {
     #[test]
     fn an_egg_hatches_after_ten_seconds_and_a_welter_acts_every_two() {
         let (mut runtime, _, _) =
-            crate::gameplay_transport::actor_spell::tests::runtime_with_capacity(0x73, 8);
+            oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::runtime_with_capacity(0x73, 8);
         let mut creature = |x, key| {
             runtime
                 .admit_monster_lab_creature(MovementLocalPosition { x, y: 1, floor: -7 }, key, 800)

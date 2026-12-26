@@ -10,21 +10,24 @@ use super::*;
 use crate::ai_think::companion::{CompanionOrder, companion_sees};
 use crate::ai_think::targeting::plane_distance;
 use crate::foundation::ConditionDefinition;
-use crate::gameplay_transport::attack::creature_blow::CreatureBlow;
-use crate::gameplay_transport::attack::in_protection_zone_rule;
+use crate::gameplay_transport::host::{ChatRuntime, CreatureBlow, in_protection_zone_rule};
 use crate::map::boot::BundleMap;
 use crate::map::facts::CreatureVisualCue;
 use crate::movement::monster_map::{ZonePass, house_at};
 use oteryn_gameplay_entities::{CompanionMaster, CompanionSnapshot};
 use oteryn_gameplay_progression::hit_training::HitBlock;
+use oteryn_simulation_determinism::{
+    DecisionOccurrenceId, GameplayDecisionRoot, SemanticTimeMicros,
+};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 mod casts;
-pub(in crate::gameplay_transport) mod welter;
+pub mod welter;
 mod wild;
 
 /// How long a standing companion may miss that its master moved or chose a target.
-pub(super) const ORDER_PERIOD_US: u64 = 250_000;
+pub const ORDER_PERIOD_US: u64 = 250_000;
 /// Crystal creature.cpp:392-438: a familiar farther than this comes to its master's tile.
 const FAMILIAR_LEASH: u64 = 15;
 /// Any other summon farther than this, or this many floors away, is lost.
@@ -34,17 +37,35 @@ const SUMMON_FLOORS: u16 = 2;
 const POFF: u16 = 3;
 const BLOCK_HIT: u16 = 4;
 
-pub(super) struct CompanionTurn<'a> {
-    pub(super) map: Option<&'a BundleMap>,
-    pub(super) room: &'a QualifiedNativeEntryRoom,
-    pub(super) content: &'a crate::content::native_gameplay::NativeGameplayState,
-    pub(super) chat: &'a crate::gameplay_transport::chat_intent::ChatRuntime,
-    pub(super) now: oteryn_simulation_determinism::SemanticTimeMicros,
+pub struct CompanionTurn<'a> {
+    map: Option<&'a BundleMap>,
+    room: &'a QualifiedNativeEntryRoom,
+    content: &'a crate::content::native_gameplay::NativeGameplayState,
+    chat: &'a ChatRuntime,
+    now: SemanticTimeMicros,
+}
+
+impl<'a> CompanionTurn<'a> {
+    pub const fn new(
+        map: Option<&'a BundleMap>,
+        room: &'a QualifiedNativeEntryRoom,
+        content: &'a crate::content::native_gameplay::NativeGameplayState,
+        chat: &'a ChatRuntime,
+        now: SemanticTimeMicros,
+    ) -> Self {
+        Self {
+            map,
+            room,
+            content,
+            chat,
+            now,
+        }
+    }
 }
 
 impl CompanionTurn<'_> {
     /// Gives each companion its order for this turn, then runs the due attacks, spells and voices.
-    pub(super) fn orders(
+    pub fn orders(
         &self,
         runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
@@ -428,7 +449,7 @@ impl CompanionTurn<'_> {
                     master.actor,
                     target,
                     removed,
-                    crate::gameplay_transport::analyser::element(blow.kind()),
+                    crate::gameplay_transport::host::element(blow.kind()),
                     false,
                 )
             });
@@ -486,7 +507,7 @@ impl CompanionTurn<'_> {
         at: MovementLocalPosition,
         effect: u16,
     ) -> Option<CreatureVisualCue> {
-        let tile = crate::gameplay_transport::soul_war_scene::wire_position(at)?;
+        let tile = crate::gameplay_transport::host::wire_position(at)?;
         let stamp = runtime.issue_owner_work().ok()?;
         CreatureVisualCue::effect(runtime, stamp, actor, tile, effect)
     }

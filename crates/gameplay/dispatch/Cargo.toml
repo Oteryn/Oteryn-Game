@@ -16,7 +16,7 @@ release-role = "production"
 qualification-cast-evidence = ["oteryn-gameplay-dispatch-core/qualification-cast-evidence", "oteryn-gameplay-spell/qualification-cast-evidence"]
 qualification-clock = ["oteryn-gameplay-dispatch-core/qualification-clock", "oteryn-gameplay-world/qualification-clock"]
 qualification-taming = []
-test-support = ["oteryn-gameplay-dispatch-core/test-support", "oteryn-gameplay-encounters/test-support", "oteryn-gameplay-entities/test-support"]
+test-support = ["oteryn-gameplay-dispatch-core/test-support", "oteryn-gameplay-dispatch-monsters/test-support", "oteryn-gameplay-encounters/test-support", "oteryn-gameplay-entities/test-support"]
 
 [dependencies]
 oteryn-gameplay-world-change = { version = "=0.1.0", path = "../world-change" }
@@ -44,6 +44,7 @@ oteryn-gameplay-dispatch-mail = { version = "=0.1.0", path = "../dispatch-mail" 
 oteryn-gameplay-dispatch-store = { version = "=0.1.0", path = "../dispatch-store" }
 oteryn-gameplay-dispatch-trade = { version = "=0.1.0", path = "../dispatch-trade" }
 oteryn-gameplay-dispatch-progression = { version = "=0.1.0", path = "../dispatch-progression" }
+oteryn-gameplay-dispatch-monsters = { version = "=0.1.0", path = "../dispatch-monsters" }
 oteryn-gameplay-dispatch-social = { version = "=0.1.0", path = "../dispatch-social" }
 oteryn-gameplay-domain = { version = "=0.1.0", path = "../domain" }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability" }
@@ -85,6 +86,7 @@ oteryn-gameplay-dispatch-mail = { version = "=0.1.0", path = "../dispatch-mail",
 oteryn-gameplay-dispatch-store = { version = "=0.1.0", path = "../dispatch-store", features = ["test-support"] }
 oteryn-gameplay-dispatch-trade = { version = "=0.1.0", path = "../dispatch-trade", features = ["test-support"] }
 oteryn-gameplay-dispatch-progression = { version = "=0.1.0", path = "../dispatch-progression", features = ["test-support"] }
+oteryn-gameplay-dispatch-monsters = { version = "=0.1.0", path = "../dispatch-monsters", features = ["test-support"] }
 oteryn-gameplay-dispatch-social = { version = "=0.1.0", path = "../dispatch-social", features = ["test-support"] }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../../gameplay/durability", features = ["test-support"] }
 oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities", features = ["test-support"] }

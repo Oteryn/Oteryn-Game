@@ -1,22 +1,20 @@
 //! M26 current native think -> source wave -> native spawn/cleanup/AI registration.
-use super::*;
-use crate::foundation::MovementLocalPosition;
+use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use crate::movement::monster_map::CurrentMonsterMap;
 
-#[cfg(test)]
-#[allow(unused_imports)]
+#[cfg(any(test, feature = "test-support"))]
 use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::rotten_waves::WAVE_TEST_SEED;
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::rotten_waves::supports;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::monster_profile_cycle::rotten_waves::supports;
 
-#[cfg(test)]
-pub(in crate::gameplay_transport) async fn with_wave_seed_for_test<T>(
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_wave_seed_for_test<T>(
     seed: [u8; 32],
     wave: impl std::future::Future<Output = T>,
 ) -> T {
     WAVE_TEST_SEED.scope(seed, wave).await
 }
 
-pub(super) fn has_boss(runtime: &ChannelRuntimeV1) -> bool {
+pub fn has_boss(runtime: &ChannelRuntimeV1) -> bool {
     runtime.positioned_melee_census().is_ok_and(|rows| {
         rows.iter().any(|(actor, _, _)| {
             runtime
@@ -27,7 +25,7 @@ pub(super) fn has_boss(runtime: &ChannelRuntimeV1) -> bool {
 }
 
 /// Warm all source candidates before the synchronous native owner consumes any result.
-pub(super) async fn warm(runtime: &ChannelRuntimeV1, map: &mut CurrentMonsterMap<'_, '_>) {
+pub async fn warm(runtime: &ChannelRuntimeV1, map: &mut CurrentMonsterMap<'_, '_>) {
     let Ok(rows) = runtime.positioned_melee_census() else {
         return;
     };
