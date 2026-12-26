@@ -7,7 +7,7 @@
     {
       "creature": "oteryn:creature.mazoran",
       "transition": "oteryn:quest-transition/native/ferumbras/mazoran",
-      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/mazoran",
+      "encounter_source": "oteryn:quest-callback/boss-fight-mazoran",
       "room": [
         33572,
         32679,
@@ -37,7 +37,7 @@
     {
       "creature": "oteryn:creature.plagirath",
       "transition": "oteryn:quest-transition/native/ferumbras/plagirath",
-      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/plagirath",
+      "encounter_source": "oteryn:quest-callback/boss-fight-plagirath",
       "room": [
         33159,
         31491,
@@ -67,7 +67,7 @@
     {
       "creature": "oteryn:creature.ragiaz",
       "transition": "oteryn:quest-transition/native/ferumbras/ragiaz",
-      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/ragiaz",
+      "encounter_source": "oteryn:quest-callback/boss-fight-ragiaz",
       "room": [
         33472,
         32323,
@@ -97,7 +97,7 @@
     {
       "creature": "oteryn:creature.razzagorn",
       "transition": "oteryn:quest-transition/native/ferumbras/razzagorn",
-      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/razzagorn",
+      "encounter_source": "oteryn:quest-callback/boss-fight-razzagorn",
       "room": [
         33408,
         32454,
@@ -127,7 +127,7 @@
     {
       "creature": "oteryn:creature.shulgrax",
       "transition": "oteryn:quest-transition/native/ferumbras/shulgrax",
-      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/shulgrax",
+      "encounter_source": "oteryn:quest-callback/boss-fight-shulgrax",
       "room": [
         33473,
         32776,
@@ -157,7 +157,7 @@
     {
       "creature": "oteryn:creature.tarbaz",
       "transition": "oteryn:quest-transition/native/ferumbras/tarbaz",
-      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/tarbaz",
+      "encounter_source": "oteryn:quest-callback/boss-fight-tarbaz",
       "room": [
         33447,
         32832,
@@ -188,7 +188,7 @@
     {
       "creature": "oteryn:creature.the_lord_of_the_lice",
       "transition": "oteryn:quest-transition/native/ferumbras/the_lord_of_the_lice",
-      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/the_lord_of_the_lice",
+      "encounter_source": "oteryn:quest-callback/boss-fight-the-lord-of-the-lice",
       "room": [
         33187,
         31429,
@@ -263,7 +263,7 @@
     {
       "creature": "oteryn:creature.zamulosh",
       "transition": "oteryn:quest-transition/native/ferumbras/zamulosh",
-      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/zamulosh",
+      "encounter_source": "oteryn:quest-callback/boss-fight-zamulosh",
       "room": [
         33634,
         32749,

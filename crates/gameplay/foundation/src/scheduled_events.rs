@@ -769,7 +769,7 @@ mod tests {
         assert_eq!(&schedule, content_schedule());
         assert_eq!(check(), Ok(()));
         assert!(matches!(Schedule::parse("{"), Err(ScheduleError::Json(_))));
-        assert_eq!(schedule.events.len(), 14);
+        assert_eq!(schedule.events.len(), 15);
         let outside_events = 1_704_067_200;
         assert_eq!(schedule.rates_at(outside_events), EventRates::default());
         let _clock = test_clock::set(schedule, outside_events);
@@ -786,6 +786,7 @@ mod tests {
         let active = EventRates {
             loot: 200,
             fast_exercise: true,
+            forge_chance: 120,
             ..EventRates::default()
         };
         assert_eq!(schedule.rates_at(start), active);
@@ -862,6 +863,7 @@ mod tests {
         let expected = EventRates {
             loot: 200,
             fast_exercise: true,
+            forge_chance: 120,
             ..EventRates::default()
         };
         assert_eq!(schedule.rates_at(start), expected);

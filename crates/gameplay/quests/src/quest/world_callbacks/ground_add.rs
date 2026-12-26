@@ -262,4 +262,5 @@ pub fn moves_from(position: Position) -> bool {
 }
 
 #[cfg(test)]
-include!("ground_add_tests.rs");
+#[path = "ground_add_tests.rs"]
+mod tests;

@@ -27,11 +27,14 @@ fn valid_login_without_explicit_live_metadata_never_requests_admission() -> Test
     let metadata_root = temp.join("pinned-metadata");
     let manifest = metadata_root.join(oteryn_client_assets::world::MANIFEST_PATH);
     std::fs::create_dir_all(manifest.parent().ok_or("manifest parent")?)?;
+    let shipped = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../")
+        .join(oteryn_client_assets::world::MANIFEST_PATH);
+    std::fs::copy(&shipped, &manifest)?;
+    let supplement = oteryn_client_assets::world::ITEM_SUPPLEMENT_MANIFEST;
     std::fs::copy(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../")
-            .join(oteryn_client_assets::world::MANIFEST_PATH),
-        manifest,
+        shipped.with_file_name(supplement),
+        manifest.with_file_name(supplement),
     )?;
     for asset_root in [
         None,
