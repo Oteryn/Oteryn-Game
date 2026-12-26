@@ -69,6 +69,7 @@ mod scene;
 mod scene_actors;
 mod scene_items;
 mod scheduler;
+pub(super) mod script_actors;
 mod scripts;
 mod serpentine_lever;
 mod shared_gate;
@@ -2936,18 +2937,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Do not refuse here: exact historical receipts remain replayable.
             let _ = self.session_premium_gate(command.game_session_id).await;
         }
-        let script_turn = CommandId::new(command.command_id)
-            .ok()
-            .map(|id| scripts::Turn {
-                actor,
-                session: command.game_session_id,
-                command: CommandRef::new(command.game_session_id, id),
-                at: Position {
-                    x: resolved.pos.x,
-                    y: resolved.pos.y,
-                    floor: resolved.pos.floor,
-                },
-            });
+        let script_turn = CommandId::new(command.command_id).ok().map(|id| {
+            let at = Position {
+                x: resolved.pos.x,
+                y: resolved.pos.y,
+                floor: resolved.pos.floor,
+            };
+            let command = CommandRef::new(command.game_session_id, id);
+            scripts::Turn::of_player(actor, command, at)
+        });
         let admitted = match &script_turn {
             Some(turn) => Box::pin(self.scripts_admit(&callback.key, turn)).await,
             None => quest_scripts::of_callback(&callback.key).is_empty(),
@@ -3640,8 +3638,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.step_demon_helmet_plates(actor, session, origin, entered)
             .await;
         let entered = self.step_gathering(actor, session, origin, entered).await;
-        self.step_scripts(actor, session, origin, entered).await;
-        entered
+        self.step_scripts(actor, session, origin, entered).await
     }
 
     #[allow(
@@ -4002,16 +3999,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = self.session_premium_gate(session).await;
         }
         let mut guarded_write_started = false;
-        let script_turn = scripts::Turn {
-            actor,
-            session,
-            command,
-            at: Position {
-                x: at.x,
-                y: at.y,
-                floor: at.floor,
-            },
+        let entered_at = Position {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
         };
+        let script_turn = scripts::Turn::of_player(actor, command, entered_at);
         let operation = async {
             let step_allowed = self
                 .step_requirements_met(callback, origin, actor, session)
@@ -4321,6 +4314,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Box::pin(self.settle_scripts(&callback.key, &script_turn, *result)).await;
         }
         match outcome {
+            // A script of the row may have taken the player on.
+            Ok((UseDisposition::Committed, _, Some(_), _))
+                if !quest_scripts::of_callback(&callback.key).is_empty() =>
+            {
+                let runtime = self.runtime.lock().await;
+                runtime.read_actor_position(actor).unwrap_or(entered)
+            }
             Ok((UseDisposition::Committed, _, Some(position), _)) => position,
             Ok((result, optional_pvp, _, gate_failure_message)) => {
                 let unresolved =

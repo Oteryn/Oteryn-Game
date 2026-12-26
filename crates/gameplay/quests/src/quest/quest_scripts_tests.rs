@@ -137,3 +137,125 @@ fn the_index_finds_scripts_by_what_starts_them() -> TestResult {
     assert!(index.credited.contains("oteryn:quest-callback/test/credit"));
     Ok(())
 }
+
+/// A script that a creature starts.
+fn swamp() -> Value {
+    json!({
+        "key": "oteryn:quest-script/test/swamp",
+        "on": {"creature_step": {
+            "creatures": ["oteryn:creature.a"], "positions": [at(1000)], "appearance": 9
+        }},
+        "require": [{"check": {"roll": {"from": 1, "to": 5, "of": 100}}}],
+        "then": [{"do": [
+            {"credit": {"callback": "oteryn:quest-callback/test/credit", "behind": true}},
+            {"become": {"creatures": ["oteryn:creature.a"], "to": "oteryn:creature.b",
+                        "area": {"from": at(1000), "to": at(1001)}, "health": "keep"}},
+            {"effect": {"effect": 3}}
+        ]}],
+        "sources": ["fixture"]
+    })
+}
+
+#[test]
+fn a_script_without_a_player_asks_and_reaches_no_player_of_its_own() {
+    assert!(read(swamp()).is_ok());
+    let death = json!({"death": {"creatures": ["oteryn:creature.a"]}});
+    let every = json!({"every": {"every_ms": 1000, "near": {"from": at(1000), "to": at(1001)}}});
+    for (pointer, value) in [
+        ("/require/0", json!({"check": {"level": {"minimum": 1}}})),
+        ("/require/0", json!({"check": {"facing": "north"}})),
+        (
+            "/require/0",
+            json!({"check": {"roll": {"from": 1, "to": 1, "of": 2}}, "message": "No."}),
+        ),
+        (
+            "/require/0",
+            json!({"check": {"unlocked": {"lock": "a", "scope": "player"}}}),
+        ),
+        ("/require/0/check/roll/to", json!(101)),
+        ("/then/0/do/2", json!({"message": {"text": "Nobody."}})),
+        (
+            "/then/0/do/2",
+            json!({"move": {"to": {"position": at(1000)}}}),
+        ),
+        ("/then/0/do/1/become/to", json!("oteryn:creature.a")),
+        // Only a creature that walks leaves a tile behind.
+        ("/on", death),
+        ("/on", every.clone()),
+        ("/on/creature_step/creatures", json!([])),
+    ] {
+        let mut row = swamp();
+        if let Some(field) = row.pointer_mut(pointer) {
+            *field = value;
+        }
+        assert!(read(row.clone()).is_err(), "{pointer} {row}");
+    }
+    let mut row = swamp();
+    row["on"] = every;
+    row["then"][0]["do"] = json!([{"effect": {"effect": 3, "positions": [at(1000)]}}]);
+    assert!(read(row.clone()).is_ok());
+    row["then"][0]["do"] = json!([{"effect": {"effect": 3}}]);
+    assert!(read(row).is_err(), "a clock has no tile");
+}
+
+#[test]
+fn a_portal_refuses_with_a_landing_and_moves_the_player() -> TestResult {
+    let portal = || {
+        json!({
+            "key": "oteryn:quest-script/test/portal",
+            "on": {"step": {"positions": [at(1000)]}},
+            "require": [{
+                "check": {"boss_ready": {"boss": "oteryn:boss.test"}},
+                "message": "Wait {time}.", "say": "No!", "to": at(1005)
+            }],
+            "then": [{"do": [{"move": {"to": {"shift": {"floors": 1}}, "effect": 11}}]}],
+            "sources": ["fixture"]
+        })
+    };
+    let script = read(portal())?;
+    assert_eq!(script.bosses().collect::<Vec<_>>(), ["oteryn:boss.test"]);
+    let mut on_use = portal();
+    on_use["on"] = json!({"callback": "oteryn:quest-callback/test/lever"});
+    assert!(read(on_use).is_err(), "a callback row has its own landing");
+    let mut late = portal();
+    late["then"][0]["only_if"] = json!([{"check": {"boss_ready": {"boss": "oteryn:boss.test"}}}]);
+    assert!(read(late).is_err(), "a step never waits for a stored value");
+    let mut still = portal();
+    still["then"][0]["do"][0]["move"]["to"]["shift"]["floors"] = json!(0);
+    assert!(read(still).is_err());
+
+    let here = Position {
+        x: 1000,
+        y: 1000,
+        floor: -7,
+    };
+    let up = Landing::Shift {
+        x: -1,
+        y: 0,
+        floors: 1,
+    };
+    let to = Position {
+        x: 999,
+        y: 1000,
+        floor: -6,
+    };
+    assert_eq!(up.resolve(here), Some(to));
+    assert_eq!(up.resolve(Position { x: 0, ..here }), None);
+    Ok(())
+}
+
+#[test]
+fn the_index_finds_creatures_by_tile_and_kind() -> TestResult {
+    let mut death = swamp();
+    death["on"] = json!({"death": {"creatures": ["oteryn:creature.a", "oteryn:creature.b"]}});
+    death["then"][0]["do"] = json!([{"place": {"appearance": 300, "for_ms": 60000}}]);
+    let mut reward = row();
+    reward["on"] = json!({"reward": "oteryn:quest-reward/test/flute"});
+    let scripts: &'static [Script] = vec![read(swamp())?, read(death)?, read(reward)?].leak();
+    let index = index_of(scripts);
+    assert_eq!(index.creature_steps.len(), 1);
+    assert_eq!(index.deaths.len(), 2);
+    assert_eq!(index.callbacks["oteryn:quest-reward/test/flute"].len(), 1);
+    assert!(index.steps.is_empty() && index.every.is_empty());
+    Ok(())
+}

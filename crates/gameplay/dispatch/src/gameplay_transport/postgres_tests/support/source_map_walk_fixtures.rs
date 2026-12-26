@@ -352,6 +352,22 @@ impl Walk<'_, '_, '_, '_> {
         .await?)
     }
 
+    /// What the player did before the case begins. One call for each case.
+    pub(super) async fn remember(&self, tracks: &[(&str, i64)]) -> TestResult {
+        let tracks: Vec<(String, i64)> = tracks
+            .iter()
+            .map(|(track, value)| ((*track).to_owned(), *value))
+            .collect();
+        super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            self.h,
+            self.owner,
+            self.admitted,
+            &tracks,
+            199,
+        )
+        .await
+    }
+
     /// The private lines that the player got since the last call.
     pub(super) fn lines(&self) -> Vec<String> {
         self.owner

@@ -142,6 +142,8 @@ pub struct ChannelSpellStates {
     pub(super) herald_field_schedule: super::herald_fire_fields::HeraldFieldSchedule,
     pub(super) welter_brood: super::monster_ai_cycle::companion::welter::WelterBrood,
     pub(super) maior_attempt: std::sync::Mutex<Option<super::quest_callbacks::maior::Attempt>>,
+    pub(super) script_triggers:
+        std::sync::Mutex<Vec<super::quest_callbacks::script_actors::Trigger>>,
     pub(super) timira_ending: std::sync::Mutex<Option<super::quest_callbacks::timira::Ending>>,
     pub(super) phosphorus_trial: std::sync::Mutex<Option<super::quest_callbacks::phosphorus::Trial>>,
     pub(super) native_self_heals: crate::foundation::CreatureSelfHealLedger,
@@ -398,6 +400,7 @@ impl Default for ChannelSpellStates {
             herald_field_schedule: Default::default(),
             welter_brood: Default::default(),
             maior_attempt: Default::default(),
+            script_triggers: Default::default(),
             timira_ending: Default::default(),
             phosphorus_trial: Default::default(),
             native_self_heals: Default::default(),
